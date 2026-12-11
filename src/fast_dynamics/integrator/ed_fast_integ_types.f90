@@ -224,7 +224,7 @@ module ed_fast_integ_types
       type(cas_state_t)          :: cas               ! canopy-air-space twins (enthalpy/shv/co2)
       type(soil_energy_state_t)  :: soil_energy       ! soil thermal column (internal energy; temp diagnosed)
       type(soil_water_state_t)   :: soil_water        ! soil water column (theta; psi_soil diagnosed)
-      type(ground_surface_state_t) :: ground_surface  ! the water layer, the litter and the moss
+      type(ground_surface_state_t) :: ground_surface  ! the water layer and the litter
       real(wp), allocatable      :: leaf_energy(:)    ! [J/m2 ground] per-cohort leaf internal energy
       real(wp), allocatable      :: wood_energy(:)    ! [J/m2 ground] per-cohort wood internal energy
       real(wp), allocatable      :: leaf_temp(:)      ! [K] derived from leaf_energy
@@ -397,7 +397,7 @@ module ed_fast_integ_types
       !---~---
       !   The canopy air's vapour sources over the step, as its ledger booked them: the cohorts'
       ! transpiration, the evaporation of the leaves' and wood's surface water (net of dew onto
-      ! it), the ground's (the water layer, the litter, the moss and the soil), and the condensate (dew, fog) it lost to
+      ! it), the ground's (the water layer, the litter and the soil), and the condensate (dew, fog) it lost to
       ! the water layer. ET (atm_vap_export) is the first three less the condensate, less the
       ! canopy air's own vapour gain.
       !---~---
@@ -630,14 +630,14 @@ module ed_fast_integ_types
 
    !---~---
    !   The porous layers in the network, top down (docs/science/ground_surface_layers.md §4):
-   ! each node's layer (POROUS_LITTER, POROUS_MOSS), its retention curve and ice, held over the
+   ! each node's layer (POROUS_LITTER), its retention curve and ice, held over the
    ! step, its depth and its water at the step's start, the water it lacks of its residual, and the
    ! boundary it evaporates to, by the soil's law, through the porous layers above it. n = 0
    ! without a porous layer: the network is the pond and the soil.
    !---~---
    type :: water_porous_t
       integer(ik) :: n = 0_ik                            ! porous layers in the network
-      integer(ik) :: slot(N_POROUS) = 0_ik               ! node j's layer (POROUS_LITTER, POROUS_MOSS)
+      integer(ik) :: slot(N_POROUS) = 0_ik               ! node j's layer (POROUS_LITTER)
       type(soil_layer_curve_t) :: curve(N_POROUS)        ! node j's retention and conductivity
       type(soil_ice_t)         :: ice(N_POROUS)          ! its ice, held over the step
       real(wp) :: depth(N_POROUS) = 0.0_wp               ! [m]

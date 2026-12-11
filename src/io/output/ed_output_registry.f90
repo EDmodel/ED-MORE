@@ -55,7 +55,7 @@ module ed_output_registry
                                     PA_DISPLACE, PA_GPP, PA_NEE, PA_TRANSP, PA_SOIL_TEMP_TOP, PA_RESID_ENERGY,    &
                                     PA_VEG_SURFACE_EVAP, PA_GROUND_EVAP, PA_DEW,                                  &
                                     PA_CAS_VPD, PA_FREE_WATER, PA_CAS_TEMP, PA_CAS_SHV, PA_CAS_CO2,                &
-                                    PA_GROUND_TOP_TEMP, PA_LITTER_WATER, PA_MOSS_WATER, PA_WATER_LAYER_COVER,    &
+                                    PA_GROUND_TOP_TEMP, PA_LITTER_WATER, PA_WATER_LAYER_COVER,    &
                                     PA_WIND_CAS_TOP, PA_TAIR_CAS_TOP, PA_Z_CAS_TOP, PA_RESID_WATER, PA_NPP,       &
                                     PA_BUDGET_CAS_CAP_ENERGY, PA_BUDGET_CAS_CAP_WATER, PA_BUDGET_CAS_CAP_CO2,     &
                                     PA_RECO, PA_SW_UP, PA_SKIN_TEMP, PY_SW_IN, PY_PRECIP, PY_TAIR, PY_QAIR,       &
@@ -422,7 +422,7 @@ contains
       call add_variable(reg, 'mean_soil_wetness_layer_si', 'each site''s area-weighted relative saturation', '-', DIM_SOIL,     &
                         AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_L_SOIL_WETNESS,                    &
                         fast_source=SRC_F_SOIL_LAYER)
-      !--- The ground's surface layers: the water layer and its free water, the litter and the moss.
+      !--- The ground's surface layers: the water layer and its free water, and the litter.
       call add_variable(reg, 'mean_free_water_py', 'the water layer''s free water, the pond that infiltrates', 'kg/m2',  &
                         DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_FREE_WATER)
       call add_variable(reg, 'mean_water_layer_mass_py', 'the water layer''s water: snow, ice and ponded water',   &
@@ -439,12 +439,8 @@ contains
                         GRP_WATER, MON, FLD_P_WATER_LAYER_MASS)
       call add_variable(reg, 'mean_litter_water_py', 'the litter''s water, liquid and ice', 'kg/m2', DIM_SCALAR,            &
                         AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_LITTER_WATER)
-      call add_variable(reg, 'mean_moss_water_py', 'the moss''s water, liquid and ice', 'kg/m2', DIM_SCALAR, AGG_TMEAN,     &
-                        GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_MOSS_WATER)
       call add_variable(reg, 'mean_litter_water_pa', 'patch litter''s water', 'kg/m2', DIM_PATCH, AGG_TMEAN, GRP_WATER,    &
                         FREQ_NONE, FLD_P_DIAG0 + PA_LITTER_WATER)
-      call add_variable(reg, 'mean_moss_water_pa', 'patch moss''s water', 'kg/m2', DIM_PATCH, AGG_TMEAN, GRP_WATER,        &
-                        FREQ_NONE, FLD_P_DIAG0 + PA_MOSS_WATER)
       call add_variable(reg, 'mean_ground_top_temp_py', 'the ground''s top: the top porous layer''s, else the top soil node''s', &
                         'K', DIM_SCALAR, AGG_TMEAN, GRP_ENERGY, DAY_MON_YR, FLD_P_DIAG0 + PA_GROUND_TOP_TEMP)
       call add_variable(reg, 'mean_ground_top_temp_pa', 'patch ground''s top temperature', 'K', DIM_PATCH, AGG_TMEAN,      &

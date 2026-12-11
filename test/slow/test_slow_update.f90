@@ -606,7 +606,7 @@ end module test_slow_update_cohorts
 
 !---~---
 !   The ground's surface layers as a gap or a fusion blends them: a ground surface stamped with
-! a pack, a litter and a moss, each where asked; the check that a blend holds each of its
+! a pack and a litter, each where asked; the check that a blend holds each of its
 ! extensive fields as the weighted mix of two; and a stand's fields per unit area of its site.
 !---~---
 module test_slow_update_ground
@@ -614,7 +614,7 @@ module test_slow_update_ground
    use ed_therm_lib,             only : temp_to_internal_energy
    use ed_polygon_state_vars,    only : polygon_t
    use ed_patch_state_vars,      only : ground_surface_state_t, porous_layer_energy_at
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, POROUS_LITTER, POROUS_MOSS, N_POROUS
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, POROUS_LITTER, N_POROUS
    use ed_test_support,          only : check_close
    implicit none
    private
@@ -624,18 +624,17 @@ module test_slow_update_ground
    integer(ik), parameter :: N_GROUND_FIELD = 3_ik + 3_ik * N_POROUS
    character(len=*), parameter :: FIELD_NAME(N_GROUND_FIELD) = [character(len=24) ::                          &
       'the water layer''s water', 'the water layer''s energy', 'the water layer''s depth',                       &
-      'the litter''s matter', 'the litter''s water', 'the litter''s energy',                                    &
-      'the moss''s matter', 'the moss''s water', 'the moss''s energy']
+      'the litter''s matter', 'the litter''s water', 'the litter''s energy']
 
 contains
 
    !---~---
-   !   A ground surface holding, where asked, a pack of 40 kg/m2 at 265 K and 16 cm deep, 1.35 kg/m2
-   ! of litter holding 10 kg/m2 of water at 270 K, and 2.15 kg/m2 of moss holding 20 kg/m2 at 280 K.
+   !   A ground surface holding, where asked, a pack of 40 kg/m2 at 265 K and 16 cm deep, and 1.35
+   ! kg/m2 of litter holding 10 kg/m2 of water at 270 K.
    !---~---
-   function ground_layers(o, with_pack, with_litter, with_moss) result(gs)
+   function ground_layers(o, with_pack, with_litter) result(gs)
       type(ground_surface_layer_params_t), intent(in) :: o
-      logical,                             intent(in) :: with_pack, with_litter, with_moss
+      logical,                             intent(in) :: with_pack, with_litter
       type(ground_surface_state_t) :: gs
       if (with_pack) then
          gs%water%water        = 40.0_wp
@@ -647,12 +646,6 @@ contains
          gs%porous(POROUS_LITTER)%water  = 10.0_wp
          gs%porous(POROUS_LITTER)%energy = porous_layer_energy_at(gs%porous(POROUS_LITTER), o%porous(POROUS_LITTER), &
                                                                   270.0_wp)
-      end if
-      if (with_moss) then
-         gs%porous(POROUS_MOSS)%matter = 2.15_wp
-         gs%porous(POROUS_MOSS)%water  = 20.0_wp
-         gs%porous(POROUS_MOSS)%energy = porous_layer_energy_at(gs%porous(POROUS_MOSS), o%porous(POROUS_MOSS),       &
-                                                                280.0_wp)
       end if
    end function ground_layers
 
@@ -772,8 +765,8 @@ contains
       poly%patch%shed_water_rate(1) = 7.0_wp
       w_canopy = poly%cohort%nplant(1) * (poly%cohort%leaf_water_mass(1) + poly%cohort%wood_water_mass(1))
       call check(w_canopy > 0.0_wp, 'the dying canopy holds tissue water')
-      !--- The donor's ground: a pack on a litter and a moss, which the gap takes per unit area.
-      poly%patch%ground_surface(1) = ground_layers(cfg%ground_surface, .true., .true., .true.)
+      !--- The donor's ground: a pack on a litter, which the gap takes per unit area.
+      poly%patch%ground_surface(1) = ground_layers(cfg%ground_surface, .true., .true.)
       gs_donor = poly%patch%ground_surface(1)
       ground_before = ground_totals(poly)
 
@@ -1055,9 +1048,9 @@ contains
       poly%patch%cas(2)%can_depth = 10.0_wp
       cas_before = poly%patch%area(1) * poly%patch%cas(1)%can_depth * poly%patch%cas(1)%can_enthalpy  &
                  + poly%patch%area(2) * poly%patch%cas(2)%can_depth * poly%patch%cas(2)%can_enthalpy
-      !--- The ground's surface layers: a pack on a litter in the first patch, a moss alone in the second.
-      poly%patch%ground_surface(1) = ground_layers(cfg%ground_surface, .true., .true., .false.)
-      poly%patch%ground_surface(2) = ground_layers(cfg%ground_surface, .false., .false., .true.)
+      !--- The ground's surface layers: a pack on a litter in the first patch, a litter alone in the second.
+      poly%patch%ground_surface(1) = ground_layers(cfg%ground_surface, .true., .true.)
+      poly%patch%ground_surface(2) = ground_layers(cfg%ground_surface, .false., .true.)
       gs_a = poly%patch%ground_surface(1)
       gs_b = poly%patch%ground_surface(2)
       call fuse_patches(poly, cfg)
@@ -1350,7 +1343,7 @@ module test_slow_update_litter
    use ed_constants,            only : rho_h2o, cp_organic, cp_ice
    use ed_therm_lib,            only : internal_energy_liquid
    use ed_patch_state_vars,     only : patch_block, alloc_patch_block, porous_layer_state_t, porous_layer_energy_at
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, POROUS_LITTER, POROUS_MOSS
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, POROUS_LITTER
    use ed_ground_surface_lib,   only : porous_layer_matter
    use ed_soil_hydr_lib,        only : soil_head_to_theta
    use ed_slow_update,          only : follow_porous_layers
@@ -1381,10 +1374,9 @@ contains
       patch%soil_energy(1)%soil_energy(1) = 2.0e8_wp
       associate (org => patch%ground_surface(1)%porous, layer => patch%ground_surface(1)%water)
          org = porous_layer_state_t()
-         org%matter  = [0.02_wp * o%porous(POROUS_LITTER)%bulk_density, 0.05_wp * o%porous(POROUS_MOSS)%bulk_density]
-         org%water   = [0.5_wp * 0.02_wp * rho_h2o, 0.4_wp * 0.05_wp * rho_h2o]
+         org(POROUS_LITTER)%matter = 0.02_wp * o%porous(POROUS_LITTER)%bulk_density
+         org(POROUS_LITTER)%water  = 0.5_wp * 0.02_wp * rho_h2o
          org(POROUS_LITTER)%energy = porous_layer_energy_at(org(POROUS_LITTER), o%porous(POROUS_LITTER), 285.0_wp)
-         org(POROUS_MOSS)%energy   = porous_layer_energy_at(org(POROUS_MOSS), o%porous(POROUS_MOSS), 285.0_wp)
          layer%water  = 0.0_wp
          layer%energy = 0.0_wp
          !--- Shrinks to a fifth: 4 mm hold 3.92 kg/m2 saturated, of the 10 it held.
@@ -1399,13 +1391,12 @@ contains
          call check_close(total_water(), w0, 1.0e-9_wp, 'the water closes')
          call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0),                                      &
                           'the energy closes on the matter''s declared heat')
-         !--- Vanishes: all its water to the water layer; the moss keeps its own.
+         !--- Vanishes: all its water to the water layer.
          w0 = total_water()
          e0 = total_energy()
          call follow_litter(0.0_wp, internal_energy_liquid(280.0_wp), huge(1.0_wp))
          call check(org(POROUS_LITTER)%water == 0.0_wp .and. org(POROUS_LITTER)%matter == 0.0_wp,                     &
                     'vanished litter holds nothing')
-         call check_close(org(POROUS_MOSS)%water, 0.4_wp * 0.05_wp * rho_h2o, 1.0e-9_wp, 'the moss keeps its water')
          call check_close(total_water(), w0, 1.0e-9_wp, 'vanishing: the water closes')
          call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0), 'vanishing: the energy closes')
          !--- Appears from nothing: what its curve holds at the top soil's head (-1 m), drawn from the top soil.
@@ -1459,13 +1450,12 @@ contains
                           'no more than the top soil holds above its residual')
       end associate
    contains
-      !--- The slow step's follow: the litter to litter_mass, the moss as it is, the water drawn from the top soil.
+      !--- The slow step's follow: the litter to litter_mass, the water drawn from the top soil.
       subroutine follow_litter(litter_mass, u_water, spare)
          real(wp), intent(in) :: litter_mass, u_water, spare
-         real(wp) :: want(2, 1), theta_in(2, 1)
-         want(POROUS_LITTER, 1) = litter_mass
-         want(POROUS_MOSS, 1)   = patch%ground_surface(1)%porous(POROUS_MOSS)%matter
-         theta_in(:, 1)         = [th_in, 0.0_wp]
+         real(wp) :: want(1, 1), theta_in(1, 1)
+         want(POROUS_LITTER, 1)     = litter_mass
+         theta_in(POROUS_LITTER, 1) = th_in
          call follow_porous_layers(patch, o, want, [280.0_wp], theta_in, [u_water], [spare], [SOIL_DZ], .true.,   &
                                    heat, water)
       end subroutine follow_litter
@@ -1581,14 +1571,14 @@ contains
          type(polygon_t), intent(in) :: p
          real(wp),        intent(in) :: dz
          w = rho_h2o * dz * p%patch%soil_water(1)%theta(1) + p%patch%ground_surface(1)%water%water                &
-             + p%patch%ground_surface(1)%porous(1)%water + p%patch%ground_surface(1)%porous(2)%water
+             + p%patch%ground_surface(1)%porous(1)%water
       end function ground_water
       !--- [J/m2] Their energy.
       real(wp) function ground_energy(p, dz) result(e)
          type(polygon_t), intent(in) :: p
          real(wp),        intent(in) :: dz
          e = dz * p%patch%soil_energy(1)%soil_energy(1) + p%patch%ground_surface(1)%water%energy                   &
-             + p%patch%ground_surface(1)%porous(1)%energy + p%patch%ground_surface(1)%porous(2)%energy
+             + p%patch%ground_surface(1)%porous(1)%energy
       end function ground_energy
    end subroutine run_porous_sources
 end module test_slow_update_sources

@@ -72,11 +72,10 @@ dry_heat_capacity  = 2.0e6 # [J/m3/K] dry-matrix volumetric heat capacity
 # ---- The surface. ----
 dsl_dmax       = 0.015        # [m]      dry-surface-layer thickness at most (soil evaporation)
 dsl_theta_init = 0.8          # [-]      the top layer's theta/theta_sat at which it starts
-ground_albedo_vis = 0.15      # [-]      the uncovered ground's albedo (bare soil, litter, moss), visible
+ground_albedo_vis = 0.15      # [-]      the uncovered ground's albedo (bare soil, litter), visible
 ground_albedo_nir = 0.30      # [-]      the same, near infrared
 ground_emissivity = 0.96      # [-]      the uncovered ground's longwave emissivity: CLM5's soil (Lawrence et al.
-                              #          2018, §2.4); litter and moss take it, unmeasured
-moss_depth     = 0.0          # [m]      the moss on the soil, under the litter ([ground_surface_layer.moss]); 0: none
+                              #          2018, §2.4); the litter takes it, unmeasured
 # ---- The bottom boundaries (docs/configuration.md "The bottom thermal boundary"). ----
 water_bottom_bc = "free_drain" # free_drain | bedrock | aquifer: drainage q = f K at f = 1 and 0, or a
                                #   water table at the base (wet sites)
@@ -88,9 +87,9 @@ thermal_bottom_bc = "geothermal" # geothermal: no heat flux at the base, which r
                               #      default column only
 
 [ground_surface_layer]
-# The layers on the soil, top down: the water layer (snow, ice and the liquid they hold, whose free
-# water is the pond), the litter and the moss (docs/science/ground_surface_layers.md). Each material
-# is a table below. Every key optional, at the value shown.
+# The layers on the soil: the litter, and over it the water layer (snow, ice and the liquid they
+# hold, whose free water is the pond) (docs/science/ground_surface_layers.md). Each material is a
+# table below. Every key optional, at the value shown.
 min_depth = 1.0e-4               # [m] the depth from which matter is a layer: a thinner porous layer's matter
                                  #     stays in its pool, and thinner water is a film; a numerical choice, far
                                  #     above the depths whose heat capacity no balance carries
@@ -128,9 +127,9 @@ initial_mass           = 0.0     # [kg/m2] the layer at a fresh start
 initial_temp           = 270.0   # [K]     its temperature
 
 [ground_surface_layer.litter]
-# Leaf litter, on the moss: the above-ground metabolic litter pool's dry matter, each a node of the
+# Leaf litter, on the soil: the above-ground metabolic litter pool's dry matter, a node of the
 # soil-plant water network between the pond and the soil, retaining water as a soil layer does.
-mass_source  = "metabolic_litter"   # none | metabolic_litter | site_depth: where its dry matter comes from
+mass_source  = "metabolic_litter"   # none | metabolic_litter: where its dry matter comes from
 bulk_density = 45.0       # [kg/m3] dry mass per volume (Napoly et al. 2017)
 k_dry        = 0.10       # [W/m/K] conductivity, dry (de Vries 1963, after Napoly et al. 2017)
 k_wet        = 0.1294     # [W/m/K] saturated: de Vries' 0.1 + 0.03 x theta, at theta_sat 0.98 (the same)
@@ -140,20 +139,6 @@ theta_res    = 0.01       # [m3/m3] (the same)
 curve_par_a  = -0.0103    # [m]     Campbell air-entry head (the same)
 curve_par_n  = 2.3        # [-]     Campbell b (the same)
 ksat         = 1.83e-3    # [m/s]   saturated conductivity (the same)
-
-[ground_surface_layer.moss]
-# Moss, on the soil: a site's [soil].moss_depth at its bulk density.
-mass_source  = "site_depth"   # none | metabolic_litter | site_depth
-bulk_density = 43.0       # [kg/m3] moist acidic tundra, the top 5 cm of the organic soil horizon (McLaren
-                          #         2021, ARC LTER knb-lter-arc.20129.1)
-k_dry        = 0.06       # [W/m/K] (Chadburn et al. 2015)
-k_wet        = 0.50       # [W/m/K] saturated (Chadburn et al. 2015)
-retention    = "van_genuchten" # van_genuchten | campbell
-theta_sat    = 0.85       # [m3/m3] surface moss (Zhang et al. 2010, Table 4)
-theta_res    = 0.18       # [m3/m3] (the same)
-curve_par_a  = 50.0       # [1/m]   van Genuchten alpha (the same)
-curve_par_n  = 1.45       # [-]     van Genuchten n (the same)
-ksat         = 1.3e-3     # [m/s]   Arctic acrotelm (O'Connor et al. 2020)
 
 [aerodynamics]
 # Canopy aerodynamics (docs/science/canopy_aerodynamics.md, whose equations are cited). Every key

@@ -22,9 +22,9 @@
 !      saturating under a storm (ESDIRK2); an aquifer wetting a dry column from below.
 !   6. SNOW: a melting pack, shed water under a pack and snowfall each close the column's
 !      water and energy on both schemes; snowfall arrives in the column; snowfall too light
-!      to start a pack reaches the ground as ice. A pack on a litter and a moss, the litter
-!      within its pores or beyond them, closes every ledger on both schemes, and each layer
-!      stays within its pores at a temperature in range.
+!      to start a pack reaches the ground as ice. A pack on a litter, within its pores or
+!      beyond them, closes every ledger on both schemes, and the litter stays within its pores
+!      at a temperature in range.
 !   7. PLANT WATER AND HEAT: the leaf potential converges in dt_fast; the wood's heat
 !      store lags the canopy air on both schemes; refilling wood takes no heat from water
 !      at its own temperature; the wood's heat capacity follows its water; the canopy's
@@ -63,7 +63,7 @@ program test_fast_integ_step
    use ed_patch_state_vars,     only : cas_set_depth, porous_layer_state_t, porous_layers_diagnose,          &
                                        ground_store_present, porous_layer_energy_at
    use ed_ground_surface_lib,   only : water_layer_bulk_density
-   use ed_ground_surface_params, only : POROUS_LITTER, POROUS_MOSS, N_POROUS
+   use ed_ground_surface_params, only : POROUS_LITTER, N_POROUS
    use ed_fast_integ_types,     only : frozen_t, march_state_t, ensure_output_capacity, WORK_RK45_RESCUE,          &
                                        WORK_INTEG_STEPS, surface_state_t, surface_tend_t
    use ed_test_fast_fixture,    only : fast_column_t, make_fast_column, gather_column, reset_column, step_column,  &
@@ -90,8 +90,6 @@ program test_fast_integ_step
       real(wp)    :: pond_seed    = 0.0_wp   ! [kg/m2] a pond at the start, liquid at the triple point
       real(wp)    :: litter_seed  = 0.0_wp   ! [kg/m2] a litter layer's dry matter at the start, at T0
       real(wp)    :: litter_theta = 0.06_wp  ! [m3/m3] its water, half what litter holds after drainage
-      real(wp)    :: moss_seed    = 0.0_wp   ! [kg/m2] a moss layer's dry matter at the start, under the litter
-      real(wp)    :: moss_theta   = 0.40_wp  ! [m3/m3] its water
       real(wp)    :: org_temp     = T0       ! [K] the organic layer's temperature at the start (frozen below t_3ple)
       real(wp)    :: shed         = 0.0_wp   ! [kg/m2/s] the day's turnover shed water
       real(wp)    :: shv_air      = SHV_AIR  ! [kg/kg] the air's humidity
@@ -188,18 +186,11 @@ contains
          col%dynamic%ground_surface%water%matrix_depth = d%snow_seed / 250.0_wp
       end if
       col%dynamic%ground_surface%porous = porous_layer_state_t()
-      if (d%litter_seed > 0.0_wp .or. d%moss_seed > 0.0_wp) then
+      if (d%litter_seed > 0.0_wp) then
          associate (org => col%dynamic%ground_surface%porous, o => col%cfg%ground_surface)
-            if (d%litter_seed > 0.0_wp) then
-               org(POROUS_LITTER)%matter    = d%litter_seed
-               org(POROUS_LITTER)%water   = d%litter_theta * rho_h2o * d%litter_seed / o%porous(POROUS_LITTER)%bulk_density
-            end if
-            if (d%moss_seed > 0.0_wp) then
-               org(POROUS_MOSS)%matter    = d%moss_seed
-               org(POROUS_MOSS)%water   = d%moss_theta * rho_h2o * d%moss_seed / o%porous(POROUS_MOSS)%bulk_density
-            end if
+            org(POROUS_LITTER)%matter = d%litter_seed
+            org(POROUS_LITTER)%water  = d%litter_theta * rho_h2o * d%litter_seed / o%porous(POROUS_LITTER)%bulk_density
             org(POROUS_LITTER)%energy = porous_layer_energy_at(org(POROUS_LITTER), o%porous(POROUS_LITTER), d%org_temp)
-            org(POROUS_MOSS)%energy   = porous_layer_energy_at(org(POROUS_MOSS), o%porous(POROUS_MOSS), d%org_temp)
             call porous_layers_diagnose(org, o)
          end associate
       end if
@@ -899,8 +890,7 @@ contains
    ! every ledger closes on both schemes with the layer's water and energy among the stores:
    !   - a 3 cm litter layer (1.35 kg/m2 dry) at half the water litter holds after drainage: it
    !     takes the rain on its way to the soil;
-   !   - the litter over 5 cm of dry moss (2.15 kg/m2): the moss takes water too;
-   !   - both frozen at 268 K: the rain still reaches them and the soil, and the layer warms;
+   !   - the litter frozen at 268 K: the rain still reaches it and the soil, and the layer warms;
    !   - a litter layer of 0.7 mm: a node like any other.
    !---~---
    subroutine test_litter_day()
@@ -921,17 +911,7 @@ contains
          call check_true(trim(nm)//' litter day: the layer holds no more than it does saturated',                 &
                          col%dynamic%ground_surface%porous(POROUS_LITTER)%water                                  &
                          <= 0.98_wp * rho_h2o * 0.03_wp * (1.0_wp + 1.0e-6_wp))
-         d = day_t(litter_seed = 1.35_wp, moss_seed = 2.15_wp, moss_theta = 0.22_wp, rain_pulse = 2.0e-4_wp,       &
-                   hours = 8_ik)
-         w0 = 0.22_wp * rho_h2o * 0.05_wp
-         call march_day(d)
-         call check_true(trim(nm)//' litter over moss: all seven ledgers close', all_ledgers_closed(col%out%report))
-         call check_true(trim(nm)//' litter over moss: physical', d%physical)
-         call check_true(trim(nm)//' litter over moss: the dry moss took water',                                  &
-                         col%dynamic%ground_surface%porous(POROUS_MOSS)%water > w0,                              &
-                         col%dynamic%ground_surface%porous(POROUS_MOSS)%water)
-         d = day_t(litter_seed = 1.35_wp, moss_seed = 2.15_wp, rain_pulse = 2.0e-4_wp, hours = 8_ik,               &
-                   org_temp = 268.0_wp)
+         d = day_t(litter_seed = 1.35_wp, rain_pulse = 2.0e-4_wp, hours = 8_ik, org_temp = 268.0_wp)
          t0_org = d%org_temp
          call march_day(d)
          call check_true(trim(nm)//' frozen layer under rain: all seven ledgers close',                          &
@@ -952,10 +932,10 @@ contains
    end subroutine test_litter_day
 
    !---~---
-   !   A pack on the porous layers, on both schemes: 60 kg/m2 of snow over 3 cm of litter and 5 cm
-   ! of moss just below freezing, under the day's light snowfall in sub-freezing air. Every ledger
-   ! closes, the pack and the soil stay physical, the pack lasts the day, and each layer holds no
-   ! more than its pores, beyond them only what its specific storage holds under the free water's
+   !   A pack on the litter, on both schemes: 60 kg/m2 of snow over 3 cm of litter just below
+   ! freezing, under the day's light snowfall in sub-freezing air. Every ledger closes, the pack
+   ! and the soil stay physical, the pack lasts the day, and each layer holds no more than its
+   ! pores, beyond them only what its specific storage holds under the free water's
    ! head (a metre bounds it), at a temperature in range. Then the same day on a litter filled
    ! beyond its pores, whose excess the first stage passes to the pack.
    !---~---
@@ -970,8 +950,7 @@ contains
          call use_scheme(SCHEMES(is))
          nm = scheme_name(SCHEMES(is))
          do iv = 1_ik, 2_ik
-            d = day_t(snow_seed = 60.0_wp, litter_seed = 1.35_wp, moss_seed = 2.15_wp, moss_theta = 0.40_wp,       &
-                      org_temp = 272.0_wp, snowfall = 2.0e-5_wp)
+            d = day_t(snow_seed = 60.0_wp, litter_seed = 1.35_wp, org_temp = 272.0_wp, snowfall = 2.0e-5_wp)
             tag = trim(nm)//' pack on litter: '
             if (iv == 2_ik) then
                d%litter_theta = 1.05_wp

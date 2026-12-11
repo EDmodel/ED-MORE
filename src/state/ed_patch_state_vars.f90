@@ -69,8 +69,8 @@ module ed_patch_state_vars
    !   The ground's surface layers (docs/science/ground_surface_layers.md §1): each a store of water
    ! (liquid and ice) and its internal energy per ground area, with its temperature and liquid fraction read off them.
    ! The water layer holds snow, ice and ponded water, and its ice matrix's depth; its liquid
-   ! beyond what its ice holds is its free water, the pond. The porous layers, top down litter over
-   ! moss (POROUS_LITTER, POROUS_MOSS), each hold their dry matter, their depth that matter over
+   ! beyond what its ice holds is its free water, the pond. The porous layers (POROUS_LITTER)
+   ! each hold their dry matter, their depth that matter over
    ! the material's bulk density. A store holding nothing is absent.
    !---~---
    type :: ground_store_t
@@ -177,7 +177,7 @@ module ed_patch_state_vars
       !--- 4. CANOPY AIR
       type(cas_state_t),          allocatable :: cas(:)          ! canopy air
       !--- 5. GROUND SURFACE LAYERS
-      type(ground_surface_state_t), allocatable :: ground_surface(:)   ! the water layer, the litter and the moss
+      type(ground_surface_state_t), allocatable :: ground_surface(:)   ! the water layer and the litter
       !--- 6. SOIL WATER AND HEAT
       type(soil_water_state_t),   allocatable :: soil_water(:)   ! soil water
       type(soil_energy_state_t),  allocatable :: soil_energy(:)  ! soil heat

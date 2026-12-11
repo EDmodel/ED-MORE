@@ -655,10 +655,8 @@ contains
    ! in the face's, the distance between the two nodes, which is also the drop in elevation, and
    ! whether it wets (core_face_flux): the pond's face onto the top porous layer alone. Every face
    ! below the pond takes the thickness-weighted geometric mean of its nodes' conductivities, as a
-   ! soil face does, one conductance whichever way the water flows: between the porous layers, a
-   ! frozen litter over a thawed moss draws water up through its own ice-impeded conductivity, not
-   ! through the moss's, and gives it back the same way; into the top soil layer, the soil's
-   ! conductivity limits what enters it. The pond counts as a saturated layer as thick as the node
+   ! soil face does, one conductance whichever way the water flows: into the top soil layer, the
+   ! soil's conductivity limits what enters it. The pond counts as a saturated layer as thick as the node
    ! below it.
    !---~---
    pure subroutine core_face_geometry(profile, drive, c, w_b, dist, wet)

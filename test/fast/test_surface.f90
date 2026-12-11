@@ -32,13 +32,12 @@
 !      paying, and drains; a pond with a round-off share of ice is free water and covers nothing,
 !      and holds neither ice nor an ice matrix over the step; a cold pack freezes a pond within
 !      its pores; a warm pond is all free water.
-!  10. THE POROUS LAYERS (their helpers in ed_patch_state_vars, and surface_node_balance): a layer
-!      holds its theta_sat over its depth, and passes what it holds beyond to the water layer at its
+!  10. THE LITTER (its helpers in ed_patch_state_vars, and surface_node_balance): a layer holds
+!      its theta_sat over its depth, and passes what it holds beyond to the water layer at its
 !      temperature, to a cold pack as ice in its pores, whose stage then frees no water and keeps
-!      its matrix; each its own temperature, from its own energy; heat
-!      crosses a layer's dried top at its dry conductivity, in series with its wet part. Each
-!      layer's curve is its material's at its depth (the moss's at -10 kPa as Zhang et al. 2010
-!      measured, the litter's near what drained litter holds), whether frozen or empty. Its
+!      its matrix; its temperature from its energy, frozen or not; heat crosses a layer's dried
+!      top at its dry conductivity, in series with its wet part. Its curve is its material's at
+!      its depth (near what drained litter holds at -10 kPa), whether frozen or empty. Its
 !      balance closes on its energy, a thin layer of little heat capacity relaxes over an hour
 !      without passing its surroundings, a dry layer does not evaporate, and a wet one gives no
 !      more than it holds; held at a given rate of either sign it gives that rate, and
@@ -54,7 +53,7 @@
 !      the soil; Newton's root is the Gauss-Seidel sweeps' root; a single node's is its own
 !      closed form's.
 !  13. THE FREEZING ONSET: a saturated 3.4 mm litter just above the triple point, evaporating at
-!      the network's rate, between a thin wet pack over a ninth of the ground and wet moss, under
+!      the network's rate, between a thin wet pack over a ninth of the ground and the soil, under
 !      canopy air swept across the temperature at which the litter's own ends at the triple point:
 !      the ground's latent and sensible heat change continuously, with no jump of the litter's
 !      vapour times the latent heat of fusion (3.2 W/m2). The canopy air's balance over such a
@@ -75,8 +74,7 @@ program test_surface
                                      porous_layer_energy_at
    use ed_ground_surface_lib, only : water_layer_bulk_density, porous_layer_capacity, porous_layer_resistance,  &
                                      porous_layer_temp
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, water_material_t, POROUS_LITTER, POROUS_MOSS, &
-                                        N_POROUS
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, water_material_t, POROUS_LITTER, N_POROUS
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, soil_head_to_theta
    use ed_surface,            only : surface_env_t, porous_node_env_t, water_stage_out_t, surface_node_t,      &
                                      node_flux_t, surface_node_balance, surface_stack_balance, water_layer_stage,  &
@@ -620,27 +618,17 @@ contains
                       1.0_wp) - temp_to_internal_energy(40.0_wp, 0.005_wp, t_3ple, 0.0_wp), st%film_heat)
    end subroutine test_water_layer_stage
 
-   !--- 10a. The porous layers: 1.35 kg of litter (3 cm) over 2.15 kg of moss (5 cm), dry, each at its temperature.
-   function two_layers(o, t_litter, t_moss) result(layer)
+   !--- 10a. The litter: 1.35 kg/m2 (3 cm), holding water [kg/m2], at its temperature.
+   function litter_layer(o, water, temp) result(layer)
       type(ground_surface_layer_params_t), intent(in) :: o
-      real(wp),                            intent(in) :: t_litter, t_moss   ! [K]
+      real(wp),                            intent(in) :: water, temp   ! [kg/m2], [K]
       type(porous_layer_state_t) :: layer(N_POROUS)
       layer = porous_layer_state_t()
-      layer%matter = [0.03_wp * o%porous(POROUS_LITTER)%bulk_density, 0.05_wp * o%porous(POROUS_MOSS)%bulk_density]
-      call set_layer_temps(layer, o, [t_litter, t_moss])
-   end function two_layers
-
-   !--- Each layer's energy at a temperature on its freezing curve, and its temperature read back.
-   subroutine set_layer_temps(layer, o, temps)
-      type(porous_layer_state_t),          intent(inout) :: layer(N_POROUS)
-      type(ground_surface_layer_params_t), intent(in)    :: o
-      real(wp),                            intent(in)    :: temps(N_POROUS)
-      integer(ik) :: k
-      do k = 1_ik, N_POROUS
-         layer(k)%energy = porous_layer_energy_at(layer(k), o%porous(k), temps(k))
-      end do
+      layer(POROUS_LITTER)%matter = 0.03_wp * o%porous(POROUS_LITTER)%bulk_density
+      layer(POROUS_LITTER)%water  = water
+      layer(POROUS_LITTER)%energy = porous_layer_energy_at(layer(POROUS_LITTER), o%porous(POROUS_LITTER), temp)
       call porous_layers_diagnose(layer, o)
-   end subroutine set_layer_temps
+   end function litter_layer
 
    subroutine test_porous_layers()
       real(wp), parameter :: HEAD_10KPA = -1.0e4_wp / (1000.0_wp * 9.80665_wp)   ! [m]
@@ -650,41 +638,32 @@ contains
       type(ground_store_t)     :: pond
       type(water_layer_state_t) :: pack
       type(water_stage_out_t)  :: st
-      real(wp) :: cap_litter, cap_moss, fill, e0, e_moss
+      real(wp) :: cap_litter, fill, e0
       print '(a)', 'test_porous_layers:'
-      layer = two_layers(o, 280.0_wp, 283.0_wp)
+      layer = litter_layer(o, 0.0_wp, 280.0_wp)
       cap_litter = o%porous(POROUS_LITTER)%theta_sat * 1000.0_wp * 0.03_wp            ! 29.4 kg/m2
-      cap_moss   = o%porous(POROUS_MOSS)%theta_sat   * 1000.0_wp * 0.05_wp            ! 42.5 kg/m2
       call check('a layer holds its theta_sat over its depth',                                                   &
-                 porous_layer_capacity(layer(POROUS_MOSS)%matter, o%porous(POROUS_MOSS)%bulk_density,           &
-                                       o%porous(POROUS_MOSS)%theta_sat), cap_moss,                              &
-                 1.0e-12_wp)
-      call check('each layer its own temperature: the litter''s', layer(POROUS_LITTER)%temp, 280.0_wp, 1.0e-9_wp)
-      call check('each layer its own temperature: the moss''s', layer(POROUS_MOSS)%temp, 283.0_wp, 1.0e-9_wp)
-      layer%water  = [cap_litter, 2.0_wp]
-      call set_layer_temps(layer, o, [270.0_wp, 283.0_wp])
+                 porous_layer_capacity(layer(POROUS_LITTER)%matter, o%porous(POROUS_LITTER)%bulk_density,       &
+                                       o%porous(POROUS_LITTER)%theta_sat), cap_litter, 1.0e-12_wp)
+      call check('a dry litter: its temperature from its energy', layer(POROUS_LITTER)%temp, 280.0_wp, 1.0e-9_wp)
+      layer = litter_layer(o, cap_litter, 270.0_wp)
       call check('a frozen litter: its temperature from its energy on its curve', layer(POROUS_LITTER)%temp,      &
                  270.0_wp, 1.0e-7_wp)
-      call check_true('a frozen litter over a thawed moss, the litter''s water partly liquid on its curve',         &
-                      layer(POROUS_LITTER)%fliq > 0.0_wp .and. layer(POROUS_LITTER)%fliq < 1.0_wp                   &
-                      .and. layer(POROUS_MOSS)%fliq == 1.0_wp, layer(POROUS_LITTER)%fliq)
+      call check_true('a frozen litter: its water partly liquid on its curve',                                     &
+                      layer(POROUS_LITTER)%fliq > 0.0_wp .and. layer(POROUS_LITTER)%fliq < 1.0_wp,                 &
+                      layer(POROUS_LITTER)%fliq)
       call check('a saturated layer conducts at its wet conductivity',                                           &
                  porous_layer_resistance(0.03_wp, 1.0_wp, o%porous(POROUS_LITTER)%k_dry, o%porous(POROUS_LITTER)%k_wet), &
                  0.03_wp / o%porous(POROUS_LITTER)%k_wet, 1.0e-12_wp)
-      fill = 2.0_wp / cap_moss
+      fill = 2.0_wp / cap_litter
       call check('a layer''s dried top at its dry conductivity, the wet rest at its wet one',                    &
-                 porous_layer_resistance(0.05_wp, fill, o%porous(POROUS_MOSS)%k_dry, o%porous(POROUS_MOSS)%k_wet),  &
-                 0.05_wp * ((1.0_wp - fill) / o%porous(POROUS_MOSS)%k_dry + fill / o%porous(POROUS_MOSS)%k_wet),   &
+                 porous_layer_resistance(0.03_wp, fill, o%porous(POROUS_LITTER)%k_dry, o%porous(POROUS_LITTER)%k_wet), &
+                 0.03_wp * ((1.0_wp - fill) / o%porous(POROUS_LITTER)%k_dry + fill / o%porous(POROUS_LITTER)%k_wet), &
                  1.0e-12_wp)
-      !--- Each layer's curve: its material's at its depth, the residual no more than the liquid it holds.
-      c = porous_layer_curve(o%porous(POROUS_MOSS), layer(POROUS_MOSS))
-      call check('the moss''s curve: its depth', c%dz, 0.05_wp, 1.0e-12_wp)
-      call check('the moss at -10 kPa holds 0.29 (Zhang et al. 2010)',                                             &
-                 soil_head_to_theta(c%retention, HEAD_10KPA, c%theta_sat, c%theta_res, c%par_a, c%par_n), 0.294_wp,  &
-                 1.0e-3_wp)
-      call check('a moss above its residual keeps it', c%theta_res, o%porous(POROUS_MOSS)%theta_res, 0.0_wp)
+      !--- The litter's curve: its material's at its depth, the residual no more than the liquid it holds.
       layer(POROUS_LITTER)%water = 0.0_wp
       c = porous_layer_curve(o%porous(POROUS_LITTER), layer(POROUS_LITTER))
+      call check('the litter''s curve: its depth', c%dz, 0.03_wp, 1.0e-12_wp)
       call check('an empty litter keeps its material''s residual', c%theta_res, o%porous(POROUS_LITTER)%theta_res, 0.0_wp)
       layer(POROUS_LITTER)%water = cap_litter
       c = porous_layer_curve(o%porous(POROUS_LITTER), layer(POROUS_LITTER))
@@ -692,14 +671,11 @@ contains
                  soil_head_to_theta(c%retention, HEAD_10KPA, c%theta_sat, c%theta_res, c%par_a, c%par_n), 0.1415_wp, &
                  1.0e-3_wp)
       layer%fliq = 0.0_wp
-      c = porous_layer_curve(o%porous(POROUS_MOSS), layer(POROUS_MOSS))
-      call check('a frozen layer keeps its material''s curve', c%theta_res, o%porous(POROUS_MOSS)%theta_res, 0.0_wp)
+      c = porous_layer_curve(o%porous(POROUS_LITTER), layer(POROUS_LITTER))
+      call check('a frozen layer keeps its material''s curve', c%theta_res, o%porous(POROUS_LITTER)%theta_res, 0.0_wp)
       !--- A frozen litter 2 kg beyond its saturation: the excess passes to the water layer, the litter keeps its temperature.
-      layer = two_layers(o, 265.0_wp, 283.0_wp)
-      layer%water  = [cap_litter + 2.0_wp, 2.0_wp]
-      call set_layer_temps(layer, o, [265.0_wp, 283.0_wp])
+      layer = litter_layer(o, cap_litter + 2.0_wp, 265.0_wp)
       e0 = sum(layer%energy)
-      e_moss = layer(POROUS_MOSS)%energy
       pond = ground_store_t()
       call porous_layers_spill(layer, o, pond)
       call check('beyond saturation: the excess passes to the water layer', pond%water, 2.0_wp, 1.0e-12_wp)
@@ -709,16 +685,18 @@ contains
                  1.0e-7_wp)
       call check('beyond saturation: the energy goes with the water', sum(layer%energy) + pond%energy, e0,        &
                  1.0e-9_wp * abs(e0))
-      call check('beyond saturation: a layer within its pores keeps all it holds', layer(POROUS_MOSS)%energy,     &
-                 e_moss, 0.0_wp)
+      layer = litter_layer(o, 2.0_wp, 283.0_wp)
+      e0 = layer(POROUS_LITTER)%energy
+      pond = ground_store_t()
+      call porous_layers_spill(layer, o, pond)
+      call check('within its pores: a layer keeps all it holds', layer(POROUS_LITTER)%energy, e0, 0.0_wp)
+      call check('within its pores: it passes nothing', pond%water, 0.0_wp, 0.0_wp)
       !---~---
       !   The same litter under a cold pack (30 kg/m2 at 265 K), the water layer it spills into: the
       ! pack takes the excess, as ice at the litter's temperature, and the litter keeps its own; the
       ! pack's stage then frees no water and keeps its ice matrix, the ice that joined it in its pores.
       !---~---
-      layer = two_layers(o, 265.0_wp, 283.0_wp)
-      layer%water  = [cap_litter + 2.0_wp, 2.0_wp]
-      call set_layer_temps(layer, o, [265.0_wp, 283.0_wp])
+      layer = litter_layer(o, cap_litter + 2.0_wp, 265.0_wp)
       pack = cold_pack(30.0_wp, 265.0_wp, o%water)
       e0 = sum(layer%energy) + pack%energy
       call porous_layers_spill(layer, o, pack)
@@ -1002,22 +980,21 @@ contains
    end subroutine test_stack
 
    !---~---
-   !   12b. The stack with the water the network moves: a 0.3 mm litter over 5 cm of moss over
-   ! cold soil, 2 kg/m2 of warm free water passing through the litter over the step, half of it
-   ! into the moss, a little running off. What the stores and the soil take is what the ground
-   ! absorbs less what it gives the air and the runoff carries off; the litter, of little heat
-   ! capacity, ends between the water reaching it and the moss below; the Gauss-Seidel sweeps
-   ! find Newton's root. A 3 cm litter over the moss, no water passing, ends at its own
-   ! temperature, apart from the moss's.
+   !   12b. The litter with the water the network moves: a 0.3 mm litter over cold soil, 2 kg/m2 of
+   ! warm free water passing through it into the soil over the step, a little running off. What
+   ! the stores and the soil take is what the ground absorbs less what it gives the air and the
+   ! runoff carries off; the litter, of little heat capacity, ends between the water reaching it
+   ! and the soil below, its energy at its root. A 3 cm litter, no water passing, ends nearer
+   ! its own temperature than the soil's.
    !---~---
    subroutine test_stack_water()
       real(wp), parameter :: DT = 900.0_wp, T_FREE = 283.0_wp, RUNOFF = 0.1_wp / 900.0_wp
       type(ground_surface_layer_params_t) :: o
       type(surface_env_t)    :: env
       type(store_exchange_t) :: stores
-      type(surface_node_t)   :: node(2), base(2)
-      type(node_flux_t)      :: flux(2)
-      real(wp) :: h_ground, le_ground, g_top, ground_rad, t_newton(2)
+      type(surface_node_t)   :: node(1), base(1)
+      type(node_flux_t)      :: flux(1)
+      real(wp) :: h_ground, le_ground, g_top, ground_rad
       integer(ik) :: it, fb
       print '(a)', 'test_stack_water:'
       call cold_env(env)
@@ -1029,13 +1006,10 @@ contains
       env%sw_ground    = 80.0_wp
       env%ground_emiss = 0.95_wp
       env%porous(POROUS_LITTER) = porous_env(o, POROUS_LITTER, 0.0135_wp, 0.13_wp, 278.0_wp)
-      env%porous(POROUS_MOSS)   = porous_env(o, POROUS_MOSS, 2.15_wp, 20.0_wp, 274.5_wp)
       env%free_temp = T_FREE
       env%free_down = 2.0_wp / DT                      ! into the litter
       env%runoff    = RUNOFF
-      env%porous(POROUS_LITTER)%down = 2.0_wp / DT     ! all of it on into the moss
-      env%porous(POROUS_MOSS)%down   = 1.0_wp / DT     ! half of it into the soil
-      env%porous(POROUS_MOSS)%water  = env%porous(POROUS_MOSS)%water + 1.0_wp
+      env%porous(POROUS_LITTER)%down = 2.0_wp / DT     ! all of it on into the soil
       call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it, fb)
       call check('water passing: what the stores and the soil take is what the ground absorbs less what it gives', &
                  sum(stores%energy_in(1:N_SURFACE_STORE)) + g_top,                                                   &
@@ -1045,63 +1019,47 @@ contains
       !--- The litter's temperature, back from its energy and the water it holds.
       call stack_nodes(env, node)
       base = node
-      call surface_stack_balance(node, 2_ik, env, flux, it, fb)
-      t_newton = flux%t_surf
-      call check_true('a thin litter passing 2 kg/m2 ends between the water reaching it and the moss below',          &
-                      flux(1)%t_surf < T_FREE .and. flux(1)%t_surf >= flux(2)%t_surf, flux(1)%t_surf)
+      call surface_stack_balance(node, 1_ik, env, flux, it, fb)
+      call check_true('a thin litter passing 2 kg/m2 ends between the water reaching it and the soil below',          &
+                      flux(1)%t_surf < T_FREE .and. flux(1)%t_surf >= env%t_soil_top, flux(1)%t_surf)
       call check('the stack: the litter''s gain, its energy at its root', committed_temp(base(1), DT, flux(1)),       &
                  flux(1)%t_surf, 1.0e-6_wp)
-      call check('the stack: the moss''s gain, its energy at its root', committed_temp(base(2), DT, flux(2)),         &
-                 flux(2)%t_surf, 1.0e-6_wp)
-      node = base
-      call surface_stack_balance(node, 2_ik, env, flux, it, fb, newton_max=0_ik)
-      call check_true('water passing: the Gauss-Seidel sweeps take over', fb == 1_ik)
-      call check('water passing: their root is Newton''s, the litter', flux(1)%t_surf, t_newton(1), 1.0e-6_wp)
-      call check('water passing: their root is Newton''s, the moss', flux(2)%t_surf, t_newton(2), 1.0e-6_wp)
-      !--- A 3 cm litter, no water passing: its own temperature.
+      !--- A 3 cm litter, no water passing: nearer its own temperature than the soil's.
       env%porous(POROUS_LITTER) = porous_env(o, POROUS_LITTER, 1.35_wp, 5.0_wp, 278.0_wp)
-      env%porous(POROUS_MOSS)   = porous_env(o, POROUS_MOSS, 2.15_wp, 20.0_wp, 274.5_wp)
       env%free_down = 0.0_wp
+      env%porous(POROUS_LITTER)%down = 0.0_wp
       call stack_nodes(env, node)
-      call surface_stack_balance(node, 2_ik, env, flux, it, fb)
-      call check_true('the litter and the moss each at its own temperature', flux(1)%t_surf - flux(2)%t_surf         &
-                      > 1.0_wp, flux(1)%t_surf - flux(2)%t_surf)
+      call surface_stack_balance(node, 1_ik, env, flux, it, fb)
+      call check_true('a 3 cm litter keeps near its own temperature', flux(1)%t_surf - env%t_soil_top > 2.0_wp,      &
+                      flux(1)%t_surf - env%t_soil_top)
    end subroutine test_stack_water
 
-   !--- The litter and the moss as ground_surface_exchange builds them, with the water passing through.
+   !--- The litter as ground_surface_exchange builds it, with the water passing through.
    subroutine stack_nodes(env, node)
       type(surface_env_t),  intent(in)  :: env
-      type(surface_node_t), intent(out) :: node(2)
-      integer(ik) :: i, k
-      do i = 1_ik, 2_ik
-         k = merge(POROUS_LITTER, POROUS_MOSS, i == 1_ik)
-         node(i)%dry_cap     = env%porous(k)%dry_cap
-         node(i)%on_curve    = .true.
-         node(i)%depth       = env%porous(k)%depth
-         node(i)%curve       = env%porous(k)%curve
-         node(i)%water       = env%porous(k)%water
-         node(i)%energy      = env%porous(k)%energy
-         node(i)%temp        = env%porous(k)%temp
-         node(i)%fliq        = env%porous(k)%fliq
-         node(i)%emiss       = env%ground_emiss
-         node(i)%rad         = env%sw_ground + node(i)%emiss * (env%lw_down - stefan_boltzmann * node(i)%temp ** 4)
-         node(i)%vapour_held = .true.
-      end do
-      node(1)%area    = 1.0_wp
-      node(1)%g_below = 1.0_wp / env%porous(POROUS_LITTER)%resistance
-      node(2)%g_above = node(1)%g_below
-      node(2)%g_below = conductance_in_series(env%porous(POROUS_MOSS)%resistance, env%r_soil_top)
-      node(2)%t_below = env%t_soil_top
-      node(1)%q_in    = env%free_down * internal_energy_liquid(env%free_temp)
-      node(1)%m_out   = env%porous(POROUS_LITTER)%down
-      node(2)%m_above = env%porous(POROUS_LITTER)%down
-      node(2)%m_out   = env%porous(POROUS_MOSS)%down
+      type(surface_node_t), intent(out) :: node(1)
+      node(1)%dry_cap     = env%porous(POROUS_LITTER)%dry_cap
+      node(1)%on_curve    = .true.
+      node(1)%depth       = env%porous(POROUS_LITTER)%depth
+      node(1)%curve       = env%porous(POROUS_LITTER)%curve
+      node(1)%water       = env%porous(POROUS_LITTER)%water
+      node(1)%energy      = env%porous(POROUS_LITTER)%energy
+      node(1)%temp        = env%porous(POROUS_LITTER)%temp
+      node(1)%fliq        = env%porous(POROUS_LITTER)%fliq
+      node(1)%emiss       = env%ground_emiss
+      node(1)%rad         = env%sw_ground + node(1)%emiss * (env%lw_down - stefan_boltzmann * node(1)%temp ** 4)
+      node(1)%vapour_held = .true.
+      node(1)%area        = 1.0_wp
+      node(1)%g_below     = conductance_in_series(env%porous(POROUS_LITTER)%resistance, env%r_soil_top)
+      node(1)%t_below     = env%t_soil_top
+      node(1)%q_in        = env%free_down * internal_energy_liquid(env%free_temp)
+      node(1)%m_out       = env%porous(POROUS_LITTER)%down
    end subroutine stack_nodes
 
    !---~---
    !   13. The ground's exchange across its litter's freezing onset: the state a tundra's late-summer
    ! snowfall left, a thin wet pack over 11 % of the ground on a saturated litter just above the
-   ! triple point over wet moss, swept from 271 to 275 K in canopy-air temperatures 0.002 K apart,
+   ! triple point over the soil, swept from 271 to 275 K in canopy-air temperatures 0.002 K apart,
    ! over which the ground's heat changes by about 0.1 W/m2 a step.
    !---~---
    subroutine test_freezing_onset()
@@ -1129,7 +1087,6 @@ contains
       env%free_temp = t_3ple
       env%free_down = 9.7e-6_wp
       env%porous(POROUS_LITTER) = porous_env(o, POROUS_LITTER, 292.3_wp / cp_organic, 3.314_wp, 273.33_wp)
-      env%porous(POROUS_MOSS)   = porous_env(o, POROUS_MOSS, 4969.1_wp / cp_organic, 51.0_wp, 274.06_wp)
       env%porous(POROUS_LITTER)%vapour = 9.49e-6_wp
       env%porous(POROUS_LITTER)%down   = 2.4e-7_wp
       jump = 0.0_wp

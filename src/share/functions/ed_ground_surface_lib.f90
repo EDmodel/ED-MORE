@@ -3,7 +3,7 @@
 !   ed_ground_surface_lib -- the laws of the ground's surface layers and of the porous media
 ! below and among them (docs/science/ground_surface_layers.md,
 ! docs/science/soil_biophysics.md):
-!   * a porous medium's phase (soil, litter, moss): its temperature and liquid share from its
+!   * a porous medium's phase (soil, litter): its temperature and liquid share from its
 !     energy on its freezing curve, and back;
 !   * a porous layer's depth, the water it holds saturated, the matter that makes a layer, and
 !     its thermal resistance as it dries from its top;

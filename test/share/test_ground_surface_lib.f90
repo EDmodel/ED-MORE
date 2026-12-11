@@ -183,7 +183,7 @@ contains
    end subroutine test_water_layer_surface
 
    !---~---
-   !   5. A film of 0.05 kg/m2 on a 1 cm moss holding 3 kg/m2, its dry matter 400 J/m2/K: below,
+   !   5. A film of 0.05 kg/m2 on a 1 cm porous layer holding 3 kg/m2, its dry matter 400 J/m2/K: below,
    ! at and above the triple point, the film and the layer share the total energy exactly at one
    ! temperature, the layer on its freezing curve.
    !---~---

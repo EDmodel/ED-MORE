@@ -11,7 +11,7 @@
 !     and the condensate, and its ice matrix;
 !   * snow_blend_ground_optics / ground_tile_radiation -- the ground's optics under the
 !     layer, and the radiation each tile absorbs at its own;
-!   * surface_stack_balance -- the stack's nodes, the water layer, the litter and the moss,
+!   * surface_stack_balance -- the stack's nodes, the water layer and the litter,
 !     relaxed over the step together, with the heat the water the water network moves through
 !     them carries; surface_node_balance -- one node's, its neighbours held.
 !---~---
@@ -124,7 +124,7 @@ module ed_surface
       real(wp) :: sw_ground  = 0.0_wp                   ! [W/m2]
       real(wp) :: soil_evap  = 0.0_wp                   ! [kg/m2/s] the bare ground's evaporation, already area-weighted
       !---~---
-      !   The porous layers above the soil, top down, litter over moss, each a node of the stack,
+      !   The porous layers above the soil, top down, each a node of the stack,
       ! and their emissivity, the ground's.
       !---~---
       type(porous_node_env_t) :: porous(N_POROUS)
@@ -177,7 +177,7 @@ module ed_surface
    end type water_stage_out_t
 
    !---~---
-   !   One node of the ground's surface, the water layer, the litter or the moss, as its balance
+   !   One node of the ground's surface, the water layer or the litter, as its balance
    ! over a step reads it: its water over the step (a porous layer's what it keeps, its held
    ! vapour apart: node_linearization) and its energy at the step's start, with its
    ! temperature and liquid fraction there, the point its exchange is linearized about, and the law
@@ -253,7 +253,7 @@ contains
    !---~---
    !   ground_surface_exchange -- the ground surface at one canopy-air and soil-top state
    ! (docs/science/ground_surface_layers.md §3): its layers top down, the water layer over its
-   ! cover, the litter and the moss, each a thermal node, relaxed over the step together
+   ! cover and the litter, each a thermal node, relaxed over the step together
    ! (surface_stack_balance) over the soil top; and the bare soil over what the water layer leaves
    ! where no porous layer lies. The top porous
    ! layer exchanges over what the water layer leaves, the one beneath it with its neighbours

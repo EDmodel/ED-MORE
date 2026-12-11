@@ -59,13 +59,13 @@
 !  23. ICE-SEALED      : rain on a wet column frozen hard at the top: the empty pond, cut off
 !                        from the network, holds the rain and spills past its capacity; next to
 !                        nothing infiltrates, no sub-step is forced, and the water closes.
-! The node classes (docs/science/soil_plant_water.md §3), on thin layers between the pond and
-! the soil (a litter's Campbell curve and a moss's van Genuchten one, built here):
-!  24. ZERO STORAGE    : a saturated moss, which holds next to no more water at zero head, between
-!                        a litter and the soil under rain: it is eliminated, no sub-step is forced,
-!                        and every step closes.
-!  25. FROZEN GROUP    : an empty pond over an ice-filled litter and moss (their liquid on their
-!                        freezing curve) over a layer sealed by its ice, under rain: the
+! The node classes (docs/science/soil_plant_water.md §3), on a thin litter between the pond and
+! the soil (its Campbell curve built here):
+!  24. ZERO STORAGE    : a saturated litter, which holds no more water at zero head, between the
+!                        pond and a top soil sealed by its ice, under rain: it is eliminated, no
+!                        sub-step is forced, and every step closes.
+!  25. FROZEN GROUP    : an empty pond over an ice-filled litter (its liquid on its freezing
+!                        curve) over a layer sealed by its ice, under rain: the
 !                        factorisation never fails, the rain ponds, and the water closes.
 !  26. LITTER STORM    : 1 mm of dry litter under 50 mm/h: no sub-step forced; the litter passes the
 !                        rain to the soil; its class changes as it wets and drains, and the water
@@ -77,29 +77,28 @@
 !                        forced, and the water closes.
 !  29. FROZEN TO POND  : a frozen litter filled past its pores pushes water up into the pond; the
 !                        water closes.
-!  30. SMALL POND      : a small pond over a wet litter and moss empties within a step, never past
-!                        empty.
+!  30. SMALL POND      : a small pond over a wet litter empties within a step, never past empty.
 !  31. ADJACENT ZERO STORAGE: an empty pond over a litter whose pores its ice and liquid fill, over
-!                        a thawed moss, under light rain: the pond and the litter, neither of
+!                        the thawed soil, under light rain: the pond and the litter, neither of
 !                        which holds water below zero head, are eliminated together; no sub-step
 !                        is forced, and the water closes.
-!  32. CRYOSUCTION     : a litter frozen at 268 K over a thawed, saturated moss: its freezing
-!                        curve's suction draws the moss's water up, but no further than its pores
+!  32. CRYOSUCTION     : a litter frozen at 268 K over a thawed, wet soil: its freezing curve's
+!                        suction draws the soil's water up, but no further than its pores
 !                        hold; no sub-step is forced, and the water closes.
 !  33. FORCED BOUNDS   : what a forced sub-step's unconverged iterate would commit is kept only if
 !                        every store is finite, at or above empty and near its curve's water.
-!  34. SMOOTH FACE     : the flow between a frozen litter and a thawed moss and its slope are
+!  34. SMOOTH FACE     : the flow between a frozen litter and the thawed soil and its slope are
 !                        continuous as the flow reverses: one conductance both ways.
-!  35. FREEZE-UP       : a wet litter and moss freeze over four days, the litter first, the ice
-!                        each holds rebuilt each step from its temperature on its freezing curve:
+!  35. FREEZE-UP       : a wet litter over a wet soil freezes over four days, the ice it holds
+!                        rebuilt each step from its temperature on its freezing curve:
 !                        no sub-step forced, every store in its range, and every step closes.
 !  36. BELOW RESIDUAL  : a soil layer that starts 0.02 below its residual carries what it lacks
 !                        as an offset, as a porous layer does: its start's water is exact, under
 !                        light rain no sub-step is forced, it loses none of its water, and the
 !                        water closes.
 !  37. NODE BALANCE    : a core node's own balance (node_balance), the other stores held, is the
-!                        network's (water_derivs) at the same state on a stand over a litter and a
-!                        moss: its residual, its slope in its own unknown and in its neighbours';
+!                        network's (water_derivs) at the same state on a stand over a litter
+!                        under a pond: its residual, its slope in its own unknown and in its neighbours';
 !                        with a node detached, the faces it touches carry nothing in either.
 !  38. SOLVE NODE      : a thin litter's own balance (solve_node), its neighbours held: to a
 !                        tolerance it is solved, within it; asked for no residual at all it is
@@ -304,13 +303,12 @@ contains
    end subroutine make_stand
 
    !---~---
-   !   Thin layers over the soil, as the porous layers are built: a litter d_lit deep at
-   ! theta_lit on Letts et al. (2000)'s Campbell curve over a moss d_moss deep at theta_moss on
-   ! Zhang et al. (2010)'s van Genuchten one (a layer of no depth left out), frozen (all but the
-   ! residual, which stays liquid) or not, with a held evaporation evap.
+   !   A thin litter over the soil, as the porous layers are built: d_lit deep at theta_lit on
+   ! Letts et al. (2000)'s Campbell curve (none if d_lit is 0), frozen (all but the residual,
+   ! which stays liquid) or not.
    !---~---
-   function thin_layers(d_lit, theta_lit, d_moss, theta_moss, frozen) result(o)
-      real(wp), intent(in) :: d_lit, theta_lit, d_moss, theta_moss
+   function thin_layers(d_lit, theta_lit, frozen) result(o)
+      real(wp), intent(in) :: d_lit, theta_lit
       logical,  intent(in) :: frozen
       type(water_porous_t) :: o
       real(wp) :: liq
@@ -323,16 +321,6 @@ contains
          liq = theta_lit
          if (frozen) liq = min(theta_lit, frozen_liquid(o%curve(o%n)))
          o%ice(o%n) = soil_ice_state(o%curve(o%n), theta_lit - liq, liq)
-      end if
-      if (d_moss > 0.0_wp) then
-         o%n = o%n + 1_ik
-         call build_soil_layer_curve(SOIL_RETENTION_VG, 0.85_wp, 0.18_wp, 50.0_wp, 1.45_wp, 1.3e-3_wp, d_moss,        &
-                                     o%curve(o%n))
-         o%depth(o%n) = d_moss
-         o%water(o%n) = theta_moss * rho_h2o * d_moss
-         liq = theta_moss
-         if (frozen) liq = min(theta_moss, frozen_liquid(o%curve(o%n)))
-         o%ice(o%n) = soil_ice_state(o%curve(o%n), theta_moss - liq, liq)
       end if
       call porous_air(o, forc, 285.0_wp)
    end function thin_layers
@@ -391,24 +379,18 @@ contains
                            st%water%state%water_coh(WOOD, :) / st%static%nplant(1:st%static%n), st%water, st%drive%porous)
    end subroutine seal_top
 
-   !--- The stand restarted from its network's end state, as the next step's start (the thin layers rebuilt).
-   subroutine restart_stand(st, d_lit, d_moss, frozen)
+   !--- The stand restarted from its network's end state, as the next step's start (the litter rebuilt).
+   subroutine restart_stand(st, d_lit, frozen)
       type(stand_t), intent(inout) :: st
-      real(wp),      intent(in)    :: d_lit, d_moss
+      real(wp),      intent(in)    :: d_lit
       logical,       intent(in)    :: frozen
-      real(wp)    :: th_lit, th_moss
-      integer(ik) :: n_porous, nsl, i
+      real(wp)    :: th_lit
+      integer(ik) :: n_porous, nsl
       n_porous = st%drive%porous%n
       nsl   = soil%n_active
       th_lit  = 0.0_wp
-      th_moss = 0.0_wp
-      i = 1_ik
-      if (d_lit > 0.0_wp) then
-         th_lit = st%water%state%water_soil(1_ik + i) / (rho_h2o * d_lit)
-         i = i + 1_ik
-      end if
-      if (d_moss > 0.0_wp) th_moss = st%water%state%water_soil(1_ik + i) / (rho_h2o * d_moss)
-      st%drive%porous = thin_layers(d_lit, th_lit, d_moss, th_moss, frozen)
+      if (d_lit > 0.0_wp) th_lit = st%water%state%water_soil(2) / (rho_h2o * d_lit)
+      st%drive%porous = thin_layers(d_lit, th_lit, frozen)
       call set_water_state(st%static, soil, hyd,                                                                  &
                            st%water%state%water_soil(2+n_porous:1+n_porous+nsl) / (rho_h2o * soil%dz(1:nsl)), st%drive%ice,  &
                            st%water%state%water_soil(POND),                                                        &
@@ -524,27 +506,27 @@ contains
       err = water_jacobian_error(st%static, soil, sopts, hyd, st%drive, st%water, 300.0_wp)
       call check_true('jacobian: a leafless cohort', err < 1.0e-5_wp, err)
       !---~---
-      !   A drying litter over a moss, both evaporating, the moss through the litter's open pores, into
-      ! dry air, under a pond at 2 mm of head: a pond at the litter's own head would sit exactly where
-      ! its wetting face's rounding begins, whose second derivative a difference across it sees.
+      !   A drying litter, evaporating through its dried top into dry air, under a pond at 2 mm of
+      ! head: a pond at the litter's own head would sit exactly where its wetting face's rounding
+      ! begins, whose second derivative a difference across it sees.
       !---~---
       theta = 0.3_wp
       call make_stand(st, 2_ik, theta, 2.0_wp, 0.9_wp, 0.85_wp, 1.0e-5_wp,                                        &
-                      org=thin_layers(1.0e-2_wp, 0.40_wp, 0.05_wp, 0.50_wp, .false.))
+                      org=thin_layers(1.0e-2_wp, 0.40_wp, .false.))
       st%water%state%tau_soil(POND) = 2.0e-3_wp
       st%drive%ground%q_air = 0.002_wp
       call porous_air(st%drive%porous, st%drive%ground, 290.0_wp)
       err = water_jacobian_error(st%static, soil, sopts, hyd, st%drive, st%water, 300.0_wp)
-      call check_true('jacobian: a litter and a moss drying, each through its own dried top', err < 1.0e-5_wp, err)
+      call check_true('jacobian: a litter drying through its own dried top', err < 1.0e-5_wp, err)
       !---~---
-      !   A litter frozen at 268 K over a thawed moss, on a soil frozen at 270 K in its top two layers,
+      !   A litter frozen at 268 K, on a soil frozen at 270 K in its top two layers,
       ! their roots cut off, under a pond at 2 mm of head (an empty pond sits at its face's corner):
       ! each frozen node's unknown halfway down its melt plateau, where a difference does not
       ! straddle the plateau's ends.
       !---~---
       theta = 0.36_wp
       call make_stand(st, 3_ik, theta, 2.0_wp, 0.95_wp, 0.9_wp, 2.0e-5_wp,                                        &
-                      org=layers_at(1.0e-2_wp, 0.60_wp, 268.0_wp, 0.06_wp, 0.70_wp, 275.0_wp))
+                      org=layers_at(1.0e-2_wp, 0.60_wp, 268.0_wp))
       call freeze_stand_top(st, theta, 2_ik, 270.0_wp)
       st%water%state%tau_soil(POND) = 2.0e-3_wp
       call check_true('jacobian: the litter and the top soil layers hold ice', st%drive%porous%ice(1)%theta_ice > 0.0_wp &
@@ -1687,15 +1669,16 @@ contains
       end do
    end subroutine dense_solve
 
-   !--- 24. A saturated 1 mm litter between a pond and the soil holds no more water: it is eliminated.
+   !--- 24. A saturated 3 mm litter between a pond and a top soil sealed by its ice holds no more water: it is eliminated.
    subroutine test_zero_storage()
       type(stand_t) :: st
       real(wp) :: theta(soil%n_active), w0, worst
       integer(ik) :: step, nfail, nfast
       print '(a)', 'test_zero_storage:'
-      theta = 0.33_wp
+      theta = 0.42_wp
       call make_stand(st, 1_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                              &
-                      org=thin_layers(3.0e-3_wp, 0.90_wp, 0.06_wp, 0.85_wp, .false.))
+                      org=thin_layers(3.0e-3_wp, 0.98_wp, .false.))
+      call seal_top(st, 2_ik, theta, 0.0_wp)
       st%drive%rain = 1.0e-3_wp
       worst = 0.0_wp
       nfail = 0_ik
@@ -1706,14 +1689,13 @@ contains
          worst = max(worst, abs((total_water(st) - w0) - boundary_water_thin(st, 900.0_wp)) / max(w0, 1.0_wp))
          nfail = nfail + st%work(WORK_WATER_NFAIL)
          nfast = nfast + st%work(WORK_WATER_FAST_SLOT)
-         call restart_stand(st, 3.0e-3_wp, 0.06_wp, .false.)
       end do
-      call check_true('zero storage: the saturated moss is eliminated', nfast > 0_ik, real(nfast, wp))
+      call check_true('zero storage: the saturated litter is eliminated', nfast > 0_ik, real(nfast, wp))
       call check_true('zero storage: every step closes to round-off', worst < 1.0e-13_wp, worst)
       call check_int('zero storage: no sub-step forced through', nfail, 0_ik)
    end subroutine test_zero_storage
 
-   !--- 25. An empty pond over an ice-filled litter and moss over a layer sealed by its ice.
+   !--- 25. An empty pond over an ice-filled litter over a layer sealed by its ice.
    subroutine test_frozen_group()
       type(stand_t)       :: st
       real(wp) :: theta(soil%n_active), w0, worst
@@ -1721,7 +1703,7 @@ contains
       print '(a)', 'test_frozen_group:'
       theta = 0.42_wp
       call make_stand(st, 1_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                              &
-                      org=thin_layers(2.0e-2_wp, 0.98_wp, 0.06_wp, 0.85_wp, .true.))
+                      org=thin_layers(2.0e-2_wp, 0.98_wp, .true.))
       call seal_top(st, 2_ik, theta, 0.0_wp)
       st%drive%rain = 3.0e-4_wp
       worst = 0.0_wp
@@ -1749,7 +1731,7 @@ contains
       print '(a)', 'test_litter_storm:'
       theta = 0.25_wp
       call make_stand(st, 1_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                              &
-                      org=thin_layers(1.0e-3_wp, 0.02_wp, 0.0_wp, 0.0_wp, .false.))
+                      org=thin_layers(1.0e-3_wp, 0.02_wp, .false.))
       worst = 0.0_wp
       nfail = 0_ik
       nfast = 0_ik
@@ -1764,7 +1746,7 @@ contains
          nfast = nfast + st%work(WORK_WATER_FAST_SLOT)
          nnormal = nnormal + st%work(WORK_WATER_NSUB) - st%work(WORK_WATER_FAST_SLOT) - st%work(WORK_WATER_CUT_SLOT)
          passed = passed + st%water%flows%face(1_ik + st%drive%porous%n)
-         call restart_stand(st, 1.0e-3_wp, 0.0_wp, .false.)
+         call restart_stand(st, 1.0e-3_wp, .false.)
       end do
       call check_int('litter storm: no sub-step forced through', nfail, 0_ik)
       call check_true('litter storm: the litter passes the rain to the soil', passed > 0.5_wp * 50.0_wp, passed)
@@ -1786,7 +1768,7 @@ contains
       print '(a)', 'test_drying_litter:'
       theta = 0.30_wp
       call make_stand(st, 1_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                              &
-                      org=thin_layers(3.0e-3_wp, 0.03_wp, 0.0_wp, 0.0_wp, .false.))
+                      org=thin_layers(3.0e-3_wp, 0.03_wp, .false.))
       call seal_top(st, 2_ik, theta, 0.0_wp)
       st%drive%ground%q_air = 0.005_wp
       call porous_air(st%drive%porous, st%drive%ground, 285.0_wp)
@@ -1797,7 +1779,7 @@ contains
          nfail = nfail + st%work(WORK_WATER_NFAIL)
          th = st%water%state%water_soil(2) / (rho_h2o * 3.0e-3_wp)
          th_min = min(th_min, th)
-         st%drive%porous = thin_layers(3.0e-3_wp, th, 0.0_wp, 0.0_wp, .false.)
+         st%drive%porous = thin_layers(3.0e-3_wp, th, .false.)
          call porous_air(st%drive%porous, st%drive%ground, 285.0_wp)
          call set_water_state(st%static, soil, hyd,                                                                &
                               st%water%state%water_soil(3:2+soil%n_active) / (rho_h2o * soil%dz(1:soil%n_active)), &
@@ -1818,7 +1800,7 @@ contains
       print '(a)', 'test_full_pond:'
       theta = 0.4314_wp - 1.0e-3_wp
       call make_stand(st, 1_ik, theta, 5.0_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                              &
-                      org=thin_layers(1.0e-3_wp, 0.98_wp, 0.0_wp, 0.0_wp, .false.))
+                      org=thin_layers(1.0e-3_wp, 0.98_wp, .false.))
       st%drive%rain = 6.0e-4_wp
       worst = 0.0_wp
       nfail = 0_ik
@@ -1827,7 +1809,7 @@ contains
          call advance(st, sopts, 900.0_wp)
          worst = max(worst, abs((total_water(st) - w0) - boundary_water_thin(st, 900.0_wp)) / max(w0, 1.0_wp))
          nfail = nfail + st%work(WORK_WATER_NFAIL)
-         call restart_stand(st, 1.0e-3_wp, 0.0_wp, .false.)
+         call restart_stand(st, 1.0e-3_wp, .false.)
       end do
       call check_int('full pond: no sub-step forced through', nfail, 0_ik)
       call check_true('full pond: the water closes', worst < 1.0e-13_wp, worst)
@@ -1843,7 +1825,7 @@ contains
       print '(a)', 'test_frozen_slot_to_pond:'
       theta = 0.42_wp
       call make_stand(st, 1_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                              &
-                      org=thin_layers(3.0e-3_wp, 1.0_wp, 0.0_wp, 0.0_wp, .false.))
+                      org=thin_layers(3.0e-3_wp, 1.0_wp, .false.))
       call seal_top(st, 2_ik, theta, 0.5_wp)
       st%drive%rain = 0.0_wp
       w0 = total_water(st)
@@ -1858,9 +1840,8 @@ contains
    end subroutine test_frozen_slot_to_pond
 
    !---~---
-   !   30. A small pond (0.022 kg/m2), as at Toolik's spring, over 11 mm of litter at theta 0.9 and 6
-   ! cm of saturated moss: it empties into the litter within a step, and loses no more than it
-   ! held, never past empty.
+   !   30. A small pond (0.022 kg/m2), as at Toolik's spring, over 11 mm of litter at theta 0.9: it
+   ! empties into the litter within a step, and loses no more than it held, never past empty.
    !---~---
    subroutine test_pond_drains_what_it_holds()
       type(stand_t) :: st
@@ -1869,49 +1850,39 @@ contains
       print '(a)', 'test_pond_drains_what_it_holds:'
       theta = 0.42_wp
       call make_stand(st, 1_ik, theta, 0.022_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                            &
-                      org=thin_layers(1.14e-2_wp, 0.90_wp, 0.06_wp, 0.85_wp, .false.))
+                      org=thin_layers(1.14e-2_wp, 0.90_wp, .false.))
       st%drive%rain = 0.0_wp
       w_min = huge(1.0_wp)
       do step = 1_ik, 4_ik
          call advance(st, sopts, 900.0_wp)
          w_min = min(w_min, st%water%state%water_soil(POND))
-         call restart_stand(st, 1.14e-2_wp, 0.06_wp, .false.)
+         call restart_stand(st, 1.14e-2_wp, .false.)
       end do
       call check_true('pond drains what it holds: never past empty', w_min >= 0.0_wp, w_min)
    end subroutine test_pond_drains_what_it_holds
 
    !---~---
-   !   Thin layers as thin_layers builds them, each holding the ice its freezing curve leaves it at
-   ! its own temperature (t_lit, t_moss), the rest liquid, as the porous layers' energy gives it.
+   !   A litter as thin_layers builds it, holding the ice its freezing curve leaves it at its own
+   ! temperature t_lit, the rest liquid, as the porous layer's energy gives it.
    !---~---
-   function layers_at(d_lit, theta_lit, t_lit, d_moss, theta_moss, t_moss) result(o)
-      real(wp), intent(in) :: d_lit, theta_lit, t_lit, d_moss, theta_moss, t_moss
+   function layers_at(d_lit, theta_lit, t_lit) result(o)
+      real(wp), intent(in) :: d_lit, theta_lit, t_lit
       type(water_porous_t) :: o
-      real(wp)    :: th(2), t(2), liq, dliq
-      integer(ik) :: j
-      o = thin_layers(d_lit, theta_lit, d_moss, theta_moss, .false.)
-      th = [theta_lit, theta_moss]
-      t  = [t_lit, t_moss]
-      if (d_lit <= 0.0_wp) then
-         th(1) = theta_moss
-         t(1)  = t_moss
-      end if
-      do j = 1_ik, o%n
-         call soil_liquid_capacity(o%curve(j), t(j), liq, dliq)
-         liq = min(th(j), liq)
-         o%ice(j) = soil_ice_state(o%curve(j), th(j) - liq, liq)
-      end do
+      real(wp) :: liq, dliq
+      o = thin_layers(d_lit, theta_lit, .false.)
+      call soil_liquid_capacity(o%curve(1), t_lit, liq, dliq)
+      liq = min(theta_lit, liq)
+      o%ice(1) = soil_ice_state(o%curve(1), theta_lit - liq, liq)
    end function layers_at
 
-   !--- The stand restarted from its network's end state, its litter and moss at their temperatures.
-   subroutine restart_at(st, d_lit, t_lit, d_moss, t_moss)
+   !--- The stand restarted from its network's end state, its litter at its temperature.
+   subroutine restart_at(st, d_lit, t_lit)
       type(stand_t), intent(inout) :: st
-      real(wp),      intent(in)    :: d_lit, t_lit, d_moss, t_moss
+      real(wp),      intent(in)    :: d_lit, t_lit
       integer(ik) :: nsl
       nsl = soil%n_active
-      st%drive%porous = layers_at(d_lit, st%water%state%water_soil(2) / (rho_h2o * d_lit), t_lit,                &
-                                  d_moss, st%water%state%water_soil(3) / (rho_h2o * d_moss), t_moss)
-      call set_water_state(st%static, soil, hyd, st%water%state%water_soil(4:3+nsl) / (rho_h2o * soil%dz(1:nsl)),  &
+      st%drive%porous = layers_at(d_lit, st%water%state%water_soil(2) / (rho_h2o * d_lit), t_lit)
+      call set_water_state(st%static, soil, hyd, st%water%state%water_soil(3:2+nsl) / (rho_h2o * soil%dz(1:nsl)),  &
                            st%drive%ice, st%water%state%water_soil(POND),                                          &
                            st%water%state%water_coh(LEAF, :) / st%static%nplant(1:st%static%n),                    &
                            st%water%state%water_coh(WOOD, :) / st%static%nplant(1:st%static%n), st%water, st%drive%porous)
@@ -1919,13 +1890,12 @@ contains
 
    !---~---
    !   31. An empty pond over a 3 mm litter on its melt plateau, a tenth of its pores ice and the
-   ! rest liquid, its pores full (it holds no more water below zero head), over a thawed 6 cm
-   ! moss, under rain.
+   ! rest liquid, its pores full (it holds no more water below zero head), over the thawed soil,
+   ! under rain.
    !---~---
-   function plateau_litter(theta_moss) result(o)
-      real(wp), intent(in) :: theta_moss
+   function plateau_litter() result(o)
       type(water_porous_t) :: o
-      o = thin_layers(3.0e-3_wp, 0.98_wp, 0.06_wp, theta_moss, .false.)
+      o = thin_layers(3.0e-3_wp, 0.98_wp, .false.)
       o%ice(1) = soil_ice_state(o%curve(1), 0.10_wp, 0.88_wp)
    end function plateau_litter
 
@@ -1943,7 +1913,7 @@ contains
       integer(ik) :: step, nfail, npond, nslot
       print '(a)', 'test_adjacent_zero_storage:'
       theta = 0.40_wp
-      call make_stand(st, 1_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp, org=plateau_litter(0.80_wp))
+      call make_stand(st, 1_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp, org=plateau_litter())
       call litter_in_full_band(st)
       st%drive%rain = 1.0e-4_wp
       worst = 0.0_wp
@@ -1957,11 +1927,11 @@ contains
          nfail = nfail + st%work(WORK_WATER_NFAIL)
          npond = npond + st%work(WORK_WATER_FAST_POND)
          nslot = nslot + st%work(WORK_WATER_FAST_SLOT)
-         !--- The next step starts as the first: the litter's pores full, the moss as it ended.
-         st%drive%porous = plateau_litter(st%water%state%water_soil(3) / (rho_h2o * 0.06_wp))
+         !--- The next step starts as the first: the litter's pores full, the soil as it ended.
+         st%drive%porous = plateau_litter()
          st%water%state%water_soil(2) = st%drive%porous%water(1)
          call set_water_state(st%static, soil, hyd,                                                                &
-                              st%water%state%water_soil(4:3+soil%n_active) / (rho_h2o * soil%dz(1:soil%n_active)), &
+                              st%water%state%water_soil(3:2+soil%n_active) / (rho_h2o * soil%dz(1:soil%n_active)), &
                               st%drive%ice, st%water%state%water_soil(POND),                                       &
                               st%water%state%water_coh(LEAF, :) / st%static%nplant(1:1),                          &
                               st%water%state%water_coh(WOOD, :) / st%static%nplant(1:1), st%water, st%drive%porous)
@@ -1974,7 +1944,7 @@ contains
       call check_true('adjacent zero storage: every step closes to round-off', worst < 1.0e-13_wp, worst)
    end subroutine test_adjacent_zero_storage
 
-   !--- 32. A 1 cm litter frozen at 268 K (liquid on its curve, the rest ice) over a thawed, saturated moss, a day.
+   !--- 32. A 1 cm litter frozen at 268 K (liquid on its curve, the rest ice) over a thawed, wet soil, a day.
    subroutine test_cryosuction()
       type(stand_t) :: st
       real(wp) :: theta(soil%n_active), w0, worst, w_lit, cap_lit, w_start
@@ -1982,7 +1952,7 @@ contains
       print '(a)', 'test_cryosuction:'
       theta = 0.40_wp
       call make_stand(st, 1_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                              &
-                      org=layers_at(1.0e-2_wp, 0.60_wp, 268.0_wp, 0.06_wp, 0.85_wp, 275.0_wp))
+                      org=layers_at(1.0e-2_wp, 0.60_wp, 268.0_wp))
       cap_lit = 0.98_wp * rho_h2o * 1.0e-2_wp
       w_start = st%water%state%water_soil(2)
       worst = 0.0_wp
@@ -1994,7 +1964,7 @@ contains
          worst = max(worst, abs((total_water(st) - w0) - boundary_water_thin(st, 900.0_wp)) / max(w0, 1.0_wp))
          nfail = nfail + st%work(WORK_WATER_NFAIL)
          w_lit = max(w_lit, st%water%state%water_soil(2))
-         call restart_at(st, 1.0e-2_wp, 268.0_wp, 0.06_wp, 275.0_wp)
+         call restart_at(st, 1.0e-2_wp, 268.0_wp)
       end do
       print '(a,2es12.4)', '  info : cryosuction: litter water from, to most ', w_start, w_lit
       call check_true('cryosuction: the frozen litter holds no more than its pores (to 10 m of head)',              &
@@ -2050,8 +2020,8 @@ contains
    end subroutine test_thin_frozen_litter_dries
 
    !---~---
-   !   Rain on an empty pond over a saturated 2.2 mm litter and a saturated 6 cm moss, on a top soil
-   ! frozen hard, as Toolik's thaw ponds: the column below the pond holds water only through its
+   !   Rain on an empty pond over a saturated 2.2 mm litter, on a top soil frozen hard, as Toolik's
+   ! thaw ponds: the column below the pond holds water only through its
    ! specific storage, so the rain ponds. Every step closes, no store goes below empty, and no
    ! sub-step is taken unconverged or holds the network still.
    !---~---
@@ -2062,7 +2032,7 @@ contains
       print '(a)', 'test_saturated_sealed_storm:'
       theta = 0.40_wp
       call make_stand(st, 1_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 2.0e-5_wp,                                         &
-                      org=thin_layers(2.2e-3_wp, 0.98_wp, 0.06_wp, 0.85_wp, .false.))
+                      org=thin_layers(2.2e-3_wp, 0.98_wp, .false.))
       call seal_top(st, 2_ik, theta, 0.0_wp)
       st%drive%rain = 5.0e-3_wp
       worst = 0.0_wp
@@ -2078,7 +2048,7 @@ contains
          nfail = nfail + st%work(WORK_WATER_NFAIL)
          nheld = nheld + st%work(WORK_WATER_FORCED_HELD)
          nout  = nout + st%work(WORK_WATER_HELD_OUT)
-         call restart_stand(st, 2.2e-3_wp, 0.06_wp, .false.)
+         call restart_stand(st, 2.2e-3_wp, .false.)
       end do
       print '(a,3i8)', '  info : saturated sealed storm: forced, network held, nodes held out ', nfail, nheld, nout
       call check_int('saturated sealed storm: no sub-step forced through', nfail, 0_ik)
@@ -2091,7 +2061,7 @@ contains
    function thin_frozen_litter(d_lit, theta, ice) result(o)
       real(wp), intent(in) :: d_lit, theta, ice
       type(water_porous_t) :: o
-      o = thin_layers(d_lit, theta, 0.0_wp, 0.0_wp, .false.)
+      o = thin_layers(d_lit, theta, .false.)
       o%ice(1) = soil_ice_state(o%curve(1), ice, theta - ice)
    end function thin_frozen_litter
 
@@ -2129,8 +2099,9 @@ contains
 
    !---~---
    !   34. A litter at 272.5 K whose pores ice and liquid fill (its conductivity fixed at its
-   ! ice-impeded value, many decades below the moss's) over a saturated moss: the flow down their
-   ! face, and its slope in the litter's head, on either side of the head at which it reverses.
+   ! ice-impeded value, many decades below the soil's) over a saturated top soil layer: the flow
+   ! down their face, and its slope in the litter's head, on either side of the head at which it
+   ! reverses.
    !---~---
    subroutine test_smooth_face()
       type(stand_t) :: st
@@ -2140,15 +2111,15 @@ contains
       print '(a)', 'test_smooth_face:'
       theta = 0.40_wp
       call make_stand(st, 0_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                              &
-                      org=layers_at(1.0e-2_wp, 0.98_wp, 272.5_wp, 0.06_wp, 0.85_wp, 275.0_wp))
+                      org=layers_at(1.0e-2_wp, 0.98_wp, 272.5_wp))
       call ground_evaporation_setup(soil, sopts, st%drive%ground)   ! as the solve sets it before water_derivs
       ev = st%water%ev(1)
       tau = st%water%state%tau_soil
-      !--- The moss saturated; the face reverses with the litter 3.5 cm (the nodes' distance) below the moss's head.
-      associate (cm => st%drive%porous%curve(2), ice => st%drive%porous%ice(1))
+      !--- The top soil layer saturated; the face reverses with the litter the nodes' distance below its head.
+      associate (cm => soil%layer_curve(1), ice => st%drive%porous%ice(1))
          tau(3) = cm%se_switch + cm%slope_switch * (0.0_wp - cm%head_switch)
          call water_derivs(st%static, soil, sopts, hyd, st%drive, tau, st%water%state%tau_coh, ev, st%water%sys, .false.)
-         h_rev = ev%psi_soil(3) / grav_head - 0.5_wp * (1.0e-2_wp + 0.06_wp)
+         h_rev = ev%psi_soil(3) / grav_head - (0.5_wp * 1.0e-2_wp - soil%z_node(1))
          heads = h_rev + [-4.0e-3_wp, -2.0e-3_wp, 2.0e-3_wp, 4.0e-3_wp]
          call check_true('smooth face: the heads lie where the litter''s pores are full', ice%head_full < heads(1),  &
                          ice%head_full)
@@ -2168,19 +2139,18 @@ contains
    end subroutine test_smooth_face
 
    !---~---
-   !   35. A wet 11 mm litter and 6 cm moss over a wet soil freeze over four days, as at Toolik in
-   ! autumn: the litter from 273.5 to 266 K, the moss a day behind it and slower, the ice each
-   ! holds rebuilt every step from its temperature on its freezing curve, as the porous layers'
-   ! energy gives it.
+   !   35. A wet 11 mm litter over a wet soil freezes over four days, as at Toolik in autumn, from
+   ! 273.5 to 266 K, the ice it holds rebuilt every step from its temperature on its freezing
+   ! curve, as the porous layer's energy gives it.
    !---~---
    subroutine test_freeze_up()
       type(stand_t) :: st
-      real(wp) :: theta(soil%n_active), w0, worst, t_lit, t_moss, w_min, over
+      real(wp) :: theta(soil%n_active), w0, worst, t_lit, w_min, over
       integer(ik) :: step, nfail
       print '(a)', 'test_freeze_up:'
       theta = 0.40_wp
       call make_stand(st, 1_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                              &
-                      org=layers_at(1.1e-2_wp, 0.90_wp, 273.5_wp, 0.06_wp, 0.85_wp, 274.0_wp))
+                      org=layers_at(1.1e-2_wp, 0.90_wp, 273.5_wp))
       worst = 0.0_wp
       nfail = 0_ik
       w_min = huge(1.0_wp)
@@ -2191,24 +2161,22 @@ contains
          worst = max(worst, abs((total_water(st) - w0) - boundary_water_thin(st, 900.0_wp)) / max(w0, 1.0_wp))
          nfail = nfail + st%work(WORK_WATER_NFAIL)
          w_min = min(w_min, minval(st%water%state%water_soil(2:)))
-         over  = max(over, st%water%state%water_soil(2) - 0.98_wp * rho_h2o * 1.1e-2_wp,                             &
-                     st%water%state%water_soil(3) - 0.85_wp * rho_h2o * 0.06_wp)
-         t_lit  = 273.5_wp - 7.5_wp * min(1.0_wp, real(step, wp) / 384.0_wp)
-         t_moss = 274.0_wp - 5.0_wp * min(1.0_wp, max(0.0_wp, real(step - 96_ik, wp) / 288.0_wp))
-         call restart_at(st, 1.1e-2_wp, t_lit, 0.06_wp, t_moss)
+         over  = max(over, st%water%state%water_soil(2) - 0.98_wp * rho_h2o * 1.1e-2_wp)
+         t_lit = 273.5_wp - 7.5_wp * min(1.0_wp, real(step, wp) / 384.0_wp)
+         call restart_at(st, 1.1e-2_wp, t_lit)
       end do
       call check_int('freeze-up: no sub-step forced through', nfail, 0_ik)
       call check_true('freeze-up: no layer below empty', w_min >= 0.0_wp, w_min)
-      call check_true('freeze-up: neither layer past its pores (to 10 m of head)',                                 &
-                      over <= rho_h2o * 0.06_wp * 1.0e-4_wp * 10.0_wp, over)
+      call check_true('freeze-up: the litter not past its pores (to 10 m of head)',                               &
+                      over <= rho_h2o * 1.1e-2_wp * 1.0e-4_wp * 10.0_wp, over)
       call check_true('freeze-up: every step closes to round-off', worst < 1.0e-13_wp, worst)
    end subroutine test_freeze_up
 
    !---~---
-   !   37. A stand over a drying litter and a moss under a 2 kg/m2 pond, each core node's balance over
-   ! 300 s from a start 0.1 kg/m2 above its water: node_balance's residual and slopes against
+   !   37. A stand over a drying litter under a 2 kg/m2 pond, each core node's balance over 300 s
+   ! from a start 0.1 kg/m2 above its water: node_balance's residual and slopes against
    ! water_derivs' net inflow and Jacobian at the same state, each to round-off of the flows it
-   ! sums. Then the moss detached: the litter's, the moss's and the top soil layer's residuals.
+   ! sums. Then the litter detached: the pond's, the litter's and the top soil layer's residuals.
    !---~---
    subroutine test_node_balance()
       real(wp), parameter :: H = 300.0_wp   ! [s]
@@ -2221,7 +2189,7 @@ contains
       print '(a)', 'test_node_balance:'
       theta = 0.3_wp
       call make_stand(st, 2_ik, theta, 2.0_wp, 0.9_wp, 0.85_wp, 1.0e-5_wp,                                        &
-                      org=thin_layers(1.0e-2_wp, 0.40_wp, 0.05_wp, 0.50_wp, .false.))
+                      org=thin_layers(1.0e-2_wp, 0.40_wp, .false.))
       nsoil = st%water%nsoil
       call ground_evaporation_setup(soil, sopts, st%drive%ground)
       call arrowhead_allocate(st%water%sys, nsoil, st%water%ncoh, COHORT_STORES)
@@ -2253,22 +2221,22 @@ contains
                                             dr_down, a(c, c + 1_ik), 1.0e-12_wp * scale_dr)
          end do
       end associate
-      !--- The moss detached: no face to or from it, in either.
-      cut(3) = .true.
+      !--- The litter detached: no face to or from it, in either.
+      cut(2) = .true.
       call water_derivs(st%static, soil, sopts, hyd, st%drive, st%water%state%tau_soil, st%water%state%tau_coh, ev,  &
                         st%water%sys, .false., cut)
-      do c = 2_ik, 4_ik
+      do c = 1_ik, 3_ik
          call node_balance(st%static, soil, sopts, st%drive, c, st%water%state%tau_soil, w0(c), H, cut, psi_wood,    &
                            r, dr)
          scale_r = abs(ev%water_soil(c) - w0(c)) / H + abs(ev%inflow_soil(c))
-         call check_close('node balance: with the moss detached, the network''s residual', r,                     &
+         call check_close('node balance: with the litter detached, the network''s residual', r,                     &
                           (ev%water_soil(c) - w0(c)) / H - ev%inflow_soil(c), 1.0e-12_wp * scale_r)
       end do
    end subroutine test_node_balance
 
    !---~---
-   !   38. A 3 mm litter at theta 0.5 over a 6 cm moss near saturation, its balance over 300 s from its
-   ! own water, the pond, the moss and the soil held: solve_node to 1e-9 kg/m2/s, then to none.
+   !   38. A 3 mm litter at theta 0.5 over the soil, its balance over 300 s from its own water, the
+   ! pond and the soil held: solve_node to 1e-9 kg/m2/s, then to none.
    !---~---
    subroutine test_solve_node()
       real(wp), parameter :: H = 300.0_wp, TOL = 1.0e-9_wp   ! [s], [kg/m2/s]
@@ -2280,7 +2248,7 @@ contains
       print '(a)', 'test_solve_node:'
       theta = 0.3_wp
       call make_stand(st, 1_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                          &
-                      org=thin_layers(3.0e-3_wp, 0.5_wp, 0.06_wp, 0.85_wp, .false.))
+                      org=thin_layers(3.0e-3_wp, 0.5_wp, .false.))
       call ground_evaporation_setup(soil, sopts, st%drive%ground)
       allocate(psi_wood(st%static%n), cut(st%water%nsoil))
       call wood_potentials(st%static, hyd, st%water%state%tau_coh, psi_wood)
@@ -2301,8 +2269,8 @@ contains
    end subroutine test_solve_node
 
    !---~---
-   !   39. A chain as Harvard's spring left one: an empty pond (no storage) over a litter, a moss
-   ! and a soil layer that hold water, each face seen. The litter is held out for the rest of the
+   !   39. A chain as Harvard's spring left one: an empty pond (no storage) over a litter and two
+   ! soil layers that hold water, each face seen. The litter is held out for the rest of the
    ! step. Its faces carry nothing, so the pond's one link is gone: the pond is a group of its
    ! own that holds nothing, and is detached, so the Newton matrix keeps a row for it. With the
    ! litter in the network, the pond is linked to a store that holds water, and stays.
@@ -2325,7 +2293,7 @@ contains
       call check_true('held out: with the litter in the network nothing is detached', .not. any(cut))
       call inert_groups(ev, H, TOL, scale, none, held, cut)
       call check_true('held out: the pond whose one link it was is detached', cut(1))
-      call check_true('held out: the moss and the soil below stay', .not. (cut(3) .or. cut(4)))
+      call check_true('held out: the soil layers below stay', .not. (cut(3) .or. cut(4)))
    end subroutine test_held_out_isolates
 
 end program test_water_network

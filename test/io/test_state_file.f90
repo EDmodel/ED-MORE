@@ -17,7 +17,7 @@
 !   6. a file from before the ground's surface layers were one record: its snow pack's one layer
 !      is the water layer, its pond joins that layer, its organic_* variables are the porous
 !      layers, and a density it held is not read; without organic_* variables the porous layers
-!      come back empty, and a run that starts from such a file with a moss_depth makes its moss.
+!      come back empty.
 ! A store a restart drops comes back at its default: stomata reopened mid-drought, phenology
 ! reborn at flush 1 and shed 0, soil bone dry at 0 K. Section 1 catches it for every variable
 ! the file holds, and section 2 makes sure a new variable is stamped here before it counts.
@@ -28,10 +28,9 @@ program test_state_file
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : n_soil_layer_max
    use ed_biogeochem_params,    only : N_SOIL_POOL
-   use ed_config,               only : ed_config_t, growth_window_steps, INIT_RESTART
+   use ed_config,               only : ed_config_t, growth_window_steps
    use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid
-   use ed_ground_surface_params, only : N_POROUS, POROUS_MOSS
-   use ed_init,                 only : init_polygon
+   use ed_ground_surface_params, only : N_POROUS
    use ed_polygon_state_vars,   only : polygon_t, alloc_polygon
    use ed_site_state_vars,      only : make_site_surface
    use ed_cohort_state_vars,    only : hold_cohort_tissue_temps, set_cohort_size_from_carbon
@@ -225,12 +224,7 @@ contains
    ! pond ip / 2 kg/m2 at 274 K, and the organic_* values each patch's own.
    !---~---
    subroutine test_older_file()
-      real(wp), parameter :: MOSS_DEPTH = 0.05_wp   ! [m]
       real(c_double)    :: snow(3, 5), pond(3, 2), organic(N_POROUS, 3, 3)
-      type(ed_config_t) :: cfg_r
-      type(polygon_t)   :: started
-      type(ed_time_t)   :: now_r
-      logical           :: ok
       integer(ik)       :: ip, k
       character(len=2)  :: tag
       print '(a)', '-- 6. a state file from before the ground''s surface layers were one record --'
@@ -242,9 +236,9 @@ contains
          snow(ip, 5) = 0.0_wp
          pond(ip, 1) = 0.5_wp * real(ip, wp)
          pond(ip, 2) = pond(ip, 1) * internal_energy_liquid(274.0_wp)
-         organic(:, 1, ip) = [1.1_wp, 2.0_wp] + 0.1_wp * real(ip, wp)
-         organic(:, 2, ip) = [3.0_wp, 15.0_wp] + real(ip, wp)
-         organic(:, 3, ip) = [1.0e6_wp, 5.0e6_wp] * real(1_ik + ip, wp)
+         organic(:, 1, ip) = 1.1_wp + 0.1_wp * real(ip, wp)
+         organic(:, 2, ip) = 3.0_wp + real(ip, wp)
+         organic(:, 3, ip) = 1.0e6_wp * real(1_ik + ip, wp)
       end do
       call write_older_state('test_sf_o', FILE_O, snow, pond, organic, .true.)
       call read_restart_file(back, cfg, FILE_O, rt, found, polygon=1_ik)
@@ -279,22 +273,6 @@ contains
                                layer%matter == 0.0_wp .and. layer%water == 0.0_wp .and. layer%energy == 0.0_wp)
             end associate
          end do
-      end do
-      !--- A run that starts from it with a moss_depth makes its moss on every patch.
-      cfg_r = cfg
-      cfg_r%init%init_mode    = INIT_RESTART
-      cfg_r%init%restart_file = FILE_N
-      cfg_r%soil%moss_depth   = MOSS_DEPTH
-      now_r = now
-      call init_polygon(started, cfg_r, 'an older state file', .false., 1_ik, now_r, ok, 0_ik, 0.0_wp, 0.0_wp,       &
-                        0.0_wp)
-      call check_true('a run starts from an older file', ok .and. started%patch%n == 3_ik)
-      do ip = 1_ik, started%patch%n
-         associate (moss => started%patch%ground_surface(ip)%porous(POROUS_MOSS))
-            call check_close('a run from an older file makes the moss its moss_depth gives', moss%matter,         &
-                             MOSS_DEPTH * cfg%ground_surface%porous(POROUS_MOSS)%bulk_density, 1.0e-12_wp)
-            call check_true('and the moss holds water', moss%water > 0.0_wp, moss%water)
-         end associate
       end do
    end subroutine test_older_file
 
@@ -487,9 +465,9 @@ contains
             pa%ground_surface(ip)%water%matrix_depth = 0.02_wp + x
             pa%ground_surface(ip)%water%temp         = 270.0_wp + x
             pa%ground_surface(ip)%water%fliq         = 0.05_wp + x
-            pa%ground_surface(ip)%porous%matter      = [1.3_wp + x, 2.1_wp + x]
-            pa%ground_surface(ip)%porous%water       = [0.8_wp + x, 9.5_wp + x]
-            pa%ground_surface(ip)%porous%energy      = [3.1e6_wp + x, 9.2e6_wp + x]
+            pa%ground_surface(ip)%porous%matter      = 1.3_wp + x
+            pa%ground_surface(ip)%porous%water       = 0.8_wp + x
+            pa%ground_surface(ip)%porous%energy      = 3.1e6_wp + x
             pa%soil_water(ip)%theta(1:n_soil_layer_max) = [(0.20_wp + 0.005_wp * real(k, wp) + x, k = 1_ik, n_soil_layer_max)]
             pa%soil_energy(ip)%soil_energy(1:n_soil_layer_max) = [(2.0e8_wp + 1.0e6_wp * real(k, wp) + x,         &
                                                                    k = 1_ik, n_soil_layer_max)]

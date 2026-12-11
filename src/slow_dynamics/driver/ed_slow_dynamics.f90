@@ -45,7 +45,7 @@ module ed_slow_dynamics
    use ed_slow_diag,            only : open_slow_cohort_rows, write_slow_patch_rows
    use ed_soil_hydr_lib,          only : soil_theta_to_head, soil_head_to_theta, soil_layer_curve_t, PSI_AIR_DRY
    use ed_ground_surface_lib,     only : porous_layer_matter, porous_layer_temp
-   use ed_ground_surface_params,  only : N_POROUS, MASS_FROM_METABOLIC_LITTER, MASS_FROM_SITE_DEPTH
+   use ed_ground_surface_params,  only : N_POROUS, MASS_FROM_METABOLIC_LITTER
    implicit none
    private
 
@@ -110,20 +110,19 @@ contains
    end subroutine advance_slow_dynamics
 
    !---~---
-   !   follow_porous_sources -- each patch's porous layers follow the matter their mass_source gives
-   ! (docs/science/ground_surface_layers.md §5): the above-ground metabolic litter pool's dry matter
-   ! (the structural pool, which holds the coarse woody debris, waits for a fine-litter split), a
-   ! site's [soil].moss_depth at the material's bulk density, or none, each a layer only from
-   ! min_depth (porous_layer_matter), at a run's start, at a restart and at every slow step
-   ! (follow_porous_layers). The matter that arrives brings the water its own volume holds at a
-   ! matric head, with the energy that water has in the top soil layer, at that layer's
-   ! temperature and liquid fraction. During a run it is drawn from the top soil layer (draw), at
-   ! the head the two share once it has left the layer (common_head), so a large fall of litter
-   ! on dry soil takes what the soil can give, never drawing it below its air-dry head; the
-   ! layer's temperature and liquid fraction are then read again from its energy. At a start it arrives
-   ! from outside, at the head the top soil layer's liquid gives (on its freezing curve where it
-   ! is frozen). heat and water return what each patch took from outside, which the caller
-   ! declares.
+   !   follow_porous_sources -- each patch's porous layers follow the matter their mass_source
+   ! gives (docs/science/ground_surface_layers.md §5): the above-ground metabolic litter pool's dry
+   ! matter (the structural pool, which holds the coarse woody debris, waits for a fine-litter
+   ! split), or none, each a layer only from min_depth (porous_layer_matter), at a run's start, at
+   ! a restart and at every slow step (follow_porous_layers). The matter that arrives brings the
+   ! water its own volume holds at a matric head, with the energy that water has in the top soil
+   ! layer, at that layer's temperature and liquid fraction. During a run it is drawn from the top
+   ! soil layer (draw), at the head the two share once it has left the layer (common_head), so a
+   ! large fall of litter on dry soil takes what the soil can give, never drawing it below its
+   ! air-dry head; the layer's temperature and liquid fraction are then read again from its energy.
+   ! At a start it arrives from outside, at the head the top soil layer's liquid gives (on its
+   ! freezing curve where it is frozen). heat and water return what each patch took from outside,
+   ! which the caller declares.
    !---~---
    subroutine follow_porous_sources(poly, cfg, draw, heat, water)
       type(polygon_t),   intent(inout) :: poly
@@ -148,9 +147,6 @@ contains
                   mass(k, ip) = 0.0_wp
                   if (m%mass_source == MASS_FROM_METABOLIC_LITTER)                                          &
                      mass(k, ip) = porous_layer_matter(c2b * sc%carbon(IP_FAST_GRND), m%bulk_density,           &
-                                                       cfg%ground_surface%min_depth)
-                  if (m%mass_source == MASS_FROM_SITE_DEPTH)                                                &
-                     mass(k, ip) = porous_layer_matter(surf%soil%moss_depth * m%bulk_density, m%bulk_density,   &
                                                        cfg%ground_surface%min_depth)
                end associate
             end do

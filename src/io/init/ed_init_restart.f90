@@ -772,7 +772,7 @@ contains
       call def_var(d, 'ground_water_layer_fliq_pa', NC_DOUBLE, [d%patch],                                           &
                    'the water layer''s liquid fraction [-] (diagnosed twin)')
       call def_var(d, 'ground_porous_layer_matter_pa', NC_DOUBLE, [d%patch, d%porous_layer],                        &
-                   'each porous layer''s dry matter [kg/m2], litter, moss')
+                   'each porous layer''s dry matter [kg/m2], the litter')
       call def_var(d, 'ground_porous_layer_water_pa',  NC_DOUBLE, [d%patch, d%porous_layer],                        &
                    'each porous layer''s water [kg/m2] (prognostic)')
       call def_var(d, 'ground_porous_layer_energy_pa', NC_DOUBLE, [d%patch, d%porous_layer],                        &
@@ -1008,10 +1008,10 @@ contains
    end subroutine get_patch_vars
 
    !---~---
-   !   A state file that holds the snow pack and the litter and moss apart (snow_*_layer_pa,
+   !   A state file that holds the snow pack and the litter apart (snow_*_layer_pa,
    ! organic_*_pa): its snow pack is the water layer (its single snow layer's mass, energy,
    ! depth, temperature and liquid fraction; the density it held is the mass over that depth),
-   ! and its litter and moss are the porous layers. A file with neither leaves them empty: the
+   ! and its litter is the porous layer. A file with neither leaves them empty: the
    ! start's follow builds them from their sources (seed_porous_layers).
    !---~---
    subroutine read_older_surface_layers(r, p, npat)
