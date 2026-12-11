@@ -28,7 +28,8 @@ module ed_slow_update
    use ed_patch_state_vars,     only : patch_block, soil_carbon_state_t, blend_patch_stores,             &
                                        add_shed_water, patch_physical_state, DIST_TREEFALL,              &
                                        expand_patch_block, reorder_patch_block, cas_set_depth,           &
-                                       set_surface_layer_depth, set_litter_layer_from_carbon
+                                       set_surface_layer_depth, set_surface_layer_temps,                 &
+                                       set_litter_layer_from_carbon
    use ed_polygon_state_vars,   only : polygon_t, rebuild_cohort_map, assign_cohort_id,                  &
                                        patch_polygon_area, rebuild_patch_map, assign_patch_id
    use ed_allometry_lib,        only : height_to_diameter, carbon_to_structure, GROWTH_GRASS
@@ -599,6 +600,7 @@ contains
                   call blend_patch_stores(patch, newp, 1.0_wp, newp, patch%area(d) / atot, d)
                end do
                call set_surface_layer_depth(patch%ground_surface(newp), cfg%ground_surface)
+               call set_surface_layer_temps(patch%ground_surface(newp), cfg%ground_surface)
             end if
 
             !---~---
@@ -1238,11 +1240,13 @@ contains
          patch%age(recp)            = rawgt * patch%age(recp)            + dawgt * patch%age(donp)
          !---~---
          !   3-7, 9. The stores, area-weighted, which conserves each; a porous layer's depth follows
-         ! its blended matter, and the temperatures and liquid fractions are re-diagnosed in the
+         ! its blended matter, and the surface layers' temperatures and liquid fractions are read
+         ! off their blended energy, as a fused cohort's are. The soil's are re-diagnosed in the
          ! fast loop.
          !---~---
          call blend_patch_stores(patch, recp, rawgt, recp, dawgt, donp)
          call set_surface_layer_depth(patch%ground_surface(recp), params)
+         call set_surface_layer_temps(patch%ground_surface(recp), params)
          !--- 8. The shed water, its enthalpy and the CO2 owed are per-area rates: area-weighted.
          patch%shed_water_rate(recp) = rawgt*patch%shed_water_rate(recp) + dawgt*patch%shed_water_rate(donp)
          patch%shed_water_enth(recp) = rawgt*patch%shed_water_enth(recp) + dawgt*patch%shed_water_enth(donp)

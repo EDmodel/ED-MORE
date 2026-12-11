@@ -36,7 +36,7 @@ module ed_patch_state_vars
    public :: cas_state_t, soil_water_state_t, soil_energy_state_t, soil_carbon_state_t
    public :: ground_store_t, surface_layer_t, ground_surface_state_t
    public :: surface_layer_of, put_surface_layer
-   public :: ground_store_present, surface_layer_totals, surface_layer_top_temp, store_move, store_take_exchange
+   public :: ground_store_present, surface_layer_totals, surface_layer_top_temp, store_move
    public :: surface_layer_curve, surface_layer_energy_at
    public :: set_water_layer_temp, set_surface_layer_temps, set_surface_layer_depth
    public :: set_litter_layer_from_carbon, set_surface_layer_water, spill_surface_layer_water
@@ -460,21 +460,6 @@ contains
       to%water    = to%water    + moved
       to%energy   = to%energy   + energy
    end subroutine store_move
-
-   !---~---
-   !   A store takes its exchange with the canopy air over a step: the energy it gained [J/m2], and
-   ! the vapour it gave [kg/m2] (deposition, negative, adds to it). A store that gave more vapour
-   ! than it held beyond round-off stops the run; within round-off it is left with none.
-   !---~---
-   pure subroutine store_take_exchange(store, energy_in, vapour_out)
-      class(ground_store_t), intent(inout) :: store
-      real(wp),              intent(in)    :: energy_in, vapour_out
-      if (.not. (store%water - vapour_out >= 0.0_wp                                                            &
-                 .or. within_roundoff(store%water - vapour_out, store%water + abs(vapour_out))))                &
-         error stop 'store_take_exchange: a store gave the canopy air more vapour than it held'
-      store%energy = store%energy + energy_in
-      store%water  = max(0.0_wp, store%water - vapour_out)   ! clamp-ok: round-off (asserted)
-   end subroutine store_take_exchange
 
    !--- Surface layer k of a patch's record, as the one layer a kernel works on.
    pure function surface_layer_of(gs, k) result(layer)

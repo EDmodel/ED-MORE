@@ -11,9 +11,8 @@
 !   3. THE GROUND'S SURFACE LAYERS (ed_patch_state_vars: blend_ground_surface, surface_layer_totals,
 !      ground_store_present): two patches' layers blend by area, each store's water, energy and
 !      geometry, so the site's total is kept; a layer one patch lacks is present in the blend.
-!   4. MOVES BETWEEN STORES (store_move, store_take_exchange): a move keeps the two stores' sum
-!      exactly; a store asked for a round-off more than it holds gives what it holds; an exchange
-!      takes its energy and vapour.
+!   4. MOVES BETWEEN STORES (store_move): a move keeps the two stores' sum exactly; a store asked
+!      for a round-off more than it holds gives what it holds.
 !---~---
 program test_containers
    use ed_kinds,             only : wp, ik
@@ -27,7 +26,7 @@ program test_containers
    use ed_test_support, only : banner, build_test_config, check, check_close
    use ed_slow_state,  only : kill_report_t
    use ed_patch_state_vars, only : ground_surface_state_t, ground_store_t, blend_ground_surface,                &
-                                   surface_layer_totals, ground_store_present, store_move, store_take_exchange,   &
+                                   surface_layer_totals, ground_store_present, store_move,                        &
                                    surface_layer_of
    use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER
    implicit none
@@ -259,9 +258,6 @@ contains
                  'a move keeps the two stores'' water and energy')
       call store_move(pond, pack, pond%water * (1.0_wp + 4.0_wp * epsilon(1.0_wp)), pond%energy)
       call check(pond%water == 0.0_wp .and. pack%water == w_sum, 'a round-off more than the store holds: all of it')
-      call store_take_exchange(pack, 1.0e3_wp, 0.5_wp)
-      call check_close(pack%water, w_sum - 0.5_wp, 1.0e-15_wp, 'an exchange takes its vapour')
-      call check_close(pack%energy, e_sum - pond%energy + 1.0e3_wp, 1.0e-12_wp, 'and gives its energy')
       call check(ground_store_present(pond) .eqv. (pond%energy /= 0.0_wp), 'an empty store with energy is present')
    end subroutine test_store_moves
 

@@ -23,10 +23,10 @@ module ed_surface
                                        sat_specific_humidity_temp_deriv, enthalpy_vapor,           &
                                        internal_energy_liquid, precip_enthalpy
    use ed_patch_state_vars,     only : ground_store_t, surface_layer_t, ground_store_present, store_move,      &
-                                       store_take_exchange, set_water_layer_temp
+                                       set_water_layer_temp
    use ed_ground_surface_params, only : water_material_t, N_POROUS
    use ed_linear_algebra,       only : thomas_solve
-   use ed_numerics,             only : root_bracket_t, regula_falsi_point, illinois_narrow
+   use ed_numerics,             only : root_bracket_t, regula_falsi_point, illinois_narrow, within_roundoff
    use ed_soil_hydr_lib,        only : soil_layer_curve_t
    use ed_ground_surface_lib,   only : water_layer_cover, water_layer_albedo, surface_layer_total_depth,      &
                                        water_layer_free_water, water_layer_resistance, water_layer_bulk_density, &
@@ -36,7 +36,8 @@ module ed_surface
    private
 
    public :: ground_surface_exchange, ground_surface_fluxes
-   public :: water_layer_stage, water_layer_commit, water_layer_cover_of, water_layer_ice, water_layer_exposed
+   public :: water_layer_stage, water_layer_commit, commit_surface_layer_exchange, water_layer_cover_of
+   public :: water_layer_ice, water_layer_exposed
    public :: snow_blend_ground_optics
    public :: ground_tile_radiation
    public :: surface_env_t, porous_node_env_t, water_stage_out_t, surface_node_t, node_flux_t, store_exchange_t
@@ -1127,13 +1128,31 @@ contains
       !   The vapour and the water the network took from the free water leave the layer together. The
       ! network can leave an empty pond a round-off past empty, which is no water.
       !---~---
-      call store_take_exchange(layer, energy_in, vapour_out + (free%water - max(free_end, 0.0_wp)))   ! clamp-ok: round-off
+      call commit_surface_layer_exchange(layer, energy_in,                                                   &
+                                         vapour_out + (free%water - max(free_end, 0.0_wp)))   ! clamp-ok: round-off
       giver = condensate
       call store_move(giver, layer, giver%water, giver%energy)
       call set_water_layer_temp(layer)
       layer%depth = matrix_depth_update(layer%depth, ice_held, water_layer_ice(layer), 0.0_wp,        &
                                                params%fresh_density)
    end subroutine water_layer_commit
+
+   !---~---
+   !   A surface layer takes its exchange over a fast step, as a tissue takes its energy
+   ! (commit_tissue_energy): the energy it gained [J/m2], the heat of the water that passed
+   ! through it included, and the vapour it gave the canopy air [kg/m2] (deposition, negative,
+   ! adds to it). A layer that gave more vapour than it held beyond round-off stops the run;
+   ! within round-off it is left with none.
+   !---~---
+   pure subroutine commit_surface_layer_exchange(layer, energy_in, vapour_out)
+      type(surface_layer_t), intent(inout) :: layer
+      real(wp),              intent(in)    :: energy_in, vapour_out
+      if (.not. (layer%water - vapour_out >= 0.0_wp                                                            &
+                 .or. within_roundoff(layer%water - vapour_out, layer%water + abs(vapour_out))))                &
+         error stop 'commit_surface_layer_exchange: a layer gave the canopy air more vapour than it held'
+      layer%energy = layer%energy + energy_in
+      layer%water  = max(0.0_wp, layer%water - vapour_out)   ! clamp-ok: round-off (asserted)
+   end subroutine commit_surface_layer_exchange
 
    !--- [kg/m2] The water layer's ice, from its water and its liquid fraction.
    elemental real(wp) function water_layer_ice(layer) result(ice)

@@ -36,7 +36,7 @@ PATCH_STORE_TYPES = {"cas_state_t", "soil_water_state_t", "soil_energy_state_t",
                      "ground_store_t", "surface_layer_t", "ground_surface_state_t", "surface_layer_of",
                      "put_surface_layer", "blend_ground_surface", "ground_store_present", "surface_layer_totals",
                      "surface_layer_top_temp", "set_surface_layer_temps", "set_water_layer_temp",
-                     "surface_layer_curve", "spill_surface_layer_water", "store_move", "store_take_exchange"}
+                     "surface_layer_curve", "spill_surface_layer_water", "store_move"}
 MODULE = re.compile(r"^module\s+(\w+)$", re.I)
 USE = re.compile(r"^use\s*(?:,\s*\w+\s*::\s*|::\s*|\s)\s*(\w+)\s*(,\s*only\s*:(.*))?$", re.I)
 

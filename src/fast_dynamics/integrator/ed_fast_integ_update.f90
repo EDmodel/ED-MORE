@@ -18,11 +18,11 @@ module ed_fast_integ_update
    use ed_plant_energy,       only : commit_tissue_energy
    use ed_canopy_water,       only : clamp_surface_water
    use ed_patch_state_vars,   only : soil_water_store, soil_energy_store, ground_store_t, surface_layer_totals,      &
-                                     store_take_exchange, surface_layer_t, surface_layer_of, put_surface_layer,    &
-                                     set_surface_layer_temps
+                                     surface_layer_t, surface_layer_of, put_surface_layer, set_surface_layer_temps
    use ed_ground_surface_params, only : N_POROUS, WATER_LAYER
    use ed_diag_vars,          only : CO_TRANSP
-   use ed_surface, only : water_layer_commit, water_layer_ice, STORE_WATER, N_SURFACE_STORE
+   use ed_surface, only : water_layer_commit, commit_surface_layer_exchange, water_layer_ice, STORE_WATER,          &
+                          N_SURFACE_STORE
    use ed_therm_lib,          only : cas_enthalpy_to_temp, latent_heat_vap
    use ed_budget_check,       only : budget_check, BUDGET_ENERGY_RATE_FLOOR, BUDGET_WATER_RATE_FLOOR,           &
                                      BUDGET_CO2_RATE_FLOOR
@@ -133,7 +133,8 @@ contains
       call put_surface_layer(dynamic%ground_surface, WATER_LAYER, layer)
       do k = 1_ik, N_POROUS
          layer = surface_layer_of(dynamic%ground_surface, k)
-         call store_take_exchange(layer, acc%stores%energy_in(STORE_WATER + k), acc%stores%vapour_out(STORE_WATER + k))
+         call commit_surface_layer_exchange(layer, acc%stores%energy_in(STORE_WATER + k),                          &
+                                            acc%stores%vapour_out(STORE_WATER + k))
          call put_surface_layer(dynamic%ground_surface, k, layer)
       end do
       call set_surface_layer_temps(dynamic%ground_surface, cfg%ground_surface)

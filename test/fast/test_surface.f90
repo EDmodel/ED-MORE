@@ -60,6 +60,9 @@
 !      jump has no root (a tundra's late-summer snowfall on wet litter).
 !  14. WHOLE SUBLIMATION: a pack too thin for the step's sublimation gives the canopy air all its
 !      water, keeps none of its energy, and its energy change is what its surroundings gave.
+!  15. A LAYER'S EXCHANGE (commit_surface_layer_exchange): a layer takes the step's energy and
+!      gives its vapour, deposition adds to it, and asked a round-off more than it holds it is
+!      left with none.
 ! The energy datum the pack is held in is test_therm_lib's.
 !---~---
 program test_surface
@@ -80,7 +83,7 @@ program test_surface
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, soil_head_to_theta
    use ed_surface,            only : surface_env_t, porous_node_env_t, water_stage_out_t, surface_node_t,      &
                                      node_flux_t, surface_node_balance, surface_stack_balance, water_layer_stage,  &
-                                     water_layer_commit,                                                        &
+                                     water_layer_commit, commit_surface_layer_exchange,                         &
                                      water_layer_cover_of, water_layer_ice, ground_surface_exchange, water_layer_exposed, &
                                      store_exchange_t, STORE_WATER, N_SURFACE_STORE,                            &
                                      snow_blend_ground_optics, ground_tile_radiation, ground_surface_fluxes,    &
@@ -105,6 +108,7 @@ program test_surface
    call test_stack_water()
    call test_freezing_onset()
    call test_whole_sublimation()
+   call test_layer_exchange()
 
    call test_report('test_surface')
 
@@ -1125,5 +1129,22 @@ contains
       call check('whole sublimation: its energy change is what its surroundings gave', snow%energy - e0, gain,     &
                  1.0e-9_wp * abs(e0))
    end subroutine test_whole_sublimation
+
+   !---~---
+   !   15. A layer holding 3 kg/m2 takes a step's exchange, 1 kJ/m2 in and 0.5 kg/m2 of vapour out;
+   ! then 0.2 kg/m2 of deposition; then gives all it holds and a round-off more.
+   !---~---
+   subroutine test_layer_exchange()
+      type(surface_layer_t) :: layer
+      print '(a)', 'test_layer_exchange:'
+      layer = surface_layer_t(water=3.0_wp, energy=1.2e6_wp)
+      call commit_surface_layer_exchange(layer, 1.0e3_wp, 0.5_wp)
+      call check('layer exchange: it gives its vapour', layer%water, 2.5_wp, 1.0e-15_wp)
+      call check('layer exchange: and takes its energy', layer%energy, 1.2e6_wp + 1.0e3_wp, 1.0e-9_wp)
+      call commit_surface_layer_exchange(layer, 0.0_wp, -0.2_wp)
+      call check('layer exchange: deposition adds to it', layer%water, 2.7_wp, 1.0e-15_wp)
+      call commit_surface_layer_exchange(layer, 0.0_wp, layer%water * (1.0_wp + 4.0_wp * epsilon(1.0_wp)))
+      call check('layer exchange: a round-off more than it holds leaves none', layer%water, 0.0_wp, 0.0_wp)
+   end subroutine test_layer_exchange
 
 end program test_surface
