@@ -321,9 +321,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   bulk density, conductivity dry and saturated, and water retention as a soil layer's; the water
   layer's solid-ice and standing-water albedos), and per PFT `[allometry].crown_base_fraction` and
   `snow_bending`; the outputs `mean_water_layer_ice_py`, `mean_water_layer_cover_py`,
-  `mean_litter_water_py` and `mean_ground_top_temp_py` (the last two with `_pa` twins); and a run's log ends with the water
-  solve's forced sub-steps by reason (`forced[water]`) and the ground stack's Newton iterations and
-  fallbacks (`surface stack`). (#100)
+  `mean_litter_water_py` and `mean_ground_top_temp_py` (the last two with `_pa` twins); and a run's
+  log ends with the water solve's forced sub-steps by reason (`forced[water]`) and the ground stack's
+  Newton iterations and fallbacks (`surface stack`). (#100)
 
 ### Changed
 
