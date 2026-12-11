@@ -2106,7 +2106,7 @@ contains
    subroutine test_smooth_face()
       type(stand_t) :: st
       type(water_tend_t) :: ev
-      real(wp) :: theta(soil%n_active), tau(soil%n_active + 3), q(4), heads(4), slope_below, slope_above, h_rev
+      real(wp) :: theta(soil%n_active), tau(soil%n_active + 2), q(4), heads(4), slope_below, slope_above, h_rev
       integer(ik) :: k
       print '(a)', 'test_smooth_face:'
       theta = 0.40_wp
