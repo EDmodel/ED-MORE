@@ -8,7 +8,7 @@
 !   2. POROUS LAYER (porous_layer_depth, porous_layer_capacity, porous_layer_fill,
 !      porous_layer_resistance, porous_layer_matter): depth and capacity from the matter; the
 !      resistance's dry and saturated limits; a layer only from min_depth.
-!   3. WATER LAYER, MASS (water_layer_free_water, water_layer_depth, matrix_depth_update): a
+!   3. WATER LAYER, MASS (water_layer_free_water, surface_layer_total_depth, matrix_depth_update): a
 !      pond is all free water, a layer under its hold has none, one over it the liquid less
 !      h/(1-h) of its ice; rain fills the matrix's pores and adds no depth, a pond is as deep as
 !      its water; snowfall adds its volume, ice that forms fills the pores first, melt shrinks
@@ -29,7 +29,7 @@ program test_ground_surface_lib
    use ed_ground_surface_lib, only : porous_layer_temp, porous_energy_state, porous_layer_energy,               &
                                      porous_energy_at_temp, porous_layer_depth, porous_layer_capacity,           &
                                      porous_layer_fill, porous_layer_resistance, porous_layer_matter,            &
-                                     water_layer_free_water, water_layer_depth, matrix_depth_update,             &
+                                     water_layer_free_water, surface_layer_total_depth, matrix_depth_update,             &
                                      water_layer_cover, water_layer_albedo, water_layer_optics_shares,           &
                                      snow_matrix_conductivity,                                                   &
                                      water_layer_resistance, film_on_porous_layer
@@ -121,9 +121,9 @@ contains
       call check_close('over the hold: the liquid less h/(1-h) of the ice', water_layer_free_water(w, liq / w, H), &
                        liq - H / (1.0_wp - H) * ice, 1.0e-12_wp)
       !--- Depth: 100 kg/m2 of snow is a 0.4 m matrix.
-      call check_close('rain fills the pores and adds no depth', water_layer_depth(0.4_wp, 100.0_wp, 10.0_wp),     &
+      call check_close('rain fills the pores and adds no depth', surface_layer_total_depth(0.4_wp, 100.0_wp, 10.0_wp),     &
                        0.4_wp, 0.0_wp)
-      call check_close('a pond is as deep as its water', water_layer_depth(0.0_wp, 0.0_wp, 50.0_wp), 0.05_wp,      &
+      call check_close('a pond is as deep as its water', surface_layer_total_depth(0.0_wp, 0.0_wp, 50.0_wp), 0.05_wp,      &
                        1.0e-15_wp)
       call check_close('snowfall adds its volume', matrix_depth_update(0.0_wp, 0.0_wp, 25.0_wp, 25.0_wp,          &
                        RHO_FRESH), 0.1_wp, 1.0e-15_wp)
@@ -169,7 +169,7 @@ contains
       call check_close('snow whose pores are not full stands none', standing, 0.0_wp, 0.0_wp)
       call water_layer_optics_shares(0.1_wp, 25.0_wp, 80.0_wp, 250.0_wp, standing, porous)
       call check_close('snow whose pores water fills to above stands a share', standing,                          &
-                       (25.0_wp / rho_ice + 80.0_wp / rho_h2o - 0.1_wp) / water_layer_depth(0.1_wp, 25.0_wp, 80.0_wp), &
+                       (25.0_wp / rho_ice + 80.0_wp / rho_h2o - 0.1_wp) / surface_layer_total_depth(0.1_wp, 25.0_wp, 80.0_wp), &
                        1.0e-12_wp)
       call check_close('the matrix conducts its fresh value at the fresh density',                                &
                        snow_matrix_conductivity(250.0_wp, 0.15_wp, 250.0_wp), 0.15_wp, 1.0e-15_wp)

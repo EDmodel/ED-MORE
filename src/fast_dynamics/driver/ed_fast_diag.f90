@@ -38,7 +38,7 @@ module ed_fast_diag
    use ed_met_types,            only : met_forcing_t
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
    use ed_patch_state_vars,     only : ground_top_temp
-   use ed_ground_surface_params, only : POROUS_LITTER
+   use ed_ground_surface_params, only : LITTER_LAYER
    use ed_fast_integ_types,         only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,  &
                                            step_exports_t
    implicit none
@@ -180,7 +180,7 @@ contains
          ! without it), the litter's water, and the share the water layer covered.
          !---~---
          prow(PA_GROUND_TOP_TEMP)   = ground_top_temp(dynamic%ground_surface, dynamic%soil_energy%soil_temp(1))
-         prow(PA_LITTER_WATER)      = dynamic%ground_surface%porous(POROUS_LITTER)%water
+         prow(PA_LITTER_WATER)      = dynamic%ground_surface%water(LITTER_LAYER)
          prow(PA_WATER_LAYER_COVER) = out%report%exports%water_layer_cover
       end if
       !--- FAST-tier staging in the patch's and its cohorts' own slots.

@@ -69,12 +69,14 @@ program test_surface
    use ed_therm_lib,          only : temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,      &
                                      internal_energy_liquid, sat_specific_humidity, cas_heat_capacity,     &
                                      enthalpy_vapor, sat_specific_humidity_temp_deriv
-   use ed_patch_state_vars,   only : ground_store_t, water_layer_state_t, porous_layer_state_t, ground_store_present, &
-                                     porous_layer_curve, porous_layers_diagnose, porous_layers_spill,             &
+   use ed_patch_state_vars,   only : ground_store_t, surface_layer_t, ground_surface_state_t, ground_store_present, &
+                                     porous_layer_curve, set_surface_layer_temps, set_surface_layer_depth,         &
+                                     spill_surface_layer_water, surface_layer_of, put_surface_layer,               &
                                      porous_layer_energy_at
    use ed_ground_surface_lib, only : water_layer_bulk_density, porous_layer_capacity, porous_layer_resistance,  &
                                      porous_layer_temp
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, water_material_t, POROUS_LITTER, N_POROUS
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, water_material_t, LITTER_LAYER, WATER_LAYER, &
+                                        N_POROUS
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, soil_head_to_theta
    use ed_surface,            only : surface_env_t, porous_node_env_t, water_stage_out_t, surface_node_t,      &
                                      node_flux_t, surface_node_balance, surface_stack_balance, water_layer_stage,  &
@@ -126,11 +128,11 @@ contains
    function cold_pack(swe, temp, p) result(snow)
       real(wp),            intent(in) :: swe, temp   ! [kg/m2], [K]
       type(water_material_t), intent(in) :: p
-      type(water_layer_state_t) :: snow
-      snow = water_layer_state_t()
+      type(surface_layer_t) :: snow
+      snow = surface_layer_t()
       snow%water = swe
       snow%energy = temp_to_internal_energy(0.0_wp, swe, temp, 0.0_wp)
-      snow%matrix_depth  = swe / p%fresh_density
+      snow%depth  = swe / p%fresh_density
    end function cold_pack
 
    !---~---
@@ -139,7 +141,7 @@ contains
    ! heat a film took from the soil into what it gained.
    !---~---
    subroutine drain(snow, p, t_soil, mass_out, e_out, e_in)
-      type(water_layer_state_t), intent(inout) :: snow
+      type(surface_layer_t), intent(inout) :: snow
       type(water_material_t),    intent(in)    :: p
       real(wp),                  intent(in)    :: t_soil
       real(wp),                  intent(inout) :: mass_out, e_out, e_in
@@ -160,7 +162,7 @@ contains
    ! soil -- the vapour the pack lost [kg/m2], and the heat flux into the soil top [W/m2].
    !---~---
    subroutine snow_step(snow, env, cover, dt, energy_gain, vapour_loss, g_top)
-      type(water_layer_state_t),  intent(inout) :: snow          ! the pack
+      type(surface_layer_t),  intent(inout) :: snow          ! the pack
       type(surface_env_t), intent(in)    :: env           ! its surroundings; the pack and cover are set here
       real(wp),            intent(in)    :: cover, dt     ! [-], [s]
       real(wp),            intent(out)   :: energy_gain, vapour_loss, g_top   ! [J/m2], [kg/m2], [W/m2]
@@ -202,7 +204,7 @@ contains
 
    !--- Build a cold pack by accumulation; assert growth, sub-freezing, and closed ledgers.
    subroutine test_accumulate()
-      type(water_layer_state_t)  :: snow
+      type(surface_layer_t)  :: snow
       type(surface_env_t) :: env
       type(water_material_t) :: p
       type(water_stage_out_t) :: st
@@ -210,7 +212,7 @@ contains
       integer(ik) :: k
       print '(a)', 'test_accumulate:'
       call cold_env(env)
-      snow = water_layer_state_t()
+      snow = surface_layer_t()
       dt = 900.0_wp
       snowfall = 1.0e-3_wp                                   ! [kg/m2/s] ~ 3.6 mm SWE/hr
       mass_in  = 0.0_wp
@@ -237,7 +239,7 @@ contains
 
    !--- Warm a cold pack: temp pins at t_3ple, fliq rises, melt drains, swe -> melt-out.
    subroutine test_melt_event()
-      type(water_layer_state_t)  :: snow
+      type(surface_layer_t)  :: snow
       type(surface_env_t) :: env
       type(water_material_t) :: p
       real(wp) :: dt, swe0, mass_out, e_in, e_out, plateau_temp, tot_melt, gain, vapour, g_top, w_before
@@ -290,7 +292,7 @@ contains
    ! frozen surface, 3-8 % more at 268 K, and the pack gains mass by deposition.
    !---~---
    subroutine test_isothermal()
-      type(water_layer_state_t)  :: snow, probe
+      type(surface_layer_t)  :: snow, probe
       type(surface_env_t) :: env
       type(water_material_t) :: p
       real(wp) :: swe0, tsnow0, gain, vapour, g_top, m_out, e_out, e_in
@@ -333,7 +335,7 @@ contains
    ! soil node in series. A pack twice as deep passes the soil less.
    !---~---
    subroutine test_insulation()
-      type(water_layer_state_t)  :: snow
+      type(surface_layer_t)  :: snow
       type(surface_env_t) :: env
       type(water_material_t) :: p
       real(wp) :: gain, vapour, g_top, g_deep, g_expect
@@ -349,7 +351,7 @@ contains
       env%t_soil_top  = T_SOIL
       env%r_soil_top  = 0.05_wp / 1.5_wp
       snow = cold_pack(SWE, T_PACK, p)
-      g_expect = (T_PACK - T_SOIL) / (snow%matrix_depth / p%conductivity_at_fresh + env%r_soil_top)
+      g_expect = (T_PACK - T_SOIL) / (snow%depth / p%conductivity_at_fresh + env%r_soil_top)
       call snow_step(snow, env, 1.0_wp, 60.0_wp, gain, vapour, g_top)
       call check('the soil loses what the whole pack and its top node conduct', g_top, g_expect,           &
                  1.0e-3_wp * abs(g_expect))
@@ -363,7 +365,7 @@ contains
    ! free water it gives together, and no depth: what freezes fills the pores.
    !---~---
    subroutine test_rain_on_snow()
-      type(water_layer_state_t)  :: snow
+      type(surface_layer_t)  :: snow
       type(water_material_t) :: p
       type(water_stage_out_t) :: st
       real(wp) :: e0, swe0, d0
@@ -371,15 +373,15 @@ contains
       snow = cold_pack(10.0_wp, 265.0_wp, p)
       e0   = snow%energy
       swe0 = snow%water
-      d0   = snow%matrix_depth
+      d0   = snow%depth
       call water_layer_stage(2.0e-3_wp, 0.0_wp, 278.0_wp, 0.0_wp, 0.0_wp, 900.0_wp, p, MIN_DEPTH, 268.0_wp, 0.0_wp, &
                              snow, st)                                       ! warm rain (2 mm/900s)
       call check('rain adds mass', snow%water + st%free%water, swe0 + 2.0e-3_wp * 900.0_wp, 1.0e-9_wp)
       call check_true('rain adds energy (warms/refreezes pack)', snow%energy > e0, snow%energy - e0)
       call check('rain enthalpy exact', snow%energy + st%free%energy - e0,                                       &
                  2.0e-3_wp * 900.0_wp * internal_energy_liquid(278.0_wp), 1.0e-6_wp)
-      call check('rain adds no depth', snow%matrix_depth, d0, 0.0_wp)
-      call check('and the pack is denser by it', water_layer_bulk_density(snow%water, snow%matrix_depth),        &
+      call check('rain adds no depth', snow%depth, d0, 0.0_wp)
+      call check('and the pack is denser by it', water_layer_bulk_density(snow%water, snow%depth),        &
                  snow%water / d0, 1.0e-12_wp)
    end subroutine test_rain_on_snow
 
@@ -389,7 +391,7 @@ contains
    ! temperature, would drive it hundreds of kelvin past its balance.
    !---~---
    subroutine test_stiff_coupling()
-      type(water_layer_state_t)  :: snow
+      type(surface_layer_t)  :: snow
       type(surface_env_t) :: env
       type(water_material_t) :: p
       real(wp), parameter :: SWE = 0.3_wp, DT = 900.0_wp, AF = 0.2_wp
@@ -420,10 +422,10 @@ contains
       !   (b) A melting pack (10 % liquid) under cold, dry canopy air: it freezes through the plateau and
       ! cools toward the air; over a day it stays near the air, and both ledgers close.
       !---~---
-      snow = water_layer_state_t()
+      snow = surface_layer_t()
       snow%water = SWE
       snow%energy = temp_to_internal_energy(0.0_wp, SWE, t_3ple, 0.1_wp)
-      snow%matrix_depth  = SWE / p%fresh_density
+      snow%depth  = SWE / p%fresh_density
       env%lw_down  = stefan_boltzmann * t_3ple ** 4 - 60.0_wp
       env%can_temp = 255.0_wp
       env%can_shv  = 3.0e-4_wp
@@ -451,7 +453,7 @@ contains
 
    !--- 7. Each tile's radiation at its own optics; the cover-weighted sum is the blended ground's.
    subroutine test_tile_radiation()
-      type(water_layer_state_t)  :: snow
+      type(surface_layer_t)  :: snow
       type(water_material_t) :: p
       real(wp), parameter :: DN_VIS = 150.0_wp, DN_NIR = 150.0_wp, DN_LW = 280.0_wp   ! [W/m2] reaching the ground
       real(wp), parameter :: SOIL_VIS = 0.10_wp, SOIL_NIR = 0.20_wp, SOIL_EMISS = 0.95_wp, T_SOIL = 275.0_wp
@@ -511,17 +513,17 @@ contains
    subroutine test_water_layer_stage()
       real(wp), parameter :: DT = 150.0_wp, LIGHT = 5.0e-6_wp   ! [s], [kg/m2/s] 7.5e-4 kg/m2 a step
       type(water_material_t)    :: p
-      type(water_layer_state_t) :: layer
+      type(surface_layer_t) :: layer
       type(water_stage_out_t)   :: st
       type(ground_surface_layer_params_t) :: o
-      type(porous_layer_state_t) :: thin
+      type(surface_layer_t) :: thin
       real(wp) :: fallen, heat, e_in
       integer(ik) :: k
       logical  :: film_all_along
       print '(a)', 'test_water_layer_stage:'
 
       !--- (a) Light snowfall on frozen ground: a film at the ground's temperature until it is a layer.
-      layer = water_layer_state_t()
+      layer = surface_layer_t()
       fallen = 0.0_wp
       heat   = 0.0_wp
       e_in   = 0.0_wp
@@ -535,13 +537,13 @@ contains
          call check_true('light snow on frozen ground: nothing drains', st%free%water == 0.0_wp, st%free%water)
       end do
       call check_true('light snow on frozen ground: a film at the ground''s temperature', film_all_along)
-      call check_true('light snow on frozen ground: then a layer', st%is_layer, layer%matrix_depth)
+      call check_true('light snow on frozen ground: then a layer', st%is_layer, layer%depth)
       call check('light snow on frozen ground: it keeps all that fell', layer%water, fallen, 1.0e-12_wp)
       call check('light snow on frozen ground: its energy is what fell and what the ground gave', layer%energy,     &
                  e_in + heat, 1.0e-9_wp * abs(e_in))
 
       !--- (b) A dusting on warm ground: the film melts, the ground paying for it, and drains.
-      layer = water_layer_state_t()
+      layer = surface_layer_t()
       call water_layer_stage(0.0_wp, 0.02_wp / DT, 270.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 280.0_wp, 1.0_wp,      &
                              layer, st)
       call check_true('a dusting on warm ground is a film', .not. st%is_layer)
@@ -555,7 +557,7 @@ contains
       !   (c) A 3 mm pond holding a round-off share of ice: its water free, the pond a layer that covers
       ! what a 3 mm layer of its density covers (water_layer_exposed: the free water with the rest).
       !---~---
-      layer = water_layer_state_t()
+      layer = surface_layer_t()
       layer%water  = 3.0_wp
       layer%energy = 3.0_wp * internal_energy_liquid(t_3ple) - 1.0e-6_wp
       call water_layer_stage(0.0_wp, 0.0_wp, 280.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 275.0_wp, 1.0_wp, layer, st)
@@ -565,7 +567,7 @@ contains
       call check('and it covers what 3 mm of water does', water_layer_cover_of(water_layer_exposed(layer, st%free),  &
                  st%is_layer, p, 0.01_wp), tanh(3.0e-3_wp / (p%cover_scale_factor * 0.01_wp * 10.0_wp)), 1.0e-6_wp)
       call check_true('it holds no ice over the step', st%ice_held < 1.0e-9_wp, st%ice_held)
-      call check_true('and builds no ice matrix', layer%matrix_depth < 1.0e-12_wp, layer%matrix_depth)
+      call check_true('and builds no ice matrix', layer%depth < 1.0e-12_wp, layer%depth)
 
       !--- (d) A cold deep pack and a pond at the triple point, one store: the pack's cold freezes it in its pores.
       layer = cold_pack(40.0_wp, 255.0_wp, p)
@@ -574,17 +576,17 @@ contains
       call water_layer_stage(0.0_wp, 0.0_wp, 255.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 268.0_wp, 0.0_wp, layer, st)
       call check('the pack freezes the pond', st%free%water, 0.0_wp, 0.0_wp)
       call check_true('all ice', layer%fliq == 0.0_wp .and. layer%temp < t_3ple, layer%temp)
-      call check('within its pores: no deeper', layer%matrix_depth, 40.0_wp / p%fresh_density, 1.0e-15_wp)
+      call check('within its pores: no deeper', layer%depth, 40.0_wp / p%fresh_density, 1.0e-15_wp)
 
       !---~---
       !   (d2) A melting pack, 30 kg/m2 a fifth liquid: its ice holds a ninth of its own mass in
       ! liquid (liquid_holding_frac 0.1), so the rest, 6 - 24/9 kg/m2, is free; the layer holds its
       ! 24 kg/m2 of ice over the step, the ice its matrix follows at the commit.
       !---~---
-      layer = water_layer_state_t()
+      layer = surface_layer_t()
       layer%water  = 30.0_wp
       layer%energy = temp_to_internal_energy(0.0_wp, 30.0_wp, t_3ple, 0.2_wp)
-      layer%matrix_depth = 24.0_wp / p%fresh_density
+      layer%depth = 24.0_wp / p%fresh_density
       call water_layer_stage(0.0_wp, 0.0_wp, 275.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 272.0_wp, 0.0_wp, layer, st)
       call check('a melting pack: its free water, the liquid its ice does not hold', st%free%water,                &
                  6.0_wp - 24.0_wp * p%liquid_holding_frac / (1.0_wp - p%liquid_holding_frac), 1.0e-12_wp)
@@ -592,7 +594,7 @@ contains
       call check('a melting pack: the ice it holds is the layer''s', st%ice_held, water_layer_ice(layer), 1.0e-12_wp)
 
       !--- (e) A warm pond: all free water, the layer empty.
-      layer = water_layer_state_t()
+      layer = surface_layer_t()
       layer%water  = 2.0_wp
       layer%energy = 2.0_wp * internal_energy_liquid(285.0_wp)
       call water_layer_stage(0.0_wp, 0.0_wp, 285.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 285.0_wp, 1.0_wp, layer, st)
@@ -601,16 +603,17 @@ contains
                       .not. ground_store_present(layer))
 
       !--- (f) A dusting on a thin litter (40 J/K dry): the two at one temperature, the litter too small to melt it.
-      layer = water_layer_state_t()
-      thin%matter = 40.0_wp / cp_organic
-      thin%water  = 0.005_wp
+      layer = surface_layer_t()
+      thin%dry_mass = 40.0_wp / cp_organic
+      thin%depth    = thin%dry_mass / o%porous(LITTER_LAYER)%bulk_density
+      thin%water    = 0.005_wp
       call water_layer_stage(0.0_wp, 0.02_wp / DT, 270.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 275.0_wp, 1.0_wp,      &
                              layer, st, below=ground_store_t(water=0.005_wp,                                          &
                                                              energy=temp_to_internal_energy(40.0_wp, 0.005_wp,        &
                                                                                             275.0_wp, 1.0_wp)),       &
                              below_dry_cap=40.0_wp,                                                                   &
-                             below_depth=thin%matter / o%porous(POROUS_LITTER)%bulk_density,                          &
-                             below_curve=porous_layer_curve(o%porous(POROUS_LITTER), thin))
+                             below_depth=thin%depth,                                                                  &
+                             below_curve=porous_layer_curve(o%porous(LITTER_LAYER), thin))
       call check_true('a dusting on thin litter: a film near the triple point with it, the litter''s water on its curve', &
                       .not. st%is_layer .and. abs(layer%temp - t_3ple) < 0.5_wp, layer%temp)
       call check_true('the litter gave it no more than it held above its all-ice state at the triple point',     &
@@ -618,98 +621,95 @@ contains
                       1.0_wp) - temp_to_internal_energy(40.0_wp, 0.005_wp, t_3ple, 0.0_wp), st%film_heat)
    end subroutine test_water_layer_stage
 
-   !--- 10a. The litter: 1.35 kg/m2 (3 cm), holding water [kg/m2], at its temperature.
-   function litter_layer(o, water, temp) result(layer)
+   !--- 10a. The ground's surface layers with the litter alone: 1.35 kg/m2 (3 cm), holding water [kg/m2], at its temperature.
+   function ground_with_litter(o, water, temp) result(gs)
       type(ground_surface_layer_params_t), intent(in) :: o
       real(wp),                            intent(in) :: water, temp   ! [kg/m2], [K]
-      type(porous_layer_state_t) :: layer(N_POROUS)
-      layer = porous_layer_state_t()
-      layer(POROUS_LITTER)%matter = 0.03_wp * o%porous(POROUS_LITTER)%bulk_density
-      layer(POROUS_LITTER)%water  = water
-      layer(POROUS_LITTER)%energy = porous_layer_energy_at(layer(POROUS_LITTER), o%porous(POROUS_LITTER), temp)
-      call porous_layers_diagnose(layer, o)
-   end function litter_layer
+      type(ground_surface_state_t) :: gs
+      gs = ground_surface_state_t()
+      gs%dry_mass(LITTER_LAYER) = 0.03_wp * o%porous(LITTER_LAYER)%bulk_density
+      call set_surface_layer_depth(gs, o)
+      gs%water(LITTER_LAYER)  = water
+      gs%energy(LITTER_LAYER) = porous_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), temp)
+      call set_surface_layer_temps(gs, o)
+   end function ground_with_litter
 
    subroutine test_porous_layers()
       real(wp), parameter :: HEAD_10KPA = -1.0e4_wp / (1000.0_wp * 9.80665_wp)   ! [m]
-      type(ground_surface_layer_params_t)   :: o
-      type(porous_layer_state_t)    :: layer(N_POROUS)
-      type(soil_layer_curve_t) :: c
-      type(ground_store_t)     :: pond
-      type(water_layer_state_t) :: pack
-      type(water_stage_out_t)  :: st
+      type(ground_surface_layer_params_t) :: o
+      type(ground_surface_state_t) :: gs
+      type(soil_layer_curve_t)     :: c
+      type(surface_layer_t)        :: pack
+      type(water_stage_out_t)      :: st
       real(wp) :: cap_litter, fill, e0
       print '(a)', 'test_porous_layers:'
-      layer = litter_layer(o, 0.0_wp, 280.0_wp)
-      cap_litter = o%porous(POROUS_LITTER)%theta_sat * 1000.0_wp * 0.03_wp            ! 29.4 kg/m2
+      gs = ground_with_litter(o, 0.0_wp, 280.0_wp)
+      cap_litter = o%porous(LITTER_LAYER)%theta_sat * 1000.0_wp * 0.03_wp            ! 29.4 kg/m2
       call check('a layer holds its theta_sat over its depth',                                                   &
-                 porous_layer_capacity(layer(POROUS_LITTER)%matter, o%porous(POROUS_LITTER)%bulk_density,       &
-                                       o%porous(POROUS_LITTER)%theta_sat), cap_litter, 1.0e-12_wp)
-      call check('a dry litter: its temperature from its energy', layer(POROUS_LITTER)%temp, 280.0_wp, 1.0e-9_wp)
-      layer = litter_layer(o, cap_litter, 270.0_wp)
-      call check('a frozen litter: its temperature from its energy on its curve', layer(POROUS_LITTER)%temp,      &
+                 porous_layer_capacity(gs%dry_mass(LITTER_LAYER), o%porous(LITTER_LAYER)%bulk_density,          &
+                                       o%porous(LITTER_LAYER)%theta_sat), cap_litter, 1.0e-12_wp)
+      call check('a layer''s depth is its matter over its bulk density', gs%depth(LITTER_LAYER), 0.03_wp, 1.0e-15_wp)
+      call check('a dry litter: its temperature from its energy', gs%temp(LITTER_LAYER), 280.0_wp, 1.0e-9_wp)
+      gs = ground_with_litter(o, cap_litter, 270.0_wp)
+      call check('a frozen litter: its temperature from its energy on its curve', gs%temp(LITTER_LAYER),         &
                  270.0_wp, 1.0e-7_wp)
       call check_true('a frozen litter: its water partly liquid on its curve',                                     &
-                      layer(POROUS_LITTER)%fliq > 0.0_wp .and. layer(POROUS_LITTER)%fliq < 1.0_wp,                 &
-                      layer(POROUS_LITTER)%fliq)
+                      gs%fliq(LITTER_LAYER) > 0.0_wp .and. gs%fliq(LITTER_LAYER) < 1.0_wp, gs%fliq(LITTER_LAYER))
       call check('a saturated layer conducts at its wet conductivity',                                           &
-                 porous_layer_resistance(0.03_wp, 1.0_wp, o%porous(POROUS_LITTER)%k_dry, o%porous(POROUS_LITTER)%k_wet), &
-                 0.03_wp / o%porous(POROUS_LITTER)%k_wet, 1.0e-12_wp)
+                 porous_layer_resistance(0.03_wp, 1.0_wp, o%porous(LITTER_LAYER)%k_dry, o%porous(LITTER_LAYER)%k_wet), &
+                 0.03_wp / o%porous(LITTER_LAYER)%k_wet, 1.0e-12_wp)
       fill = 2.0_wp / cap_litter
       call check('a layer''s dried top at its dry conductivity, the wet rest at its wet one',                    &
-                 porous_layer_resistance(0.03_wp, fill, o%porous(POROUS_LITTER)%k_dry, o%porous(POROUS_LITTER)%k_wet), &
-                 0.03_wp * ((1.0_wp - fill) / o%porous(POROUS_LITTER)%k_dry + fill / o%porous(POROUS_LITTER)%k_wet), &
+                 porous_layer_resistance(0.03_wp, fill, o%porous(LITTER_LAYER)%k_dry, o%porous(LITTER_LAYER)%k_wet), &
+                 0.03_wp * ((1.0_wp - fill) / o%porous(LITTER_LAYER)%k_dry + fill / o%porous(LITTER_LAYER)%k_wet), &
                  1.0e-12_wp)
       !--- The litter's curve: its material's at its depth, the residual no more than the liquid it holds.
-      layer(POROUS_LITTER)%water = 0.0_wp
-      c = porous_layer_curve(o%porous(POROUS_LITTER), layer(POROUS_LITTER))
+      gs%water(LITTER_LAYER) = 0.0_wp
+      c = porous_layer_curve(o%porous(LITTER_LAYER), surface_layer_of(gs, LITTER_LAYER))
       call check('the litter''s curve: its depth', c%dz, 0.03_wp, 1.0e-12_wp)
-      call check('an empty litter keeps its material''s residual', c%theta_res, o%porous(POROUS_LITTER)%theta_res, 0.0_wp)
-      layer(POROUS_LITTER)%water = cap_litter
-      c = porous_layer_curve(o%porous(POROUS_LITTER), layer(POROUS_LITTER))
+      call check('an empty litter keeps its material''s residual', c%theta_res, o%porous(LITTER_LAYER)%theta_res, 0.0_wp)
+      gs%water(LITTER_LAYER) = cap_litter
+      c = porous_layer_curve(o%porous(LITTER_LAYER), surface_layer_of(gs, LITTER_LAYER))
       call check('the litter at -10 kPa holds 0.14, near drained litter''s 0.12 (Putuhena & Cordery 1996)',        &
                  soil_head_to_theta(c%retention, HEAD_10KPA, c%theta_sat, c%theta_res, c%par_a, c%par_n), 0.1415_wp, &
                  1.0e-3_wp)
-      layer%fliq = 0.0_wp
-      c = porous_layer_curve(o%porous(POROUS_LITTER), layer(POROUS_LITTER))
-      call check('a frozen layer keeps its material''s curve', c%theta_res, o%porous(POROUS_LITTER)%theta_res, 0.0_wp)
+      gs%fliq(LITTER_LAYER) = 0.0_wp
+      c = porous_layer_curve(o%porous(LITTER_LAYER), surface_layer_of(gs, LITTER_LAYER))
+      call check('a frozen layer keeps its material''s curve', c%theta_res, o%porous(LITTER_LAYER)%theta_res, 0.0_wp)
       !--- A frozen litter 2 kg beyond its saturation: the excess passes to the water layer, the litter keeps its temperature.
-      layer = litter_layer(o, cap_litter + 2.0_wp, 265.0_wp)
-      e0 = sum(layer%energy)
-      pond = ground_store_t()
-      call porous_layers_spill(layer, o, pond)
-      call check('beyond saturation: the excess passes to the water layer', pond%water, 2.0_wp, 1.0e-12_wp)
-      call check('beyond saturation: the litter keeps its saturation', layer(POROUS_LITTER)%water, cap_litter,     &
+      gs = ground_with_litter(o, cap_litter + 2.0_wp, 265.0_wp)
+      e0 = sum(gs%energy)
+      call spill_surface_layer_water(gs, o)
+      call check('beyond saturation: the excess passes to the water layer', gs%water(WATER_LAYER), 2.0_wp, 1.0e-12_wp)
+      call check('beyond saturation: the litter keeps its saturation', gs%water(LITTER_LAYER), cap_litter,        &
                  1.0e-12_wp)
-      call check('beyond saturation: the litter keeps its temperature', layer(POROUS_LITTER)%temp, 265.0_wp,      &
+      call check('beyond saturation: the litter keeps its temperature', gs%temp(LITTER_LAYER), 265.0_wp,         &
                  1.0e-7_wp)
-      call check('beyond saturation: the energy goes with the water', sum(layer%energy) + pond%energy, e0,        &
-                 1.0e-9_wp * abs(e0))
-      layer = litter_layer(o, 2.0_wp, 283.0_wp)
-      e0 = layer(POROUS_LITTER)%energy
-      pond = ground_store_t()
-      call porous_layers_spill(layer, o, pond)
-      call check('within its pores: a layer keeps all it holds', layer(POROUS_LITTER)%energy, e0, 0.0_wp)
-      call check('within its pores: it passes nothing', pond%water, 0.0_wp, 0.0_wp)
+      call check('beyond saturation: the energy goes with the water', sum(gs%energy), e0, 1.0e-9_wp * abs(e0))
+      gs = ground_with_litter(o, 2.0_wp, 283.0_wp)
+      e0 = gs%energy(LITTER_LAYER)
+      call spill_surface_layer_water(gs, o)
+      call check('within its pores: a layer keeps all it holds', gs%energy(LITTER_LAYER), e0, 0.0_wp)
+      call check('within its pores: it passes nothing', gs%water(WATER_LAYER), 0.0_wp, 0.0_wp)
       !---~---
       !   The same litter under a cold pack (30 kg/m2 at 265 K), the water layer it spills into: the
       ! pack takes the excess, as ice at the litter's temperature, and the litter keeps its own; the
       ! pack's stage then frees no water and keeps its ice matrix, the ice that joined it in its pores.
       !---~---
-      layer = litter_layer(o, cap_litter + 2.0_wp, 265.0_wp)
-      pack = cold_pack(30.0_wp, 265.0_wp, o%water)
-      e0 = sum(layer%energy) + pack%energy
-      call porous_layers_spill(layer, o, pack)
+      gs = ground_with_litter(o, cap_litter + 2.0_wp, 265.0_wp)
+      call put_surface_layer(gs, WATER_LAYER, cold_pack(30.0_wp, 265.0_wp, o%water))
+      e0 = sum(gs%energy)
+      call spill_surface_layer_water(gs, o)
+      pack = surface_layer_of(gs, WATER_LAYER)
       call check('under a pack: the pack takes the excess', pack%water, 32.0_wp, 1.0e-12_wp)
-      call check('under a pack: the energy goes with the water', sum(layer%energy) + pack%energy, e0,           &
-                 1.0e-9_wp * abs(e0))
-      call check('under a pack: the litter keeps its temperature', layer(POROUS_LITTER)%temp, 265.0_wp, 1.0e-7_wp)
+      call check('under a pack: the energy goes with the water', sum(gs%energy), e0, 1.0e-9_wp * abs(e0))
+      call check('under a pack: the litter keeps its temperature', gs%temp(LITTER_LAYER), 265.0_wp, 1.0e-7_wp)
       call water_layer_stage(0.0_wp, 0.0_wp, 265.0_wp, 0.0_wp, 0.0_wp, 900.0_wp, o%water, MIN_DEPTH, 265.0_wp,       &
                              0.0_wp, pack, st)
       call check_true('under a pack: the pack is all ice at the litter''s temperature',                            &
                       pack%fliq == 0.0_wp .and. abs(pack%temp - 265.0_wp) < 1.0e-7_wp, pack%temp)
       call check('under a pack: its stage frees no water', st%free%water, 0.0_wp, 0.0_wp)
-      call check('under a pack: and keeps its matrix', pack%matrix_depth, 30.0_wp / o%water%fresh_density, 1.0e-15_wp)
+      call check('under a pack: and keeps its matrix', pack%depth, 30.0_wp / o%water%fresh_density, 1.0e-15_wp)
    end subroutine test_porous_layers
 
    !--- A porous layer as the stack reads it: water [kg/m2] at temp, its matter's heat, its resistance.
@@ -718,10 +718,11 @@ contains
       integer(ik),                         intent(in) :: k
       real(wp),                            intent(in) :: matter, water, temp   ! [kg/m2], [kg/m2], [K]
       type(porous_node_env_t) :: pe
-      type(porous_layer_state_t) :: layer
+      type(surface_layer_t) :: layer
       real(wp) :: depth
-      layer%matter = matter
-      layer%water  = water
+      layer%dry_mass = matter
+      layer%depth    = matter / o%porous(k)%bulk_density
+      layer%water    = water
       pe%dry_cap = cp_organic * matter
       pe%water   = water
       pe%energy  = porous_layer_energy_at(layer, o%porous(k), temp)
@@ -762,10 +763,10 @@ contains
       env%ggnet        = 0.05_wp
       env%rnet_soil    = 0.0_wp
       env%ground_emiss = 0.95_wp
-      env%porous(POROUS_LITTER) = porous_env(o, POROUS_LITTER, 0.03_wp * o%porous(POROUS_LITTER)%bulk_density,      &
+      env%porous(LITTER_LAYER) = porous_env(o, LITTER_LAYER, 0.03_wp * o%porous(LITTER_LAYER)%bulk_density,      &
                                              1.0_wp, 280.0_wp)   ! litter alone: 1.35 kg/m2, 2.6 kJ/m2/K dry
       !--- Held at a given rate of either sign: the layer gives that rate, its energy closes, it takes its root.
-      env%porous(POROUS_LITTER)%vapour = 1.0e-5_wp
+      env%porous(LITTER_LAYER)%vapour = 1.0e-5_wp
       node = porous_node(env, 1.0_wp)
       call surface_node_balance(node, env, ofx)
       call check_true('a thin layer relaxes over an hour without passing its surroundings',                         &
@@ -775,7 +776,7 @@ contains
                  ofx%rad - ofx%h - ofx%le - ofx%g_below, 1.0e-9_wp)
       call check('held: the exchange it takes gives back its root', committed_temp(node, env%dt, ofx), ofx%t_surf,   &
                  1.0e-6_wp)
-      env%porous(POROUS_LITTER)%vapour = -2.0e-6_wp
+      env%porous(LITTER_LAYER)%vapour = -2.0e-6_wp
       node = porous_node(env, 1.0_wp)
       call surface_node_balance(node, env, ofx)
       call check('held: a negative rate (the kernel takes either sign)', ofx%w_flux, -2.0e-6_wp, 1.0e-18_wp)
@@ -783,7 +784,7 @@ contains
       call check('held: a negative rate, the exchange it takes gives back its root', committed_temp(node, env%dt, ofx),         &
                  ofx%t_surf, 1.0e-6_wp)
       !--- Under a pack that covers all of it, the held evaporation is still the layer's, per unit ground area.
-      env%porous(POROUS_LITTER)%vapour = 1.0e-5_wp
+      env%porous(LITTER_LAYER)%vapour = 1.0e-5_wp
       node = porous_node(env, 0.0_wp)
       call surface_node_balance(node, env, ofx)
       call check('held under a full cover: the network''s rate all the same', ofx%w_flux, 1.0e-5_wp, 1.0e-18_wp)
@@ -805,12 +806,12 @@ contains
                  1.0e-6_wp)
       call test_pack_closed_form(env, p)
       !--- The ground with the layer: the soil takes its conduction less the soil's own evaporation's heat.
-      env%porous(POROUS_LITTER)%vapour = 0.0_wp
+      env%porous(LITTER_LAYER)%vapour = 0.0_wp
       env%soil_evap = 1.0e-6_wp
       env%snowfac   = 0.0_wp
       call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
       s_in = stores%energy_in(STORE_WATER)
-      o_in = stores%energy_in(STORE_WATER + POROUS_LITTER)
+      o_in = stores%energy_in(STORE_WATER + LITTER_LAYER)
       node = porous_node(env, 1.0_wp)
       call surface_node_balance(node, env, ofx)
       call check('the soil takes what the layer conducts, less its evaporation''s heat', g_top,                    &
@@ -829,13 +830,13 @@ contains
       !   The layer's evaporation the network's under a pack that covers nine tenths of it and all of
       ! it: the layer gives that rate whatever the cover, and the ground's energy still closes.
       !---~---
-      env%porous(POROUS_LITTER)%vapour = 1.0e-5_wp
+      env%porous(LITTER_LAYER)%vapour = 1.0e-5_wp
       do i = 1_ik, size(COVERS, kind=ik)
          env%snowfac = COVERS(i)
          write(tag, '(a,f4.2)') 'held under a pack of cover ', COVERS(i)
          call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
          call check(trim(tag)//': the layer gives the network''s rate',                                           &
-                    stores%vapour_out(STORE_WATER + POROUS_LITTER), 1.0e-5_wp, 1.0e-18_wp)
+                    stores%vapour_out(STORE_WATER + LITTER_LAYER), 1.0e-5_wp, 1.0e-18_wp)
          call check(trim(tag)//': the ground''s energy closes', ground_rad - h_ground - le_ground - g_top,         &
                     sum(stores%energy_in(1:N_SURFACE_STORE)), 1.0e-9_wp)
       end do
@@ -882,20 +883,20 @@ contains
       type(surface_env_t), intent(in) :: env
       real(wp),            intent(in) :: open_share   ! [-] the share of the ground the pack leaves open
       type(surface_node_t) :: node
-      node%dry_cap = env%porous(POROUS_LITTER)%dry_cap
+      node%dry_cap = env%porous(LITTER_LAYER)%dry_cap
       node%on_curve = .true.
-      node%depth    = env%porous(POROUS_LITTER)%depth
-      node%curve    = env%porous(POROUS_LITTER)%curve
-      node%water   = env%porous(POROUS_LITTER)%water
-      node%energy  = env%porous(POROUS_LITTER)%energy
-      node%temp    = env%porous(POROUS_LITTER)%temp
-      node%fliq    = env%porous(POROUS_LITTER)%fliq
+      node%depth    = env%porous(LITTER_LAYER)%depth
+      node%curve    = env%porous(LITTER_LAYER)%curve
+      node%water   = env%porous(LITTER_LAYER)%water
+      node%energy  = env%porous(LITTER_LAYER)%energy
+      node%temp    = env%porous(LITTER_LAYER)%temp
+      node%fliq    = env%porous(LITTER_LAYER)%fliq
       node%area        = open_share
       node%emiss       = env%ground_emiss
       node%rad         = env%sw_ground + node%emiss * (env%lw_down - stefan_boltzmann * node%temp ** 4)
       node%vapour_held = .true.
-      node%vapour_rate = env%porous(POROUS_LITTER)%vapour
-      node%g_below     = conductance_in_series(env%porous(POROUS_LITTER)%resistance, env%r_soil_top)
+      node%vapour_rate = env%porous(LITTER_LAYER)%vapour
+      node%g_below     = conductance_in_series(env%porous(LITTER_LAYER)%resistance, env%r_soil_top)
       node%t_below     = env%t_soil_top
    end function porous_node
 
@@ -1005,11 +1006,11 @@ contains
       env%ggnet        = 0.02_wp
       env%sw_ground    = 80.0_wp
       env%ground_emiss = 0.95_wp
-      env%porous(POROUS_LITTER) = porous_env(o, POROUS_LITTER, 0.0135_wp, 0.13_wp, 278.0_wp)
+      env%porous(LITTER_LAYER) = porous_env(o, LITTER_LAYER, 0.0135_wp, 0.13_wp, 278.0_wp)
       env%free_temp = T_FREE
       env%free_down = 2.0_wp / DT                      ! into the litter
       env%runoff    = RUNOFF
-      env%porous(POROUS_LITTER)%down = 2.0_wp / DT     ! all of it on into the soil
+      env%porous(LITTER_LAYER)%down = 2.0_wp / DT     ! all of it on into the soil
       call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it, fb)
       call check('water passing: what the stores and the soil take is what the ground absorbs less what it gives', &
                  sum(stores%energy_in(1:N_SURFACE_STORE)) + g_top,                                                   &
@@ -1025,9 +1026,9 @@ contains
       call check('the stack: the litter''s gain, its energy at its root', committed_temp(base(1), DT, flux(1)),       &
                  flux(1)%t_surf, 1.0e-6_wp)
       !--- A 3 cm litter, no water passing: nearer its own temperature than the soil's.
-      env%porous(POROUS_LITTER) = porous_env(o, POROUS_LITTER, 1.35_wp, 5.0_wp, 278.0_wp)
+      env%porous(LITTER_LAYER) = porous_env(o, LITTER_LAYER, 1.35_wp, 5.0_wp, 278.0_wp)
       env%free_down = 0.0_wp
-      env%porous(POROUS_LITTER)%down = 0.0_wp
+      env%porous(LITTER_LAYER)%down = 0.0_wp
       call stack_nodes(env, node)
       call surface_stack_balance(node, 1_ik, env, flux, it, fb)
       call check_true('a 3 cm litter keeps near its own temperature', flux(1)%t_surf - env%t_soil_top > 2.0_wp,      &
@@ -1038,22 +1039,22 @@ contains
    subroutine stack_nodes(env, node)
       type(surface_env_t),  intent(in)  :: env
       type(surface_node_t), intent(out) :: node(1)
-      node(1)%dry_cap     = env%porous(POROUS_LITTER)%dry_cap
+      node(1)%dry_cap     = env%porous(LITTER_LAYER)%dry_cap
       node(1)%on_curve    = .true.
-      node(1)%depth       = env%porous(POROUS_LITTER)%depth
-      node(1)%curve       = env%porous(POROUS_LITTER)%curve
-      node(1)%water       = env%porous(POROUS_LITTER)%water
-      node(1)%energy      = env%porous(POROUS_LITTER)%energy
-      node(1)%temp        = env%porous(POROUS_LITTER)%temp
-      node(1)%fliq        = env%porous(POROUS_LITTER)%fliq
+      node(1)%depth       = env%porous(LITTER_LAYER)%depth
+      node(1)%curve       = env%porous(LITTER_LAYER)%curve
+      node(1)%water       = env%porous(LITTER_LAYER)%water
+      node(1)%energy      = env%porous(LITTER_LAYER)%energy
+      node(1)%temp        = env%porous(LITTER_LAYER)%temp
+      node(1)%fliq        = env%porous(LITTER_LAYER)%fliq
       node(1)%emiss       = env%ground_emiss
       node(1)%rad         = env%sw_ground + node(1)%emiss * (env%lw_down - stefan_boltzmann * node(1)%temp ** 4)
       node(1)%vapour_held = .true.
       node(1)%area        = 1.0_wp
-      node(1)%g_below     = conductance_in_series(env%porous(POROUS_LITTER)%resistance, env%r_soil_top)
+      node(1)%g_below     = conductance_in_series(env%porous(LITTER_LAYER)%resistance, env%r_soil_top)
       node(1)%t_below     = env%t_soil_top
       node(1)%q_in        = env%free_down * internal_energy_liquid(env%free_temp)
-      node(1)%m_out       = env%porous(POROUS_LITTER)%down
+      node(1)%m_out       = env%porous(LITTER_LAYER)%down
    end subroutine stack_nodes
 
    !---~---
@@ -1082,13 +1083,13 @@ contains
       env%ground_emiss = 0.95_wp
       env%pack%water        = 1.05_wp
       env%pack%energy       = temp_to_internal_energy(0.0_wp, 1.05_wp, t_3ple, 0.1_wp)
-      env%pack%matrix_depth = 3.9e-3_wp
+      env%pack%depth = 3.9e-3_wp
       env%snowfac   = 0.113_wp
       env%free_temp = t_3ple
       env%free_down = 9.7e-6_wp
-      env%porous(POROUS_LITTER) = porous_env(o, POROUS_LITTER, 292.3_wp / cp_organic, 3.314_wp, 273.33_wp)
-      env%porous(POROUS_LITTER)%vapour = 9.49e-6_wp
-      env%porous(POROUS_LITTER)%down   = 2.4e-7_wp
+      env%porous(LITTER_LAYER) = porous_env(o, LITTER_LAYER, 292.3_wp / cp_organic, 3.314_wp, 273.33_wp)
+      env%porous(LITTER_LAYER)%vapour = 9.49e-6_wp
+      env%porous(LITTER_LAYER)%down   = 2.4e-7_wp
       jump = 0.0_wp
       do i = 0, 2000
          env%can_temp = 271.0_wp + 0.002_wp * real(i, wp)
@@ -1106,7 +1107,7 @@ contains
    !---~---
    subroutine test_whole_sublimation()
       real(wp), parameter :: SWE = 2.0e-4_wp, DT = 900.0_wp, COVER = 0.6_wp   ! [kg/m2], [s], [-]
-      type(water_layer_state_t) :: snow
+      type(surface_layer_t) :: snow
       type(surface_env_t)       :: env
       type(water_material_t)    :: p
       real(wp) :: e0, gain, vapour, g_top

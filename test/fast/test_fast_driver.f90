@@ -41,6 +41,7 @@
 !---~---
 program test_fast_driver
    use ed_kinds,                 only : wp, ik
+   use ed_ground_surface_params, only : WATER_LAYER
    use ed_config,                only : ed_config_t, derive_parameters
    use ed_soil_derive,           only : build_profile_hydraulics, build_profile_thermal, top_soil_psi,       &
                                         build_soil_profile
@@ -782,12 +783,12 @@ program test_fast_driver
          call ensure_dynamic_capacity(dynamic, 1_ik)
          call gather_patch(poly, cfg, 1_ik, static, dynamic)
          lai_open = static%lai(1)
-         associate (layer => poly%patch%ground_surface(1)%water)
-            layer%water        = cfg%ground_surface%water%fresh_density * DEPTHS(icase)
-            layer%energy       = temp_to_internal_energy(0.0_wp, layer%water, T_PACK, 0.0_wp)
-            layer%matrix_depth = DEPTHS(icase)
-            layer%temp         = T_PACK
-            layer%fliq         = 0.0_wp
+         associate (gs => poly%patch%ground_surface(1))
+            gs%water(WATER_LAYER)  = cfg%ground_surface%water%fresh_density * DEPTHS(icase)
+            gs%energy(WATER_LAYER) = temp_to_internal_energy(0.0_wp, gs%water(WATER_LAYER), T_PACK, 0.0_wp)
+            gs%depth(WATER_LAYER)  = DEPTHS(icase)
+            gs%temp(WATER_LAYER)   = T_PACK
+            gs%fliq(WATER_LAYER)   = 0.0_wp
          end associate
          call gather_patch(poly, cfg, 1_ik, static, dynamic)
          associate (allom => cfg%pft%allom(1))

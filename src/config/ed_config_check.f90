@@ -13,7 +13,7 @@ module ed_config_check
    use ed_kinds,              only : wp, ik
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_constants,            only : n_soil_layer_max, day_sec, breast_height, rho_ice
-   use ed_ground_surface_params, only : water_material_t, porous_material_t, POROUS_LITTER
+   use ed_ground_surface_params, only : water_material_t, porous_material_t, LITTER_LAYER
    use ed_output_params,        only : STATE_DAYS, FC_DAY, FC_MONTH, TIER_MONTHLY, TIER_ANNUAL
    use ed_time,                 only : time_lt, time_valid, time_to_string, whole_years_between
    use ed_toml,                 only : toml_table_t, toml_has, toml_has_section
@@ -446,7 +446,7 @@ contains
       associate (g => cfg%ground_surface)
          if (.not. (g%min_depth > 0.0_wp)) error stop TAG//'ground_surface_layer.min_depth must be > 0 [m]'
          call check_water_material(g%water)
-         call check_porous_material('litter', g%porous(POROUS_LITTER))
+         call check_porous_material('litter', g%porous(LITTER_LAYER))
       end associate
    end subroutine check_ground_surface_layer
 

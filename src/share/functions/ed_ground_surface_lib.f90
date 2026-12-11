@@ -29,7 +29,7 @@ module ed_ground_surface_lib
    public :: porous_layer_depth, porous_layer_capacity, porous_layer_fill, porous_layer_resistance
    public :: porous_layer_matter
    !--- The water layer.
-   public :: water_layer_free_water, water_layer_depth, matrix_depth_update
+   public :: water_layer_free_water, surface_layer_total_depth, matrix_depth_update
    public :: water_layer_bulk_density
    public :: water_layer_cover, water_layer_albedo, water_layer_optics_shares, water_layer_resistance
    public :: snow_matrix_conductivity
@@ -257,14 +257,14 @@ contains
    end function water_layer_free_water
 
    !---~---
-   !   [m] A water layer's depth: its ice matrix's, or the volume of its ice and liquid where
-   ! that is more. Liquid fills the matrix's pores first, so rain on snow adds no depth until the
-   ! pores are full, and a pond (no matrix) is as deep as its water.
+   !   [m] A surface layer's whole depth: its frame's, or the volume of its ice and liquid where
+   ! that is more. Liquid fills the frame's pores first, so rain on snow adds no depth until the
+   ! pores are full, and a pond (no frame) is as deep as its water.
    !---~---
-   elemental real(wp) function water_layer_depth(matrix_depth, ice, liquid) result(depth)
-      real(wp), intent(in) :: matrix_depth, ice, liquid   ! [m], [kg/m2], [kg/m2]
-      depth = max(matrix_depth, ice / rho_ice + liquid / rho_h2o)
-   end function water_layer_depth
+   elemental real(wp) function surface_layer_total_depth(depth, ice, liquid) result(total)
+      real(wp), intent(in) :: depth, ice, liquid   ! [m] the frame's, [kg/m2], [kg/m2]
+      total = max(depth, ice / rho_ice + liquid / rho_h2o)
+   end function surface_layer_total_depth
 
    !---~---
    !   [m] The ice matrix's depth after a step in which snowfall [kg/m2] fell at its fresh density
@@ -333,7 +333,7 @@ contains
       real(wp), intent(in)  :: matrix_depth, ice, liquid, fresh_density   ! [m], [kg/m2], [kg/m2], [kg/m3]
       real(wp), intent(out) :: standing, porous_share                     ! [-]
       real(wp) :: depth, rho_matrix
-      depth = water_layer_depth(matrix_depth, ice, liquid)
+      depth = surface_layer_total_depth(matrix_depth, ice, liquid)
       standing     = 0.0_wp
       porous_share = 0.0_wp
       if (.not. (depth > 0.0_wp)) return

@@ -22,7 +22,8 @@ module ed_init
                                         refresh_canopy_depth
    use ed_slow_ledger,           only : slow_ledger_t
    use ed_soil_carbon,           only : soil_carbon_steady_pools
-   use ed_patch_state_vars,      only : soil_carbon_state_t, porous_layer_state_t, water_layer_state_t
+   use ed_patch_state_vars,      only : soil_carbon_state_t, surface_layer_t, put_surface_layer
+   use ed_ground_surface_params, only : N_POROUS, WATER_LAYER
    use ed_slow_dynamics,         only : follow_porous_sources
    use ed_slow_state,            only : advance_plant_traits, reacclimate_plant_traits
    use ed_init_bare_ground,      only : init_bare_ground, init_bare_sites, seed_bare_ground, seed_patch_stores, &
@@ -172,10 +173,12 @@ contains
       type(polygon_t),   intent(inout) :: poly
       type(ed_config_t), intent(in)    :: cfg
       real(wp)    :: heat(poly%patch%n), water(poly%patch%n)
-      integer(ik) :: ip
+      integer(ik) :: ip, k
       if (cfg%init%init_mode /= INIT_RESTART) then
          do ip = 1_ik, poly%patch%n
-            poly%patch%ground_surface(ip)%porous = porous_layer_state_t()
+            do k = 1_ik, N_POROUS
+               call put_surface_layer(poly%patch%ground_surface(ip), k, surface_layer_t())
+            end do
          end do
       end if
       call follow_porous_sources(poly, cfg, .false., heat, water)
@@ -235,11 +238,12 @@ contains
       integer(ik) :: ipp
       associate (w => cfg%ground_surface%water)
       do ipp = 1_ik, poly%patch%n
-         associate (layer => poly%patch%ground_surface(ipp)%water)
-            layer%water        = w%initial_mass
-            layer%energy       = temp_to_internal_energy(0.0_wp, w%initial_mass, w%initial_temp, 0.0_wp)
-            layer%matrix_depth = w%initial_mass / w%fresh_density
-            call internal_energy_to_temp(layer%energy, w%initial_mass, 0.0_wp, layer%temp, layer%fliq)
+         associate (gs => poly%patch%ground_surface(ipp))
+            gs%water(WATER_LAYER)  = w%initial_mass
+            gs%energy(WATER_LAYER) = temp_to_internal_energy(0.0_wp, w%initial_mass, w%initial_temp, 0.0_wp)
+            gs%depth(WATER_LAYER)  = w%initial_mass / w%fresh_density
+            call internal_energy_to_temp(gs%energy(WATER_LAYER), w%initial_mass, 0.0_wp, gs%temp(WATER_LAYER),      &
+                                         gs%fliq(WATER_LAYER))
          end associate
       end do
       end associate

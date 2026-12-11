@@ -34,7 +34,7 @@ module ed_config_io
    use ed_time,       only : ed_time_t, string_to_time
    use ed_biophysics_params,   only : aero_params_t
    use ed_ground_surface_params, only : ground_surface_layer_params_t,                                     &
-                                        POROUS_LITTER, MASS_FROM_NONE, MASS_FROM_METABOLIC_LITTER
+                                        LITTER_LAYER, MASS_FROM_NONE, MASS_FROM_METABOLIC_LITTER
    use ed_biogeochem_params,   only : soil_carbon_params_t, DECOMP_STEP_EULER, DECOMP_STEP_EXPM,   &
                                     DECOMP_SCHEME_ED2, DECOMP_SCHEME_CENTURY5
    use ed_demography_params,     only : demography_params_t
@@ -515,7 +515,7 @@ contains
          w%initial_mass = toml_real(tm, 'ground_surface_layer.water.initial_mass', w%initial_mass)
          w%initial_temp = toml_real(tm, 'ground_surface_layer.water.initial_temp', w%initial_temp)
       end associate
-      associate (m => g%porous(POROUS_LITTER))
+      associate (m => g%porous(LITTER_LAYER))
          call opt_choice(tm, 'ground_surface_layer.litter.mass_source', SOURCE, SOURCE_CODE, m%mass_source)
          m%bulk_density = toml_real(tm, 'ground_surface_layer.litter.bulk_density', m%bulk_density)
          m%k_dry = toml_real(tm, 'ground_surface_layer.litter.k_dry', m%k_dry)

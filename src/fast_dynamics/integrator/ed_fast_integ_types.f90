@@ -20,7 +20,7 @@ module ed_fast_integ_types
    use ed_ground_surface_params, only : N_POROUS
    use ed_pft_params, only : leaf_photo_table_t
    use ed_patch_state_vars,   only : cas_state_t, soil_water_state_t, soil_energy_state_t, soil_carbon_state_t,      &
-                                     ground_surface_state_t, porous_layer_state_t, ground_store_t
+                                     ground_surface_state_t, ground_store_t
    use ed_therm_lib, only : cas_temp_to_enthalpy, cas_enthalpy_to_temp
    use ed_biophysics_params,   only : aero_params_t
    use ed_biogeochem_params,   only : N_SOIL_POOL
@@ -630,14 +630,14 @@ module ed_fast_integ_types
 
    !---~---
    !   The porous layers in the network, top down (docs/science/ground_surface_layers.md §4):
-   ! each node's layer (POROUS_LITTER), its retention curve and ice, held over the
+   ! each node's layer (LITTER_LAYER), its retention curve and ice, held over the
    ! step, its depth and its water at the step's start, the water it lacks of its residual, and the
    ! boundary it evaporates to, by the soil's law, through the porous layers above it. n = 0
    ! without a porous layer: the network is the pond and the soil.
    !---~---
    type :: water_porous_t
       integer(ik) :: n = 0_ik                            ! porous layers in the network
-      integer(ik) :: slot(N_POROUS) = 0_ik               ! node j's layer (POROUS_LITTER)
+      integer(ik) :: slot(N_POROUS) = 0_ik               ! node j's layer (LITTER_LAYER)
       type(soil_layer_curve_t) :: curve(N_POROUS)        ! node j's retention and conductivity
       type(soil_ice_t)         :: ice(N_POROUS)          ! its ice, held over the step
       real(wp) :: depth(N_POROUS) = 0.0_wp               ! [m]
@@ -749,10 +749,11 @@ module ed_fast_integ_types
       type(plant_water_t)          :: plant        ! the network's sapflow and uptake per plant
       type(water_drive_t)          :: water_drive  ! what drives the water network over the step
       !---~---
-      !   The porous layers over the step: their energy at its start, and the water the network
-      ! leaves them with their own evaporation not yet gone, which the update commits.
+      !   The ground's surface layers over the step: the porous layers' energy at its start, and the
+      ! water the network leaves them with their own evaporation not yet gone, which the update
+      ! commits. The water layer over the step is the ground's pack (surface_env_t).
       !---~---
-      type(porous_layer_state_t)   :: porous(N_POROUS)
+      type(ground_surface_state_t) :: surface
       !---~---
       !   The ground's surface stores at the step's start, before its stage moves anything: the
       ! water [kg/m2] and energy [J/m2] the whole-column ledgers start from.

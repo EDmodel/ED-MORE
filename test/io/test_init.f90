@@ -37,8 +37,8 @@ program test_init
    use ed_init_bare_ground,     only : init_bare_ground, seed_bare_ground, finalize_init
    use ed_constants,            only : n_soil_layer_max
    use ed_ground_surface_lib,   only : porous_layer_temp
-   use ed_ground_surface_params, only : POROUS_LITTER
-   use ed_patch_state_vars,     only : ground_store_present
+   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER
+   use ed_patch_state_vars,     only : ground_store_present, surface_layer_of
    use ed_soil_hydr_lib,        only : soil_liquid_capacity
    use ed_init,                 only : init_fast_state, init_polygon
    use ed_met_types,            only : met_forcing_t
@@ -450,7 +450,7 @@ contains
       call finalize_init(poly)
       call init_fast_state(poly, cfg)
       do ip = 1_ik, poly%patch%n
-         call check(.not. ground_store_present(poly%patch%ground_surface(ip)%water),                             &
+         call check(.not. ground_store_present(surface_layer_of(poly%patch%ground_surface(ip), WATER_LAYER)),     &
                     'a patch holds snow with no initial_mass')
       end do
       cfg%ground_surface%water%initial_mass = SWE
@@ -459,12 +459,12 @@ contains
       call finalize_init(poly)
       call init_fast_state(poly, cfg)
       do ip = 1_ik, poly%patch%n
-         associate (snow => poly%patch%ground_surface(ip)%water)
+         associate (snow => surface_layer_of(poly%patch%ground_surface(ip), WATER_LAYER))
             call check(ground_store_present(snow), 'a seeded patch does not hold its water layer')
             call check_close(snow%water, SWE, 1.0e-15_wp, 'a seeded pack does not hold its initial_mass')
             call check_close(snow%temp, T_PACK, 1.0e-10_wp, 'a seeded pack''s energy does not give back its temperature')
             call check(snow%fliq == 0.0_wp, 'a seeded pack below freezing holds liquid')
-            call check_close(snow%matrix_depth, SWE / cfg%ground_surface%water%fresh_density, 1.0e-12_wp,      &
+            call check_close(snow%depth, SWE / cfg%ground_surface%water%fresh_density, 1.0e-12_wp,      &
                              'a seeded pack is not as deep as its water over the snow density')
          end associate
       end do
@@ -477,7 +477,7 @@ contains
       call init_bare_ground(poly, cfg, 3_ik)
       call finalize_init(poly)
       call init_fast_state(poly, cfg)
-      call check_close(poly%patch%ground_surface(1)%water%matrix_depth,                                          &
+      call check_close(poly%patch%ground_surface(1)%depth(WATER_LAYER),                                          &
                        SWE / cfg%ground_surface%water%fresh_density, 1.0e-12_wp,     &
                        'a pack seeded at a fresh_density of 350 is as deep as its water over 350 kg/m3')
    end subroutine test_initial_snowpack
@@ -516,8 +516,8 @@ contains
       call init_polygon(poly, cfg, 'bare ground', .false., 1_ik, now, ok, 0_ik, 0.0_wp, 0.0_wp, 0.0_wp)
       call check(ok .and. poly%patch%n > 0_ik, 'the bare-ground start did not open')
       do ip = 1_ik, poly%patch%n
-         associate (litter => poly%patch%ground_surface(ip)%porous(POROUS_LITTER))
-            call check(litter%matter == 0.0_wp .and. litter%water == 0.0_wp .and. litter%energy == 0.0_wp,         &
+         associate (litter => surface_layer_of(poly%patch%ground_surface(ip), LITTER_LAYER))
+            call check(litter%dry_mass == 0.0_wp .and. litter%water == 0.0_wp .and. litter%energy == 0.0_wp,         &
                        'a start with no litter pool seeds a litter layer')
          end associate
       end do

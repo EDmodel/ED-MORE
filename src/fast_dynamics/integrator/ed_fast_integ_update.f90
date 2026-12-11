@@ -18,8 +18,9 @@ module ed_fast_integ_update
    use ed_plant_energy,       only : commit_tissue_energy
    use ed_canopy_water,       only : clamp_surface_water
    use ed_patch_state_vars,   only : soil_water_store, soil_energy_store, ground_store_t, ground_surface_store,      &
-                                     store_take_exchange, porous_layers_diagnose
-   use ed_ground_surface_params, only : N_POROUS
+                                     store_take_exchange, surface_layer_t, surface_layer_of, put_surface_layer,    &
+                                     set_surface_layer_temps
+   use ed_ground_surface_params, only : N_POROUS, WATER_LAYER
    use ed_diag_vars,          only : CO_TRANSP
    use ed_surface, only : water_layer_commit, water_layer_ice, STORE_WATER, N_SURFACE_STORE
    use ed_therm_lib,          only : cas_enthalpy_to_temp, latent_heat_vap
@@ -72,6 +73,7 @@ contains
       type(commit_amounts_t),     intent(out)   :: moved
       real(wp)    :: t_leaf_avg(static%n), t_wood_avg(static%n), leaf_surf_water0(static%n), wood_surf_water0(static%n)
       real(wp)    :: t_buried   ! [K] the buried tissue's end temperature
+      type(surface_layer_t) :: layer   ! a surface layer taking its exchange
       integer(ik) :: n, nsl, k
 
       n   = static%n
@@ -117,8 +119,8 @@ contains
       ! the condensate with the enthalpy the canopy air gave up for it at each stage
       ! (boundary_flux_t).
       !---~---
-      dynamic%ground_surface%water = frozen%ground%pack
-      call water_layer_commit(dynamic%ground_surface%water, acc%stores%energy_in(STORE_WATER),                     &
+      layer = frozen%ground%pack
+      call water_layer_commit(layer, acc%stores%energy_in(STORE_WATER),                                           &
                               acc%stores%vapour_out(STORE_WATER), frozen%stage%free, frozen%hydrology%free_water1,  &
                               ground_store_t(water=acc%whole_cond, energy=acc%whole_cond_enth),                   &
                               frozen%stage%ice_held, frozen%ground%params)
@@ -127,31 +129,34 @@ contains
       ! the heat of the water that passed through it included, and the vapour the water network
       ! took from it, which the canopy air received.
       !---~---
-      dynamic%ground_surface%porous = frozen%porous
+      dynamic%ground_surface = frozen%surface
+      call put_surface_layer(dynamic%ground_surface, WATER_LAYER, layer)
       do k = 1_ik, N_POROUS
-         call store_take_exchange(dynamic%ground_surface%porous(k), acc%stores%energy_in(STORE_WATER + k),         &
-                                  acc%stores%vapour_out(STORE_WATER + k))
+         layer = surface_layer_of(dynamic%ground_surface, k)
+         call store_take_exchange(layer, acc%stores%energy_in(STORE_WATER + k), acc%stores%vapour_out(STORE_WATER + k))
+         call put_surface_layer(dynamic%ground_surface, k, layer)
       end do
-      call porous_layers_diagnose(dynamic%ground_surface%porous, cfg%ground_surface)
+      call set_surface_layer_temps(dynamic%ground_surface, cfg%ground_surface)
       moved%surface1 = ground_surface_store(dynamic%ground_surface)
       !---~---
       !   The water layer's net melt over the step, its ice at the stage's start and the snow it
       ! took less its ice at the end and the ice it sublimated; and its free water at the end.
       !---~---
       out%report%exports%melt_export = frozen%stage%ice_start + frozen%stage%snowfall                             &
-                                       - water_layer_ice(dynamic%ground_surface%water)                             &
-                                       - acc%stores%vapour_out(STORE_WATER) * (1.0_wp - dynamic%ground_surface%water%fliq)
+                                       - water_layer_ice(surface_layer_of(dynamic%ground_surface, WATER_LAYER))    &
+                                       - acc%stores%vapour_out(STORE_WATER)                                        &
+                                         * (1.0_wp - dynamic%ground_surface%fliq(WATER_LAYER))
       out%report%exports%free_water  = frozen%hydrology%free_water1
       !---~---
       !   The vapour the ground gave from ice: each store's, the water layer's, each porous layer's
       ! and the top soil layer's, times its frozen share at the step's end, as the melt above splits
       ! the water layer's.
       !---~---
-      moved%vapour_ice = acc%stores%vapour_out(STORE_WATER) * (1.0_wp - dynamic%ground_surface%water%fliq)       &
+      moved%vapour_ice = acc%stores%vapour_out(STORE_WATER) * (1.0_wp - dynamic%ground_surface%fliq(WATER_LAYER)) &
                          + frozen%ground%soil_evap * dt_fast * (1.0_wp - dynamic%soil_energy%soil_fliq(1))
       do k = 1_ik, N_POROUS
          moved%vapour_ice = moved%vapour_ice + acc%stores%vapour_out(STORE_WATER + k)                             &
-                                               * (1.0_wp - dynamic%ground_surface%porous(k)%fliq)
+                                               * (1.0_wp - dynamic%ground_surface%fliq(k))
       end do
       !--- And the warm start of the next march.
       dynamic%adapt_dt_last = dt_warm

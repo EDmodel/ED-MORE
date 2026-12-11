@@ -17,7 +17,7 @@ module ed_slow_update
    use ed_constants,            only : tiny_num, lnexp_min, lnexp_max, almost_one, yr_sec, rho_air_ref, umol_2_kgc, &
                                        cp_organic, rho_h2o
    use ed_therm_lib,            only : internal_energy_to_temp
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, N_POROUS
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, N_POROUS, WATER_LAYER
    use ed_numerics,             only : equal_height_layers, conserved, pair_mean
    use ed_cohort_state_vars,    only : cohort_block, cohort_deriv_block, set_cohort_size_from_carbon,    &
                                        hold_cohort_tissue_temps, reorder_cohort_block,                   &
@@ -29,7 +29,8 @@ module ed_slow_update
    use ed_patch_state_vars,     only : patch_block, soil_carbon_state_t, blend_patch_stores,             &
                                        add_shed_water, patch_physical_state, DIST_TREEFALL,              &
                                        expand_patch_block, reorder_patch_block, cas_set_depth,           &
-                                       porous_layers_diagnose, porous_layers_spill
+                                       set_surface_layer_temps, set_surface_layer_depth,                 &
+                                       spill_surface_layer_water
    use ed_polygon_state_vars,   only : polygon_t, rebuild_cohort_map, assign_cohort_id,                  &
                                        patch_polygon_area, rebuild_patch_map, assign_patch_id
    use ed_allometry_lib,        only : height_to_diameter, carbon_to_structure, GROWTH_GRASS
@@ -295,7 +296,7 @@ contains
    ! and is declared with it (water, heat). The top soil layer gives no more than it holds above
    ! its air-dry water content (soil_spare). Matter that leaves takes its dry heat at the layer's temperature
    ! (declared); its water stays, and what a layer then holds beyond its saturation, or all its
-   ! water when its matter is gone, passes to the water layer (porous_layers_spill). A layer that
+   ! water when its matter is gone, passes to the water layer (spill_surface_layer_water). A layer that
    ! goes holding no water takes all its energy with its matter, the energy of its matter alone
    ! (its temperature is read off it only to the phase law's tolerance, far coarser than
    ! round-off). A slot with no matter holds nothing: what round-off left in it joins the water
@@ -319,18 +320,18 @@ contains
       heat(1:patch%n)  = 0.0_wp
       water(1:patch%n) = 0.0_wp
       do ip = 1_ik, patch%n
-         if (all(target_mass(1:N_POROUS, ip) == patch%ground_surface(ip)%porous%matter)) cycle
+         if (all(target_mass(1:N_POROUS, ip) == patch%ground_surface(ip)%dry_mass(1:N_POROUS))) cycle
          spare = soil_spare(ip)
-         associate (layer => patch%ground_surface(ip)%porous, water_layer => patch%ground_surface(ip)%water)
-            call porous_layers_diagnose(layer, params)
+         associate (gs => patch%ground_surface(ip))
+            call set_surface_layer_temps(gs, params)
             do k = 1_ik, N_POROUS
-               if (target_mass(k, ip) == layer(k)%matter) cycle
-               temp = layer(k)%temp
-               if (layer(k)%matter <= 0.0_wp) temp = t_new(ip)
-               dm    = target_mass(k, ip) - layer(k)%matter
+               if (target_mass(k, ip) == gs%dry_mass(k)) cycle
+               temp = gs%temp(k)
+               if (gs%dry_mass(k) <= 0.0_wp) temp = t_new(ip)
+               dm    = target_mass(k, ip) - gs%dry_mass(k)
                q_dry = cp_organic * dm * temp
                !--- A layer that goes holding no water takes all its energy, its matter's, with it.
-               if (target_mass(k, ip) <= 0.0_wp .and. .not. (layer(k)%water > 0.0_wp)) q_dry = -layer(k)%energy
+               if (target_mass(k, ip) <= 0.0_wp .and. .not. (gs%water(k) > 0.0_wp)) q_dry = -gs%energy(k)
                add   = 0.0_wp
                if (dm > 0.0_wp) add = theta_arrive(k, ip) * rho_h2o * dm / params%porous(k)%bulk_density
                if (draw) then
@@ -338,9 +339,9 @@ contains
                   spare = spare - add
                end if
                e_add = add * water_energy(ip)
-               layer(k)%matter = target_mass(k, ip)
-               layer(k)%water  = layer(k)%water + add
-               layer(k)%energy = layer(k)%energy + q_dry + e_add
+               gs%dry_mass(k) = target_mass(k, ip)
+               gs%water(k)    = gs%water(k) + add
+               gs%energy(k)   = gs%energy(k) + q_dry + e_add
                heat(ip) = heat(ip) + q_dry
                if (draw) then
                   patch%soil_water(ip)%theta(1)        = patch%soil_water(ip)%theta(1) - add / (rho_h2o * soil_dz(ip))
@@ -350,21 +351,22 @@ contains
                   water(ip) = water(ip) + add
                end if
             end do
-            call porous_layers_spill(layer, params, water_layer)
+            call set_surface_layer_depth(gs, params)
+            call spill_surface_layer_water(gs, params)
             !---~---
             !   A slot with no matter holds nothing: whatever water and energy a round-off left in it
             ! join the water layer, a matched move.
             !---~---
             do k = 1_ik, N_POROUS
-               if (layer(k)%matter > 0.0_wp) cycle
-               water_layer%water  = water_layer%water  + layer(k)%water
-               water_layer%energy = water_layer%energy + layer(k)%energy
-               layer(k)%water  = 0.0_wp
-               layer(k)%energy = 0.0_wp
+               if (gs%dry_mass(k) > 0.0_wp) cycle
+               gs%water(WATER_LAYER)  = gs%water(WATER_LAYER)  + gs%water(k)
+               gs%energy(WATER_LAYER) = gs%energy(WATER_LAYER) + gs%energy(k)
+               gs%water(k)  = 0.0_wp
+               gs%energy(k) = 0.0_wp
             end do
-            if (water_layer%water > 0.0_wp)                                                                     &
-               call internal_energy_to_temp(water_layer%energy, water_layer%water, 0.0_wp, water_layer%temp,      &
-                                            water_layer%fliq)
+            if (gs%water(WATER_LAYER) > 0.0_wp)                                                                 &
+               call internal_energy_to_temp(gs%energy(WATER_LAYER), gs%water(WATER_LAYER), 0.0_wp,               &
+                                            gs%temp(WATER_LAYER), gs%fliq(WATER_LAYER))
          end associate
       end do
    end subroutine follow_porous_layers
@@ -664,6 +666,7 @@ contains
                do d = p0 + 1_ik, p1
                   call blend_patch_stores(patch, newp, 1.0_wp, newp, patch%area(d) / atot, d)
                end do
+               call set_surface_layer_depth(patch%ground_surface(newp), cfg%ground_surface)
             end if
 
             !---~---
@@ -1248,7 +1251,7 @@ contains
                similar = (davg <= tol) .and. (dmax <= tol * cfg%demography%patch_light_maxdev_factor)
             end if
             if (similar) then
-               call fuse_patch_into(poly, recp, donp, poly%patch%cohort_offset(recp), last(recp))
+               call fuse_patch_into(poly, cfg%ground_surface, recp, donp, poly%patch%cohort_offset(recp), last(recp))
                last(recp) = max(last(recp), last(donp))
                ncoh(recp) = ncoh(recp) + ncoh(donp)
                call light_profile_of(poly, cfg, recp, poly%patch%cohort_offset(recp), last(recp), prof(:, recp))
@@ -1265,10 +1268,11 @@ contains
    !   Merge patch donp into recp: the stores blend on area and the densities scale by each
    ! patch's share of the fused area, which conserves plant number (demography.md §4).
    !---~---
-   subroutine fuse_2_patches(poly, recp, donp)
-      type(polygon_t), intent(inout) :: poly
-      integer(ik),     intent(in)    :: recp, donp
-      call fuse_patch_into(poly, recp, donp, poly%patch%cohort_offset(recp),                               &
+   subroutine fuse_2_patches(poly, params, recp, donp)
+      type(polygon_t),                     intent(inout) :: poly
+      type(ground_surface_layer_params_t), intent(in)    :: params   ! the porous layers' materials
+      integer(ik),                         intent(in)    :: recp, donp
+      call fuse_patch_into(poly, params, recp, donp, poly%patch%cohort_offset(recp),                       &
                            poly%patch%cohort_offset(recp) + poly%patch%cohort_count(recp) - 1_ik)
    end subroutine fuse_2_patches
 
@@ -1276,9 +1280,10 @@ contains
    !   fuse_2_patches, with the receptor's cohorts those it owns among positions r0..r1 (its slice, or a
    ! fusion pass's widened one); the donor has absorbed nothing, so its own slice holds its cohorts.
    !---~---
-   subroutine fuse_patch_into(poly, recp, donp, r0, r1)
-      type(polygon_t), intent(inout) :: poly
-      integer(ik),     intent(in)    :: recp, donp, r0, r1
+   subroutine fuse_patch_into(poly, params, recp, donp, r0, r1)
+      type(polygon_t),                     intent(inout) :: poly
+      type(ground_surface_layer_params_t), intent(in)    :: params   ! the porous layers' materials
+      integer(ik),                         intent(in)    :: recp, donp, r0, r1
       real(wp)    :: ar, ad, anew, rawgt, dawgt
       integer(ik) :: i, i0, i1
 
@@ -1300,10 +1305,12 @@ contains
          !--- 1. The age, area-weighted.
          patch%age(recp)            = rawgt * patch%age(recp)            + dawgt * patch%age(donp)
          !---~---
-         !   3-7, 9. The stores, area-weighted, which conserves each; the temperatures and liquid
-         ! fractions are re-diagnosed in the fast loop.
+         !   3-7, 9. The stores, area-weighted, which conserves each; a porous layer's depth follows
+         ! its blended matter, and the temperatures and liquid fractions are re-diagnosed in the
+         ! fast loop.
          !---~---
          call blend_patch_stores(patch, recp, rawgt, recp, dawgt, donp)
+         call set_surface_layer_depth(patch%ground_surface(recp), params)
          !--- 8. The shed water, its enthalpy and the CO2 owed are per-area rates: area-weighted.
          patch%shed_water_rate(recp) = rawgt*patch%shed_water_rate(recp) + dawgt*patch%shed_water_rate(donp)
          patch%shed_water_enth(recp) = rawgt*patch%shed_water_enth(recp) + dawgt*patch%shed_water_enth(donp)
@@ -1376,7 +1383,7 @@ contains
             r1 = poly%patch%cohort_offset(p1) + poly%patch%cohort_count(p1) - 1_ik
             do ip = p0, p1
                if (pkeep(ip) .or. ip == imax) cycle
-               call fuse_patch_into(poly, imax, ip, r0, r1)
+               call fuse_patch_into(poly, cfg%ground_surface, imax, ip, r0, r1)
             end do
          end do
          call patch_compact(poly, pkeep)

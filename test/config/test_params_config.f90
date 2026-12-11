@@ -29,7 +29,7 @@ program test_params_config
    use ed_toml,                only : toml_table_t, toml_parse_file, toml_write_record
    use ed_config_io,           only : load_fast_params, load_soil, load_aero_params, load_soil_temp,          &
                                       load_ground_surface_params
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, POROUS_LITTER, MASS_FROM_NONE,         &
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, LITTER_LAYER, MASS_FROM_NONE,         &
                                         MASS_FROM_METABOLIC_LITTER
    implicit none
 
@@ -437,10 +437,10 @@ contains
       logical     :: ok
       print '(a)', 'test_ground_surface_layer:'
       call check_true('the litter takes the metabolic litter by default',                                    &
-                      d%porous(POROUS_LITTER)%mass_source == MASS_FROM_METABOLIC_LITTER)
-      call check('the litter''s default bulk density', d%porous(POROUS_LITTER)%bulk_density, 45.0_wp, 0.0_wp)
-      call check('the litter''s default water at saturation', d%porous(POROUS_LITTER)%theta_sat, 0.98_wp, 0.0_wp)
-      call check('the litter''s default saturated conductivity', d%porous(POROUS_LITTER)%ksat, 1.83e-3_wp, 0.0_wp)
+                      d%porous(LITTER_LAYER)%mass_source == MASS_FROM_METABOLIC_LITTER)
+      call check('the litter''s default bulk density', d%porous(LITTER_LAYER)%bulk_density, 45.0_wp, 0.0_wp)
+      call check('the litter''s default water at saturation', d%porous(LITTER_LAYER)%theta_sat, 0.98_wp, 0.0_wp)
+      call check('the litter''s default saturated conductivity', d%porous(LITTER_LAYER)%ksat, 1.83e-3_wp, 0.0_wp)
       call check('a layer from 0.1 mm', d%min_depth, 1.0e-4_wp, 0.0_wp)
       open(newunit=u, file=TOMLFILE, status='replace', action='write')
       write(u,'(a)') '[ground_surface_layer.litter]'
@@ -449,10 +449,10 @@ contains
       close(u)
       call toml_parse_file(TOMLFILE, tm, ok)
       call load_ground_surface_params(tm, o)
-      call check_true('a key takes the litter away', o%porous(POROUS_LITTER)%mass_source == MASS_FROM_NONE)
-      call check('a key sets the litter''s bulk density', o%porous(POROUS_LITTER)%bulk_density, 64.0_wp, 0.0_wp)
-      call check('the keys it leaves keep their defaults', o%porous(POROUS_LITTER)%k_dry,                     &
-                 d%porous(POROUS_LITTER)%k_dry, 0.0_wp)
+      call check_true('a key takes the litter away', o%porous(LITTER_LAYER)%mass_source == MASS_FROM_NONE)
+      call check('a key sets the litter''s bulk density', o%porous(LITTER_LAYER)%bulk_density, 64.0_wp, 0.0_wp)
+      call check('the keys it leaves keep their defaults', o%porous(LITTER_LAYER)%k_dry,                     &
+                 d%porous(LITTER_LAYER)%k_dry, 0.0_wp)
       open(newunit=u, file=TOMLFILE, status='old')
       close(u, status='delete')
    end subroutine test_ground_surface_layer

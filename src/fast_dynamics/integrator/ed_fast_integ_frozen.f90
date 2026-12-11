@@ -44,9 +44,10 @@ module ed_fast_integ_frozen
    use ed_state_defaults,   only : is_unset_negative
    use ed_biophysics_params, only : aero_params_t
    use ed_patch_state_vars, only : cas_state_t, soil_carbon_state_t, cas_capacities, cas_capacity_change,          &
-                                   porous_layer_state_t, porous_layer_curve, porous_layers_diagnose,              &
-                                   porous_layers_present, porous_layers_spill, ground_top_temp, ground_surface_store
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS
+                                   ground_surface_state_t, surface_layer_t, surface_layer_of, put_surface_layer,  &
+                                   porous_layer_curve, set_surface_layer_temps, spill_surface_layer_water,         &
+                                   porous_layers_present, top_porous_layer, ground_top_temp, ground_surface_store
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, WATER_LAYER
    use ed_biogeochem_params, only : N_SOIL_POOL
    use ed_canopy_aerodynamics, only : canopy_aerodynamics, cas_atm_conductances
    use ed_plant_energy,   only : plant_energy_env_t, sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff, &
@@ -61,8 +62,7 @@ module ed_fast_integ_frozen
                                      cas_enthalpy_to_temp, cas_heat_capacity, air_vpd, air_density,             &
                                      soil_thermal_conductivity, specific_humidity_to_vapor_pressure
    use ed_numerics,           only : weighted_mean
-   use ed_ground_surface_lib, only : porous_layer_fill, porous_layer_depth, porous_layer_capacity,              &
-                                     porous_layer_resistance
+   use ed_ground_surface_lib, only : porous_layer_fill, porous_layer_capacity, porous_layer_resistance
    use ed_fast_integ_radiation, only : canopy_ground_radiation
    implicit none
    private
@@ -136,10 +136,10 @@ contains
                                           static%root_frac_patch(1:nsl), static, dynamic%wood_temp,               &
                                           dynamic%soil_energy%soil_temp, ra_stem, ra_root, out%stem_resp_coh,     &
                                           out%root_resp_coh)
-      if (porous_layers_present(dynamic%ground_surface%porous)) then
+      if (porous_layers_present(dynamic%ground_surface)) then
          call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, t_ground, soil_temp_root, &
                                               theta_mean, rh, out%report%exports,                                 &
-                                              surf_rel=porous_layers_wetness(dynamic%ground_surface%porous,        &
+                                              surf_rel=porous_layers_wetness(dynamic%ground_surface,               &
                                                                              cfg%ground_surface))
       else
          call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, t_ground, soil_temp_root, &
@@ -220,27 +220,27 @@ contains
       type(fast_output_t),        intent(inout) :: out
       type(frozen_t),             intent(inout) :: frozen
       real(wp)    :: rain_through   ! [kg/m2/s] the rain through the canopy
+      type(surface_layer_t) :: top  ! the top porous layer a film lies on
       integer(ik) :: k
       frozen%surface0 = ground_surface_store(dynamic%ground_surface)
       call intercept_rain(dt_fast, cfg, static, forcing, dynamic, frozen%veg_surface, rain_through)
-      frozen%ground%pack   = dynamic%ground_surface%water
+      frozen%surface = dynamic%ground_surface
+      call spill_surface_layer_water(frozen%surface, cfg%ground_surface)
+      frozen%ground%pack   = surface_layer_of(frozen%surface, WATER_LAYER)
       frozen%ground%params = cfg%ground_surface%water
       frozen%ground%dt     = dt_fast
-      frozen%porous = dynamic%ground_surface%porous
-      call porous_layers_spill(frozen%porous, cfg%ground_surface, frozen%ground%pack%ground_store_t)
-      k = top_porous(frozen%porous)
+      k = top_porous_layer(frozen%surface)
       if (k > 0_ik) then
-         associate (top => frozen%porous(k))
-            call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, static%shed_water_rate,        &
-                                   static%shed_water_enth, dt_fast, cfg%ground_surface%water,                      &
-                                   cfg%ground_surface%min_depth, top%temp, top%fliq, frozen%ground%pack,            &
-                                   frozen%stage, below=top%ground_store_t, below_dry_cap=cp_organic * top%matter, &
-                                   below_depth=porous_layer_depth(top%matter, cfg%ground_surface%porous(k)%bulk_density), &
-                                   below_curve=porous_layer_curve(cfg%ground_surface%porous(k), top))
-            !--- A film's heat comes from the top porous layer.
-            top%energy = top%energy - frozen%stage%film_heat
-         end associate
-         call porous_layers_diagnose(frozen%porous, cfg%ground_surface)
+         top = surface_layer_of(frozen%surface, k)
+         call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, static%shed_water_rate,           &
+                                static%shed_water_enth, dt_fast, cfg%ground_surface%water,                         &
+                                cfg%ground_surface%min_depth, top%temp, top%fliq, frozen%ground%pack,               &
+                                frozen%stage, below=top%ground_store_t, below_dry_cap=cp_organic * top%dry_mass,   &
+                                below_depth=top%depth, below_curve=porous_layer_curve(cfg%ground_surface%porous(k), top))
+         !--- A film's heat comes from the top porous layer.
+         top%energy = top%energy - frozen%stage%film_heat
+         call put_surface_layer(frozen%surface, k, top)
+         call set_surface_layer_temps(frozen%surface, cfg%ground_surface)
          frozen%stage_soil_heat = 0.0_wp
       else
          call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, static%shed_water_rate,           &
@@ -855,24 +855,26 @@ contains
       type(ground_surface_layer_params_t), intent(in)    :: params
       type(frozen_t),                      intent(inout) :: frozen
       type(porous_material_t) :: m
+      type(surface_layer_t)   :: layer
       real(wp)    :: depth, theta, ice, path
       integer(ik) :: k
-      associate (o => frozen%water_drive%porous, layer => frozen%porous)
+      associate (o => frozen%water_drive%porous)
          o%n = 0_ik
          path = 0.0_wp
-         do k = 1_ik, N_POROUS
-            if (layer(k)%matter <= 0.0_wp) cycle
+         do k = N_POROUS, 1_ik, -1_ik
+            layer = surface_layer_of(frozen%surface, k)
+            if (layer%dry_mass <= 0.0_wp) cycle
             m     = params%porous(k)
-            depth = porous_layer_depth(layer(k)%matter, m%bulk_density)
+            depth = layer%depth
             o%n = o%n + 1_ik
             o%slot(o%n)    = k
             o%depth(o%n)   = depth
-            o%water(o%n)   = layer(k)%water
-            o%curve(o%n)   = porous_layer_curve(m, layer(k))
-            theta = layer(k)%water / (rho_h2o * depth)
-            o%air(o%n)     = slot_evaporation_setup(frozen%water_drive%ground, layer(k)%temp, path, m%theta_sat)
+            o%water(o%n)   = layer%water
+            o%curve(o%n)   = porous_layer_curve(m, layer)
+            theta = layer%water / (rho_h2o * depth)
+            o%air(o%n)     = slot_evaporation_setup(frozen%water_drive%ground, layer%temp, path, m%theta_sat)
             path  = path + porous_cover_path(depth, theta, m%theta_sat)
-            ice   = (1.0_wp - layer(k)%fliq) * theta
+            ice   = (1.0_wp - layer%fliq) * theta
             o%ice(o%n) = soil_ice_state(o%curve(o%n), ice, theta - ice)
          end do
       end associate
@@ -895,18 +897,15 @@ contains
       type(ground_surface_layer_params_t), intent(in)    :: params    ! the porous layers' materials
       type(frozen_t),      intent(inout) :: frozen
       real(wp) :: t_rain         ! [K] the temperature of the rain the canopy's surface water exchanges with
-      real(wp) :: depth          ! [m] a porous layer's depth
-      type(porous_material_t) :: m
       integer(ik) :: k
-      associate (drive => frozen%water_drive)
+      associate (drive => frozen%water_drive, gs => frozen%surface)
          !--- The soil's vapour diffuses up through the porous layers, through their open pores.
          drive%ground%cover_path = 0.0_wp
-         do k = 1_ik, N_POROUS
-            if (frozen%porous(k)%matter <= 0.0_wp) cycle
-            m     = params%porous(k)
-            depth = porous_layer_depth(frozen%porous(k)%matter, m%bulk_density)
+         do k = N_POROUS, 1_ik, -1_ik
+            if (gs%dry_mass(k) <= 0.0_wp) cycle
             drive%ground%cover_path = drive%ground%cover_path                                                    &
-                                      + porous_cover_path(depth, frozen%porous(k)%water / (rho_h2o * depth), m%theta_sat)
+                                      + porous_cover_path(gs%depth(k), gs%water(k) / (rho_h2o * gs%depth(k)),     &
+                                                          params%porous(k)%theta_sat)
          end do
          drive%ground%snow_free_frac  = 1.0_wp - frozen%ground%snowfac
          drive%ground%t_ground        = t_ground
@@ -1119,18 +1118,18 @@ contains
          do j = 1_ik, water%n_porous
             k = frozen%water_drive%porous%slot(j)
             m = params%porous(k)
-            associate (layer => frozen%porous(k), node => env%porous(k))
-               layer%water     = water%state%water_soil(1_ik + j) + fl%porous_evap(j)
-               node%dry_cap    = cp_organic * layer%matter
+            associate (gs => frozen%surface, node => env%porous(k))
+               gs%water(k)     = water%state%water_soil(1_ik + j) + fl%porous_evap(j)
+               node%dry_cap    = cp_organic * gs%dry_mass(k)
                node%depth      = frozen%water_drive%porous%depth(j)
                node%curve      = frozen%water_drive%porous%curve(j)
                node%water      = water%state%water_soil(1_ik + j)
-               node%energy     = layer%energy
-               node%temp       = layer%temp
-               node%fliq       = layer%fliq
-               node%resistance = porous_layer_resistance(porous_layer_depth(layer%matter, m%bulk_density),          &
-                                                         porous_layer_fill(layer%water,                              &
-                                                         porous_layer_capacity(layer%matter, m%bulk_density,         &
+               node%energy     = gs%energy(k)
+               node%temp       = gs%temp(k)
+               node%fliq       = gs%fliq(k)
+               node%resistance = porous_layer_resistance(gs%depth(k),                                               &
+                                                         porous_layer_fill(gs%water(k),                              &
+                                                         porous_layer_capacity(gs%dry_mass(k), m%bulk_density,       &
                                                                                m%theta_sat)), m%k_dry, m%k_wet)
                node%vapour     = fl%porous_evap(j) / dt_fast
                node%down       = fl%face(1_ik + j) / dt_fast
@@ -1139,23 +1138,13 @@ contains
       end associate
    end subroutine porous_nodes
 
-   !--- The top porous layer, the first top down that holds dry matter; 0 with none.
-   pure integer(ik) function top_porous(porous) result(k_top)
-      type(porous_layer_state_t), intent(in) :: porous(:)
-      integer(ik) :: k
-      k_top = 0_ik
-      do k = size(porous, kind=ik), 1_ik, -1_ik
-         if (porous(k)%matter > 0.0_wp) k_top = k
-      end do
-   end function top_porous
-
    !---~---
    !   [-] The porous layers' wetness, all layers together, which the above-ground litter's
    ! decomposition reads: their saturation above residual, the water they hold beyond their
    ! residual over what they hold beyond it saturated, as the soil's wetness is read.
    !---~---
-   pure real(wp) function porous_layers_wetness(porous, params) result(wet)
-      type(porous_layer_state_t),          intent(in) :: porous(:)
+   pure real(wp) function porous_layers_wetness(gs, params) result(wet)
+      type(ground_surface_state_t),        intent(in) :: gs
       type(ground_surface_layer_params_t), intent(in) :: params
       real(wp)    :: w, w_sat, w_res
       integer(ik) :: k
@@ -1163,11 +1152,11 @@ contains
       w_sat = 0.0_wp
       w_res = 0.0_wp
       do k = 1_ik, N_POROUS
-         if (porous(k)%matter <= 0.0_wp) cycle
-         w     = w + porous(k)%water
-         w_sat = w_sat + porous_layer_capacity(porous(k)%matter, params%porous(k)%bulk_density,                  &
+         if (gs%dry_mass(k) <= 0.0_wp) cycle
+         w     = w + gs%water(k)
+         w_sat = w_sat + porous_layer_capacity(gs%dry_mass(k), params%porous(k)%bulk_density,                    &
                                                params%porous(k)%theta_sat)
-         w_res = w_res + porous_layer_capacity(porous(k)%matter, params%porous(k)%bulk_density,                  &
+         w_res = w_res + porous_layer_capacity(gs%dry_mass(k), params%porous(k)%bulk_density,                    &
                                                params%porous(k)%theta_res)
       end do
       wet = (w - w_res) / max(w_sat - w_res, tiny_num)

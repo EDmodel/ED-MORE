@@ -12,11 +12,17 @@ module ed_ground_surface_params
    private
 
    public :: water_material_t, porous_material_t, ground_surface_layer_params_t
-   public :: POROUS_LITTER, N_POROUS
+   public :: LITTER_LAYER, WATER_LAYER, N_POROUS, N_SURFACE_LAYER_MAX, SURFACE_LAYER_KINDS
    public :: MASS_FROM_NONE, MASS_FROM_METABOLIC_LITTER
 
-   !--- The porous layers' slots: the litter.
-   integer(ik), parameter :: POROUS_LITTER = 1_ik, N_POROUS = 1_ik
+   !---~---
+   !   The surface layers' slots, counted up from the soil: the porous layers (1 to N_POROUS), the
+   ! litter alone for now, and over them the water layer.
+   !---~---
+   integer(ik), parameter :: LITTER_LAYER = 1_ik, N_POROUS = 1_ik
+   integer(ik), parameter :: WATER_LAYER = N_POROUS + 1_ik, N_SURFACE_LAYER_MAX = WATER_LAYER
+   !--- Each slot's kind in slot order, which the state file records and checks (ed_init_restart).
+   character(len=*), parameter :: SURFACE_LAYER_KINDS = 'litter water'
 
    !---~---
    !   Where a porous layer's dry matter comes from (its mass_source): nowhere (no layer), or the

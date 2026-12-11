@@ -154,7 +154,7 @@ contains
                c_top      = c
                th_liq_top = fl1 * theta1
                dz_top     = surf%soil_profile%dz(1)
-               arriving   = max(0.0_wp, mass(:, ip) - poly%patch%ground_surface(ip)%porous%matter)
+               arriving   = max(0.0_wp, mass(:, ip) - poly%patch%ground_surface(ip)%dry_mass(1:N_POROUS))
                head       = common_head(head)
             end if
             do k = 1_ik, N_POROUS
