@@ -310,7 +310,7 @@ module ed_diag_vars
    integer(ik), parameter, public :: PA_BUDGET_CAS_CAP_WATER  = 66_ik ! [kg/m2/s]
    integer(ik), parameter, public :: PA_BUDGET_CAS_CAP_CO2    = 67_ik ! [umol/m2/s]
    !--- The ground's surface layers (docs/science/ground_surface_layers.md).
-   integer(ik), parameter, public :: PA_GROUND_TOP_TEMP      = 68_ik  ! [K] the top porous layer's, else the top soil node's
+   integer(ik), parameter, public :: PA_GROUND_TOP_TEMP      = 68_ik  ! [K] the litter's, else the top soil node's
    integer(ik), parameter, public :: PA_LITTER_WATER         = 69_ik  ! [kg/m2] the litter's water, liquid and ice
    integer(ik), parameter, public :: PA_WATER_LAYER_COVER    = 70_ik  ! [-] the share of the ground the water layer covers
    integer(ik), parameter, public :: N_PA_FAST_ROWS         = 70_ik  ! the fast loop's last row; the slow rows follow

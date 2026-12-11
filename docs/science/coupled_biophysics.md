@@ -16,7 +16,7 @@ are compared in [numerical_scheme](numerical_scheme.md).
 - [vegetation_energy_dynamics](vegetation_energy_dynamics.md) — the leaf/wood tissue energy balance
   (diagnostic and prognostic modes).
 - [ground_surface_layers](ground_surface_layers.md) — the layers on the soil, top down: water (snow, ice
-  and ponded water), litter and moss.
+  and ponded water) and litter.
 - [canopy_aerodynamics](canopy_aerodynamics.md) — the Monin-Obukhov surface layer and boundary-layer
   conductances that set the shared $`u_*`$ atm↔CAS transfer.
 - [canopy_radiation_transfer](canopy_radiation_transfer.md) — the two-stream absorbed SW / net LW that
@@ -120,8 +120,8 @@ machine precision.
 | Canopy air space | `cas_state_t` | `can_enthalpy`, `can_shv`, `can_co2` (`can_depth` is set by the slow step) | `can_temp` |
 | Soil water | `soil_water_state_t` | `theta(:)` | `psi_soil` |
 | Soil thermal | `soil_energy_state_t` | `soil_energy(:)` [J m⁻³] | `soil_temp`, `soil_fliq` |
-| The water layer (snow, ice and ponded water; its free water is the pond) | `water_layer_state_t` | `water` [kg m⁻²], `energy` [J m⁻²], `matrix_depth` [m] | `temp`, `fliq` |
-| The porous layers (litter, moss), each its own node | `porous_layer_state_t` | `matter`, `water` [kg m⁻²], `energy` [J m⁻²] | `temp`, `fliq` |
+| The water layer (snow, ice and ponded water; its free water is the pond), slot `WATER_LAYER` | `ground_surface_state_t` | `water` [kg m⁻²], `energy` [J m⁻²], `depth` [m], its matrix's | `temp`, `fliq` |
+| The litter, its own node, slot `LITTER_LAYER` | `ground_surface_state_t` | `dry_mass`, `water` [kg m⁻²], `energy` [J m⁻²]; `depth` [m] derived from its matter and stored | `temp`, `fliq` |
 | Leaf / wood tissue | `fast_dynamic_state_t` | `leaf_energy`, `wood_energy` [J m⁻²; on the cohort block, J plant⁻¹] (exact exponential relaxation) | `leaf_temp`, `wood_temp` |
 | Plant water | `fast_dynamic_state_t` | `leaf_water_mass`, `wood_water_mass` [kg plant⁻¹] | leaf and wood ψ |
 | Canopy surface water | `fast_dynamic_state_t` | `leaf_surf_water`, `wood_surf_water` [kg m⁻²; on the cohort block, kg plant⁻¹] | — |
@@ -185,9 +185,9 @@ fractions $`w_i = a_i/(a_1+a_2)`$:
 | canopy interception | `ed_canopy_water`: `canopy_interception`, `intercept_canopy_layer` |
 | soil thermal (implicit BE heat) | `ed_soil_heat`: `soil_energy_step_implicit` (tridiagonal solve: `thomas_solve`, `ed_linear_algebra`) |
 | leaf/wood energy | `ed_plant_energy`: `tissue_energy_balance` — one kernel for leaf and wood, diagnostic (`store_hcap_per_dt = 0`) or prognostic (`> 0`); every cohort, `canopy_tissue_energy` |
-| the ground's surface stack (water layer, litter and moss over the soil top) and the bare soil's fluxes | `ed_surface`: `ground_surface_exchange`, `surface_stack_balance`, `surface_node_balance`, `ground_surface_fluxes` |
+| the ground's surface stack (water layer and litter over the soil top) and the bare soil's fluxes | `ed_surface`: `ground_surface_exchange`, `surface_stack_balance`, `surface_node_balance`, `ground_surface_fluxes` |
 | soil heterotrophic Rh | `ed_respiration`: `heterotrophic_respiration`; per patch and sub-step, `ed_fast_integ_frozen`: `patch_heterotrophic_respiration` |
-| the ground's stage, the water layer's mass, cover and commit | `ed_fast_integ_frozen`: `ground_stage`; `ed_surface`: `water_layer_stage`, `water_layer_cover_of`, `water_layer_commit`; `ed_patch_state_vars`: `store_take_exchange` |
+| the ground's stage, the water layer's mass, cover and commit | `ed_fast_integ_frozen`: `ground_stage`; `ed_surface`: `water_layer_stage`, `water_layer_cover_of`, `water_layer_commit`, `commit_surface_layer_exchange` |
 | the step, the march + RK45→ESDIRK2 rescue | `ed_fast_integ_stepper`: `fast_step`, `adaptive_march` |
 | the frozen record | `ed_fast_integ_frozen`: `build_frozen`, `record_water_flows` |
 | the update + ledgers | `ed_fast_integ_update`: `update_dynamic_state`, `close_ledgers` |
@@ -196,4 +196,4 @@ fractions $`w_i = a_i/(a_1+a_2)`$:
 | Cash–Karp step (config `rk45`) | `ed_fast_integ_rk45`: `rk45_step`, `rk45_state_railed` |
 | whole-patch tendency right-hand side | `ed_fast_integ_derivs`: `march_derivs` (`rk45`), `surface_derivs` (both) |
 | explicit tendency siblings | `ed_soil_heat`: `soil_energy_time_deriv`; the soil and plant water tendencies are the water network's rates, set in `march_derivs` |
-| prognostic state types | `ed_patch_state_vars`: `cas_state_t`, `ground_surface_state_t` (`water_layer_state_t`, `porous_layer_state_t`, both a `ground_store_t`), `soil_water_state_t`, `soil_energy_state_t` |
+| prognostic state types | `ed_patch_state_vars`: `cas_state_t`, `ground_surface_state_t` (per-slot arrays; one slot is a `surface_layer_t`, a `ground_store_t`), `soil_water_state_t`, `soil_energy_state_t` |

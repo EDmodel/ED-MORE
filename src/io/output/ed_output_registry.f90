@@ -441,7 +441,7 @@ contains
                         AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_LITTER_WATER)
       call add_variable(reg, 'mean_litter_water_pa', 'patch litter''s water', 'kg/m2', DIM_PATCH, AGG_TMEAN, GRP_WATER,    &
                         FREQ_NONE, FLD_P_DIAG0 + PA_LITTER_WATER)
-      call add_variable(reg, 'mean_ground_top_temp_py', 'the ground''s top: the top porous layer''s, else the top soil node''s', &
+      call add_variable(reg, 'mean_ground_top_temp_py', 'the ground''s top: the litter''s, else the top soil node''s', &
                         'K', DIM_SCALAR, AGG_TMEAN, GRP_ENERGY, DAY_MON_YR, FLD_P_DIAG0 + PA_GROUND_TOP_TEMP)
       call add_variable(reg, 'mean_ground_top_temp_pa', 'patch ground''s top temperature', 'K', DIM_PATCH, AGG_TMEAN,      &
                         GRP_ENERGY, FREQ_NONE, FLD_P_DIAG0 + PA_GROUND_TOP_TEMP)

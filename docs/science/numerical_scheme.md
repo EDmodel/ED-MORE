@@ -15,7 +15,7 @@ Companion pages: [coupled_biophysics](coupled_biophysics.md) describes *what* is
 
 Each `dt_fast` ED-MORE advances one patch's whole surface: canopy air (heat, moisture, CO₂), leaf and
 wood temperature, leaf and wood internal water, canopy surface water, the ground's surface layers
-(water, litter and moss), a soil thermal column and a soil water column. These are coupled — the leaf's temperature sets its transpiration,
+(water and litter), a soil thermal column and a soil water column. These are coupled — the leaf's temperature sets its transpiration,
 which sets canopy humidity, which sets the leaf's temperature — so they cannot be advanced
 independently without penalty.
 
@@ -69,7 +69,7 @@ for exactly the same reason. Freezing hydraulics removes the ~20 s mode from the
 which is what makes any of the schemes below affordable.
 
 **Category 1 — stiff, must be treated implicitly**: canopy-air enthalpy / humidity / CO₂, the
-leaf and wood energy balance, the ground's surface stack (the water layer, the litter and the moss over
+leaf and wood energy balance, the ground's surface stack (the water layer and the litter over
 the top soil layer), the soil thermal column, and the soil–plant water network (pond, porous layers,
 soil layers, leaf and wood water).
 

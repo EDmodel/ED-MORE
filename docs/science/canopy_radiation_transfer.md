@@ -243,7 +243,7 @@ This section gives the lower boundary of the two-stream and the fluxes `canopy_r
 per-band soil albedo and its emission is zero. For the thermal band the reflectance is
 $1-\varepsilon_{soil}$ and the emission is $`\varepsilon_{soil}\,\sigma\,T_{soil}^4`$. Its input
 (`ground_optics_env_t`) is **the uncovered ground plus the water layer**: the per-band albedo and the
-emissivity of the uncovered ground (bare soil, or litter and moss, which take the soil's optics), which
+emissivity of the uncovered ground (bare soil, or litter, which takes the soil's optics), which
 the driver blends toward the water layer's (snow, ice or standing water) by that layer's cover, so a
 partial cover changes the ground continuously. The blended ground emits at the temperature at which the
 blended emissivity emits what the uncovered ground emits at its top's temperature (the top porous
@@ -347,8 +347,8 @@ vegetation indices are built on. A snow-covered ground raises both.
 | $`\rho_{wood},\tau_{wood}`$ | `[pft].wood_reflect_vis`, `wood_reflect_nir`, `wood_transmit_vis`, `wood_transmit_nir` | wood reflectance and transmittance |
 | $`\varepsilon_{leaf},\varepsilon_{wood}`$ | `[pft].leaf_emissivity`, `wood_emissivity` | longwave: $`\rho=1-\varepsilon,\ \tau=0`$ |
 | $`\Omega_{leaf},\Omega_{wood}`$ | `[pft].leaf_clumping`, `wood_clumping` | clumping factors in $(0,1]$ |
-| $`\varepsilon_{soil}`$ | `[soil].ground_emissivity` (0.96, CLM5's soil, Lawrence et al. 2018, §2.4) | the uncovered ground's thermal emissivity (bare soil; litter and moss take it, unmeasured) |
-| — | `[soil].ground_albedo_vis`, `[soil].ground_albedo_nir` (0.15, 0.30) | the uncovered ground's shortwave albedo per band (bare soil, litter and moss) |
+| $`\varepsilon_{soil}`$ | `[soil].ground_emissivity` (0.96, CLM5's soil, Lawrence et al. 2018, §2.4) | the uncovered ground's thermal emissivity (bare soil; litter takes it, unmeasured) |
+| — | `[soil].ground_albedo_vis`, `[soil].ground_albedo_nir` (0.15, 0.30) | the uncovered ground's shortwave albedo per band (bare soil and litter) |
 | $`\alpha_{leaf}`$ | `[leaf_physiology].leaf_absorptance` | leaf VIS absorptance (the PAR conversion above) |
 
 ## Code map
