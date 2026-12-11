@@ -23,7 +23,7 @@
 !   5. THE CANOPY AIR'S DEPTH (ed_init: init_polygon, which ends every start with the depth
 !      the stand sets): a bare-ground start, which has no stand, opens each patch's canopy air
 !      at [aerodynamics].min_canopy_depth.
-!   6. THE POROUS LAYERS AT A FRESH START (ed_init: init_polygon, through follow_porous_sources):
+!   6. THE LITTER LAYER AT A FRESH START (ed_init: init_polygon, through set_litter_layer_from_carbon):
 !      a bare-ground start, which has no litter pool, seeds no litter layer.
 !---~---
 program test_init

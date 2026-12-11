@@ -16,7 +16,7 @@ module ed_slow_ledger
    use ed_cohort_state_vars,    only : cohort_surface_water, cohort_carbon_supply
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
    use ed_patch_state_vars,     only : cas_capacities, soil_water_store, soil_energy_store, litter_input_t,       &
-                                       ground_store_t, ground_surface_store
+                                       ground_store_t, surface_layer_totals
    use ed_budget_check,         only : BUDGET_RTOL_FLUX
    use ed_soil_carbon,          only : soil_carbon_bad_pool, soil_carbon_out_t
    use ed_constants,            only : rho_air_ref, umol_2_kgc
@@ -316,7 +316,7 @@ contains
          !   The pond and the ground's surface layers, all already extensive per m2 of patch ground
          ! (the porous layers' dry matter's carbon is the pools').
          !---~---
-         surface      = ground_surface_store(poly%patch%ground_surface(ip))
+         surface      = surface_layer_totals(poly%patch%ground_surface(ip))
          store%water  = store%water  + a * surface%water
          store%energy = store%energy + a * surface%energy
 

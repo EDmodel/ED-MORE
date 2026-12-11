@@ -61,7 +61,7 @@ program test_fast_integ_step
    use ed_plant_hydr_lib,       only : tissue_water_to_psi
    use ed_fast_state,           only : derive_cohort_terms
    use ed_patch_state_vars,     only : cas_set_depth, set_surface_layer_temps, set_surface_layer_depth,      &
-                                       surface_layer_of, ground_store_present, porous_layer_energy_at
+                                       surface_layer_of, ground_store_present, surface_layer_energy_at
    use ed_ground_surface_lib,   only : water_layer_bulk_density
    use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER, N_POROUS
    use ed_fast_integ_types,     only : frozen_t, march_state_t, ensure_output_capacity, WORK_RK45_RESCUE,          &
@@ -195,7 +195,7 @@ contains
          end if
          call set_surface_layer_depth(gs, o)
          if (d%litter_seed > 0.0_wp)                                                                              &
-            gs%energy(LITTER_LAYER) = porous_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), &
+            gs%energy(LITTER_LAYER) = surface_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), &
                                                              d%org_temp)
          if (d%pond_seed > 0.0_wp) then
             gs%water(WATER_LAYER)  = gs%water(WATER_LAYER)  + d%pond_seed

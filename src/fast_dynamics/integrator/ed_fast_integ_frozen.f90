@@ -45,9 +45,10 @@ module ed_fast_integ_frozen
    use ed_biophysics_params, only : aero_params_t
    use ed_patch_state_vars, only : cas_state_t, soil_carbon_state_t, cas_capacities, cas_capacity_change,          &
                                    ground_surface_state_t, surface_layer_t, surface_layer_of, put_surface_layer,  &
-                                   porous_layer_curve, set_surface_layer_temps, spill_surface_layer_water,         &
-                                   porous_layers_present, top_porous_layer, ground_top_temp, ground_surface_store
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, WATER_LAYER
+                                   surface_layer_curve, set_surface_layer_temps, spill_surface_layer_water,       &
+                                   surface_layer_top_temp, surface_layer_totals
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, LITTER_LAYER,  &
+                                        WATER_LAYER
    use ed_biogeochem_params, only : N_SOIL_POOL
    use ed_canopy_aerodynamics, only : canopy_aerodynamics, cas_atm_conductances
    use ed_plant_energy,   only : plant_energy_env_t, sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff, &
@@ -99,7 +100,7 @@ contains
       real(wp)    :: can_dmol      ! [mol/m3] the canopy air's dry-air molar density
       !--- The processes' patch totals [umol/m2 ground/s] and the root zone's drivers.
       real(wp)    :: gpp, ra_leaf, ra_stem, ra_root, rh, soil_temp_root, theta_mean
-      real(wp)    :: t_surface        ! [K] the ground's surface: the top porous layer's, else the top soil node's
+      real(wp)    :: t_surface        ! [K] the ground's surface: the litter's, else the top soil node's
       real(wp)    :: t_soil_top       ! [K] the top soil node's
       integer(ik) :: n, nsl
 
@@ -116,12 +117,12 @@ contains
                                                          frozen%ground%snowfac, forcing)
 
       !---~---
-      !   The processes' rates at the start state. The ground's surface is the top porous layer
+      !   The processes' rates at the start state. The ground's surface is the litter
       ! where there is one (docs/science/ground_surface_layers.md §7): the aerodynamics and the
       ! litter's decomposition read its temperature, the soil's own evaporation the top soil node's.
       !---~---
       t_soil_top = dynamic%soil_energy%soil_temp(1)
-      t_surface  = ground_top_temp(dynamic%ground_surface, t_soil_top)
+      t_surface  = surface_layer_top_temp(dynamic%ground_surface, t_soil_top)
       call refresh_canopy_aerodynamics(cfg%aero, frozen%cas%env, static, forcing, dynamic%cas,               &
                                        t_surface, dynamic%leaf_temp, dynamic%wood_temp,                       &
                                        out%aero, tcas, qcas, press, rho, cp_cas, t_ground)
@@ -136,7 +137,7 @@ contains
                                           static%root_frac_patch(1:nsl), static, dynamic%wood_temp,               &
                                           dynamic%soil_energy%soil_temp, ra_stem, ra_root, out%stem_resp_coh,     &
                                           out%root_resp_coh)
-      if (porous_layers_present(dynamic%ground_surface)) then
+      if (dynamic%ground_surface%dry_mass(LITTER_LAYER) > 0.0_wp) then
          call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, t_ground, soil_temp_root, &
                                               theta_mean, rh, out%report%exports,                                 &
                                               surf_rel=porous_layers_wetness(dynamic%ground_surface,               &
@@ -207,7 +208,7 @@ contains
    ! layer holds beyond its saturation joining the water layer; and the water layer's stage
    ! (water_layer_stage): the rain through the canopy, all the snowfall, and the water the
    ! tissues shed join it, its free water is set apart for the water network, a film takes the
-   ! temperature of the node it lies on, the top porous layer or the top soil layer, and its
+   ! temperature of the node it lies on, the litter or the top soil layer, and its
    ! cover is set. The water layer's exchange with the canopy air and the soil is the march's.
    !---~---
    subroutine ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
@@ -220,26 +221,25 @@ contains
       type(fast_output_t),        intent(inout) :: out
       type(frozen_t),             intent(inout) :: frozen
       real(wp)    :: rain_through   ! [kg/m2/s] the rain through the canopy
-      type(surface_layer_t) :: top  ! the top porous layer a film lies on
-      integer(ik) :: k
-      frozen%surface0 = ground_surface_store(dynamic%ground_surface)
+      type(surface_layer_t) :: litter   ! the litter, which a film lies on where it lies
+      frozen%surface0 = surface_layer_totals(dynamic%ground_surface)
       call intercept_rain(dt_fast, cfg, static, forcing, dynamic, frozen%veg_surface, rain_through)
       frozen%surface = dynamic%ground_surface
       call spill_surface_layer_water(frozen%surface, cfg%ground_surface)
       frozen%ground%pack   = surface_layer_of(frozen%surface, WATER_LAYER)
       frozen%ground%params = cfg%ground_surface%water
       frozen%ground%dt     = dt_fast
-      k = top_porous_layer(frozen%surface)
-      if (k > 0_ik) then
-         top = surface_layer_of(frozen%surface, k)
+      if (frozen%surface%dry_mass(LITTER_LAYER) > 0.0_wp) then
+         litter = surface_layer_of(frozen%surface, LITTER_LAYER)
          call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, static%shed_water_rate,           &
                                 static%shed_water_enth, dt_fast, cfg%ground_surface%water,                         &
-                                cfg%ground_surface%min_depth, top%temp, top%fliq, frozen%ground%pack,               &
-                                frozen%stage, below=top%ground_store_t, below_dry_cap=cp_organic * top%dry_mass,   &
-                                below_depth=top%depth, below_curve=porous_layer_curve(cfg%ground_surface%porous(k), top))
-         !--- A film's heat comes from the top porous layer.
-         top%energy = top%energy - frozen%stage%film_heat
-         call put_surface_layer(frozen%surface, k, top)
+                                cfg%ground_surface%min_depth, litter%temp, litter%fliq, frozen%ground%pack,         &
+                                frozen%stage, below=litter%ground_store_t, below_dry_cap=cp_organic * litter%dry_mass, &
+                                below_depth=litter%depth,                                                          &
+                                below_curve=surface_layer_curve(cfg%ground_surface%porous(LITTER_LAYER), litter))
+         !--- A film's heat comes from the litter.
+         litter%energy = litter%energy - frozen%stage%film_heat
+         call put_surface_layer(frozen%surface, LITTER_LAYER, litter)
          call set_surface_layer_temps(frozen%surface, cfg%ground_surface)
          frozen%stage_soil_heat = 0.0_wp
       else
@@ -870,7 +870,7 @@ contains
             o%slot(o%n)    = k
             o%depth(o%n)   = depth
             o%water(o%n)   = layer%water
-            o%curve(o%n)   = porous_layer_curve(m, layer)
+            o%curve(o%n)   = surface_layer_curve(m, layer)
             theta = layer%water / (rho_h2o * depth)
             o%air(o%n)     = slot_evaporation_setup(frozen%water_drive%ground, layer%temp, path, m%theta_sat)
             path  = path + porous_cover_path(depth, theta, m%theta_sat)

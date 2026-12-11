@@ -613,7 +613,7 @@ module test_slow_update_ground
    use ed_kinds,                 only : wp, ik
    use ed_therm_lib,             only : temp_to_internal_energy
    use ed_polygon_state_vars,    only : polygon_t
-   use ed_patch_state_vars,      only : ground_surface_state_t, porous_layer_energy_at, set_surface_layer_depth,   &
+   use ed_patch_state_vars,      only : ground_surface_state_t, surface_layer_energy_at, set_surface_layer_depth,   &
                                         surface_layer_of
    use ed_ground_surface_params, only : ground_surface_layer_params_t, LITTER_LAYER, WATER_LAYER, N_POROUS
    use ed_test_support,          only : check_close
@@ -646,7 +646,7 @@ contains
          gs%dry_mass(LITTER_LAYER) = 1.35_wp
          call set_surface_layer_depth(gs, o)
          gs%water(LITTER_LAYER)  = 10.0_wp
-         gs%energy(LITTER_LAYER) = porous_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), &
+         gs%energy(LITTER_LAYER) = surface_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), &
                                                           270.0_wp)
       end if
    end function ground_layers
@@ -1332,24 +1332,24 @@ contains
 end module test_slow_update_ledger
 
 !---~---
-!   The porous layers follow their matter (follow_porous_layers): litter that shrinks passes the
-! water its new depth cannot hold saturated to the water layer, with its energy; litter that
-! vanishes passes all of it; matter that arrives brings what its own volume holds at the top soil
-! layer's head, drawn from that layer with the energy its water has there, a matched pair, no more
-! than the layer holds above its residual, its dry heat alone declared. On frozen ground the water
-! comes with the soil's ice. The water and the energy, the declared terms included, close in every
-! case.
+!   The litter layer follows its pool (set_litter_layer_from_carbon, set_surface_layer_water):
+! litter that shrinks passes the water its new depth cannot hold saturated to the water layer,
+! with its energy; litter that vanishes passes all of it; matter that arrives brings what its own
+! volume holds at the top soil layer's head, drawn from that layer with the energy its water has
+! there, a matched pair, no more than the layer holds above its residual, its dry heat alone
+! declared. On frozen ground the water comes with the soil's ice. The water and the energy, the
+! declared terms included, close in every case.
 !---~---
 module test_slow_update_litter
    use ed_kinds,                only : wp, ik
-   use ed_constants,            only : rho_h2o, cp_organic, cp_ice
+   use ed_constants,            only : c2b, rho_h2o, cp_organic, cp_ice
    use ed_therm_lib,            only : internal_energy_liquid
-   use ed_patch_state_vars,     only : patch_block, alloc_patch_block, ground_surface_state_t, porous_layer_energy_at, &
-                                       set_surface_layer_depth, surface_layer_of
+   use ed_patch_state_vars,     only : patch_block, alloc_patch_block, ground_surface_state_t, surface_layer_energy_at, &
+                                       set_surface_layer_depth, surface_layer_of, set_litter_layer_from_carbon,         &
+                                       set_surface_layer_water
    use ed_ground_surface_params, only : ground_surface_layer_params_t, LITTER_LAYER, WATER_LAYER, N_POROUS
    use ed_ground_surface_lib,   only : porous_layer_matter
    use ed_soil_hydr_lib,        only : soil_head_to_theta
-   use ed_slow_update,          only : follow_porous_layers
    use ed_test_support,         only : banner, check, check_close
    implicit none
    private
@@ -1359,7 +1359,7 @@ contains
    subroutine run_litter_follows()
       type(patch_block)      :: patch
       type(ground_surface_layer_params_t) :: o
-      real(wp) :: heat(1), water(1), w0, e0, cap, th_in, add, u_frozen, t_before
+      real(wp) :: heat(1), w0, e0, cap, th_in, add, u_frozen, t_before
       call banner('litter follows its pool')
       !--- A film thinner than min_depth is no layer; from it, all its matter is.
       associate (rho_b => o%porous(LITTER_LAYER)%bulk_density)
@@ -1380,7 +1380,7 @@ contains
          gs%dry_mass(LITTER_LAYER) = 0.02_wp * o%porous(LITTER_LAYER)%bulk_density
          call set_surface_layer_depth(gs, o)
          gs%water(LITTER_LAYER)  = 0.5_wp * 0.02_wp * rho_h2o
-         gs%energy(LITTER_LAYER) = porous_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), &
+         gs%energy(LITTER_LAYER) = surface_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), &
                                                           285.0_wp)
          !--- Shrinks to a fifth: 4 mm hold 3.92 kg/m2 saturated, of the 10 it held.
          w0 = total_water()
@@ -1411,7 +1411,6 @@ contains
          call check_close(gs%water(LITTER_LAYER) / (rho_h2o * 0.1_wp / o%porous(LITTER_LAYER)%bulk_density),     &
                           0.1427_wp, 1.0e-3_wp,                                                                      &
                           'what its curve holds at the top soil''s head of -1 m')
-         call check(water(1) == 0.0_wp, 'its water is declared nowhere')
          call check_close(total_water(), w0, 1.0e-9_wp, 'its water comes from the top soil')
          call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0),                                      &
                           'the energy closes on the dry matter''s declared heat alone')
@@ -1453,14 +1452,21 @@ contains
                           'no more than the top soil holds above its residual')
       end associate
    contains
-      !--- The slow step's follow: the litter to litter_mass, the water drawn from the top soil.
+      !---~---
+      !   The slow step's commit and fill: the litter to the pool that makes litter_mass, new matter
+      ! at 280 K, its water drawn from the top soil at a head of -1 m, at most spare.
+      !---~---
       subroutine follow_litter(litter_mass, u_water, spare)
          real(wp), intent(in) :: litter_mass, u_water, spare
-         real(wp) :: want(1, 1), theta_in(1, 1)
-         want(LITTER_LAYER, 1)     = litter_mass
-         theta_in(LITTER_LAYER, 1) = th_in
-         call follow_porous_layers(patch, o, want, [280.0_wp], theta_in, [u_water], [spare], [SOIL_DZ], .true.,   &
-                                   heat, water)
+         real(wp) :: dry_before(N_POROUS), left, added, e_added
+         associate (gs => patch%ground_surface(1))
+            dry_before = gs%dry_mass(1:N_POROUS)
+            call set_litter_layer_from_carbon(gs, o, litter_mass / c2b, 280.0_wp, heat(1))
+            left = spare
+            call set_surface_layer_water(gs, o, dry_before, -1.0_wp, u_water, added, e_added, left)
+         end associate
+         patch%soil_water(1)%theta(1)        = patch%soil_water(1)%theta(1) - added / (rho_h2o * SOIL_DZ)
+         patch%soil_energy(1)%soil_energy(1) = patch%soil_energy(1)%soil_energy(1) - e_added / SOIL_DZ
       end subroutine follow_litter
       real(wp) function total_water()
          total_water = sum(patch%ground_surface(1)%water(1:N_POROUS)) + patch%ground_surface(1)%water(WATER_LAYER)            &
@@ -1474,7 +1480,8 @@ contains
 end module test_slow_update_litter
 
 !---~---
-!   New litter on frozen ground (follow_porous_sources): a top soil layer at 268 K, a fifth of its
+!   New litter on frozen ground (set_litter_layer_from_carbon and set_surface_layer_water at a start,
+! commit_litter_layer and fill_new_litter_water in a run): a top soil layer at 268 K, a fifth of its
 ! water liquid on its freezing curve, under a metabolic litter pool that makes 2 cm of litter. At
 ! a start the litter's water arrives from outside, what its own volume holds at the head the top
 ! soil layer's liquid gives, with the energy that water has in the soil, and its dry matter at the
@@ -1488,12 +1495,13 @@ module test_slow_update_sources
    use ed_therm_lib,             only : internal_energy_liquid
    use ed_biogeochem_params,     only : IP_FAST_GRND
    use ed_polygon_state_vars,    only : polygon_t
-   use ed_patch_state_vars,      only : surface_layer_of
-   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER
+   use ed_patch_state_vars,      only : surface_layer_of, set_litter_layer_from_carbon, set_surface_layer_water
+   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER, N_POROUS
    use ed_ground_surface_lib,    only : porous_layer_energy, porous_layer_temp
    use ed_soil_hydr_lib,         only : soil_liquid_capacity, soil_theta_to_head, soil_head_to_theta
    use ed_init_bare_ground,      only : init_bare_ground, finalize_init
-   use ed_slow_dynamics,         only : follow_porous_sources
+   use ed_slow_update,           only : commit_litter_layer
+   use ed_slow_state,            only : fill_new_litter_water
    use ed_test_support,          only : banner, build_test_config, check, check_close
    implicit none
    private
@@ -1505,7 +1513,8 @@ contains
    subroutine run_porous_sources()
       type(ed_config_t) :: cfg
       type(polygon_t)   :: poly
-      real(wp) :: heat(1), water(1), head, theta_in, u_water, w_new, e_new, w0, e0, dz1
+      real(wp) :: heat(1), water(1), head, theta_in, u_water, w_new, e_new, w0, e0, dz1, e_water
+      real(wp) :: dry_before(N_POROUS, 1)
       call banner('new litter on frozen ground')
       cfg = build_test_config()
 
@@ -1520,7 +1529,13 @@ contains
                     + (1.0_wp - se%soil_fliq(1)) * cp_ice * se%soil_temp(1)
          e_new    = cp_organic * LITTER * se%soil_temp(1) + w_new * u_water
       end associate
-      call follow_porous_sources(poly, cfg, .false., heat, water)
+      dry_before(:, 1) = poly%patch%ground_surface(1)%dry_mass(1:N_POROUS)
+      call set_litter_layer_from_carbon(poly%patch%ground_surface(1), cfg%ground_surface,                         &
+                                        poly%patch%soil_carbon(1)%carbon(IP_FAST_GRND), poly%patch%soil_energy(1)%soil_temp(1), &
+                                        heat(1))
+      call set_surface_layer_water(poly%patch%ground_surface(1), cfg%ground_surface, dry_before(:, 1), head, u_water, &
+                                   water(1), e_water)
+      heat(1) = heat(1) + e_water
       associate (layer => surface_layer_of(poly%patch%ground_surface(1), LITTER_LAYER))
          call check(layer%dry_mass == LITTER, 'new litter on frozen ground: the pool''s matter is the layer''s')
          call check(w_new > 0.0_wp, 'new litter on frozen ground: it holds water at the frozen soil''s head')
@@ -1537,10 +1552,11 @@ contains
       dz1 = poly%site%surface(1)%soil_profile%dz(1)
       w0  = ground_water(poly, dz1)
       e0  = ground_energy(poly, dz1)
-      call follow_porous_sources(poly, cfg, .true., heat, water)
+      dry_before(:, 1) = poly%patch%ground_surface(1)%dry_mass(1:N_POROUS)
+      call commit_litter_layer(poly%patch, cfg%ground_surface, heat)
+      call fill_new_litter_water(poly, cfg, dry_before)
       call check(poly%patch%ground_surface(1)%water(LITTER_LAYER) > 0.0_wp,                                &
                  'drawn on frozen ground: the litter takes water from the soil')
-      call check(water(1) == 0.0_wp, 'drawn on frozen ground: no water is declared')
       call check_close(ground_water(poly, dz1), w0, 1.0e-12_wp,                                                     &
                        'drawn on frozen ground: the top soil layer''s water and the litter''s are unchanged')
       call check_close(ground_energy(poly, dz1), e0 + heat(1), 1.0e-12_wp,                                          &

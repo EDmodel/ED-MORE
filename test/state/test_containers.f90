@@ -8,7 +8,7 @@
 !   2. THE FAST DIAGNOSTIC BLOCK (ed_diag_vars: reorder_cohort_diag, copy_cohort_diag,
 !      clear_cohort_diag, fuse_cohort_diag, cohort_diag_value): it moves in lockstep with
 !      the cohorts, and a fused cohort's diagnostics blend by each field's own kind.
-!   3. THE GROUND'S SURFACE LAYERS (ed_patch_state_vars: blend_ground_surface, ground_surface_store,
+!   3. THE GROUND'S SURFACE LAYERS (ed_patch_state_vars: blend_ground_surface, surface_layer_totals,
 !      ground_store_present): two patches' layers blend by area, each store's water, energy and
 !      geometry, so the site's total is kept; a layer one patch lacks is present in the blend.
 !   4. MOVES BETWEEN STORES (store_move, store_take_exchange): a move keeps the two stores' sum
@@ -27,7 +27,7 @@ program test_containers
    use ed_test_support, only : banner, build_test_config, check, check_close
    use ed_slow_state,  only : kill_report_t
    use ed_patch_state_vars, only : ground_surface_state_t, ground_store_t, blend_ground_surface,                &
-                                   ground_surface_store, ground_store_present, store_move, store_take_exchange,   &
+                                   surface_layer_totals, ground_store_present, store_move, store_take_exchange,   &
                                    surface_layer_of
    use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER
    implicit none
@@ -233,9 +233,9 @@ contains
       b%water(LITTER_LAYER)     = 30.0_wp
       b%energy(LITTER_LAYER)    = 3.6e7_wp
       c  = blend_ground_surface(W1, a, W2, b)
-      sa = ground_surface_store(a)
-      sb = ground_surface_store(b)
-      sc = ground_surface_store(c)
+      sa = surface_layer_totals(a)
+      sb = surface_layer_totals(b)
+      sc = surface_layer_totals(c)
       call check_close(c%water(WATER_LAYER), W1 * 40.0_wp, 1.0e-12_wp, 'the pack''s water blends by area')
       call check_close(c%depth(WATER_LAYER), W1 * 0.16_wp, 1.0e-12_wp, 'and its depth')
       call check_close(c%dry_mass(LITTER_LAYER), W1 * 0.9_wp + W2 * 2.6_wp, 1.0e-12_wp,                            &

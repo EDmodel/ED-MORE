@@ -70,9 +70,9 @@ program test_surface
                                      internal_energy_liquid, sat_specific_humidity, cas_heat_capacity,     &
                                      enthalpy_vapor, sat_specific_humidity_temp_deriv
    use ed_patch_state_vars,   only : ground_store_t, surface_layer_t, ground_surface_state_t, ground_store_present, &
-                                     porous_layer_curve, set_surface_layer_temps, set_surface_layer_depth,         &
+                                     surface_layer_curve, set_surface_layer_temps, set_surface_layer_depth,         &
                                      spill_surface_layer_water, surface_layer_of, put_surface_layer,               &
-                                     porous_layer_energy_at
+                                     surface_layer_energy_at
    use ed_ground_surface_lib, only : water_layer_bulk_density, porous_layer_capacity, porous_layer_resistance,  &
                                      porous_layer_temp
    use ed_ground_surface_params, only : ground_surface_layer_params_t, water_material_t, LITTER_LAYER, WATER_LAYER, &
@@ -613,7 +613,7 @@ contains
                                                                                             275.0_wp, 1.0_wp)),       &
                              below_dry_cap=40.0_wp,                                                                   &
                              below_depth=thin%depth,                                                                  &
-                             below_curve=porous_layer_curve(o%porous(LITTER_LAYER), thin))
+                             below_curve=surface_layer_curve(o%porous(LITTER_LAYER), thin))
       call check_true('a dusting on thin litter: a film near the triple point with it, the litter''s water on its curve', &
                       .not. st%is_layer .and. abs(layer%temp - t_3ple) < 0.5_wp, layer%temp)
       call check_true('the litter gave it no more than it held above its all-ice state at the triple point',     &
@@ -630,7 +630,7 @@ contains
       gs%dry_mass(LITTER_LAYER) = 0.03_wp * o%porous(LITTER_LAYER)%bulk_density
       call set_surface_layer_depth(gs, o)
       gs%water(LITTER_LAYER)  = water
-      gs%energy(LITTER_LAYER) = porous_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), temp)
+      gs%energy(LITTER_LAYER) = surface_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), temp)
       call set_surface_layer_temps(gs, o)
    end function ground_with_litter
 
@@ -665,16 +665,16 @@ contains
                  1.0e-12_wp)
       !--- The litter's curve: its material's at its depth, the residual no more than the liquid it holds.
       gs%water(LITTER_LAYER) = 0.0_wp
-      c = porous_layer_curve(o%porous(LITTER_LAYER), surface_layer_of(gs, LITTER_LAYER))
+      c = surface_layer_curve(o%porous(LITTER_LAYER), surface_layer_of(gs, LITTER_LAYER))
       call check('the litter''s curve: its depth', c%dz, 0.03_wp, 1.0e-12_wp)
       call check('an empty litter keeps its material''s residual', c%theta_res, o%porous(LITTER_LAYER)%theta_res, 0.0_wp)
       gs%water(LITTER_LAYER) = cap_litter
-      c = porous_layer_curve(o%porous(LITTER_LAYER), surface_layer_of(gs, LITTER_LAYER))
+      c = surface_layer_curve(o%porous(LITTER_LAYER), surface_layer_of(gs, LITTER_LAYER))
       call check('the litter at -10 kPa holds 0.14, near drained litter''s 0.12 (Putuhena & Cordery 1996)',        &
                  soil_head_to_theta(c%retention, HEAD_10KPA, c%theta_sat, c%theta_res, c%par_a, c%par_n), 0.1415_wp, &
                  1.0e-3_wp)
       gs%fliq(LITTER_LAYER) = 0.0_wp
-      c = porous_layer_curve(o%porous(LITTER_LAYER), surface_layer_of(gs, LITTER_LAYER))
+      c = surface_layer_curve(o%porous(LITTER_LAYER), surface_layer_of(gs, LITTER_LAYER))
       call check('a frozen layer keeps its material''s curve', c%theta_res, o%porous(LITTER_LAYER)%theta_res, 0.0_wp)
       !--- A frozen litter 2 kg beyond its saturation: the excess passes to the water layer, the litter keeps its temperature.
       gs = ground_with_litter(o, cap_litter + 2.0_wp, 265.0_wp)
@@ -725,10 +725,10 @@ contains
       layer%water    = water
       pe%dry_cap = cp_organic * matter
       pe%water   = water
-      pe%energy  = porous_layer_energy_at(layer, o%porous(k), temp)
+      pe%energy  = surface_layer_energy_at(layer, o%porous(k), temp)
       depth = matter / o%porous(k)%bulk_density
       pe%depth = depth
-      pe%curve = porous_layer_curve(o%porous(k), layer)
+      pe%curve = surface_layer_curve(o%porous(k), layer)
       call porous_layer_temp(pe%energy / depth, water / (1000.0_wp * depth), pe%dry_cap / depth, pe%curve,         &
                              pe%temp, pe%fliq)
       pe%resistance = porous_layer_resistance(depth, min(1.0_wp, water / porous_layer_capacity(matter,               &

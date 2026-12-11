@@ -17,7 +17,7 @@ module ed_fast_integ_update
                                      diagnose_soil_temps
    use ed_plant_energy,       only : commit_tissue_energy
    use ed_canopy_water,       only : clamp_surface_water
-   use ed_patch_state_vars,   only : soil_water_store, soil_energy_store, ground_store_t, ground_surface_store,      &
+   use ed_patch_state_vars,   only : soil_water_store, soil_energy_store, ground_store_t, surface_layer_totals,      &
                                      store_take_exchange, surface_layer_t, surface_layer_of, put_surface_layer,    &
                                      set_surface_layer_temps
    use ed_ground_surface_params, only : N_POROUS, WATER_LAYER
@@ -137,7 +137,7 @@ contains
          call put_surface_layer(dynamic%ground_surface, k, layer)
       end do
       call set_surface_layer_temps(dynamic%ground_surface, cfg%ground_surface)
-      moved%surface1 = ground_surface_store(dynamic%ground_surface)
+      moved%surface1 = surface_layer_totals(dynamic%ground_surface)
       !---~---
       !   The water layer's net melt over the step, its ice at the stage's start and the snow it
       ! took less its ice at the end and the ice it sublimated; and its free water at the end.
