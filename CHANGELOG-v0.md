@@ -320,9 +320,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   bulk density, conductivity dry and saturated, and water retention as a soil layer's; the water
   layer's solid-ice and standing-water albedos), and per PFT `[allometry].crown_base_fraction` and
   `snow_bending`; the outputs `mean_water_layer_ice_py`, `mean_water_layer_cover_py`,
-  `mean_litter_water_py` and `mean_ground_top_temp_py` (the last two with `_pa` twins); and a run's log ends with the water
-  solve's forced sub-steps by reason (`forced[water]`) and the ground stack's Newton iterations and
-  fallbacks (`surface stack`). (#100)
+  `mean_litter_water_py` and `mean_ground_top_temp_py` (the last two with `_pa` twins); and a run's
+  log ends with the water solve's forced sub-steps by reason (`forced[water]`) and the ground stack's
+  Newton iterations and fallbacks (`surface stack`). (#100)
 - Example 04's Toolik site (prototype): NEON's TOOL tower (AmeriFlux US-xTL) in moist acidic tussock tundra
   over permafrost, 2019–2024. An 18 m column conducts to the nearest borehole's temperature, peat over gleyed
   mineral soil under a moss layer, and the snow buries three plant types, each on its own land-cover patch: a
@@ -340,9 +340,6 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - `calibrate_phenology` starts the offline stand of a run from a state file (`[init].init_mode = 2`) from
   that file's phenology memory and the run's first-day leaf, so a winter start stays bare and closes against
   its own coupled run. A run from a census is unchanged. (#102)
-  `mean_litter_water_py` and `mean_ground_top_temp_py` (the last two with `_pa` twins); and a run's
-  log ends with the water solve's forced sub-steps by reason (`forced[water]`) and the ground stack's
-  Newton iterations and fallbacks (`surface stack`). (#100)
 
 ### Changed
 
