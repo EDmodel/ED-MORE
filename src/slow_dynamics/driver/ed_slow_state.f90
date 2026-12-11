@@ -9,11 +9,11 @@
 !   * carbon: compute_carbon_allocation, compute_vital_rates, accumulate_mortality_litter;
 !   * tissue water: shed_turnover_water, fill_new_leaf_water, shed_mortality_water,
 !     shed_excess_tissue_water;
-!   * soil carbon: advance_soil_carbon.
+!   * soil carbon: advance_soil_carbon; the litter layer's water: fill_new_litter_water.
 !---~---
 module ed_slow_state
    use ed_kinds,                     only : wp, ik
-   use ed_constants,                 only : day_sec, tiny_num, grav_head, kgc_2_umol
+   use ed_constants,                 only : day_sec, tiny_num, grav_head, kgc_2_umol, rho_h2o, cp_ice
    use ed_config,                    only : ed_config_t, growth_window_steps
    use ed_plant_hydr_lib,            only : water_curve_t, tissue_psi_to_water, tissue_water_to_psi,     &
                                             tissue_capped_water
@@ -30,7 +30,12 @@ module ed_slow_state
                                             CO_PHENO_TEMP, CO_PHENO_LIGHT,                                &
                                             PA_MORT_C_BACKGROUND
    use ed_leaf_params,               only : leaf_physiology_params_t
-   use ed_patch_state_vars,          only : litter_input_t, add_shed_water, soil_carbon_state_t
+   use ed_patch_state_vars,          only : litter_input_t, add_shed_water, soil_carbon_state_t,         &
+                                            surface_layer_curve, surface_layer_of, set_surface_layer_water
+   use ed_soil_hydr_lib,             only : soil_layer_curve_t, soil_theta_to_head, soil_head_to_theta,  &
+                                            PSI_AIR_DRY
+   use ed_ground_surface_lib,        only : porous_layer_temp, shared_matric_head
+   use ed_ground_surface_params,     only : N_POROUS
    use ed_state_defaults,            only : is_unset_positive
    use ed_biogeochem_params,         only : N_SOIL_POOL
    use ed_plant_phenology,           only : pheno_env_t, pheno_state_t, pheno_out_t, phenology_kernel
@@ -48,7 +53,7 @@ module ed_slow_state
    public :: advance_leaf_phenology, advance_plant_traits, reacclimate_plant_traits, acclimate_site_leaf_tables
    public :: compute_carbon_allocation, compute_vital_rates, accumulate_mortality_litter, hold_frozen_growth
    public :: shed_turnover_water, fill_new_leaf_water, shed_mortality_water, shed_excess_tissue_water
-   public :: advance_soil_carbon, decide_recruitment, decide_disturbance
+   public :: advance_soil_carbon, fill_new_litter_water, decide_recruitment, decide_disturbance
    public :: kill_report_t, open_kill_report, report_kill, kill_litter, clear_litter
 
    !---~---
@@ -702,6 +707,52 @@ contains
          end do
       end associate
    end subroutine fill_new_leaf_water
+
+   !---~---
+   !   New litter takes its water from the top soil layer, as new leaves take theirs from the wood
+   ! (docs/science/ground_surface_layers.md §5): each porous layer's dry matter beyond what it held
+   ! before the commit (dry_before [kg/m2], per layer and patch) is filled to the matric head it
+   ! and the top soil layer share once the water has left the soil (shared_matric_head), with that
+   ! water's energy in the soil, at the soil layer's temperature and liquid fraction
+   ! (set_surface_layer_water). So a large fall of litter on dry soil takes what the soil can give,
+   ! never drawing it below its air-dry head. Soil and litter trade a matched pair, which no
+   ! ledger sees; the soil layer's temperature and liquid fraction are then read again from its
+   ! energy. A patch whose matter did not change is left alone.
+   !---~---
+   subroutine fill_new_litter_water(poly, cfg, dry_before)
+      type(polygon_t),   intent(inout) :: poly
+      type(ed_config_t), intent(in)    :: cfg
+      real(wp),          intent(in)    :: dry_before(:,:)   ! [kg/m2] (porous layer, patch)
+      type(soil_layer_curve_t) :: curve(N_POROUS)
+      real(wp)    :: th_liq, head, water_energy, spare, added, e_added
+      integer(ik) :: ip, k
+
+      do ip = 1_ik, poly%patch%n
+         associate (gs => poly%patch%ground_surface(ip), se => poly%patch%soil_energy(ip),                    &
+                    theta1 => poly%patch%soil_water(ip)%theta(1),                                              &
+                    prof => poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
+            if (all(gs%dry_mass(1:N_POROUS) == dry_before(:, ip))) cycle
+            associate (c => prof%layer_curve(1), dz => prof%dz(1), t1 => se%soil_temp(1), fl1 => se%soil_fliq(1))
+               th_liq = fl1 * theta1
+               do k = 1_ik, N_POROUS
+                  curve(k) = surface_layer_curve(cfg%ground_surface%porous(k), surface_layer_of(gs, k))
+               end do
+               head = shared_matric_head(soil_theta_to_head(c%retention, th_liq, c%theta_sat, c%theta_res,         &
+                                                            c%par_a, c%par_n),                                   &
+                                         c, th_liq, dz, curve, max(0.0_wp, gs%dry_mass(1:N_POROUS) - dry_before(:, ip)), &
+                                         cfg%ground_surface%porous(:)%bulk_density)
+               water_energy = fl1 * internal_energy_liquid(t1) + (1.0_wp - fl1) * cp_ice * t1
+               spare = max(0.0_wp, th_liq - soil_head_to_theta(c%retention, PSI_AIR_DRY, c%theta_sat, c%theta_res,   &
+                                                               c%par_a, c%par_n)) * rho_h2o * dz
+               call set_surface_layer_water(gs, cfg%ground_surface, dry_before(:, ip), head, water_energy,          &
+                                            added, e_added, spare)
+               theta1            = theta1 - added / (rho_h2o * dz)
+               se%soil_energy(1) = se%soil_energy(1) - e_added / dz
+               call porous_layer_temp(se%soil_energy(1), theta1, prof%dry_heat_capacity(1), c, t1, fl1)
+            end associate
+         end associate
+      end do
+   end subroutine fill_new_litter_water
 
    !---~---
    !   The water of the plants that die this step: their tissue water and surface water go to the

@@ -11,13 +11,12 @@
 !      the configuration gives, listed in MADE_BY_THE_RUN;
 !   3. the restructuring owed is recorded: a year's, a month's, none;
 !   4. a run of another growth-window length seeds each cohort's rings full of its growth_avg;
-!   5. the reader refuses a file it cannot start from, and says why; and a run whose polygons
-!      the file does not each hold a row for is refused (restart_file_slots, as region_open
-!      matches them): a site run (polygon 0) a region's file, a region a site's file;
-!   6. a file from before the ground's surface layers were one record: its snow pack's one layer
-!      is the water layer, its pond joins that layer, its organic_* variables are the porous
-!      layers, and a density it held is not read; without organic_* variables the porous layers
-!      come back empty, and a run that starts from such a file with a moss_depth makes its moss.
+!   5. the reader refuses a file it cannot start from, and says why (another PFT or site count,
+!      other surface-layer slots); and a run whose polygons the file does not each hold a row for
+!      is refused (restart_file_slots, as region_open matches them): a site run (polygon 0) a
+!      region's file, a region a site's file;
+!   6. a v0.4.1 file, which holds the snow pack and the pond apart: its snow pack's one layer is
+!      the water layer, its pond joins that layer, and it holds no litter layer.
 ! A store a restart drops comes back at its default: stomata reopened mid-drought, phenology
 ! reborn at flush 1 and shed 0, soil bone dry at 0 K. Section 1 catches it for every variable
 ! the file holds, and section 2 makes sure a new variable is stamped here before it counts.
@@ -28,10 +27,10 @@ program test_state_file
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : n_soil_layer_max
    use ed_biogeochem_params,    only : N_SOIL_POOL
-   use ed_config,               only : ed_config_t, growth_window_steps, INIT_RESTART
+   use ed_config,               only : ed_config_t, growth_window_steps
    use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid
-   use ed_ground_surface_params, only : N_POROUS, POROUS_MOSS
-   use ed_init,                 only : init_polygon
+   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER
+   use ed_patch_state_vars,     only : set_surface_layer_depth
    use ed_polygon_state_vars,   only : polygon_t, alloc_polygon
    use ed_site_state_vars,      only : make_site_surface
    use ed_cohort_state_vars,    only : hold_cohort_tissue_temps, set_cohort_size_from_carbon
@@ -42,6 +41,7 @@ program test_state_file
    use ed_netcdf_c,             only : NC_NOERR, NC_NOWRITE, nc_open_f, nc_close, nc_inq_varid_f, nc_inq_dimlen,  &
                                        nc_get_vara_double, NC_DOUBLE, nc_def_dim_f, nc_def_var_f, nc_enddef,         &
                                        nc_put_vara_double, nc_inq_dimid, cstr
+   use ed_netcdf_write,         only : put_global_text
    use ed_test_support,         only : build_test_config
    use ed_test_assert,          only : check, check_true, check_close, test_report
    implicit none
@@ -89,8 +89,8 @@ program test_state_file
    character(len=*), parameter :: FILE_B = './test_sf_b-S-20000101000000.nc'
    character(len=*), parameter :: FILE_Z = './test_sf_z-S-20000101000000.nc'
    character(len=*), parameter :: FILE_R = './test_sf_r-S-20000101000000.nc'   ! a region's: polygons 35, 18, 53
-   character(len=*), parameter :: FILE_O = './test_sf_o-S-20000101000000.nc'   ! an older file, organic_* and all
-   character(len=*), parameter :: FILE_N = './test_sf_n-S-20000101000000.nc'   ! an older file with no organic_*
+   character(len=*), parameter :: FILE_O = './test_sf_o-S-20000101000000.nc'   ! a v0.4.1 file
+   character(len=*), parameter :: FILE_K = './test_sf_k-S-20000101000000.nc'   ! other surface-layer slots
 
    type(ed_config_t)   :: cfg
    type(polygon_t)     :: poly, back
@@ -210,6 +210,10 @@ contains
       call read_restart_file(back, cfg, FILE_A, rt, found, polygon=1_ik, site_cfg=[cfg], why=why)
       call check_true('another site count: refused, naming both', .not. found .and.                       &
                       index(why, 'holds 2 sites and the configuration 1') > 0)
+      call write_other_slots('test_sf_k', FILE_K)
+      call read_restart_file(back, cfg, FILE_K, rt, found, polygon=1_ik, why=why)
+      call check_true('other surface-layer slots: refused, naming both', .not. found .and.               &
+                      index(why, 'holds the surface layers ''litter moss water'' and the run ''litter water''') > 0)
       !--- A region's file in a site run, and a site's file (FILE_A, polygon 0) in a region.
       call write_region_state('test_sf_r', [35_ik, 18_ik, 53_ik])
       call restart_file_slots(FILE_R, [0_ik], slot, why)
@@ -219,21 +223,15 @@ contains
    end subroutine test_refusals
 
    !---~---
-   !   6. A's ground-surface variables renamed away and an older file's put in their place: each
-   ! patch's snow pack as its one layer, its pond apart, its organic_* variables (or none) and a
-   ! density no reader takes. The pack is 10 + ip kg/m2 at 265 K at the first pack's density, the
-   ! pond ip / 2 kg/m2 at 274 K, and the organic_* values each patch's own.
+   !   6. A's surface-layer variables renamed away and a v0.4.1 file's put in their place: each
+   ! patch's snow pack as its one layer and its pond apart. The pack is 10 + ip kg/m2 at 265 K
+   ! at 250 kg/m3, the pond ip / 2 kg/m2 at 274 K.
    !---~---
    subroutine test_older_file()
-      real(wp), parameter :: MOSS_DEPTH = 0.05_wp   ! [m]
-      real(c_double)    :: snow(3, 5), pond(3, 2), organic(N_POROUS, 3, 3)
-      type(ed_config_t) :: cfg_r
-      type(polygon_t)   :: started
-      type(ed_time_t)   :: now_r
-      logical           :: ok
-      integer(ik)       :: ip, k
+      real(c_double)    :: snow(3, 5), pond(3, 2)
+      integer(ik)       :: ip
       character(len=2)  :: tag
-      print '(a)', '-- 6. a state file from before the ground''s surface layers were one record --'
+      print '(a)', '-- 6. a v0.4.1 state file, its snow pack and pond apart --'
       do ip = 1_ik, 3_ik
          snow(ip, 1) = 10.0_wp + real(ip, wp)
          snow(ip, 2) = temp_to_internal_energy(0.0_wp, snow(ip, 1), 265.0_wp, 0.0_wp)
@@ -242,80 +240,39 @@ contains
          snow(ip, 5) = 0.0_wp
          pond(ip, 1) = 0.5_wp * real(ip, wp)
          pond(ip, 2) = pond(ip, 1) * internal_energy_liquid(274.0_wp)
-         organic(:, 1, ip) = [1.1_wp, 2.0_wp] + 0.1_wp * real(ip, wp)
-         organic(:, 2, ip) = [3.0_wp, 15.0_wp] + real(ip, wp)
-         organic(:, 3, ip) = [1.0e6_wp, 5.0e6_wp] * real(1_ik + ip, wp)
       end do
-      call write_older_state('test_sf_o', FILE_O, snow, pond, organic, .true.)
+      call write_older_state('test_sf_o', FILE_O, snow, pond)
       call read_restart_file(back, cfg, FILE_O, rt, found, polygon=1_ik)
-      call check_true('older file: it is read', found .and. back%patch%n == 3_ik)
+      call check_true('v0.4.1 file: it is read', found .and. back%patch%n == 3_ik)
       do ip = 1_ik, 3_ik
          write(tag, '(i0)') ip
          associate (gs => back%patch%ground_surface(ip))
-            call check_close('older file, patch '//trim(tag)//': the water layer holds the pack and the pond',       &
-                             gs%water%water, snow(ip, 1) + pond(ip, 1), 1.0e-12_wp)
-            call check_close('older file, patch '//trim(tag)//': and their energy', gs%water%energy,                 &
+            call check_close('v0.4.1 file, patch '//trim(tag)//': the water layer holds the pack and the pond',     &
+                             gs%water(WATER_LAYER), snow(ip, 1) + pond(ip, 1), 1.0e-12_wp)
+            call check_close('v0.4.1 file, patch '//trim(tag)//': and their energy', gs%energy(WATER_LAYER),       &
                              snow(ip, 2) + pond(ip, 2), 1.0e-9_wp * abs(snow(ip, 2)))
-            call check_close('older file, patch '//trim(tag)//': as deep as the pack', gs%water%matrix_depth,         &
+            call check_close('v0.4.1 file, patch '//trim(tag)//': as deep as the pack', gs%depth(WATER_LAYER),     &
                              snow(ip, 3), 0.0_wp)
-            do k = 1_ik, N_POROUS
-               call check_close('older file, patch '//trim(tag)//': a porous layer''s matter, the file''s organic', &
-                                gs%porous(k)%matter, organic(k, 1, ip), 0.0_wp)
-               call check_close('older file, patch '//trim(tag)//': its water', gs%porous(k)%water,                  &
-                                organic(k, 2, ip), 0.0_wp)
-               call check_close('older file, patch '//trim(tag)//': its energy', gs%porous(k)%energy,                &
-                                organic(k, 3, ip), 0.0_wp)
-            end do
-         end associate
-      end do
-      !--- No organic_* variables: the porous layers come back empty.
-      call write_older_state('test_sf_n', FILE_N, snow, pond, organic, .false.)
-      call read_restart_file(back, cfg, FILE_N, rt, found, polygon=1_ik)
-      call check_true('older file without organic_* variables: it is read', found)
-      do ip = 1_ik, 3_ik
-         do k = 1_ik, N_POROUS
-            associate (layer => back%patch%ground_surface(ip)%porous(k))
-               call check_true('older file without organic_* variables: the porous layers are empty',              &
-                               layer%matter == 0.0_wp .and. layer%water == 0.0_wp .and. layer%energy == 0.0_wp)
-            end associate
-         end do
-      end do
-      !--- A run that starts from it with a moss_depth makes its moss on every patch.
-      cfg_r = cfg
-      cfg_r%init%init_mode    = INIT_RESTART
-      cfg_r%init%restart_file = FILE_N
-      cfg_r%soil%moss_depth   = MOSS_DEPTH
-      now_r = now
-      call init_polygon(started, cfg_r, 'an older state file', .false., 1_ik, now_r, ok, 0_ik, 0.0_wp, 0.0_wp,       &
-                        0.0_wp)
-      call check_true('a run starts from an older file', ok .and. started%patch%n == 3_ik)
-      do ip = 1_ik, started%patch%n
-         associate (moss => started%patch%ground_surface(ip)%porous(POROUS_MOSS))
-            call check_close('a run from an older file makes the moss its moss_depth gives', moss%matter,         &
-                             MOSS_DEPTH * cfg%ground_surface%porous(POROUS_MOSS)%bulk_density, 1.0e-12_wp)
-            call check_true('and the moss holds water', moss%water > 0.0_wp, moss%water)
+            call check_true('v0.4.1 file, patch '//trim(tag)//': no litter layer',                                &
+                            gs%dry_mass(LITTER_LAYER) == 0.0_wp .and. gs%water(LITTER_LAYER) == 0.0_wp .and.     &
+                            gs%energy(LITTER_LAYER) == 0.0_wp .and. gs%depth(LITTER_LAYER) == 0.0_wp)
          end associate
       end do
    end subroutine test_older_file
 
    !---~---
-   !   The fixture's state as an older file held it, at path, written as prefix: the ground-surface
-   ! variables renamed to names no reader takes, the porous layers' to the older file's organic_*
-   ! names when with_organic, and the snow pack's layer (snow: water, energy, depth, temperature
-   ! and liquid fraction by patch), the pond (pond: water and energy by patch) and the density
-   ! the older file held (organic_density_pa) defined and put.
+   !   The fixture's state as a v0.4.1 file held it, at path, written as prefix: the surface-layer
+   ! variables renamed to names no reader takes, and the snow pack's layer (snow: water, energy,
+   ! depth, temperature and liquid fraction by patch) and the pond (pond: water and energy by
+   ! patch) defined and put.
    !---~---
-   subroutine write_older_state(prefix, path, snow, pond, organic, with_organic)
+   subroutine write_older_state(prefix, path, snow, pond)
       character(len=*), intent(in) :: prefix, path
-      real(c_double),   intent(in) :: snow(:,:), pond(:,:), organic(:,:,:)
-      logical,          intent(in) :: with_organic
-      character(len=*), parameter :: LAYER(5)  = [character(len=12) :: 'water', 'energy', 'matrix_depth', 'temp', &
-                                                  'fliq']
+      real(c_double),   intent(in) :: snow(:,:), pond(:,:)
+      character(len=*), parameter :: FIELD(6)  = [character(len=8) :: 'dry_mass', 'water', 'energy', 'depth',   &
+                                                  'temp', 'fliq']
       character(len=*), parameter :: SNOW_VAR(5) = [character(len=6) :: 'swe', 'energy', 'depth', 'temp', 'fliq']
-      character(len=*), parameter :: POROUS(3)  = [character(len=6) :: 'matter', 'water', 'energy']
-      character(len=*), parameter :: ORGANIC_VAR(3) = [character(len=6) :: 'mass', 'water', 'energy']
-      real(c_double)    :: density(3), values(N_POROUS * 3)
-      integer(c_int)    :: ncid, d_poly, d_patch, d_snow, v_snow(5), v_pond(2), v_dens, varid
+      integer(c_int)    :: ncid, d_poly, d_patch, d_snow, v_snow(5), v_pond(2)
       integer(c_size_t) :: n_patch
       integer           :: k
       n_patch = int(size(pond, 1), c_size_t)
@@ -323,18 +280,11 @@ contains
       !--- The renames first, on their own: a netCDF-4 file takes them in data mode.
       call nc_ok(nc_open_f(path, NC_WRITE, ncid), 'open '//path)
       call read_every_attribute(ncid)
-      do k = 1, size(LAYER)
-         call rename_var(ncid, 'ground_water_layer_'//trim(LAYER(k))//'_pa', 'unread_water_layer_'//trim(LAYER(k))//'_pa')
-      end do
-      do k = 1, size(POROUS)
-         if (with_organic) then
-            call rename_var(ncid, 'ground_porous_layer_'//trim(POROUS(k))//'_pa', 'organic_'//trim(ORGANIC_VAR(k))//'_pa')
-         else
-            call rename_var(ncid, 'ground_porous_layer_'//trim(POROUS(k))//'_pa', 'unread_porous_'//trim(POROUS(k))//'_pa')
-         end if
+      do k = 1, size(FIELD)
+         call rename_var(ncid, 'surface_layer_'//trim(FIELD(k))//'_pa', 'unread_surface_layer_'//trim(FIELD(k))//'_pa')
       end do
       call nc_ok(nc_close(ncid), 'close after the renames')
-      !--- Then the older file's variables, defined and put.
+      !--- Then the v0.4.1 file's variables, defined and put.
       call nc_ok(nc_open_f(path, NC_WRITE, ncid), 'reopen '//path)
       call nc_ok(nc_redef(ncid), 'redef')
       d_poly  = dim_id(ncid, 'polygon')
@@ -347,8 +297,6 @@ contains
       call nc_ok(nc_def_var_f(ncid, 'soil_w_surface_pa', NC_DOUBLE, 2_c_int, [d_poly, d_patch], v_pond(1)), 'def pond')
       call nc_ok(nc_def_var_f(ncid, 'soil_w_surface_enth_pa', NC_DOUBLE, 2_c_int, [d_poly, d_patch], v_pond(2)),       &
                  'def pond energy')
-      call nc_ok(nc_def_var_f(ncid, 'organic_density_pa', NC_DOUBLE, 2_c_int, [d_poly, d_patch], v_dens),             &
-                 'def density')
       call nc_ok(nc_enddef(ncid), 'enddef')
       do k = 1, size(SNOW_VAR)
          call nc_ok(nc_put_vara_double(ncid, v_snow(k), [0_c_size_t, 0_c_size_t, 0_c_size_t],                     &
@@ -358,19 +306,20 @@ contains
          call nc_ok(nc_put_vara_double(ncid, v_pond(k), [0_c_size_t, 0_c_size_t], [1_c_size_t, n_patch], pond(:, k)), &
                     'put pond')
       end do
-      density = 999.0_wp
-      call nc_ok(nc_put_vara_double(ncid, v_dens, [0_c_size_t, 0_c_size_t], [1_c_size_t, n_patch], density),        &
-                 'put density')
-      if (with_organic) then
-         do k = 1, size(ORGANIC_VAR)
-            call nc_ok(nc_inq_varid_f(ncid, 'organic_'//trim(ORGANIC_VAR(k))//'_pa', varid), 'inq organic')
-            values = reshape(organic(:, k, :), [N_POROUS * 3])
-            call nc_ok(nc_put_vara_double(ncid, varid, [0_c_size_t, 0_c_size_t, 0_c_size_t],                      &
-                                          [1_c_size_t, n_patch, int(N_POROUS, c_size_t)], values), 'put organic')
-         end do
-      end if
       call nc_ok(nc_close(ncid), 'close '//path)
    end subroutine write_older_state
+
+   !--- The fixture's state at path, written as prefix, its surface-layer slots recorded as other than the run's.
+   subroutine write_other_slots(prefix, path)
+      character(len=*), intent(in) :: prefix, path
+      integer(c_int) :: ncid
+      call write_state(poly, prefix, .false., .false.)
+      call nc_ok(nc_open_f(path, NC_WRITE, ncid), 'open '//path)
+      call nc_ok(nc_redef(ncid), 'redef')
+      call put_global_text(ncid, 'surface_layers', 'litter moss water')
+      call nc_ok(nc_enddef(ncid), 'enddef')
+      call nc_ok(nc_close(ncid), 'close '//path)
+   end subroutine write_other_slots
 
    !---~---
    !   Every variable's attributes listed, as a reader that opens a file whole lists them. The
@@ -482,14 +431,20 @@ contains
             pa%cas(ip)%can_temp     = 291.0_wp + x
             pa%cas(ip)%air_mass_capacity  = 24.0_wp + x
             pa%cas(ip)%air_molar_capacity = 820.0_wp + 10.0_wp * x
-            pa%ground_surface(ip)%water%water        = 4.0_wp + x
-            pa%ground_surface(ip)%water%energy       = -1.0e5_wp - x
-            pa%ground_surface(ip)%water%matrix_depth = 0.02_wp + x
-            pa%ground_surface(ip)%water%temp         = 270.0_wp + x
-            pa%ground_surface(ip)%water%fliq         = 0.05_wp + x
-            pa%ground_surface(ip)%porous%matter      = [1.3_wp + x, 2.1_wp + x]
-            pa%ground_surface(ip)%porous%water       = [0.8_wp + x, 9.5_wp + x]
-            pa%ground_surface(ip)%porous%energy      = [3.1e6_wp + x, 9.2e6_wp + x]
+            associate (gs => pa%ground_surface(ip))
+               gs%dry_mass(LITTER_LAYER) = 1.3_wp + x
+               gs%water(LITTER_LAYER)    = 0.8_wp + x
+               gs%energy(LITTER_LAYER)   = 3.1e6_wp + x
+               gs%temp(LITTER_LAYER)     = 281.0_wp + x
+               gs%fliq(LITTER_LAYER)     = 0.7_wp + x
+               gs%water(WATER_LAYER)     = 4.0_wp + x
+               gs%energy(WATER_LAYER)    = -1.0e5_wp - x
+               gs%depth(WATER_LAYER)     = 0.02_wp + x
+               gs%temp(WATER_LAYER)      = 270.0_wp + x
+               gs%fliq(WATER_LAYER)      = 0.05_wp + x
+               !--- The litter's depth its matter gives, as the reader derives it.
+               call set_surface_layer_depth(gs, cfg%ground_surface)
+            end associate
             pa%soil_water(ip)%theta(1:n_soil_layer_max) = [(0.20_wp + 0.005_wp * real(k, wp) + x, k = 1_ik, n_soil_layer_max)]
             pa%soil_energy(ip)%soil_energy(1:n_soil_layer_max) = [(2.0e8_wp + 1.0e6_wp * real(k, wp) + x,         &
                                                                    k = 1_ik, n_soil_layer_max)]

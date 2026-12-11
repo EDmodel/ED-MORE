@@ -19,8 +19,10 @@ tree-wide rules are in [`../README.md`](../README.md).
 Each process module owns its argument records, beside the kernel that reads them, named by role
 (`src/README.md`, rule 3): `*_env_t` what a kernel reads, `*_args_t` what is fixed for the slow
 step, `*_out_t` what it returns. The `SOIL_BC_*` and `ENERGY_BC_*` selector codes are in
-`config/params/ed_soil_params`. The prognostic stores (canopy air, soil water, soil heat, snow) are in
-`state/ed_patch_state_vars`, and the kernels take those types from there.
+`config/params/ed_soil_params`. The prognostic stores (canopy air, soil water, soil heat, the ground's surface layers) are in
+`state/ed_patch_state_vars`, and the kernels take those types from there; a process commits its
+own store at the end of a step (`commit_tissue_energy`, `water_layer_commit`,
+`commit_surface_layer_exchange`).
 
 ## Where each process lives
 

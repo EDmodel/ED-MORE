@@ -26,7 +26,8 @@ module ed_fast_state
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
                                         set_cohort_tissue_temps, hold_cohort_tissue_temps
    use ed_met_types,             only : met_forcing_t
-   use ed_patch_state_vars,      only : decomp_xi_t, porous_layers_diagnose
+   use ed_patch_state_vars,      only : decomp_xi_t, set_surface_layer_temps
+   use ed_ground_surface_params, only : WATER_LAYER
    use ed_polygon_state_vars,    only : polygon_t
    use ed_state_defaults,        only : DMAX_PSI_LEAF_ACCUM_RESET
    use ed_canopy_aerodynamics,   only : canopy_roughness, open_canopy_fraction, canopy_burial_fraction
@@ -117,7 +118,7 @@ contains
       !---~---
       do j = 1_ik, ncoh
          associate (allom => poly%cohort%pft_table%allom(static%pft(j)))
-            static%exposed(j) = crown_exposed_fraction(static%height(j), poly%patch%ground_surface(ip)%water%matrix_depth, &
+            static%exposed(j) = crown_exposed_fraction(static%height(j), poly%patch%ground_surface(ip)%depth(WATER_LAYER), &
                                                        allom%crown_base_fraction, allom%snow_bending)
          end associate
          static%lai(j) = static%lai(j) * static%exposed(j)
@@ -143,12 +144,12 @@ contains
       static%geom%veg_height = cfg%aero%soil_rough / cfg%aero%z0m_ratio
       do j = 1_ik, ncoh
          bend = 0.0_wp
-         if (poly%patch%ground_surface(ip)%water%matrix_depth > 0.0_wp)                                         &
+         if (poly%patch%ground_surface(ip)%depth(WATER_LAYER) > 0.0_wp)                                         &
             bend = poly%cohort%pft_table%allom(static%pft(j))%snow_bending
          static%geom%veg_height = max(static%geom%veg_height, static%height(j) * (1.0_wp - bend))
       end do
       static%geom%opencan_frac = open_canopy_fraction(sum_lai, sum_wai)
-      static%geom%snowfac      = canopy_burial_fraction(poly%patch%ground_surface(ip)%water%matrix_depth,           &
+      static%geom%snowfac      = canopy_burial_fraction(poly%patch%ground_surface(ip)%depth(WATER_LAYER),           &
                                                        static%geom%veg_height)
       !---~---
       !   The canopy-air top and roughness, fixed for the day. Each forcing sample is moved to
@@ -184,7 +185,7 @@ contains
                               dynamic%soil_energy%soil_fliq(1:prof%n_active))
       end associate
       dynamic%ground_surface = poly%patch%ground_surface(ip)
-      call porous_layers_diagnose(dynamic%ground_surface%porous, cfg%ground_surface)   ! after a blend, as the soil's
+      call set_surface_layer_temps(dynamic%ground_surface, cfg%ground_surface)   ! after a blend, as the soil's
       dynamic%adapt_dt_last = poly%patch%adapt_dt_last(ip)   ! per-patch, not loop-carried
       do j = 1_ik, ncoh
          i = i0 + j - 1_ik

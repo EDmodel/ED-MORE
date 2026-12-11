@@ -26,7 +26,7 @@ module ed_fast_diag
                                        PA_SHED_WATER, PA_VEG_SURFACE_OVERFLOW, PA_WATER_STORE_GAIN,              &
                                        PA_VEG_SURFACE_WATER, PA_SOIL_WATER_TOTAL, PA_PLANT_WATER,                &
                                        PA_SW_UP, PA_SKIN_TEMP, PA_SOIL_TEMP_TOP, PA_CAS_VPD, PA_FREE_WATER,       &
-                                       PA_GROUND_TOP_TEMP, PA_LITTER_WATER, PA_MOSS_WATER, PA_WATER_LAYER_COVER,  &
+                                       PA_GROUND_TOP_TEMP, PA_LITTER_WATER, PA_WATER_LAYER_COVER,                 &
                                        PA_RESID_ENERGY, PA_RESID_WATER, PA_WIND_CAS_TOP, PA_TAIR_CAS_TOP,        &
                                        PA_BUDGET_CAS_CAP_ENERGY, PA_BUDGET_CAS_CAP_WATER, PA_BUDGET_CAS_CAP_CO2, &
                                        PA_Z_CAS_TOP, PY_SW_IN, PY_PRECIP, PY_TAIR, PY_QAIR, PY_PSURF, PY_WIND,   &
@@ -37,8 +37,8 @@ module ed_fast_diag
                                        SI_RHO_AIR, N_SI_ROWS
    use ed_met_types,            only : met_forcing_t
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
-   use ed_patch_state_vars,     only : ground_top_temp
-   use ed_ground_surface_params, only : POROUS_LITTER, POROUS_MOSS
+   use ed_patch_state_vars,     only : surface_layer_top_temp
+   use ed_ground_surface_params, only : LITTER_LAYER
    use ed_fast_integ_types,         only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,  &
                                            step_exports_t
    implicit none
@@ -176,12 +176,11 @@ contains
                              forcing%press, out%report%exports, leaf_resp, stem_resp, root_resp,        &
                              forcing%rainfall + forcing%snowfall, forcing%apar)
          !---~---
-         !   The ground's surface layers: the temperature of its top (the porous layers', the soil
-         ! top's without them), each porous layer's water, and the share the water layer covered.
+         !   The ground's surface layers: the temperature of its top (the litter's, the soil top's
+         ! without it), the litter's water, and the share the water layer covered.
          !---~---
-         prow(PA_GROUND_TOP_TEMP)   = ground_top_temp(dynamic%ground_surface, dynamic%soil_energy%soil_temp(1))
-         prow(PA_LITTER_WATER)      = dynamic%ground_surface%porous(POROUS_LITTER)%water
-         prow(PA_MOSS_WATER)        = dynamic%ground_surface%porous(POROUS_MOSS)%water
+         prow(PA_GROUND_TOP_TEMP)   = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil_energy%soil_temp(1))
+         prow(PA_LITTER_WATER)      = dynamic%ground_surface%water(LITTER_LAYER)
          prow(PA_WATER_LAYER_COVER) = out%report%exports%water_layer_cover
       end if
       !--- FAST-tier staging in the patch's and its cohorts' own slots.

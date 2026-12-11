@@ -18,7 +18,7 @@ module ed_fast_dynamics
    use ed_met,                  only : met_co2
    use ed_forcing_params,       only : CO2_SOURCE_FILE
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
-   use ed_patch_state_vars,     only : ground_top_temp
+   use ed_patch_state_vars,     only : surface_layer_top_temp
    use ed_fast_integ_types,         only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,   &
                                        fast_workspace_t, step_report_t, surface_source_slopes_t,                 &
                                        ensure_static_capacity,                                                   &
@@ -252,7 +252,7 @@ contains
             patch_work(:, ip) = patch_work(:, ip) + sd%out%report%work
             call record_substep(poly, ip, isub, cfg%dt_fast, sd%static, sd%dynamic, sd%forcing, sd%out,  &
                                 do_fast, out_bufs)
-            t_buried = ground_top_temp(sd%dynamic%ground_surface, sd%dynamic%soil_energy%soil_temp(1))
+            t_buried = surface_layer_top_temp(sd%dynamic%ground_surface, sd%dynamic%soil_energy%soil_temp(1))
             call accumulate_fast_to_slow(poly, cfg, ip, sd%forcing, sd%out, sd%dynamic%cas%can_temp,           &
                                          sd%static%exposed(1:sd%static%n), t_buried)
          end do

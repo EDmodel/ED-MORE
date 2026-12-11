@@ -3,7 +3,7 @@
 !   ed_ground_surface_lib -- the laws of the ground's surface layers and of the porous media
 ! below and among them (docs/science/ground_surface_layers.md,
 ! docs/science/soil_biophysics.md):
-!   * a porous medium's phase (soil, litter, moss): its temperature and liquid share from its
+!   * a porous medium's phase (soil, litter): its temperature and liquid share from its
 !     energy on its freezing curve, and back;
 !   * a porous layer's depth, the water it holds saturated, the matter that makes a layer, and
 !     its thermal resistance as it dries from its top;
@@ -18,7 +18,7 @@ module ed_ground_surface_lib
    use ed_constants,     only : rho_h2o, rho_ice, cp_liq, cp_ice, tsupercool_liq, t_3ple, tiny_num, k_water,     &
                                latent_heat_fusion
    use ed_therm_lib,     only : internal_energy_liquid
-   use ed_soil_hydr_lib, only : soil_layer_curve_t, soil_liquid_capacity
+   use ed_soil_hydr_lib, only : soil_layer_curve_t, soil_liquid_capacity, soil_head_to_theta, PSI_AIR_DRY
    implicit none
    private
 
@@ -27,9 +27,9 @@ module ed_ground_surface_lib
    public :: film_on_porous_layer
    !--- A porous layer of the ground's surface.
    public :: porous_layer_depth, porous_layer_capacity, porous_layer_fill, porous_layer_resistance
-   public :: porous_layer_matter
+   public :: porous_layer_matter, shared_matric_head
    !--- The water layer.
-   public :: water_layer_free_water, water_layer_depth, matrix_depth_update
+   public :: water_layer_free_water, surface_layer_total_depth, matrix_depth_update
    public :: water_layer_bulk_density
    public :: water_layer_cover, water_layer_albedo, water_layer_optics_shares, water_layer_resistance
    public :: snow_matrix_conductivity
@@ -52,6 +52,14 @@ module ed_ground_surface_lib
    real(wp),    parameter :: CALONNE_A2 = 2.5e-6_wp     ! [W m5/kg2/K]
    real(wp),    parameter :: CALONNE_A1 = -1.23e-4_wp   ! [W m2/kg/K]
    real(wp),    parameter :: CALONNE_A0 = 0.024_wp      ! [W/m/K]
+   !---~---
+   !   The search for the head the top soil layer and new porous matter share (shared_matric_head):
+   ! its first step down [m], its most tenfold steps (past the air-dry head, where it stops), and
+   ! its most halvings. Numerical choices: the root lies far inside them.
+   !---~---
+   real(wp),    parameter :: HEAD_STEP_MIN    = 1.0e-3_wp
+   integer(ik), parameter :: HEAD_BRACKET_MAX = 12_ik
+   integer(ik), parameter :: HEAD_BISECT_MAX  = 60_ik
 
 contains
 
@@ -242,6 +250,58 @@ contains
       if (bulk_density > 0.0_wp .and. matter >= min_depth * bulk_density) registered = matter
    end function porous_layer_matter
 
+   !---~---
+   !   [m] The matric head the top soil layer (its curve top, its liquid th_liq [m3/m3] over its
+   ! thickness dz [m]) and the dry matter arriving in the porous layers (arriving [kg/m2], each
+   ! layer's on its material's curve at its bulk density [kg/m3]) share once the water the matter
+   ! takes has left the soil layer, at head h1 [m] before: the root of what the matter holds at a
+   ! head less what the soil layer gives down to it (excess), which falls as the head falls, so the
+   ! soil layer is drawn down only to where the two agree, and never below its air-dry head
+   ! (PSI_AIR_DRY), where the search stops. Bracketed by tenfold steps down from h1 and halved
+   ! geometrically.
+   !---~---
+   pure real(wp) function shared_matric_head(h1, top, th_liq, dz, curve, arriving, bulk_density) result(h)
+      real(wp),                 intent(in) :: h1, th_liq, dz
+      type(soil_layer_curve_t), intent(in) :: top, curve(:)
+      real(wp),                 intent(in) :: arriving(:), bulk_density(:)
+      real(wp)    :: lo, hi, mid
+      integer(ik) :: it
+      h = h1
+      if (.not. any(arriving > 0.0_wp) .or. excess(h1) <= 0.0_wp .or. h1 <= PSI_AIR_DRY) return
+      hi = h1
+      lo = min(h1, -HEAD_STEP_MIN)
+      do it = 1_ik, HEAD_BRACKET_MAX
+         if (excess(lo) <= 0.0_wp .or. lo <= PSI_AIR_DRY) exit
+         hi = lo
+         lo = max(10.0_wp * lo, PSI_AIR_DRY)
+      end do
+      if (excess(lo) > 0.0_wp) then
+         h = lo
+         return
+      end if
+      do it = 1_ik, HEAD_BISECT_MAX
+         mid = -sqrt(lo * min(hi, -HEAD_STEP_MIN))
+         if (excess(mid) > 0.0_wp) then
+            hi = mid
+         else
+            lo = mid
+         end if
+      end do
+      h = lo
+   contains
+      !--- [kg/m2] At head hh, what the arriving matter holds less what the top soil layer gives down to hh.
+      pure real(wp) function excess(hh)
+         real(wp), intent(in) :: hh
+         integer(ik) :: k
+         excess = -rho_h2o * dz * (th_liq - soil_head_to_theta(top%retention, hh, top%theta_sat, top%theta_res,     &
+                                                               top%par_a, top%par_n))
+         do k = 1_ik, size(curve, kind=ik)
+            excess = excess + soil_head_to_theta(curve(k)%retention, hh, curve(k)%theta_sat, curve(k)%theta_res,    &
+                                                 curve(k)%par_a, curve(k)%par_n) * rho_h2o * arriving(k) / bulk_density(k)
+         end do
+      end function excess
+   end function shared_matric_head
+
    !--- The water layer: snow, ice and ponded water (docs/science/ground_surface_layers.md §1).
 
    !---~---
@@ -257,14 +317,14 @@ contains
    end function water_layer_free_water
 
    !---~---
-   !   [m] A water layer's depth: its ice matrix's, or the volume of its ice and liquid where
-   ! that is more. Liquid fills the matrix's pores first, so rain on snow adds no depth until the
-   ! pores are full, and a pond (no matrix) is as deep as its water.
+   !   [m] A surface layer's whole depth: its frame's, or the volume of its ice and liquid where
+   ! that is more. Liquid fills the frame's pores first, so rain on snow adds no depth until the
+   ! pores are full, and a pond (no frame) is as deep as its water.
    !---~---
-   elemental real(wp) function water_layer_depth(matrix_depth, ice, liquid) result(depth)
-      real(wp), intent(in) :: matrix_depth, ice, liquid   ! [m], [kg/m2], [kg/m2]
-      depth = max(matrix_depth, ice / rho_ice + liquid / rho_h2o)
-   end function water_layer_depth
+   elemental real(wp) function surface_layer_total_depth(depth, ice, liquid) result(total)
+      real(wp), intent(in) :: depth, ice, liquid   ! [m] the frame's, [kg/m2], [kg/m2]
+      total = max(depth, ice / rho_ice + liquid / rho_h2o)
+   end function surface_layer_total_depth
 
    !---~---
    !   [m] The ice matrix's depth after a step in which snowfall [kg/m2] fell at its fresh density
@@ -333,7 +393,7 @@ contains
       real(wp), intent(in)  :: matrix_depth, ice, liquid, fresh_density   ! [m], [kg/m2], [kg/m2], [kg/m3]
       real(wp), intent(out) :: standing, porous_share                     ! [-]
       real(wp) :: depth, rho_matrix
-      depth = water_layer_depth(matrix_depth, ice, liquid)
+      depth = surface_layer_total_depth(matrix_depth, ice, liquid)
       standing     = 0.0_wp
       porous_share = 0.0_wp
       if (.not. (depth > 0.0_wp)) return

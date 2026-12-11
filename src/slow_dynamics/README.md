@@ -34,7 +34,8 @@ are in [`../README.md`](../README.md).
 ## The order of one slow step
 
 `advance_slow_dynamics` (`ed_slow_dynamics`) runs `vegetation_dynamics`, then ages the patches,
-refreshes the canopy-air depth and advances the soil carbon. Within `vegetation_dynamics` the order is:
+refreshes the canopy-air depth, advances the soil carbon, and sets the litter layer from its pool
+(`commit_litter_layer`, then `fill_new_litter_water` for new matter's water). Within `vegetation_dynamics` the order is:
 leaf phenology, trait plasticity (opt-in), carbon allocation, the vital rates (growth, mortality,
 recruitment), the commit of growth and mortality, and a re-sort of the cohorts by height. The monthly
 and yearly restructuring (recruitment, fusion, fission, disturbance) runs at the start of the next

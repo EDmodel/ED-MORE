@@ -22,6 +22,7 @@
 !---~---
 program test_slow_ledger
    use ed_kinds,                only : wp, ik
+   use ed_ground_surface_params, only : WATER_LAYER
    use ed_config,               only : ed_config_t
    use ed_soil_derive,          only : build_profile_hydraulics, soil_layers, build_soil_profile,           &
                                        soil_start_theta, top_soil_psi
@@ -82,8 +83,8 @@ program test_slow_ledger
    !---~---
    poly%patch%soil_water(1)%theta(1:soil%n_active)      = 0.30_wp
    poly%patch%soil_energy(1)%soil_energy(1:soil%n_active) = 5.0e7_wp
-   poly%patch%ground_surface(1)%water%water           = 5.0_wp
-   poly%patch%ground_surface(1)%water%energy   = -1.0e6_wp
+   poly%patch%ground_surface(1)%water(WATER_LAYER)  = 5.0_wp
+   poly%patch%ground_surface(1)%energy(WATER_LAYER) = -1.0e6_wp
    poly%patch%cas(1)%can_shv      = 0.008_wp
    poly%patch%cas(1)%can_enthalpy = 2.9e5_wp
    poly%patch%cas(1)%can_co2      = 400.0_wp
@@ -573,7 +574,7 @@ contains
    poly%patch%soil_water(1)%theta(1) = poly%patch%soil_water(1)%theta(1) + 0.01_wp
    end subroutine perturb_theta
    subroutine perturb_swe()
-   poly%patch%ground_surface(1)%water%water = poly%patch%ground_surface(1)%water%water + 1.0_wp
+   poly%patch%ground_surface(1)%water(WATER_LAYER) = poly%patch%ground_surface(1)%water(WATER_LAYER) + 1.0_wp
    end subroutine perturb_swe
    subroutine perturb_shv()
    poly%patch%cas(1)%can_shv = poly%patch%cas(1)%can_shv + 0.001_wp
@@ -599,7 +600,7 @@ contains
       poly%patch%soil_energy(1)%soil_energy(1) = poly%patch%soil_energy(1)%soil_energy(1) + 1.0e6_wp
    end subroutine perturb_soil_energy
    subroutine perturb_snow_energy()
-      poly%patch%ground_surface(1)%water%energy = poly%patch%ground_surface(1)%water%energy + 1.0e5_wp
+      poly%patch%ground_surface(1)%energy(WATER_LAYER) = poly%patch%ground_surface(1)%energy(WATER_LAYER) + 1.0e5_wp
    end subroutine perturb_snow_energy
    subroutine perturb_cas_enth()
    poly%patch%cas(1)%can_enthalpy = poly%patch%cas(1)%can_enthalpy + 1.0e4_wp

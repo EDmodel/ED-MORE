@@ -1,6 +1,6 @@
 # Soil and plant water: one network
 
-Each `dt_fast`, one patch's water is solved as a single network: the ponded surface water, the litter and the moss on the soil, every soil layer, and each cohort's wood and leaves are **stores**, joined by **paths** along which water flows down its potential gradient. This page says how the stores and paths are joined and solved, and what the solve conserves. The stores' curves (how much water a store holds at a given potential) and the paths' flow laws are in [soil_biophysics](soil_biophysics.md) (retention curves and the soil's boundary processes) and [plant_hydraulics](plant_hydraulics.md) (tissue pressure–volume curves, xylem vulnerability and root geometry).
+Each `dt_fast`, one patch's water is solved as a single network: the ponded surface water, the litter on the soil, every soil layer, and each cohort's wood and leaves are **stores**, joined by **paths** along which water flows down its potential gradient. This page says how the stores and paths are joined and solved, and what the solve conserves. The stores' curves (how much water a store holds at a given potential) and the paths' flow laws are in [soil_biophysics](soil_biophysics.md) (retention curves and the soil's boundary processes) and [plant_hydraulics](plant_hydraulics.md) (tissue pressure–volume curves, xylem vulnerability and root geometry).
 
 Potentials are in **MPa** and water in **kg m⁻² of ground**. A soil layer's potential is its matric potential; its total head adds $`\rho g z`$ ($`\rho g`$ = `grav_head`, $z<0$ below the surface).
 
@@ -8,13 +8,13 @@ Potentials are in **MPa** and water in **kg m⁻² of ground**. A soil layer's p
 
 | Store | Holds | Joined to |
 |---|---|---|
-| pond (core node 1) | the water layer's free water, $`W = \rho\,S(h)`$ | its inflow; the top porous layer, or soil layer 1 |
-| porous layer $j$, litter over moss (core node $1+j$) | $`\rho\,d_j\,\theta_j`$ | the node above (the pond or the litter) and below (the moss or soil layer 1); its own evaporation |
+| pond (core node 1) | the water layer's free water, $`W = \rho\,S(h)`$ | its inflow; the litter, or soil layer 1 |
+| the litter, a porous layer (core node 2) | $`\rho\,d\,\theta`$ | the pond above and soil layer 1 below; its own evaporation |
 | soil layer $k$ (core node $1+n_p+k$) | $`\rho\,\Delta z_k\,\theta_k`$ | layers $k\pm1$; every cohort rooting in it; evaporation (layer 1); drainage (bottom layer) |
 | a cohort's wood | sapwood + fine-root water of all its plants | its rooted layers; its leaves |
 | a cohort's leaves | leaf water of all its plants | its wood; transpiration |
 
-The pond, the porous layers and the soil layers are the **core**. Each cohort is a **group** of two stores that touch only each other and the core, and the core only through the wood. The linear solve exploits that structure (§3). The pond is the free water of the ground's water layer, and the porous layers are its litter and moss ([ground_surface_layers](ground_surface_layers.md)), every layer that holds matter a node, top down; $`n_p`$ is 0, 1 or 2, set each step, and without a porous layer the network is the pond and the soil. The network moves water only: the heat it carries is the energy solves' (§5).
+The pond, the porous layers and the soil layers are the **core**. Each cohort is a **group** of two stores that touch only each other and the core, and the core only through the wood. The linear solve exploits that structure (§3). The pond is the free water of the ground's water layer, and the porous layer is its litter ([ground_surface_layers](ground_surface_layers.md)), a node where it holds matter; $`n_p`$ is 0 or 1, set each step, and without a porous layer the network is the pond and the soil. The network moves water only: the heat it carries is the energy solves' (§5).
 
 The paths:
 
@@ -23,15 +23,15 @@ The paths:
   $`K_k^{1-w}K_{k+1}^{w}`$.
 - **Pond to the node below it** — onto the top soil layer, the same law, the pond counting as a
   saturated layer as thick as that layer ($w=1/2$; [soil_biophysics](soil_biophysics.md) eq. (4)), at its
-  ice impedance. Onto the top porous layer, a wetting law: water flowing down takes the pond's saturated
+  ice impedance. Onto the litter, a wetting law: water flowing down takes the pond's saturated
   conductivity (the layer's, at its ice impedance), water flowing up the layer's own, the two joined by
   the ramp of eq. (1) over a drive of 10⁻² (`core_face_flux`, `WET_BLEND_WIDTH`), so the flow rises with
   the drive everywhere; a front entering a dry layer is carried by the conductivity behind it, the
   upstream node's (Forsyth et al. 1995). Either way the face is two-way: a node pushed past saturation
   exfiltrates to the pond.
-- **Through the porous layers** — the soil faces' law between the litter's and the moss's centres, and
-  between the bottom porous layer's centre and the top layer's node, each face weighted by the two
-  thicknesses ($`w = d_a/(d_a+d_b)`$). The roots take nothing from the porous layers.
+- **Through the litter** — the soil faces' law between the litter's centre and the top layer's node,
+  the face weighted by the two thicknesses ($`w = d_a/(d_a+d_b)`$). The roots take nothing from the
+  litter.
 - **Root uptake** — from layer $k$ into a cohort's wood, $`u_k = g_k\,K_k\,r\!\left(\psi_k + \rho g z_k -
   \psi_W\right)`$, with $`g_k`$ the cohort's Gardner single-root geometry in the layer
   ([plant_hydraulics](plant_hydraulics.md) §4) and $r$ the ramp below. **No hydraulic
@@ -75,7 +75,7 @@ Each store is solved in the unknown in which its curve is best behaved:
   - **Loss.** Tissue lost to turnover takes its water with it, in proportion to the carbon lost (`shed_turnover_water`): shed leaves take that share of the leaf store, and shed fine roots that share of their own part of the wood store, the fraction $`B_{root}/(B_{sap}+B_{root})`$ of it, so the store keeps its water per unit of carbon. A plant that dies takes all of its own (`shed_mortality_water`). An operator that shrinks a store without touching its water (a rising specific leaf area resorbing leaf carbon, a fusion or split re-deriving the sapwood ring) can leave more than the store can hold; before the fast loop, the water above its saturated content is shed as well (`shed_excess_tissue_water`).
 
   All shed water reaches the ground as `shed_water_rate`, with the enthalpy it left its tissues with (`shed_water_enth`, at the temperature of each tissue it was in or on), and the slow ledger books every amount.
-- A **porous layer** is a soil layer to the solver: its unknown and water relations are a soil layer's, on its material's retention curve at its depth $`d = M/\rho_b`$, rebuilt each step (`porous_layer_curve`). Its energy freezes its water on that curve, as a soil layer's does, so its ice is held over the step as a soil layer's is: its liquid lies on its freezing curve at its temperature (`soil_liquid_capacity`), the rest ice. A layer holding less than its residual, a porous layer (litter just arrived, dry) or a soil layer (a state the slow step or a restart leaves), carries the water it lacks as an offset over the step, one rule held with its ice (`soil_ice_state`): its unknown starts at its curve's dry end, its water is the curve's less the lack, so its mass is exact and its potential the dry end's.
+- A **porous layer** is a soil layer to the solver: its unknown and water relations are a soil layer's, on its material's retention curve at its depth $`d = M/\rho_b`$, rebuilt each step (`surface_layer_curve`). Its energy freezes its water on that curve, as a soil layer's does, so its ice is held over the step as a soil layer's is: its liquid lies on its freezing curve at its temperature (`soil_liquid_capacity`), the rest ice. A layer holding less than its residual, a porous layer (litter just arrived, dry) or a soil layer (a state the slow step or a restart leaves), carries the water it lacks as an offset over the step, one rule held with its ice (`soil_ice_state`): its unknown starts at its curve's dry end, its water is the curve's less the lack, so its mass is exact and its potential the dry end's.
 - The **pond** uses its head $h$, with a depression store of depth $\delta$ = 1 mm (`POND_DEPRESSION_DEPTH`): $S(h) = 0$ for $h\le0$, $h^2/2\delta$ for $0<h<\delta$, $h-\delta/2$ above. An empty pond holds nothing and its head follows the node below. It starts each step empty, its inflow the free water the water layer passes on over the step, so a trace pond over dry ground empties within the step; what it holds at the step's end is the water layer's free water again.
 
 The read-offs that report a store's potential from its water, for output and at setup, floor a soil layer's $S_e$ at 10⁻⁹ and a tissue's $R$ at 10⁻⁴, so a reported potential stays finite. The solver's curves have no floor; it keeps every $S_e$ and $R$ above zero itself.
@@ -90,7 +90,7 @@ Over one `dt_fast`, the network is advanced by **implicit Euler on sub-steps**. 
 
 with $F_i$ the net inflow, by **Newton** in the unknowns $\tau$:
 
-- The Newton matrix $`J = \partial W/\partial\tau\,/h - \partial F/\partial\tau`$ is solved by eliminating each cohort onto the core (`ed_linear_algebra`, a block arrowhead system): each cohort's 2×2 block is inverted in closed form, its rank-one Schur update is folded into the core, and the core (pond, porous layers and soil layers) is LU-factored. The cost grows as cohorts × layers, not as (cohorts + layers)³.
+- The Newton matrix $`J = \partial W/\partial\tau\,/h - \partial F/\partial\tau`$ is solved by eliminating each cohort onto the core (`ed_linear_algebra`, a block arrowhead system): each cohort's 2×2 block is inverted in closed form, its rank-one Schur update is folded into the core, and the core (pond, litter and soil layers) is LU-factored. The cost grows as cohorts × layers, not as (cohorts + layers)³.
 - A Newton step takes no soil layer or tissue more than 90 % of the way to empty, keeps every soil layer's unknown above $`10^{-12}`$ (far below any frozen layer's melt plateau, far above the denormals whose powers the conductivity's slope cannot take), and moves no dry layer's $S_e$ or tissue's $R$ by more than 0.2; an Armijo line search on the sum of squared, scaled imbalances then backtracks it if needed.
 - Newton has converged when every store's imbalance over the sub-step is below 1 % of the step's absolute water tolerance.
 
@@ -207,7 +207,7 @@ Fixed in the code: the uptake ramp's width (10⁻² MPa), the transpiration corn
 | plant flows | `ed_plant_hydraulics`: `root_water_uptake`, `root_water_uptake_profile`, `xylem_sapflow` (through the Kirchhoff mean, the PFT's table from `ed_pft_derive`) and the leaves' supply limit `supply_limited_transpiration`; their conductances `rhizosphere_conductance` and `xylem_max_conductance` (`ed_plant_hydr_lib`); the flows' rounded corner `smooth_max0` (`ed_numerics`) |
 | soil flows | `ed_fast_integ_derivs`: `core_face_geometry`, `core_face_flux` (the wetting face); `ed_soil_water`: `soil_water_flux`, `ground_vapour` and `store_vapour_path` (the soil's per-step terms from `ground_evaporation_setup`), `bottom_flux` |
 | one patch's step | `ed_fast_integ_frozen`: `ground_stage` (the pond's inflow, the water layer's free water), `ground_inflow` (the ground's evaporation boundary) and `porous_network_drive` (the porous layers), then `fast_step` calls `water_step` and `record_water_flows`, which hands the ground's stack its flows (`porous_nodes`) |
-| a porous layer's curve, and its evaporation's boundary | `ed_patch_state_vars`: `porous_layer_curve`; `ed_soil_water`: `slot_evaporation_setup` |
+| a porous layer's curve, and its evaporation's boundary | `ed_patch_state_vars`: `surface_layer_curve`; `ed_soil_water`: `slot_evaporation_setup` |
 | plant water over the step | `ed_fast_integ_backward_euler`: `advance_plant_water` (ESDIRK2; constant rates, RK45 integrates the same rates in its stages) |
 
 ## References

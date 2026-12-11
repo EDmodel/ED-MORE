@@ -13,7 +13,7 @@ module ed_fast_integ_radiation
    use ed_canopy_radiation,  only : rad_env_t, rad_out_t, alloc_rad_env, ground_optics_env_t, canopy_radiation,  &
                                     ground_optics
    use ed_surface,           only : snow_blend_ground_optics, ground_tile_radiation
-   use ed_patch_state_vars,  only : water_layer_state_t, ground_top_temp
+   use ed_patch_state_vars,  only : surface_layer_t, surface_layer_top_temp
    use ed_fast_integ_types,  only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t
    implicit none
    private
@@ -34,7 +34,7 @@ contains
       type(ed_config_t),          intent(in)    :: cfg
       type(fast_static_state_t),  intent(in)    :: static     ! the cohorts (gather order, top first)
       type(fast_dynamic_state_t), intent(in)    :: dynamic    ! the tissues' and the ground's temperatures
-      type(water_layer_state_t),  intent(in)    :: pack       ! the pack after the ground's stage
+      type(surface_layer_t),      intent(in)    :: pack       ! the pack after the ground's stage
       real(wp),                   intent(in)    :: cover      ! [-] its cover of the ground
       type(fast_forcing_t),       intent(inout) :: forcing    ! the sky in; the absorbed radiation out
       integer(ik) :: j, i, ig, ncoh
@@ -50,7 +50,7 @@ contains
       ncoh = static%n
       !--- The uncovered ground's albedo per band from [soil] (no longwave reflection) and its emission temperature.
       soil_albedo   = [cfg%soil%ground_albedo_vis, cfg%soil%ground_albedo_nir, 0.0_wp]
-      soil_temp_top = ground_top_temp(dynamic%ground_surface, dynamic%soil_energy%soil_temp(1))
+      soil_temp_top = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil_energy%soil_temp(1))
 
       !--- The cohorts bottom -> top; the tissues emit at their start-of-step temperatures.
       do j = 1_ik, ncoh

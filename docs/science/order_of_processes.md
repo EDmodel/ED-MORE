@@ -212,6 +212,9 @@ Then, in `advance_slow_dynamics`:
    the litter accumulator (the step's litter and the last boundary's kills) and the fast loop's
    environmental integral ([soil_carbon](soil_carbon.md)). The accumulator is emptied afterwards,
    with soil carbon off too.
+10. **The litter layer** follows its pool, with soil carbon off too (`commit_litter_layer`): its dry
+    matter is the above-ground metabolic pool's, its dry heat declared, and new matter takes its water
+    from the top soil layer (`fill_new_litter_water`; [ground_surface_layers](ground_surface_layers.md) §5).
 
 The slow ledger marks each phase, so a conservation residual is attributed to the operator that made
 it.

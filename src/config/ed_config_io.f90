@@ -34,8 +34,7 @@ module ed_config_io
    use ed_time,       only : ed_time_t, string_to_time
    use ed_biophysics_params,   only : aero_params_t
    use ed_ground_surface_params, only : ground_surface_layer_params_t,                                     &
-                                        POROUS_LITTER, POROUS_MOSS, MASS_FROM_NONE,                             &
-                                        MASS_FROM_METABOLIC_LITTER, MASS_FROM_SITE_DEPTH
+                                        LITTER_LAYER, MASS_FROM_NONE, MASS_FROM_METABOLIC_LITTER
    use ed_biogeochem_params,   only : soil_carbon_params_t, DECOMP_STEP_EULER, DECOMP_STEP_EXPM,   &
                                     DECOMP_SCHEME_ED2, DECOMP_SCHEME_CENTURY5
    use ed_demography_params,     only : demography_params_t
@@ -335,7 +334,7 @@ contains
 
    !---~---
    !   The [soil] keys a [[sites]] table may set as well (SITE_GROUND_KEYS): the column's layers,
-   ! its hydraulic and thermal texture, the water bottom boundary, the thermal anchor and the moss depth.
+   ! its hydraulic and thermal texture, the water bottom boundary and the thermal anchor.
    !---~---
    subroutine load_soil_ground(tm, s)
       type(toml_table_t),  intent(in)    :: tm
@@ -351,7 +350,6 @@ contains
       call load_water_bottom_bc(tm, s%water_bottom_bc, s%drain_factor)
       s%deep_temp   = toml_real(tm, 'soil.deep_temp',   s%deep_temp)
       s%deep_depth  = toml_real(tm, 'soil.deep_depth',  s%deep_depth)
-      s%moss_depth  = toml_real(tm, 'soil.moss_depth',  s%moss_depth)
    end subroutine load_soil_ground
 
    !---~---
@@ -488,15 +486,13 @@ contains
 
    !---~---
    !   [ground_surface_layer]: the threshold from which matter is a layer, and the water layer's
-   ! and the two porous layers' materials, each in its own table.
+   ! and the litter's materials, each in its own table.
    !---~---
    subroutine load_ground_surface_params(tm, g)
       type(toml_table_t),                  intent(in)    :: tm
       type(ground_surface_layer_params_t), intent(inout) :: g
-      character(len=NAME_LEN), parameter :: SOURCE(3) = [character(len=NAME_LEN) :: 'none', 'metabolic_litter', &
-                                                                                      'site_depth']
-      integer(ik),             parameter :: SOURCE_CODE(3) = [MASS_FROM_NONE, MASS_FROM_METABOLIC_LITTER,             &
-                                                              MASS_FROM_SITE_DEPTH]
+      character(len=NAME_LEN), parameter :: SOURCE(2) = [character(len=NAME_LEN) :: 'none', 'metabolic_litter']
+      integer(ik),             parameter :: SOURCE_CODE(2) = [MASS_FROM_NONE, MASS_FROM_METABOLIC_LITTER]
       character(len=NAME_LEN), parameter :: RETENTION(2) = [character(len=NAME_LEN) :: 'van_genuchten', 'campbell']
       integer(ik),             parameter :: RETENTION_CODE(2) = [SOIL_RETENTION_VG, SOIL_RETENTION_CAMPBELL]
       g%min_depth = toml_real(tm, 'ground_surface_layer.min_depth', g%min_depth)
@@ -519,7 +515,7 @@ contains
          w%initial_mass = toml_real(tm, 'ground_surface_layer.water.initial_mass', w%initial_mass)
          w%initial_temp = toml_real(tm, 'ground_surface_layer.water.initial_temp', w%initial_temp)
       end associate
-      associate (m => g%porous(POROUS_LITTER))
+      associate (m => g%porous(LITTER_LAYER))
          call opt_choice(tm, 'ground_surface_layer.litter.mass_source', SOURCE, SOURCE_CODE, m%mass_source)
          m%bulk_density = toml_real(tm, 'ground_surface_layer.litter.bulk_density', m%bulk_density)
          m%k_dry = toml_real(tm, 'ground_surface_layer.litter.k_dry', m%k_dry)
@@ -530,18 +526,6 @@ contains
          m%curve_par_a = toml_real(tm, 'ground_surface_layer.litter.curve_par_a', m%curve_par_a)
          m%curve_par_n = toml_real(tm, 'ground_surface_layer.litter.curve_par_n', m%curve_par_n)
          m%ksat = toml_real(tm, 'ground_surface_layer.litter.ksat', m%ksat)
-      end associate
-      associate (m => g%porous(POROUS_MOSS))
-         call opt_choice(tm, 'ground_surface_layer.moss.mass_source', SOURCE, SOURCE_CODE, m%mass_source)
-         m%bulk_density = toml_real(tm, 'ground_surface_layer.moss.bulk_density', m%bulk_density)
-         m%k_dry = toml_real(tm, 'ground_surface_layer.moss.k_dry', m%k_dry)
-         m%k_wet = toml_real(tm, 'ground_surface_layer.moss.k_wet', m%k_wet)
-         call opt_choice(tm, 'ground_surface_layer.moss.retention', RETENTION, RETENTION_CODE, m%retention)
-         m%theta_sat = toml_real(tm, 'ground_surface_layer.moss.theta_sat', m%theta_sat)
-         m%theta_res = toml_real(tm, 'ground_surface_layer.moss.theta_res', m%theta_res)
-         m%curve_par_a = toml_real(tm, 'ground_surface_layer.moss.curve_par_a', m%curve_par_a)
-         m%curve_par_n = toml_real(tm, 'ground_surface_layer.moss.curve_par_n', m%curve_par_n)
-         m%ksat = toml_real(tm, 'ground_surface_layer.moss.ksat', m%ksat)
       end associate
    end subroutine load_ground_surface_params
 

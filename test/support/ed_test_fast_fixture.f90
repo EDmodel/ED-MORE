@@ -24,6 +24,7 @@
 !---~---
 module ed_test_fast_fixture
    use ed_kinds,               only : wp, ik
+   use ed_ground_surface_params, only : WATER_LAYER
    use ed_constants,           only : rho_h2o, cp_air, stefan_boltzmann, tissue_c_leaf, tissue_c_wood_dry
    use ed_config,              only : ed_config_t
    use ed_time,                only : ed_time_t, solar_cosz
@@ -260,8 +261,8 @@ contains
       col%forcing%rnet_soil      = col%forcing%abs_sw_ground + col%forcing%abs_lw_ground
       col%forcing%sw_snow        = col%forcing%abs_sw_ground
       col%forcing%sw_ground      = col%forcing%abs_sw_ground
-      if (col%dynamic%ground_surface%water%water >= PACK_MIN) then
-         col%forcing%lw_down_ground = stefan_boltzmann * col%dynamic%ground_surface%water%temp ** 4
+      if (col%dynamic%ground_surface%water(WATER_LAYER) >= PACK_MIN) then
+         col%forcing%lw_down_ground = stefan_boltzmann * col%dynamic%ground_surface%temp(WATER_LAYER) ** 4
       else
          col%forcing%lw_down_ground = stefan_boltzmann * col%dynamic%soil_energy%soil_temp(1) ** 4
       end if

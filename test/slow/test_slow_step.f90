@@ -768,6 +768,7 @@ module test_slow_step_ledger_paths
                                        soil_start_theta, top_soil_psi
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
    use ed_patch_state_vars, only : cas_set_depth, patch_physical_state, litter_input_t
+   use ed_ground_surface_params, only : WATER_LAYER
    use ed_soil_params,        only : soil_profile_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_cohort_state_vars,  only : init_cohort, set_cohort_size_from_carbon, hold_cohort_tissue_temps
@@ -822,8 +823,8 @@ contains
       !---~---
       poly%patch%soil_water(1)%theta(1:soil%n_active)      = 0.30_wp
       poly%patch%soil_energy(1)%soil_energy(1:soil%n_active) = 5.0e7_wp
-      poly%patch%ground_surface(1)%water%water           = 5.0_wp
-      poly%patch%ground_surface(1)%water%energy   = -1.0e6_wp
+      poly%patch%ground_surface(1)%water(WATER_LAYER)  = 5.0_wp
+      poly%patch%ground_surface(1)%energy(WATER_LAYER) = -1.0e6_wp
       poly%patch%cas(1)%can_shv      = 0.008_wp
       poly%patch%cas(1)%can_enthalpy = 2.9e5_wp
       poly%patch%cas(1)%can_co2      = 400.0_wp
@@ -1071,7 +1072,7 @@ contains
       !---~---
       if (st%patch%n >= 2_ik) then
          tot0 = litter_site_total(st)
-         call fuse_2_patches(st, 1_ik, 2_ik)
+         call fuse_2_patches(st, c%ground_surface, 1_ik, 2_ik)
          tot1 = litter_site_total(st)
          call check_close(tot1, tot0, 1.0e-12_wp * max(abs(tot0), 1.0_wp),                         &
                           'patch fusion conserves the site-wide litter flux')

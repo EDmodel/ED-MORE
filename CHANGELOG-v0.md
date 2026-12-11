@@ -78,8 +78,8 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   id. The summary's `stems_in_file` and `stems_per_ha` are now `plants_in_file` and `plants_per_ha`.
   (#99)
 - `[snow]` is replaced by `[ground_surface_layer]`, the layers on the soil top down: a water layer
-  (snow, ice and ponded water) and the litter and the moss, one table per material (`water`, `litter`,
-  `moss`) beside `min_depth`. A key that moved stops the run, naming the key that holds its value:
+  (snow, ice and ponded water) and the litter, one table per material (`water`, `litter`) beside
+  `min_depth`. A key that moved stops the run, naming the key that holds its value:
   `[snow].rho_snow` is `water.fresh_density`, `k_snow` is `water.conductivity_at_fresh`, `snow_emiss`
   is `water.emissivity`, `albedo_*` are `water.albedo_*`, `ny07_a` and `ny07_m` are
   `water.cover_scale_factor` and `cover_density_exponent`, `liquid_holding_frac` is
@@ -94,10 +94,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   included. An io_config that names an old one stops the run. `mean_ground_evap_py`,
   `mean_h_ground_py`, `mean_heat_gain_surface_py` and `mean_infiltration_py` keep their names and
   take in the new layers (docs/science/ground_surface_layers.md §7). (#100)
-- A state file carries the ground's surface layers (`ground_water_layer_*_pa`,
-  `ground_porous_layer_*_pa`). One from before is read with its snow pack and its pond joined into the
-  water layer, the pack's depth its matrix's, and the litter and the moss are built at the restart from
-  their sources; such a restart is not bit for bit with the run that wrote the file. (#100)
+- A state file carries the ground's surface layers, one variable per field over the patch and the
+  layer (`surface_layer_{dry_mass,water,energy,depth,temp,fliq}_pa`), and names its layers in the
+  global attribute `surface_layers`; a file whose layers are not the run's is refused, naming both. A
+  v0.4.1 file is read with its snow pack and its pond joined into the water layer, the pack's depth its
+  matrix's, and the litter is built at the restart from its pool; such a restart is not bit for bit
+  with the run that wrote the file. (#100)
 
 ### Answer changes
 
@@ -193,12 +195,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   rises 2.4 % and its biomass mortality falls from 0.82 to 0.72 % yr⁻¹. BCI's tree tables keep each tree's
   main stem (the tool warns). (#99)
 - The ground has surface layers, top down: one water layer, snow, ice and ponded water together,
-  then the litter, the above-ground metabolic litter pool's dry matter, and the moss, a site's
-  `[soil].moss_depth` (none by default) (docs/science/ground_surface_layers.md). Each layer has its own
-  temperature, and their energies are solved together over the soil top, each emitting and exchanging
-  at its own; a layer's heat to the one below crosses its whole depth. The litter and the moss are
-  nodes of the soil-plant water network on their materials' retention curves, and every store on the
-  ground evaporates through its own dried top and one shared aerodynamic leg. The pond is the water
+  then the litter, the above-ground metabolic litter pool's dry matter
+  (docs/science/ground_surface_layers.md). Each layer has its own temperature, and their energies are
+  solved together over the soil top, each emitting and exchanging at its own; a layer's heat to the
+  one below crosses its whole depth. The litter is a node of the soil-plant water network on its
+  material's retention curve, and every store on the ground evaporates through its own dried top and one shared aerodynamic leg. The pond is the water
   layer's free water and freezes in it; the canopy intercepts rain only, its snowfall passing to the
   ground; a pack buries the crowns it reaches; and the above-ground litter decays at the litter's
   temperature and moisture. Litter is on by default, so every run with litter pools moves. Example
@@ -317,11 +318,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - `[init].soil_temp` may list one temperature per soil layer, top down, for a column whose start differs
   with depth, such as a thawed top over permafrost; a list needs one value per layer. (#99)
 - The ground's surface layers and what reads them: `[ground_surface_layer]`'s materials (the litter's
-  and the moss's bulk density, conductivity dry and saturated, and water retention as a soil layer's;
-  the water layer's solid-ice and standing-water albedos), `[soil].moss_depth` per site, and per PFT
-  `[allometry].crown_base_fraction` and `snow_bending`; the outputs `mean_water_layer_ice_py`,
-  `mean_water_layer_cover_py`, `mean_litter_water_py`, `mean_moss_water_py` and
-  `mean_ground_top_temp_py` (the last three with `_pa` twins); and a run's log ends with the water
+  bulk density, conductivity dry and saturated, and water retention as a soil layer's; the water
+  layer's solid-ice and standing-water albedos), and per PFT `[allometry].crown_base_fraction` and
+  `snow_bending`; the outputs `mean_water_layer_ice_py`, `mean_water_layer_cover_py`,
+  `mean_litter_water_py` and `mean_ground_top_temp_py` (the last two with `_pa` twins); and a run's log ends with the water
   solve's forced sub-steps by reason (`forced[water]`) and the ground stack's Newton iterations and
   fallbacks (`surface stack`). (#100)
 - Example 04's Toolik site (prototype): NEON's TOOL tower (AmeriFlux US-xTL) in moist acidic tussock tundra

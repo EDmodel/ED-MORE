@@ -11,7 +11,7 @@
 !     and the condensate, and its ice matrix;
 !   * snow_blend_ground_optics / ground_tile_radiation -- the ground's optics under the
 !     layer, and the radiation each tile absorbs at its own;
-!   * surface_stack_balance -- the stack's nodes, the water layer, the litter and the moss,
+!   * surface_stack_balance -- the stack's nodes, the water layer and the litter,
 !     relaxed over the step together, with the heat the water the water network moves through
 !     them carries; surface_node_balance -- one node's, its neighbours held.
 !---~---
@@ -22,13 +22,13 @@ module ed_surface
    use ed_therm_lib,            only : internal_energy_to_temp, sat_specific_humidity,                        &
                                        sat_specific_humidity_temp_deriv, enthalpy_vapor,           &
                                        internal_energy_liquid, precip_enthalpy
-   use ed_patch_state_vars,     only : ground_store_t, water_layer_state_t, ground_store_present, store_move,  &
-                                       store_take_exchange
+   use ed_patch_state_vars,     only : ground_store_t, surface_layer_t, ground_store_present, store_move,      &
+                                       set_water_layer_temp
    use ed_ground_surface_params, only : water_material_t, N_POROUS
    use ed_linear_algebra,       only : thomas_solve
-   use ed_numerics,             only : root_bracket_t, regula_falsi_point, illinois_narrow
+   use ed_numerics,             only : root_bracket_t, regula_falsi_point, illinois_narrow, within_roundoff
    use ed_soil_hydr_lib,        only : soil_layer_curve_t
-   use ed_ground_surface_lib,   only : water_layer_cover, water_layer_albedo, water_layer_depth,              &
+   use ed_ground_surface_lib,   only : water_layer_cover, water_layer_albedo, surface_layer_total_depth,      &
                                        water_layer_free_water, water_layer_resistance, water_layer_bulk_density, &
                                        matrix_depth_update, porous_energy_state, film_on_porous_layer,          &
                                        water_layer_optics_shares, snow_matrix_conductivity
@@ -36,7 +36,8 @@ module ed_surface
    private
 
    public :: ground_surface_exchange, ground_surface_fluxes
-   public :: water_layer_stage, water_layer_commit, water_layer_cover_of, water_layer_ice, water_layer_exposed
+   public :: water_layer_stage, water_layer_commit, commit_surface_layer_exchange, water_layer_cover_of
+   public :: water_layer_ice, water_layer_exposed
    public :: snow_blend_ground_optics
    public :: ground_tile_radiation
    public :: surface_env_t, porous_node_env_t, water_stage_out_t, surface_node_t, node_flux_t, store_exchange_t
@@ -124,7 +125,7 @@ module ed_surface
       real(wp) :: sw_ground  = 0.0_wp                   ! [W/m2]
       real(wp) :: soil_evap  = 0.0_wp                   ! [kg/m2/s] the bare ground's evaporation, already area-weighted
       !---~---
-      !   The porous layers above the soil, top down, litter over moss, each a node of the stack,
+      !   The porous layers above the soil, top down, each a node of the stack,
       ! and their emissivity, the ground's.
       !---~---
       type(porous_node_env_t) :: porous(N_POROUS)
@@ -149,8 +150,8 @@ module ed_surface
       real(wp) :: buried_energy = 0.0_wp                ! [J/m2]
       type(ground_store_t) :: free_start                ! [kg/m2], [J/m2]
       real(wp) :: free_end  = 0.0_wp                    ! [kg/m2]
-      type(water_layer_state_t) :: pack                 ! the water layer over the step, its free water apart
-      type(water_layer_state_t) :: exposed              ! the water layer and its free water at the stage
+      type(surface_layer_t) :: pack                     ! the water layer over the step, its free water apart
+      type(surface_layer_t) :: exposed                  ! the water layer and its free water at the stage
       real(wp) :: snowfac    = 0.0_wp                   ! [-] its cover (water_layer_cover_of; 0 for a film)
       type(water_material_t) :: params                  ! the water layer's material
       real(wp) :: dt         = 0.0_wp                   ! [s] the step
@@ -177,7 +178,7 @@ module ed_surface
    end type water_stage_out_t
 
    !---~---
-   !   One node of the ground's surface, the water layer, the litter or the moss, as its balance
+   !   One node of the ground's surface, the water layer or the litter, as its balance
    ! over a step reads it: its water over the step (a porous layer's what it keeps, its held
    ! vapour apart: node_linearization) and its energy at the step's start, with its
    ! temperature and liquid fraction there, the point its exchange is linearized about, and the law
@@ -253,7 +254,7 @@ contains
    !---~---
    !   ground_surface_exchange -- the ground surface at one canopy-air and soil-top state
    ! (docs/science/ground_surface_layers.md §3): its layers top down, the water layer over its
-   ! cover, the litter and the moss, each a thermal node, relaxed over the step together
+   ! cover and the litter, each a thermal node, relaxed over the step together
    ! (surface_stack_balance) over the soil top; and the bare soil over what the water layer leaves
    ! where no porous layer lies. The top porous
    ! layer exchanges over what the water layer leaves, the one beneath it with its neighbours
@@ -282,7 +283,7 @@ contains
       real(wp)    :: resistance(STACK_NODES_MAX), contact(STACK_NODES_MAX), cover, h_bare, le_soil
       integer(ik) :: store(STACK_NODES_MAX), n, i, k, top_porous
       logical     :: water_node   ! the water layer is the stack's top node
-      type(water_layer_state_t) :: exposed
+      type(surface_layer_t) :: exposed
       stores = store_exchange_t()
       cover  = max(0.0_wp, min(1.0_wp, env%snowfac))
       n = 0_ik
@@ -307,12 +308,13 @@ contains
          node(n)%area      = cover
          node(n)%emiss     = env%params%emissivity
          node(n)%rad       = env%sw_snow
-         resistance(n)     = water_layer_resistance(layer_depth(exposed), exposed%matrix_depth,                  &
-                                                    matrix_conductivity(exposed, env%params))
+         resistance(n)     = water_layer_resistance(surface_layer_total_depth(exposed%depth, water_layer_ice(exposed), &
+                                                     exposed%fliq * exposed%water), exposed%depth,                  &
+                                                     matrix_conductivity(exposed, env%params))
          contact(n)        = cover
       end if
       top_porous = n + 1_ik
-      do k = 1_ik, N_POROUS
+      do k = N_POROUS, 1_ik, -1_ik
          if (.not. (env%porous(k)%dry_cap > 0.0_wp)) cycle
          n = n + 1_ik
          store(n)            = STORE_WATER + k
@@ -397,7 +399,7 @@ contains
          if (n < top_porous) node(1)%q_in = node(1)%q_in + max(-q, 0.0_wp) * internal_energy_liquid(env%t_soil_top)
       end if
       i = top_porous - 1_ik
-      do k = 1_ik, N_POROUS
+      do k = N_POROUS, 1_ik, -1_ik
          if (.not. (env%porous(k)%dry_cap > 0.0_wp)) cycle
          i = i + 1_ik
          if (i == top_porous .and. .not. water_node) then
@@ -439,7 +441,7 @@ contains
       q_soil  = env%free_down
       t_giver = env%free_temp
       if (water_node) t_giver = flux(1)%t_surf
-      do k = 1_ik, N_POROUS
+      do k = N_POROUS, 1_ik, -1_ik
          if (env%porous(k)%dry_cap > 0.0_wp) q_soil = env%porous(k)%down
       end do
       t_first = env%t_soil_top
@@ -498,7 +500,7 @@ contains
    ! Unchanged without cover.
    !---~---
    pure subroutine snow_blend_ground_optics(snow, fc, params, albedo_vis, albedo_nir, emiss, temp)
-      type(water_layer_state_t), intent(in) :: snow
+      type(surface_layer_t),     intent(in) :: snow
       real(wp),            intent(in)    :: fc           ! [-] the water layer's cover (water_layer_cover_of)
       type(water_material_t), intent(in)    :: params
       real(wp),            intent(inout) :: albedo_vis   ! [-] VIS albedo: the bare soil's on entry
@@ -523,7 +525,7 @@ contains
    ! (water_layer_optics_shares). A layer this step's snowfall has yet to make is fresh snow.
    !---~---
    pure subroutine snow_albedos(snow, params, albedo_vis, albedo_nir)
-      type(water_layer_state_t), intent(in) :: snow
+      type(surface_layer_t),     intent(in) :: snow
       type(water_material_t), intent(in)  :: params
       real(wp),            intent(out) :: albedo_vis, albedo_nir   ! [-]
       real(wp) :: fl, standing, porous_share
@@ -532,7 +534,7 @@ contains
       porous_share = 1.0_wp
       if (ground_store_present(snow)) then
          fl = snow%fliq
-         call water_layer_optics_shares(snow%matrix_depth, water_layer_ice(snow), snow%fliq * snow%water,            &
+         call water_layer_optics_shares(snow%depth, water_layer_ice(snow), snow%fliq * snow%water,            &
                                         params%fresh_density, standing, porous_share)
       end if
       albedo_vis = water_layer_albedo(standing, porous_share, fl, params%albedo_vis_fresh, params%albedo_vis_aged,   &
@@ -547,11 +549,11 @@ contains
    ! then carries no resistance.
    !---~---
    pure real(wp) function matrix_conductivity(layer, params) result(k)
-      type(water_layer_state_t), intent(in) :: layer
+      type(surface_layer_t),     intent(in) :: layer
       type(water_material_t),    intent(in) :: params
       k = params%conductivity_at_fresh
-      if (layer%matrix_depth > 0.0_wp)                                                                          &
-         k = snow_matrix_conductivity(water_layer_ice(layer) / layer%matrix_depth, params%conductivity_at_fresh,  &
+      if (layer%depth > 0.0_wp)                                                                          &
+         k = snow_matrix_conductivity(water_layer_ice(layer) / layer%depth, params%conductivity_at_fresh,  &
                                       params%fresh_density)
    end function matrix_conductivity
 
@@ -569,7 +571,7 @@ contains
       real(wp),            intent(in)  :: dn_vis, dn_nir, dn_lw   ! [W/m2] each band reaching the ground
       real(wp),            intent(in)  :: soil_albedo_vis, soil_albedo_nir, soil_emiss   ! [-] the bare soil's optics
       real(wp),            intent(in)  :: soil_temp               ! [K] the top soil node's temperature
-      type(water_layer_state_t), intent(in) :: snow
+      type(surface_layer_t),     intent(in) :: snow
       type(water_material_t), intent(in)  :: params
       real(wp),            intent(out) :: rnet_soil, sw_snow      ! [W/m2]
       real(wp),            intent(out) :: sw_ground               ! [W/m2] the bare ground's shortwave alone
@@ -1017,7 +1019,7 @@ contains
       type(water_material_t),    intent(in)    :: params
       real(wp),                  intent(in)    :: min_depth            ! [m] the depth from which it is a layer
       real(wp),                  intent(in)    :: t_below, fliq_below  ! [K], [-] the node it lies on
-      type(water_layer_state_t), intent(inout) :: layer                ! the store in; what it holds over the step out
+      type(surface_layer_t),     intent(inout) :: layer                ! the store in; what it holds over the step out
       type(water_stage_out_t),   intent(out)   :: st
       type(ground_store_t), optional, intent(in) :: below              ! a porous layer it lies on: its water and energy
       real(wp),             optional, intent(in) :: below_dry_cap      ! [J/m2/K] that layer's dry heat capacity
@@ -1025,16 +1027,16 @@ contains
       type(soil_layer_curve_t), optional, intent(in) :: below_curve    ! its freezing curve
       real(wp) :: ice, fl, t_film, e_film, holding, free
       st = water_stage_out_t()
-      call diagnose_water_layer(layer)
+      call set_water_layer_temp(layer)
       st%ice_start   = water_layer_ice(layer)
       st%snowfall    = max(0.0_wp, snowfall) * dt
       st%inflow_enth = (precip_enthalpy(max(0.0_wp, rainfall), max(0.0_wp, snowfall), t_air) + shed_enth) * dt
       layer%water  = layer%water + (max(0.0_wp, rainfall) + max(0.0_wp, snowfall) + shed) * dt
       layer%energy = layer%energy + st%inflow_enth
-      call diagnose_water_layer(layer)
+      call set_water_layer_temp(layer)
       ice = water_layer_ice(layer)
-      layer%matrix_depth = matrix_depth_update(layer%matrix_depth, st%ice_start, ice, st%snowfall, params%fresh_density)
-      st%is_layer = layer_depth(layer) >= min_depth
+      layer%depth = matrix_depth_update(layer%depth, st%ice_start, ice, st%snowfall, params%fresh_density)
+      st%is_layer = surface_layer_total_depth(layer%depth, water_layer_ice(layer), layer%fliq * layer%water) >= min_depth
       holding = params%liquid_holding_frac
       if (.not. st%is_layer) then
          if (present(below)) then
@@ -1050,8 +1052,8 @@ contains
          if (.not. present(below)) e_film = layer%water * water_specific_energy(t_film, fl)
          st%film_heat  = e_film - layer%energy
          layer%energy  = e_film
-         call diagnose_water_layer(layer)
-         layer%matrix_depth = matrix_depth_update(layer%matrix_depth, ice, water_layer_ice(layer), 0.0_wp,          &
+         call set_water_layer_temp(layer)
+         layer%depth = matrix_depth_update(layer%depth, ice, water_layer_ice(layer), 0.0_wp,          &
                                                   params%fresh_density)
          holding = 0.0_wp
       end if
@@ -1063,7 +1065,7 @@ contains
          if (free > 0.0_wp) call store_move(layer, st%free, free, free * internal_energy_liquid(layer%temp))
       end if
       !--- What the layer holds over the step: read off it once its free water has left.
-      call diagnose_water_layer(layer)
+      call set_water_layer_temp(layer)
       st%ice_held = water_layer_ice(layer)
    end subroutine water_layer_stage
 
@@ -1074,13 +1076,13 @@ contains
    ! stack read.
    !---~---
    pure function water_layer_exposed(held, free) result(layer)
-      type(water_layer_state_t), intent(in) :: held
+      type(surface_layer_t),     intent(in) :: held
       type(ground_store_t),      intent(in) :: free
-      type(water_layer_state_t) :: layer
+      type(surface_layer_t) :: layer
       layer        = held
       layer%water  = held%water + free%water
       layer%energy = held%energy + free%energy
-      call diagnose_water_layer(layer)
+      call set_water_layer_temp(layer)
    end function water_layer_exposed
 
    !---~---
@@ -1089,13 +1091,13 @@ contains
    ! exchange.
    !---~---
    pure real(wp) function water_layer_cover_of(layer, is_layer, params, ground_rough) result(cover)
-      type(water_layer_state_t), intent(in) :: layer
+      type(surface_layer_t),     intent(in) :: layer
       logical,                   intent(in) :: is_layer
       type(water_material_t),    intent(in) :: params
       real(wp),                  intent(in) :: ground_rough   ! [m] the ground's roughness ([aerodynamics].soil_rough)
       real(wp) :: depth
       cover = 0.0_wp
-      depth = layer_depth(layer)
+      depth = surface_layer_total_depth(layer%depth, water_layer_ice(layer), layer%fliq * layer%water)
       if (.not. (is_layer .and. depth > 0.0_wp)) return
       cover = water_layer_cover(depth, water_layer_bulk_density(layer%water, depth), params%cover_scale_factor,     &
                                 params%cover_density_exponent, ground_rough)
@@ -1112,7 +1114,7 @@ contains
    ! off its energy.
    !---~---
    pure subroutine water_layer_commit(layer, energy_in, vapour_out, free, free_end, condensate, ice_held, params)
-      type(water_layer_state_t), intent(inout) :: layer
+      type(surface_layer_t),     intent(inout) :: layer
       real(wp),                  intent(in)    :: energy_in, vapour_out   ! [J/m2] in, [kg/m2] out
       type(ground_store_t),      intent(in)    :: free                    ! the free water set apart at the stage
       real(wp),                  intent(in)    :: free_end                ! [kg/m2] the free water at the step's end
@@ -1126,35 +1128,36 @@ contains
       !   The vapour and the water the network took from the free water leave the layer together. The
       ! network can leave an empty pond a round-off past empty, which is no water.
       !---~---
-      call store_take_exchange(layer, energy_in, vapour_out + (free%water - max(free_end, 0.0_wp)))   ! clamp-ok: round-off
+      call commit_surface_layer_exchange(layer, energy_in,                                                   &
+                                         vapour_out + (free%water - max(free_end, 0.0_wp)))   ! clamp-ok: round-off
       giver = condensate
       call store_move(giver, layer, giver%water, giver%energy)
-      call diagnose_water_layer(layer)
-      layer%matrix_depth = matrix_depth_update(layer%matrix_depth, ice_held, water_layer_ice(layer), 0.0_wp,        &
+      call set_water_layer_temp(layer)
+      layer%depth = matrix_depth_update(layer%depth, ice_held, water_layer_ice(layer), 0.0_wp,        &
                                                params%fresh_density)
    end subroutine water_layer_commit
 
+   !---~---
+   !   A surface layer takes its exchange over a fast step, as a tissue takes its energy
+   ! (commit_tissue_energy): the energy it gained [J/m2], the heat of the water that passed
+   ! through it included, and the vapour it gave the canopy air [kg/m2] (deposition, negative,
+   ! adds to it). A layer that gave more vapour than it held beyond round-off stops the run;
+   ! within round-off it is left with none.
+   !---~---
+   pure subroutine commit_surface_layer_exchange(layer, energy_in, vapour_out)
+      type(surface_layer_t), intent(inout) :: layer
+      real(wp),              intent(in)    :: energy_in, vapour_out
+      if (.not. (layer%water - vapour_out >= 0.0_wp                                                            &
+                 .or. within_roundoff(layer%water - vapour_out, layer%water + abs(vapour_out))))                &
+         error stop 'commit_surface_layer_exchange: a layer gave the canopy air more vapour than it held'
+      layer%energy = layer%energy + energy_in
+      layer%water  = max(0.0_wp, layer%water - vapour_out)   ! clamp-ok: round-off (asserted)
+   end subroutine commit_surface_layer_exchange
+
    !--- [kg/m2] The water layer's ice, from its water and its liquid fraction.
    elemental real(wp) function water_layer_ice(layer) result(ice)
-      type(water_layer_state_t), intent(in) :: layer
+      type(surface_layer_t),     intent(in) :: layer
       ice = (1.0_wp - layer%fliq) * layer%water
    end function water_layer_ice
-
-   !--- [m] The water layer's depth (water_layer_depth): its matrix's, or its ice and liquid where more.
-   elemental real(wp) function layer_depth(layer) result(depth)
-      type(water_layer_state_t), intent(in) :: layer
-      depth = water_layer_depth(layer%matrix_depth, water_layer_ice(layer), layer%fliq * layer%water)
-   end function layer_depth
-
-   !--- The water layer's temperature and liquid fraction from its energy; the triple point, frozen, when it holds no water.
-   elemental subroutine diagnose_water_layer(layer)
-      type(water_layer_state_t), intent(inout) :: layer
-      if (layer%water > 0.0_wp) then
-         call internal_energy_to_temp(layer%energy, layer%water, 0.0_wp, layer%temp, layer%fliq)
-      else
-         layer%temp = t_3ple
-         layer%fliq = 0.0_wp
-      end if
-   end subroutine diagnose_water_layer
 
 end module ed_surface

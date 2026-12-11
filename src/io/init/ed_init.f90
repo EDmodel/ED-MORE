@@ -15,15 +15,19 @@ module ed_init
    use ed_time,                  only : ed_time_t, time_to_string
    use ed_config,                only : ed_config_t, INIT_CENSUS, INIT_RESTART
    use ed_soil_derive,           only : top_soil_psi
-   use ed_therm_lib,             only : temp_to_internal_energy, internal_energy_to_temp
+   use ed_constants,             only : cp_ice
+   use ed_therm_lib,             only : temp_to_internal_energy, internal_energy_to_temp, internal_energy_liquid
+   use ed_soil_hydr_lib,         only : soil_theta_to_head
+   use ed_biogeochem_params,     only : IP_FAST_GRND
    use ed_cohort_state_vars,     only : set_cohort_tissue_water, hold_cohort_tissue_temps
    use ed_polygon_state_vars,    only : polygon_t
    use ed_slow_update,           only : update_overtopping_lai, max_cohort_count, commit_trait_carbon,  &
                                         refresh_canopy_depth
    use ed_slow_ledger,           only : slow_ledger_t
    use ed_soil_carbon,           only : soil_carbon_steady_pools
-   use ed_patch_state_vars,      only : soil_carbon_state_t, porous_layer_state_t, water_layer_state_t
-   use ed_slow_dynamics,         only : follow_porous_sources
+   use ed_patch_state_vars,      only : soil_carbon_state_t, surface_layer_t, put_surface_layer,      &
+                                        set_litter_layer_from_carbon, set_surface_layer_water
+   use ed_ground_surface_params, only : N_POROUS, WATER_LAYER
    use ed_slow_state,            only : advance_plant_traits, reacclimate_plant_traits
    use ed_init_bare_ground,      only : init_bare_ground, init_bare_sites, seed_bare_ground, seed_patch_stores, &
                                          N_PATCH_INIT
@@ -162,23 +166,38 @@ contains
    end subroutine init_polygon
 
    !---~---
-   !   Each patch's porous layers at the start (docs/science/ground_surface_layers.md §5), through the
-   ! one path the slow step's follows (follow_porous_sources): a fresh start from no layer, a
-   ! restart from the layers its state file held, so a layer the file lacks, or one its
-   ! mass_source does not give, is made or removed. The water the matter brings arrives from
-   ! outside, at the top soil layer's matric head, temperature and liquid fraction.
+   !   Each patch's litter layer at the start (docs/science/ground_surface_layers.md §5), through the
+   ! operator the slow step's commit uses (set_litter_layer_from_carbon): a fresh start from no
+   ! layer, a restart from the layers its state file held, so a layer the file lacks, or one its
+   ! mass_source does not give, is made or removed. The water new matter brings arrives from
+   ! outside (set_surface_layer_water), at the matric head the top soil layer's liquid gives (on
+   ! its freezing curve where it is frozen), with that water's energy there, at the layer's
+   ! temperature and liquid fraction. A start has no ledger, so nothing is declared.
    !---~---
    subroutine seed_porous_layers(poly, cfg)
       type(polygon_t),   intent(inout) :: poly
       type(ed_config_t), intent(in)    :: cfg
-      real(wp)    :: heat(poly%patch%n), water(poly%patch%n)
-      integer(ik) :: ip
+      real(wp)    :: dry_before(N_POROUS), heat, head, water_energy, added, e_added
+      integer(ik) :: ip, k
       if (cfg%init%init_mode /= INIT_RESTART) then
          do ip = 1_ik, poly%patch%n
-            poly%patch%ground_surface(ip)%porous = porous_layer_state_t()
+            do k = 1_ik, N_POROUS
+               call put_surface_layer(poly%patch%ground_surface(ip), k, surface_layer_t())
+            end do
          end do
       end if
-      call follow_porous_sources(poly, cfg, .false., heat, water)
+      do ip = 1_ik, poly%patch%n
+         associate (gs => poly%patch%ground_surface(ip), t1 => poly%patch%soil_energy(ip)%soil_temp(1),         &
+                    fl1 => poly%patch%soil_energy(ip)%soil_fliq(1), theta1 => poly%patch%soil_water(ip)%theta(1), &
+                    c => poly%site%surface(poly%patch%owner_site(ip))%soil_profile%layer_curve(1))
+            dry_before = gs%dry_mass(1:N_POROUS)
+            call set_litter_layer_from_carbon(gs, cfg%ground_surface, poly%patch%soil_carbon(ip)%carbon(IP_FAST_GRND), &
+                                              t1, heat)
+            head = soil_theta_to_head(c%retention, fl1 * theta1, c%theta_sat, c%theta_res, c%par_a, c%par_n)
+            water_energy = fl1 * internal_energy_liquid(t1) + (1.0_wp - fl1) * cp_ice * t1
+            call set_surface_layer_water(gs, cfg%ground_surface, dry_before, head, water_energy, added, e_added)
+         end associate
+      end do
    end subroutine seed_porous_layers
 
    !--- Each site's terrain: the polygon's elevation, flat, unless its [[sites]] table gives its own.
@@ -235,11 +254,12 @@ contains
       integer(ik) :: ipp
       associate (w => cfg%ground_surface%water)
       do ipp = 1_ik, poly%patch%n
-         associate (layer => poly%patch%ground_surface(ipp)%water)
-            layer%water        = w%initial_mass
-            layer%energy       = temp_to_internal_energy(0.0_wp, w%initial_mass, w%initial_temp, 0.0_wp)
-            layer%matrix_depth = w%initial_mass / w%fresh_density
-            call internal_energy_to_temp(layer%energy, w%initial_mass, 0.0_wp, layer%temp, layer%fliq)
+         associate (gs => poly%patch%ground_surface(ipp))
+            gs%water(WATER_LAYER)  = w%initial_mass
+            gs%energy(WATER_LAYER) = temp_to_internal_energy(0.0_wp, w%initial_mass, w%initial_temp, 0.0_wp)
+            gs%depth(WATER_LAYER)  = w%initial_mass / w%fresh_density
+            call internal_energy_to_temp(gs%energy(WATER_LAYER), w%initial_mass, 0.0_wp, gs%temp(WATER_LAYER),      &
+                                         gs%fliq(WATER_LAYER))
          end associate
       end do
       end associate

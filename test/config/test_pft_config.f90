@@ -42,7 +42,8 @@ program test_pft_config
    use ed_plant_hydr_lib,   only : conductance_retained_fraction, tissue_psi_tlp,  &
                                    tissue_psi_to_water
    use ed_polygon_state_vars, only : polygon_t
-   use ed_patch_state_vars, only : patch_physical_state
+   use ed_patch_state_vars, only : patch_physical_state, surface_layer_of
+   use ed_ground_surface_params, only : WATER_LAYER
    use ed_soil_params,    only : soil_profile_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_slow_state, only : shed_excess_tissue_water
@@ -109,7 +110,7 @@ program test_pft_config
       call ensure_forcing_capacity(forcing, 0_ik)
       dyn%soil_energy%soil_temp(1) = 290.0_wp
       call patch_forcing(cfg, bare, met, .false., forcing)
-      call canopy_ground_radiation(cfg, bare, dyn, dyn%ground_surface%water, 0.0_wp, forcing)
+      call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.0_wp, forcing)
       call check_close(forcing%sw_up_vis, 0.11_wp * forcing%sw_in_vis, 1.0e-12_wp,                            &
                        'soil.ground_albedo_vis did not reach the radiation solver')
       call check_close(forcing%sw_up_nir, 0.22_wp * forcing%sw_in_nir, 1.0e-12_wp,                            &
@@ -120,12 +121,12 @@ program test_pft_config
       !   A pack after the ground's stage: the two-stream's ground is the bare soil's blended toward
       ! the pack's own albedo by the cover the stage set, the cover the pack's balance exchanges over.
       !---~---
-      dyn%ground_surface%water%water        = 10.0_wp
-      dyn%ground_surface%water%energy       = -1.0e6_wp
-      dyn%ground_surface%water%temp         = 263.0_wp
-      dyn%ground_surface%water%fliq         = 0.0_wp
-      dyn%ground_surface%water%matrix_depth = 0.04_wp
-      call canopy_ground_radiation(cfg, bare, dyn, dyn%ground_surface%water, 0.3_wp, forcing)
+      dyn%ground_surface%water(WATER_LAYER)  = 10.0_wp
+      dyn%ground_surface%energy(WATER_LAYER) = -1.0e6_wp
+      dyn%ground_surface%temp(WATER_LAYER)   = 263.0_wp
+      dyn%ground_surface%fliq(WATER_LAYER)   = 0.0_wp
+      dyn%ground_surface%depth(WATER_LAYER)  = 0.04_wp
+      call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.3_wp, forcing)
       call check_close(forcing%sw_up_vis,                                                                       &
                        (0.7_wp * 0.11_wp + 0.3_wp * cfg%ground_surface%water%albedo_vis_fresh) * forcing%sw_in_vis,   &
                        1.0e-12_wp, 'the two-stream''s ground takes the pack''s cover from the stage')

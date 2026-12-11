@@ -47,7 +47,7 @@ program test_fast_integ_kernels
                                       temp_to_internal_energy, internal_energy_liquid, cas_heat_capacity
    use ed_soil_heat,           only : soil_heat_env_t, soil_energy_time_deriv
    use ed_ground_surface_lib,  only : porous_layer_temp
-   use ed_patch_state_vars,    only : soil_energy_state_t, water_layer_state_t, ground_store_t
+   use ed_patch_state_vars,    only : soil_energy_state_t, surface_layer_t, ground_store_t
    use ed_site_state_vars,     only : site_surface_t
    use ed_fast_integ_types,    only : surface_state_t, surface_tend_t, march_state_t, march_tend_t, frozen_t,      &
                                       error_control_t, tol_set_t, fast_dynamic_state_t, GRP_ENTH, GRP_SHV,         &
@@ -1163,7 +1163,7 @@ contains
          if (b == 3_ik) g%ggnet = 0.05_wp
          g%pack%water        = SWE(b)
          g%pack%energy       = temp_to_internal_energy(0.0_wp, SWE(b), T_PACK(b), FLIQ(b))
-         g%pack%matrix_depth = SWE(b) / g%params%fresh_density
+         g%pack%depth        = SWE(b) / g%params%fresh_density
          g%pack%temp         = T_PACK(b)
          g%pack%fliq         = FLIQ(b)
       end associate
@@ -1179,7 +1179,7 @@ contains
       type(frozen_t), intent(in) :: frozen
       real(wp),       intent(in) :: h, q, t_ground   ! [J/kg], [kg/kg], [K]
       type(surface_env_t) :: env
-      type(water_layer_state_t) :: pack
+      type(surface_layer_t) :: pack
       real(wp) :: h_ground, le_ground, g_top, ground_rad
       type(store_exchange_t) :: stores
       integer(ik) :: it_stack, fb_stack
