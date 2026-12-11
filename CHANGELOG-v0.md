@@ -194,20 +194,19 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   07) is 10,014 trees from 12,075 stems at the same 41.6 m² ha⁻¹: its allometric LAI falls 2.7 %, its AGB
   rises 2.4 % and its biomass mortality falls from 0.82 to 0.72 % yr⁻¹. BCI's tree tables keep each tree's
   main stem (the tool warns). (#99)
-- The ground has surface layers, top down: one water layer, snow, ice and ponded water together,
-  then the litter, the above-ground metabolic litter pool's dry matter
-  (docs/science/ground_surface_layers.md). Each layer has its own temperature, and their energies are
-  solved together over the soil top, each emitting and exchanging at its own; a layer's heat to the
-  one below crosses its whole depth. The litter is a node of the soil-plant water network on its
-  material's retention curve, and every store on the ground evaporates through its own dried top and one shared aerodynamic leg. The pond is the water
-  layer's free water and freezes in it; the canopy intercepts rain only, its snowfall passing to the
-  ground; a pack buries the crowns it reaches; and the above-ground litter decays at the litter's
-  temperature and moisture. Litter is on by default, so every run with litter pools moves. Example
-  04's first year at its default parameters, beta against this release with gfortran: BCI LE 77.8 to
-  76.6 and H 62.2 to 63.3 W/m² (GPP −0.1 %); Harvard LE 53.9 to 57.8 and H 35.8 to 32.6 W/m² (GPP
-  −1.5 %; with #99's census); Tonzi LE 41.4 to 42.7, H 46.2 to 47.4 and net radiation 84.2 to 86.3 W/m²
-  (GPP −1.1 %). Examples 02 (its Harvard stand), 04, 05 and 07 are refit and rerun on this release;
-  their READMEs give the results. (#100)
+- The ground has surface layers, top down: one water layer, snow, ice and ponded water together, then the
+  litter, the above-ground metabolic litter pool's dry matter (docs/science/ground_surface_layers.md). Each
+  layer has its own temperature, and their energies are solved together over the soil top, each emitting and
+  exchanging at its own; a layer's heat to the one below crosses its whole depth. The litter is a node of
+  the soil-plant water network on its material's retention curve, and every store on the ground evaporates
+  through its own dried top and one shared aerodynamic leg. The pond is the water layer's free water and
+  freezes in it; the canopy intercepts rain only, its snowfall passing to the ground; a pack buries the
+  crowns it reaches; and the above-ground litter decays at the litter's temperature and moisture. Litter is
+  on by default, so every run with litter pools moves. Example 04's first year at its default parameters,
+  beta against this release with gfortran: BCI LE 77.8 to 76.6 and H 62.2 to 63.3 W/m² (GPP −0.1 %); Harvard
+  LE 53.9 to 57.8 and H 35.8 to 32.6 W/m² (GPP −1.5 %; with #99's census); Tonzi LE 41.4 to 42.7, H 46.2 to
+  47.4 and net radiation 84.2 to 86.3 W/m² (GPP −1.1 %). Examples 02 (its Harvard stand), 04, 05 and 07 are
+  refit and rerun on this release; their READMEs give the results. (#100)
 - A soil's solids conduct heat by their quartz content, the geometric mean of quartz (7.7 W m⁻¹ K⁻¹)
   and the other minerals (2.0), with the quartz taken as the sand and silt and clay counting with the
   other minerals (Johansen 1975; Peters-Lidard et al. 1998; docs/science/soil_biophysics.md eq. (9)).
