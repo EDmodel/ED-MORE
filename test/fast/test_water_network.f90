@@ -87,8 +87,8 @@
 !                        hold; no sub-step is forced, and the water closes.
 !  33. FORCED BOUNDS   : what a forced sub-step's unconverged iterate would commit is kept only if
 !                        every store is finite, at or above empty and near its curve's water.
-!  34. SMOOTH FACE     : the flow between a frozen litter and the thawed soil and its slope are
-!                        continuous as the flow reverses: one conductance both ways.
+!  34. SMOOTH FACE     : the flow between a litter and the soil has no corner as it reverses:
+!                        one law both ways.
 !  35. FREEZE-UP       : a wet litter over a wet soil freezes over four days, the ice it holds
 !                        rebuilt each step from its temperature on its freezing curve:
 !                        no sub-step forced, every store in its range, and every step closes.
@@ -130,7 +130,7 @@ program test_water_network
    use ed_pft_derive,       only : build_kirchhoff_table
    use ed_soil_hydr_lib,     only : SOIL_RETENTION_VG, SOIL_RETENTION_CAMPBELL, soil_theta_to_head, soil_ice_state,  &
                                     soil_liquid_capacity, soil_water_relations, build_soil_layer_curve, soil_ice_t, &
-                                    soil_layer_curve_t
+                                    soil_layer_curve_t, soil_theta_to_unknown, soil_head_to_theta
    use ed_therm_lib,         only : sat_specific_humidity
    use ed_pft_params,    only : hydraulics_table_t
    use ed_soil_params, only : soil_profile_t, soil_params_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER
@@ -2098,44 +2098,47 @@ contains
    end subroutine test_forced_bounds
 
    !---~---
-   !   34. A litter at 272.5 K whose pores ice and liquid fill (its conductivity fixed at its
-   ! ice-impeded value, many decades below the soil's) over a saturated top soil layer: the flow
-   ! down their face, and its slope in the litter's head, on either side of the head at which it
-   ! reverses.
+   !   34. A 1 cm litter at 280 K over a saturated top soil layer: the flow down their face
+   ! (water_derivs) at litter heads either side of the head at which it reverses, hydrostatic with
+   ! the soil's. The slopes either side of the reversal differ less and less as the heads close in
+   ! on it, as a smooth law's do; a corner would keep them apart.
    !---~---
    subroutine test_smooth_face()
       type(stand_t) :: st
       type(water_tend_t) :: ev
-      real(wp) :: theta(soil%n_active), tau(soil%n_active + 2), q(4), heads(4), slope_below, slope_above, h_rev
-      integer(ik) :: k
+      type(soil_ice_t) :: no_ice
+      real(wp) :: theta(soil%n_active), tau(soil%n_active + 2), q(4), heads(4), h_rev, l_a, l_b, mismatch(2), theta_h
+      integer(ik) :: k, ip
       print '(a)', 'test_smooth_face:'
       theta = 0.40_wp
-      call make_stand(st, 0_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp,                                              &
-                      org=layers_at(1.0e-2_wp, 0.98_wp, 272.5_wp))
+      l_b = -soil%z_node(1)
+      call make_stand(st, 0_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp, org=layers_at(1.0e-2_wp, 0.95_wp, 280.0_wp))
       call ground_evaporation_setup(soil, sopts, st%drive%ground)   ! as the solve sets it before water_derivs
-      ev = st%water%ev(1)
+      ev  = st%water%ev(1)
       tau = st%water%state%tau_soil
-      !--- The top soil layer saturated; the face reverses with the litter the nodes' distance below its head.
-      associate (cm => soil%layer_curve(1), ice => st%drive%porous%ice(1))
+      l_a = 0.5_wp * 1.0e-2_wp
+      associate (cm => soil%layer_curve(1), cv => st%drive%porous%curve(1))
          tau(3) = cm%se_switch + cm%slope_switch * (0.0_wp - cm%head_switch)
          call water_derivs(st%static, soil, sopts, hyd, st%drive, tau, st%water%state%tau_coh, ev, st%water%sys, .false.)
-         h_rev = ev%psi_soil(3) / grav_head - (0.5_wp * 1.0e-2_wp - soil%z_node(1))
-         heads = h_rev + [-4.0e-3_wp, -2.0e-3_wp, 2.0e-3_wp, 4.0e-3_wp]
-         call check_true('smooth face: the heads lie where the litter''s pores are full', ice%head_full < heads(1),  &
-                         ice%head_full)
-         do k = 1_ik, 4_ik
-            tau(2) = ice%tau_full + (heads(k) - ice%head_full) / ice%dhead_full
-            call water_derivs(st%static, soil, sopts, hyd, st%drive, tau, st%water%state%tau_coh, ev, st%water%sys,    &
-                              .false.)
-            q(k) = ev%face(2)
+         h_rev = ev%psi_soil(3) / grav_head - (l_a + l_b)
+         do ip = 1_ik, 2_ik
+            heads = h_rev + 10.0_wp ** (-1 - 2 * ip) * [-2.0_wp, -1.0_wp, 1.0_wp, 2.0_wp]   ! 1 mm, then 10 um apart
+            do k = 1_ik, 4_ik
+               theta_h = soil_head_to_theta(cv%retention, heads(k), cv%theta_sat, cv%theta_res, cv%par_a, cv%par_n)
+               tau(2)  = soil_theta_to_unknown(cv, no_ice, theta_h)
+               call water_derivs(st%static, soil, sopts, hyd, st%drive, tau, st%water%state%tau_coh, ev,             &
+                                 st%water%sys, .false.)
+               q(k) = ev%face(2)
+            end do
+            mismatch(ip) = abs((q(4) - q(3)) / (q(2) - q(1)) - 1.0_wp)
+            if (ip == 1_ik) call check_true('smooth face: the flow reverses between the heads',                   &
+                                            q(1) < 0.0_wp .and. q(4) > 0.0_wp, q(1))
          end do
       end associate
-      print '(a,5es12.4)', '  info : smooth face: reversal head, flows ', h_rev, q
-      slope_below = (q(2) - q(1)) / (heads(2) - heads(1))
-      slope_above = (q(4) - q(3)) / (heads(4) - heads(3))
-      call check_true('smooth face: the flow reverses between the heads', q(1) < 0.0_wp .and. q(4) > 0.0_wp, q(1))
-      call check_close('smooth face: its slope is the same on either side of the reversal', slope_above / slope_below, &
-                       1.0_wp, 1.0e-6_wp)
+      print '(a,es12.4,a,2es11.3)', '  info : smooth face: reversal head', h_rev,                                 &
+         ', slope mismatch at 1 mm and 10 um', mismatch
+      call check_true('smooth face: no corner at the reversal (the slopes'' mismatch shrinks with the spacing)',       &
+                      mismatch(2) <= 0.1_wp * mismatch(1) + 1.0e-6_wp, mismatch(2))
    end subroutine test_smooth_face
 
    !---~---

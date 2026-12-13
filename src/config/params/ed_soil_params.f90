@@ -125,11 +125,11 @@ module ed_soil_params
       real(wp) :: theta_fc(n_soil_layer_max)  = 0.0_wp       ! [m3/m3] field capacity (DERIVED)
       !---~---
       !   What the soil-plant water network reads (DERIVED): each layer's curve in the
-      ! network's unknown, and the lower layer's weight in each face's conductivity.
+      ! network's unknown, and each active van Genuchten layer's Kirchhoff table, which its
+      ! faces read (docs/science/soil_plant_water.md §3).
       !---~---
       type(soil_layer_curve_t) :: layer_curve(n_soil_layer_max)
-      type(kirchhoff_curve_t)  :: kirchhoff(n_soil_layer_max)      ! each active van Genuchten layer's table
-      real(wp) :: face_weight(n_soil_layer_max) = 0.0_wp     ! [-] the face below layer k
+      type(kirchhoff_curve_t)  :: kirchhoff(n_soil_layer_max)
       !--- Thermal texture.
       real(wp) :: solid_conductivity(n_soil_layer_max) = 0.0_wp   ! [W/m/K] kappa_solid
       real(wp) :: dry_conductivity(n_soil_layer_max)   = 0.0_wp   ! [W/m/K] kappa_dry

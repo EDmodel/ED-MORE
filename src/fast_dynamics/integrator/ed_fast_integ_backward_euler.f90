@@ -21,7 +21,7 @@ module ed_fast_integ_backward_euler
    use ed_ground_surface_lib, only : porous_layer_temp
    use ed_patch_state_vars,   only : soil_energy_state_t
    use ed_fast_integ_derivs, only : surface_derivs, cas_conductances, water_derivs, node_balance, wood_potentials, &
-                                    unknowns_from_water
+                                    unknowns_from_water, core_node_relations, pond_slack_head
    use ed_fast_integ_control, only : water_scales
    use ed_canopy_air_space,   only : cas_box_step_implicit, cas_env_t
    use ed_fast_integ_types,   only : march_state_t, frozen_t, surface_state_t, cas_boundary_t,                  &
@@ -640,6 +640,7 @@ contains
       logical     :: fast_leaf(water%ncoh), was_fast_leaf(water%ncoh)   ! each cohort's leaves fast, now and then
       type(water_state_t) :: start_state                   ! a forced sub-step's start, to hold still at
       type(water_flows_t) :: start_flows
+      real(wp)    :: psi_top, dpsi_top, w_top, dw_top, k_top, dk_top   ! the top node at the step's start
 
       rtol = tols%rtol(GRP_THETA)
       atol = tols%atol(GRP_THETA)
@@ -657,6 +658,15 @@ contains
       was_fast = .false.
       was_cut  = .false.
       was_fast_leaf = .false.
+      !---~---
+      !   An empty pond starts at its slack (pond_slack_head): the head at which its face carries what
+      ! reaches the ground, the top node as the step starts, or zero if the ground cannot take it all.
+      !---~---
+      if (water%state%water_soil(POND) <= 0.0_wp) then
+         call core_node_relations(profile, drive, POND + 1_ik, water%state%tau_soil(POND + 1_ik), psi_top, dpsi_top, &
+                                  w_top, dw_top, k_top, dk_top)
+         water%state%tau_soil(POND) = pond_slack_head(profile, drive, psi_top)
+      end if
 
       t = 0.0_wp
       h = dt

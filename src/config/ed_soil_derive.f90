@@ -242,8 +242,7 @@ contains
          profile%z_node(k) = 0.5_wp * (profile%soil_layer_z(k) + profile%soil_layer_z(k+1))
       end do
       do k = 1_ik, n_active - 1_ik
-         profile%dz_node(k)     = profile%z_node(k) - profile%z_node(k+1)
-         profile%face_weight(k) = profile%dz(k) / (profile%dz(k) + profile%dz(k+1))
+         profile%dz_node(k) = profile%z_node(k) - profile%z_node(k+1)
       end do
       profile%dz_node(n_active) = profile%dz(n_active)      ! unused at the bottom face; kept > 0
 
