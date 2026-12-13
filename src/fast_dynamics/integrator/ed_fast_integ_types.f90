@@ -27,7 +27,7 @@ module ed_fast_integ_types
    use ed_budget_check, only : budget_t
    use ed_linear_algebra, only : arrowhead_system_t
    use ed_soil_water, only : ground_evap_env_t
-   use ed_soil_hydr_lib, only : soil_ice_t, soil_layer_curve_t
+   use ed_soil_hydr_lib, only : soil_ice_t, soil_layer_curve_t, kirchhoff_curve_t
    use ed_canopy_aerodynamics, only : aero_env_t, aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_canopy_air_space, only : cas_env_t
    use ed_plant_energy,   only : plant_energy_env_t
@@ -639,6 +639,7 @@ module ed_fast_integ_types
       integer(ik) :: n = 0_ik                            ! porous layers in the network
       integer(ik) :: slot(N_POROUS) = 0_ik               ! node j's layer (LITTER_LAYER)
       type(soil_layer_curve_t) :: curve(N_POROUS)        ! node j's retention and conductivity
+      type(kirchhoff_curve_t)  :: kirchhoff(N_POROUS)    ! its Kirchhoff table, a van Genuchten material's
       type(soil_ice_t)         :: ice(N_POROUS)          ! its ice, held over the step
       real(wp) :: depth(N_POROUS) = 0.0_wp               ! [m]
       real(wp) :: water(N_POROUS) = 0.0_wp               ! [kg/m2] at the step's start, liquid and ice

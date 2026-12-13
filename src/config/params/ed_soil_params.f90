@@ -10,7 +10,7 @@
 module ed_soil_params
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : n_soil_layer_max
-   use ed_soil_hydr_lib,      only : SOIL_RETENTION_VG, soil_layer_curve_t
+   use ed_soil_hydr_lib,      only : SOIL_RETENTION_VG, soil_layer_curve_t, kirchhoff_curve_t
    implicit none
    private
 
@@ -106,7 +106,8 @@ module ed_soil_params
    ! layers' geometry, elevations z <= 0 below ground, dz and dz_node > 0, and each
    ! layer's hydraulic and thermal texture, the soil water and heat solvers' input.
    ! Fixed size (n_soil_layer_max), so the soil kernels stay allocatable-free and
-   ! GPU-eligible.
+   ! GPU-eligible; the van Genuchten layers' Kirchhoff tables alone are allocated, for the
+   ! active layers only, so a site carries no more of them than its curves need.
    !---~---
    type :: soil_profile_t
       integer(ik) :: n_active  = n_soil_layer_max            ! active layer count (<= n_soil_layer_max)
@@ -124,10 +125,11 @@ module ed_soil_params
       real(wp) :: theta_fc(n_soil_layer_max)  = 0.0_wp       ! [m3/m3] field capacity (DERIVED)
       !---~---
       !   What the soil-plant water network reads (DERIVED): each layer's curve in the
-      ! network's unknown, and the lower layer's weight in each face's conductivity.
+      ! network's unknown, and each active van Genuchten layer's Kirchhoff table, which its
+      ! faces read (docs/science/soil_biophysics.md, "The faces").
       !---~---
       type(soil_layer_curve_t) :: layer_curve(n_soil_layer_max)
-      real(wp) :: face_weight(n_soil_layer_max) = 0.0_wp     ! [-] the face below layer k
+      type(kirchhoff_curve_t)  :: kirchhoff(n_soil_layer_max)
       !--- Thermal texture.
       real(wp) :: solid_conductivity(n_soil_layer_max) = 0.0_wp   ! [W/m/K] kappa_solid
       real(wp) :: dry_conductivity(n_soil_layer_max)   = 0.0_wp   ! [W/m/K] kappa_dry

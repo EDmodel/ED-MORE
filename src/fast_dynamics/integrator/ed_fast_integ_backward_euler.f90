@@ -21,7 +21,7 @@ module ed_fast_integ_backward_euler
    use ed_ground_surface_lib, only : porous_layer_temp
    use ed_patch_state_vars,   only : soil_energy_state_t
    use ed_fast_integ_derivs, only : surface_derivs, cas_conductances, water_derivs, node_balance, wood_potentials, &
-                                    unknowns_from_water
+                                    unknowns_from_water, core_node_relations, pond_slack_head
    use ed_fast_integ_control, only : water_scales
    use ed_canopy_air_space,   only : cas_box_step_implicit, cas_env_t
    use ed_fast_integ_types,   only : march_state_t, frozen_t, surface_state_t, cas_boundary_t,                  &
@@ -640,6 +640,7 @@ contains
       logical     :: fast_leaf(water%ncoh), was_fast_leaf(water%ncoh)   ! each cohort's leaves fast, now and then
       type(water_state_t) :: start_state                   ! a forced sub-step's start, to hold still at
       type(water_flows_t) :: start_flows
+      real(wp)    :: psi_top, dpsi_top, w_top, dw_top, k_top, dk_top   ! the top node at the step's start
 
       rtol = tols%rtol(GRP_THETA)
       atol = tols%atol(GRP_THETA)
@@ -657,6 +658,15 @@ contains
       was_fast = .false.
       was_cut  = .false.
       was_fast_leaf = .false.
+      !---~---
+      !   An empty pond starts at its slack (pond_slack_head): the head at which its face carries what
+      ! reaches the ground, the top node as the step starts, or zero if the ground cannot take it all.
+      !---~---
+      if (water%state%water_soil(POND) <= 0.0_wp) then
+         call core_node_relations(profile, drive, POND + 1_ik, water%state%tau_soil(POND + 1_ik), psi_top, dpsi_top, &
+                                  w_top, dw_top, k_top, dk_top)
+         water%state%tau_soil(POND) = pond_slack_head(profile, drive, psi_top)
+      end if
 
       t = 0.0_wp
       h = dt
@@ -1172,13 +1182,16 @@ contains
    ! stay eliminated, adjacent ones together as one block (solve_block): no Newton row of their own
    ! could hold them. The other members leave the run for the Newton, whose rows hold them; a run of
    ! such members alone keeps its fastest one eliminated (a node that empties within the sub-step
-   ! first), so no eliminated node is solved against a neighbour held that moves as fast.
+   ! first), so no eliminated node is solved against a neighbour held that moves as fast. A pond on
+   ! top of a run that relaxes at once (an empty pond) passes its water through: the run below it is
+   ! classed as if it were not there, and the pond stays eliminated, in one block with the node
+   ! below it if that node stays eliminated too (solve_block's pond searches).
    !---~---
    pure subroutine fast_blocks(t_relax, at_once, fast)
       real(wp),                 intent(in)    :: t_relax(:)
       logical,                  intent(in)    :: at_once(:)
       logical,                  intent(inout) :: fast(:)
-      integer(ik) :: c1, c2, nc
+      integer(ik) :: c1, c2, nc, k
       nc = size(fast, kind=ik)
       c1 = 1_ik
       do while (c1 <= nc)
@@ -1191,12 +1204,14 @@ contains
             if (.not. fast(c2 + 1_ik)) exit
             c2 = c2 + 1_ik
          end do
-         if (c2 > c1) then
-            if (any(at_once(c1:c2))) then
-               fast(c1:c2) = at_once(c1:c2)
+         k = c1
+         if (c1 == POND .and. at_once(c1)) k = c1 + 1_ik
+         if (c2 > k) then
+            if (any(at_once(k:c2))) then
+               fast(k:c2) = at_once(k:c2)
             else
-               fast(c1:c2) = .false.
-               fast(c1 - 1_ik + minloc(t_relax(c1:c2), dim=1, kind=ik)) = .true.
+               fast(k:c2) = .false.
+               fast(k - 1_ik + minloc(t_relax(k:c2), dim=1, kind=ik)) = .true.
             end if
          end if
          c1 = c2 + 1_ik
@@ -1299,8 +1314,16 @@ contains
    ! closed to round-off of the unknown with the residual within Newton's tolerance, the best the
    ! arithmetic gives; solved says whether it was, the unknown left at the best point found
    ! either way.
+   !   For a block topped by an empty pond (solve_block) the search runs on the node under the pond,
+   ! c, with the stores around it solved inside every evaluation, c held: the pond (w0_pond,
+   ! tol_pond), and the block's nodes below c down to c_last (w0_all, tol_all) as their own block.
+   ! The balance searched is then the sum of the pond's and c's, and its slope c's own with the
+   ! pond's and the node below's folded in (the Schur complement). A point whose inner solves are
+   ! within their tols ranks above any whose are not, so the best point is always a solved one
+   ! when there is one, and is where every store is left.
    !---~---
-   subroutine solve_node(static, profile, soil, drive, c, ts, w0, h, tol, cut, psi_wood, solved)
+   recursive subroutine solve_node(static, profile, soil, drive, c, ts, w0, h, tol, cut, psi_wood, solved,     &
+                                   w0_pond, tol_pond, c_last, w0_all, tol_all, swept)
       type(fast_static_state_t), intent(in)    :: static
       type(soil_profile_t),      intent(in)    :: profile
       type(soil_params_t),       intent(in)    :: soil
@@ -1311,12 +1334,25 @@ contains
       logical,                   intent(in)    :: cut(:)        ! (nsoil) the detached nodes
       real(wp),                  intent(in)    :: psi_wood(:)
       logical,                   intent(out)   :: solved
+      real(wp),    optional,     intent(in)    :: w0_pond, tol_pond       ! [kg/m2], [kg/m2/s] the pond's
+      integer(ik), optional,     intent(in)    :: c_last                  ! the block's last node
+      real(wp),    optional,     intent(in)    :: w0_all(:), tol_all(:)   ! (nsoil) as solve_block's
+      logical,     optional,     intent(out)   :: swept                   ! the nodes below were swept
       type(root_bracket_t) :: br
-      real(wp)    :: x, r, dr, x_new, dx, x_best, r_best, dr_best, r_last, width
+      real(wp)    :: x, r, dr, x_new, dx, x_best, r_best, dr_best, r_last, width, p_best
+      real(wp)    :: ts_best(size(ts))                                    ! every unknown at the best point
       integer(ik) :: it, stalled
-      logical     :: bracketed, newton_ok
+      logical     :: bracketed, newton_ok, with_pond, with_rest
+      logical     :: inner_best                                           ! the best point's inner solves done
+      with_pond = present(w0_pond)
+      with_rest = present(c_last)
+      if (present(swept)) swept = .false.
+      if (with_rest) with_rest = c_last > c
       x = ts(c)
       x_best = x
+      p_best = ts(POND)
+      ts_best = ts
+      inner_best = .false.
       r_best = huge(1.0_wp)
       dr_best = 0.0_wp
       call balance_at(x, r, dr)
@@ -1349,6 +1385,8 @@ contains
       end do
       if (.not. bracketed) then
          ts(c) = x_best
+         if (with_pond) ts(POND) = p_best
+         if (with_rest) ts = ts_best
          return
       end if
       !--- The bracket's ends in order, a < b.
@@ -1403,19 +1441,65 @@ contains
          end if
       end do
       ts(c) = x_best
+      if (with_pond) ts(POND) = p_best
+      if (with_rest) ts = ts_best
    contains
-      !--- The balance at xx, its slope, and the best point so far; solved once it is within tol.
+      !---~---
+      !   The balance at xx, its slope, and the best point so far; solved once it is within tol and
+      ! the inner solves within theirs. With the stores around c solved inside: the nodes below
+      ! first, then the pond, each with c at xx.
+      !---~---
       subroutine balance_at(xx, rr, drr)
          real(wp), intent(in)  :: xx
          real(wp), intent(out) :: rr, drr
+         real(wp) :: rp, drp, drp_up, drp_down, dr_up, dr_down, rb, drb, drb_up, drb_down
+         logical  :: pond_ok, rest_ok, rest_swept, better
          ts(c) = xx
-         call node_balance(static, profile, soil, drive, c, ts, w0, h, cut, psi_wood, rr, drr)
-         if (abs(rr) < abs(r_best)) then
+         pond_ok = .true.
+         rest_ok = .true.
+         if (with_rest) then
+            if (c_last == c + 1_ik) then
+               call solve_node(static, profile, soil, drive, c + 1_ik, ts, w0_all(c + 1_ik), h, tol_all(c + 1_ik), &
+                               cut, psi_wood, rest_ok)
+            else
+               call solve_block(static, profile, soil, drive, c + 1_ik, c_last, ts, w0_all, h, tol_all, cut,       &
+                                psi_wood, rest_ok, rest_swept)
+               if (rest_swept .and. present(swept)) swept = .true.
+            end if
+         end if
+         if (with_pond) then
+            call solve_node(static, profile, soil, drive, POND, ts, w0_pond, h, tol_pond, cut, psi_wood, pond_ok)
+            call node_balance(static, profile, soil, drive, POND, ts, w0_pond, h, cut, psi_wood, rp, drp,       &
+                              drp_up, drp_down)
+            call node_balance(static, profile, soil, drive, c, ts, w0, h, cut, psi_wood, rr, drr, dr_up, dr_down)
+            pond_ok = abs(rp) <= tol_pond
+            rr = rr + rp
+            if (drp > 0.0_wp) drr = drr - dr_up * drp_down / drp
+         else
+            call node_balance(static, profile, soil, drive, c, ts, w0, h, cut, psi_wood, rr, drr, dr_up, dr_down)
+         end if
+         if (with_rest) then
+            call node_balance(static, profile, soil, drive, c + 1_ik, ts, w0_all(c + 1_ik), h, cut, psi_wood, rb,   &
+                              drb, drb_up, drb_down)
+            if (drb > 0.0_wp) drr = drr - dr_down * drb_up / drb
+         end if
+         if (with_rest) then
+            better = (pond_ok .and. rest_ok .and. .not. inner_best) .or.                                       &
+                     (((pond_ok .and. rest_ok) .eqv. inner_best) .and. abs(rr) < abs(r_best))
+         else
+            better = abs(rr) < abs(r_best)
+         end if
+         if (better) then
             x_best  = xx
             r_best  = rr
             dr_best = drr
+            p_best  = ts(POND)
+            if (with_rest) then
+               ts_best = ts
+               inner_best = pond_ok .and. rest_ok
+            end if
          end if
-         solved = abs(rr) <= tol
+         solved = abs(rr) <= tol .and. pond_ok .and. rest_ok
       end subroutine balance_at
    end subroutine solve_node
 
@@ -1425,19 +1509,21 @@ contains
    ! Jacobian (node_balance's slopes to the nodes above and below; thomas_solve), each step kept
    ! inside every node's curve as Newton's own steps are (node_step_limit) and backtracked until
    ! the block's merit, the sum of its squared imbalances each over its tol, falls by Armijo's
-   ! test. A block topped by the pond, which then holds no water (fast_blocks), has the pond
-   ! eliminated inside it as the block is from the network: every evaluation first solves the
-   ! pond's own balance (solve_node) with the node below it held, so the block's Newton runs on
-   ! the nodes below, and the pond passes down what reaches it, its slopes folded into the node
-   ! below's (the Schur complement). The pond's face onto a thin node below is far stiffer than
-   ! that node's storage, and the pond's potential is linear in its unknown where the node's is
-   ! not: kept in the Newton, the two locked heads part by the curvature of the node's curve at
-   ! any step that moves them, and the merit grows at every step the line search tries. Where
-   ! Newton stalls, a sweep of each node's own bracketed solve (solve_node), down the block and
-   ! back up, moves it on, and Newton resumes from there (swept). A single node is solve_node's
-   ! alone. solved says whether every balance is within its tol.
+   ! test. Where Newton stalls, a sweep of each node's own bracketed solve (solve_node), down the
+   ! block and back up, moves it on, and Newton resumes from there (swept). A single node is
+   ! solve_node's alone. solved says whether every balance is within its tol.
+   !   A block topped by the pond, which then holds no water (fast_blocks), is one bracketed search
+   ! on the node under the pond (solve_node), with the pond and the block's nodes below solved
+   ! inside every evaluation. The pond's face onto a thin node is far stiffer than that node's
+   ! storage, and the pond's potential is linear in its unknown where the node's is not: in one
+   ! Newton the two locked heads part by the curvature of the node's curve at any step that moves
+   ! them, and the merit grows at every step the line search tries. A bracketed search cannot
+   ! fail that way: the pair's balance rises with the node's unknown, so the root stays bracketed
+   ! whatever the curvature. The pair's sum within half the node's tol, and the pond's within half
+   ! that, leave each balance within its own.
    !---~---
-   subroutine solve_block(static, profile, soil, drive, c1, c2, ts, w0, h, tol, cut, psi_wood, solved, swept)
+   recursive subroutine solve_block(static, profile, soil, drive, c1, c2, ts, w0, h, tol, cut, psi_wood, solved, &
+                                    swept)
       type(fast_static_state_t), intent(in)    :: static
       type(soil_profile_t),      intent(in)    :: profile
       type(soil_params_t),       intent(in)    :: soil
@@ -1450,7 +1536,7 @@ contains
       logical,                   intent(out)   :: solved, swept
       real(wp)    :: r(c2 - c1 + 1_ik), lo(c2 - c1 + 1_ik), di(c2 - c1 + 1_ik), up(c2 - c1 + 1_ik)
       real(wp)    :: dx(c2 - c1 + 1_ik), x(c2 - c1 + 1_ik), merit, merit_try, lam
-      integer(ik) :: n, it, ib, j, c, k1, m
+      integer(ik) :: n, it, ib, j, c
       logical     :: taken, one
       n = c2 - c1 + 1_ik
       swept = .false.
@@ -1458,24 +1544,32 @@ contains
          call solve_node(static, profile, soil, drive, c1, ts, w0(c1), h, tol(c1), cut, psi_wood, solved)
          return
       end if
-      !--- The block's Newton runs on k1 .. c2, m nodes: below the pond where the pond tops it.
-      k1 = c1
-      if (c1 == POND) k1 = c1 + 1_ik
-      m = c2 - k1 + 1_ik
+      !--- The pond and one node: the search on the node, the pond solved inside it.
+      if (c1 == POND .and. n == 2_ik) then
+         call solve_node(static, profile, soil, drive, c2, ts, w0(c2), h, 0.5_wp * tol(c2), cut, psi_wood, solved, &
+                         w0(c1), min(tol(c1), 0.5_wp * tol(c2)))
+         return
+      end if
+      !--- The pond and two or more nodes: the nodes below the one under the pond solved inside too.
+      if (c1 == POND) then
+         call solve_node(static, profile, soil, drive, c1 + 1_ik, ts, w0(c1 + 1_ik), h, 0.5_wp * tol(c1 + 1_ik), &
+                         cut, psi_wood, solved, w0(c1), min(tol(c1), 0.5_wp * tol(c1 + 1_ik)), c2, w0, tol, swept)
+         return
+      end if
       call block_balance(r, lo, di, up, merit, solved)
       do it = 1_ik, BLOCK_NEWTON_MAX
          if (solved) return
          taken = .false.
          if (merit == merit) then
-            call thomas_solve(lo(1:m), di(1:m), up(1:m), -r(1:m), dx(1:m), m)
-            if (all(ieee_is_finite(dx(1:m)))) then
+            call thomas_solve(lo, di, up, -r, dx, n)
+            if (all(ieee_is_finite(dx))) then
                lam = 1.0_wp
-               do j = 1_ik, m
-                  call node_step_limit(profile, drive%porous, k1 + j - 1_ik, ts(k1 + j - 1_ik), dx(j), lam)
+               do j = 1_ik, n
+                  call node_step_limit(profile, drive%porous, c1 + j - 1_ik, ts(c1 + j - 1_ik), dx(j), lam)
                end do
                x = ts(c1:c2)
                do ib = 1_ik, BACKTRACK_MAX
-                  ts(k1:c2) = x(k1 - c1 + 1_ik:) + lam * dx(1:m)
+                  ts(c1:c2) = x + lam * dx
                   call block_balance(r, lo, di, up, merit_try, solved)
                   if (merit_try == merit_try) then
                      if (sufficient_decrease(merit_try, merit, lam)) then
@@ -1505,35 +1599,23 @@ contains
       end do
    contains
       !---~---
-      !   The Newton nodes' balances at ts and their slopes in their own and their block neighbours'
-      ! unknowns (the Jacobian's sub-, main and super-diagonal, rows 1 .. m), the merit over them,
-      ! and whether every balance of the block is within its tol. A pond on top is solved first,
-      ! the node below held, and its slopes folded into that node's own: the node's balance moves
-      ! with its unknown as the pond's solution follows it.
+      !   The block's balances at ts and their slopes in their own and their block neighbours'
+      ! unknowns (the Jacobian's sub-, main and super-diagonal), the merit over them, and whether
+      ! every balance of the block is within its tol.
       !---~---
       subroutine block_balance(rr, a, b, cc, merit_out, ok)
          real(wp), intent(out) :: rr(:), a(:), b(:), cc(:), merit_out
          logical,  intent(out) :: ok
-         real(wp)    :: r_pond, dr_pond, dr_pond_down, dr_pond_up
          integer(ik) :: k
-         logical     :: pond_ok
-         pond_ok = .true.
-         if (k1 > c1) then
-            call solve_node(static, profile, soil, drive, c1, ts, w0(c1), h, tol(c1), cut, psi_wood, pond_ok)
-            call node_balance(static, profile, soil, drive, c1, ts, w0(c1), h, cut, psi_wood, r_pond, dr_pond,       &
-                              dr_pond_up, dr_pond_down)
-            pond_ok = abs(r_pond) <= tol(c1)
-         end if
-         do k = 1_ik, m
-            call node_balance(static, profile, soil, drive, k1 + k - 1_ik, ts, w0(k1 + k - 1_ik), h, cut, psi_wood, &
+         do k = 1_ik, n
+            call node_balance(static, profile, soil, drive, c1 + k - 1_ik, ts, w0(c1 + k - 1_ik), h, cut, psi_wood, &
                               rr(k), b(k), a(k), cc(k))
          end do
-         if (k1 > c1 .and. dr_pond > 0.0_wp) b(1) = b(1) - a(1) * dr_pond_down / dr_pond
          a(1)  = 0.0_wp
-         cc(m) = 0.0_wp
-         merit_out = sum((rr(1:m) / tol(k1:c2)) ** 2)
-         ok = pond_ok .and. all(abs(rr(1:m)) <= tol(k1:c2))
-         if (.not. all(ieee_is_finite(rr(1:m)))) merit_out = ieee_value(merit_out, ieee_quiet_nan)
+         cc(n) = 0.0_wp
+         merit_out = sum((rr / tol(c1:c2)) ** 2)
+         ok = all(abs(rr) <= tol(c1:c2))
+         if (.not. all(ieee_is_finite(rr))) merit_out = ieee_value(merit_out, ieee_quiet_nan)
       end subroutine block_balance
    end subroutine solve_block
 

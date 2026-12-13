@@ -871,6 +871,7 @@ contains
             o%depth(o%n)   = depth
             o%water(o%n)   = layer%water
             o%curve(o%n)   = surface_layer_curve(m, layer)
+            o%kirchhoff(o%n) = params%porous_kirchhoff(k)
             theta = layer%water / (rho_h2o * depth)
             o%air(o%n)     = slot_evaporation_setup(frozen%water_drive%ground, layer%temp, path, m%theta_sat)
             path  = path + porous_cover_path(depth, theta, m%theta_sat)

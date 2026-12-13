@@ -22,6 +22,13 @@
 !      the elemental call over a profile.
 !   5. RELATIVE SATURATION (soil_theta_to_saturation), the output's soil-water read-off:
 !      (theta - theta_res) / (theta_sat - theta_res), clamped to [0, 1].
+!   6. KIRCHHOFF POTENTIAL (build_kirchhoff_curve, kirchhoff_state): Phi(h), the integral of K
+!      from -infinity to h, against a fine quadrature of the closed-form K for van Genuchten
+!      curves of n 1.10 to 3.34 and a Campbell curve, from 0.1 mm to 1 km of suction; K and the
+!      slopes dPhi/dh = K and dK/dh; the wet end's ramp to Ks at zero head, continuous, and Ks
+!      above it; the dry end's power law, continuous with the table; a layer's own conductivity
+!      (soil_water_relations) is its table's, through the wet end's ramp, with a bounded slope;
+!      and no table for a Campbell curve or an invalid van Genuchten one.
 !---~---
 program test_soil_hydr_lib
    use ed_test_assert,     only : check_true, check_close, test_report
@@ -32,7 +39,8 @@ program test_soil_hydr_lib
                                   SOIL_SPECIFIC_STORAGE, POND_DEPRESSION_DEPTH, SOIL_RETENTION_VG,            &
                                   SOIL_RETENTION_CAMPBELL, soil_head_to_theta, VG_PORE_CONNECTIVITY,          &
                                   soil_ice_t, soil_ice_state, soil_liquid_capacity, soil_texture_t,           &
-                                  soil_texture_to_hydraulics, soil_theta_to_saturation
+                                  soil_texture_to_hydraulics, soil_theta_to_saturation, kirchhoff_curve_t,   &
+                                  build_kirchhoff_curve, kirchhoff_state
    implicit none
 
    call test_soil_water_relations()
@@ -41,6 +49,7 @@ program test_soil_hydr_lib
    call test_pond_water_relations()
    call test_pedotransfer()
    call test_relative_saturation()
+   call test_kirchhoff_potential()
 
    call test_report('test_soil_hydr_lib')
 
@@ -499,5 +508,155 @@ contains
       call check_close('below residual clamps to 0', soil_theta_to_saturation(0.0_wp, 0.5_wp, 0.1_wp), 0.0_wp,      &
                        1.0e-12_wp)
    end subroutine test_relative_saturation
+
+   !--- K [m/s] at head h [m], the closed form (conductivity_ref) at the curve's saturation there.
+   pure real(wp) function k_at_head(c, h) result(k)
+      type(soil_layer_curve_t), intent(in) :: c
+      real(wp),                 intent(in) :: h
+      real(wp) :: se, m
+      se = 1.0_wp
+      if (c%retention == SOIL_RETENTION_CAMPBELL) then
+         if (h < c%par_a) se = (h / c%par_a) ** (-1.0_wp / c%par_n)
+      else if (h < 0.0_wp) then
+         m  = 1.0_wp - 1.0_wp / c%par_n
+         se = (1.0_wp + (c%par_a * abs(h)) ** c%par_n) ** (-m)
+      end if
+      k = conductivity_ref(c, se)
+   end function k_at_head
+
+   !---~---
+   !   The reference Phi at head h < 0: the integral of K |h'| over u = ln|h'| from ln|h| to
+   ! ln(1e10 m), 2000 panels of 5-point Gauss-Legendre, and beyond it K's dry power law, K |h| /
+   ! (tail - 1) (K ~ |h|^-tail; n + 1 for a van Genuchten curve with L = -1, 2 + 3/b for Campbell's).
+   ! Wetter than Campbell's air-entry head K is Ks, so Phi there is Phi at the air entry plus Ks
+   ! times the head above it: the quadrature never straddles K's corner.
+   !---~---
+   recursive real(wp) function phi_ref(c, h) result(phi)
+      type(soil_layer_curve_t), intent(in) :: c
+      real(wp),                 intent(in) :: h
+      real(wp), parameter :: GX(5) = [-0.9061798459386640_wp, -0.5384693101056831_wp, 0.0_wp,                  &
+                                       0.5384693101056831_wp, 0.9061798459386640_wp]
+      real(wp), parameter :: GW(5) = [0.2369268850561891_wp, 0.4786286704993665_wp, 0.5688888888888889_wp,     &
+                                       0.4786286704993665_wp, 0.2369268850561891_wp]
+      integer,  parameter :: NPANEL = 2000
+      real(wp) :: u0, u1, w, a, v, tail
+      integer  :: ip, i
+      if (c%retention == SOIL_RETENTION_CAMPBELL .and. h > c%par_a) then
+         phi = phi_ref(c, c%par_a) + c%ksat * (h - c%par_a)
+         return
+      end if
+      u0 = log(-h)
+      u1 = log(1.0e10_wp)
+      w  = (u1 - u0) / real(NPANEL, wp)
+      phi = 0.0_wp
+      do ip = 0, NPANEL - 1
+         a = u0 + real(ip, wp) * w
+         do i = 1, 5
+            v = a + 0.5_wp * w * (1.0_wp + GX(i))
+            phi = phi + 0.5_wp * w * GW(i) * k_at_head(c, -exp(v)) * exp(v)
+         end do
+      end do
+      if (c%retention == SOIL_RETENTION_CAMPBELL) then
+         tail = 2.0_wp + 3.0_wp / c%par_n
+      else
+         tail = c%par_n * ((1.0_wp - 1.0_wp / c%par_n) * VG_PORE_CONNECTIVITY + 2.0_wp)
+      end if
+      phi = phi + k_at_head(c, -exp(u1)) * exp(u1) / (tail - 1.0_wp)
+   end function phi_ref
+
+   !---~---
+   !   6. The Kirchhoff potential. Six van Genuchten curves (n 1.10 to 3.34, alpha 0.5 to 3.5 per
+   ! metre) and a Campbell loam: at 31 heads from 0.1 mm to 1 km of suction, Phi against the
+   ! quadrature, K against the closed form, dPhi/dh = K, and K's slope against a central difference
+   ! of the K it returns, as d ln K / d ln|h| (the table's own variable: near zero head dK/dh is
+   ! small beside K/|h|). At the table's wet end (1 um) Phi and K are continuous; K is Ks at zero head
+   ! and Phi rises at Ks above it; at the dry end (1e8 m) the power law meets the table. A layer's
+   ! own conductivity, which its node's flows read (soil_water_relations), is the table's from
+   ! 0.1 mm of suction into the wet end's ramp, and its slope there the ramp's: Mualem's slope is
+   ! unbounded at zero head for n < 2, which a Newton step linearised there cannot follow.
+   !---~---
+   subroutine test_kirchhoff_potential()
+      integer, parameter :: NC = 7, NH = 31, NW = 8
+      type(soil_layer_curve_t) :: c(NC)
+      type(kirchhoff_curve_t)  :: t(NC), none
+      type(soil_ice_t)         :: no_ice
+      character(len=24) :: label(NC)
+      real(wp) :: rtol_phi(NC), h, phi, dphi, k, dk, pp, dpp, kp, dkp, pm, dpm, km, dkm, eps, ref
+      real(wp) :: err_phi, err_k, err_dphi, err_dk, hw, err_node, err_dnode, psi, w, dw, kn, dkn
+      real(wp), parameter :: H_WET(NW) = [-1.0e-4_wp, -1.0e-5_wp, -2.0e-6_wp, -1.000001e-6_wp, -9.0e-7_wp, -5.0e-7_wp, &
+                                          -1.0e-7_wp, -1.0e-9_wp]
+      integer  :: ic, ih
+      print '(a)', 'test_kirchhoff_potential:'
+      call build_soil_layer_curve(SOIL_RETENTION_VG, 0.43_wp, 0.10_wp, 0.5_wp, 1.10_wp, 2.0e-7_wp, 0.10_wp, c(1))
+      call build_soil_layer_curve(SOIL_RETENTION_VG, 0.50_wp, 0.12_wp, 1.2_wp, 1.23_wp, 1.0e-6_wp, 0.10_wp, c(2))
+      call build_soil_layer_curve(SOIL_RETENTION_VG, 0.4314_wp, 0.0981_wp, 0.7607_wp, 1.3554_wp, 4.54e-6_wp,    &
+                                  0.10_wp, c(3))
+      call build_soil_layer_curve(SOIL_RETENTION_VG, 0.422_wp, 0.079_wp, 3.26_wp, 1.553_wp, 1.35e-5_wp, 0.10_wp, c(4))
+      call build_soil_layer_curve(SOIL_RETENTION_VG, 0.40_wp, 0.05_wp, 2.0_wp, 2.0_wp, 3.0e-5_wp, 0.10_wp, c(5))
+      call build_soil_layer_curve(SOIL_RETENTION_VG, 0.895_wp, 0.141_wp, 1.03_wp, 3.34_wp, 2.0e-6_wp, 0.10_wp, c(6))
+      call build_soil_layer_curve(SOIL_RETENTION_CAMPBELL, 0.45_wp, 0.0_wp, -0.25_wp, 6.0_wp, 5.0e-6_wp, 0.10_wp, c(7))
+      label = [character(len=24) :: 'vG n 1.10', 'vG n 1.23', 'vG n 1.36', 'vG n 1.55', 'vG n 2.0', 'vG n 3.34', &
+               'Campbell b 6']
+      rtol_phi = [1.0e-6_wp, 1.0e-6_wp, 1.0e-6_wp, 1.0e-6_wp, 2.0e-6_wp, 2.0e-5_wp, 1.0e-10_wp]
+      do ic = 1, NC
+         call build_kirchhoff_curve(c(ic)%retention, c(ic)%par_a, c(ic)%par_n, c(ic)%ksat, t(ic))
+         err_phi = 0.0_wp
+         err_k = 0.0_wp
+         err_dphi = 0.0_wp
+         err_dk = 0.0_wp
+         do ih = 0, NH - 1
+            h = -1.0e-4_wp * 10.0_wp ** (7.0_wp * (real(ih, wp) + 0.37_wp) / real(NH, wp))   ! off the panels' ends
+            call kirchhoff_state(c(ic), t(ic), h, phi, dphi, k, dk)
+            ref = phi_ref(c(ic), h)
+            err_phi  = max(err_phi, abs(phi - ref) / ref)
+            err_k    = max(err_k, abs(k - k_at_head(c(ic), h)) / k_at_head(c(ic), h))
+            err_dphi = max(err_dphi, abs(dphi - k) / k)
+            eps = 1.0e-6_wp * abs(h)
+            call kirchhoff_state(c(ic), t(ic), h + eps, pp, dpp, kp, dkp)
+            call kirchhoff_state(c(ic), t(ic), h - eps, pm, dpm, km, dkm)
+            err_dk   = max(err_dk, abs(dk - (kp - km) / (2.0_wp * eps)) * abs(h) / k)
+         end do
+         call check_true(trim(label(ic))//': Phi matches the quadrature', err_phi <= rtol_phi(ic))
+         call check_true(trim(label(ic))//': K matches the closed form', err_k <= 1.0e-5_wp)
+         call check_true(trim(label(ic))//': dPhi/dh = K', err_dphi <= 1.0e-5_wp)
+         call check_true(trim(label(ic))//': d ln K/d ln|h| matches finite differences', err_dk <= 1.0e-5_wp)
+         print '(a,4es10.2)', '   worst errors: Phi, K, dPhi/dh (relative), d ln K/d ln|h|', err_phi, err_k,     &
+               err_dphi, err_dk
+         !--- Zero head and above: K = Ks and Phi rises at Ks.
+         call kirchhoff_state(c(ic), t(ic), 0.0_wp, pp, dpp, kp, dkp)
+         call kirchhoff_state(c(ic), t(ic), 0.5_wp, pm, dpm, km, dkm)
+         call check_true(trim(label(ic))//': K = Ks at and above zero head', kp == c(ic)%ksat .and. km == c(ic)%ksat)
+         call check_close(trim(label(ic))//': Phi rises at Ks above zero head', pm - pp, 0.5_wp * c(ic)%ksat,        &
+                          1.0e-12_wp * c(ic)%ksat)
+         if (c(ic)%retention == SOIL_RETENTION_CAMPBELL) cycle
+         !--- The wet end, 1 um of suction: both sides meet.
+         hw = -1.0e-6_wp
+         call kirchhoff_state(c(ic), t(ic), hw * (1.0_wp + 1.0e-9_wp), pp, dpp, kp, dkp)
+         call kirchhoff_state(c(ic), t(ic), hw * (1.0_wp - 1.0e-9_wp), pm, dpm, km, dkm)
+         call check_true(trim(label(ic))//': the wet end joins (Phi, K)',                                         &
+                         abs(pp - pm) <= 1.0e-8_wp * abs(pp) .and. abs(kp - km) <= 1.0e-6_wp * kp)
+         !--- The layer's own conductivity and its slope in the head, through the wet end.
+         err_node  = 0.0_wp
+         err_dnode = 0.0_wp
+         do ih = 1, NW
+            call kirchhoff_state(c(ic), t(ic), H_WET(ih), phi, dphi, k, dk)
+            call soil_water_relations(c(ic), no_ice, c(ic)%se_switch + c(ic)%slope_switch * (H_WET(ih)              &
+                                      - c(ic)%head_switch), psi, dphi, w, dw, kn, dkn)
+            err_node = max(err_node, abs(kn - k) / k)
+            if (H_WET(ih) >= -1.0e-6_wp) err_dnode = max(err_dnode, abs(dkn * c(ic)%slope_switch - dk) / dk)
+         end do
+         call check_true(trim(label(ic))//': the layer''s K is its table''s through the wet end', err_node <= 1.0e-5_wp)
+         call check_true(trim(label(ic))//': ... with the ramp''s slope', err_dnode <= 1.0e-9_wp)
+         !--- The dry end, 1e8 m: the power law meets the table.
+         call kirchhoff_state(c(ic), t(ic), -1.0e8_wp * (1.0_wp - 1.0e-9_wp), pp, dpp, kp, dkp)
+         call kirchhoff_state(c(ic), t(ic), -1.0e8_wp * (1.0_wp + 1.0e-9_wp), pm, dpm, km, dkm)
+         call check_true(trim(label(ic))//': the dry end joins (Phi, K)',                                         &
+                         abs(pp - pm) <= 1.0e-6_wp * abs(pp) .and. abs(kp - km) <= 1.0e-6_wp * kp)
+      end do
+      !--- No table for a Campbell curve, nor for a van Genuchten one with n <= 1.
+      call check_true('Campbell: no table', .not. allocated(t(7)%phi))
+      call build_kirchhoff_curve(SOIL_RETENTION_VG, 1.0_wp, 1.0_wp, 1.0e-5_wp, none)
+      call check_true('van Genuchten with n = 1: no table', .not. allocated(none%phi))
+   end subroutine test_kirchhoff_potential
 
 end program test_soil_hydr_lib

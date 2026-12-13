@@ -31,13 +31,12 @@ module ed_fast_integ_derivs
                                water_porous_t, water_state_t
    use ed_site_state_vars, only : site_surface_t
    use ed_soil_hydr_lib,   only : soil_water_relations, soil_theta_to_unknown, pond_water_relations,              &
-                                  pond_water_to_head, soil_ice_t
+                                  pond_water_to_head, soil_ice_t, soil_layer_curve_t, kirchhoff_state
    use ed_plant_hydr_lib,   only : tissue_water_relations, tissue_water_to_rwc, tissue_rwc_to_unknown,            &
                                    tissue_psi_to_rwc
    use ed_plant_hydraulics,   only : supply_limited_transpiration, root_water_uptake_profile, xylem_sapflow,        &
                                      root_water_uptake
-   use ed_soil_water, only : soil_water_flux, bottom_flux, dry_layer_resistance, ground_vapour, store_vapour_path,  &
-                             vapour_path_t
+   use ed_soil_water, only : bottom_flux, dry_layer_resistance, ground_vapour, store_vapour_path, vapour_path_t
    use ed_linear_algebra, only : arrowhead_system_t
    use ed_numerics,       only : smooth_max0
    use ed_soil_params, only : soil_profile_t, soil_params_t
@@ -48,14 +47,27 @@ module ed_fast_integ_derivs
 
    public :: surface_derivs, canopy_demand, march_derivs, cas_conductances
    public :: set_water_state, unknowns_from_water, water_derivs, node_balance, core_node_relations, wood_potentials
+   public :: pond_slack_head, kirchhoff_face
 
    !---~---
-   !   [-] The drive (head gradient) over which the pond's face turns from the conductivity of the
-   ! node below to the pond's as the flow turns down (core_face_flux): a centimetre of head per
-   ! metre, far below the gradients of a wetting front and well above round-off. A numerical
-   ! choice.
+   !   [-] A half-cell's gravity term is the mean conductivity over the heads from its upper end's
+   ! up to its lower end's (half_gravity), the rise taken as a smooth positive part over this share
+   ! of the half-cell's length: one tenth, so K at the upper end where the lower end is drier and
+   ! the span's mean where it is wetter join without a corner. A numerical choice.
    !---~---
-   real(wp), parameter :: WET_BLEND_WIDTH = 1.0e-2_wp
+   real(wp), parameter :: GRAV_BLEND = 0.1_wp
+   !--- [m] A head on the pond face's line below zero head, where an empty pond's slack is read (pond_slack_head).
+   real(wp), parameter :: SLACK_PROBE_HEAD = -1.0e-6_wp
+   !---~---
+   !   A face's head between two materials (kirchhoff_face): the most iterations; the share of the
+   ! two halves' flows within which they count as one; and the step, relative to the head or to a
+   ! millimetre near zero head, below which it stops moving. Newton, kept in a bracket that always
+   ! holds the face's head, takes 4-6 iterations; the cap is a backstop.
+   !---~---
+   integer(ik), parameter :: FACE_HEAD_ITER_MAX  = 80_ik
+   real(wp),    parameter :: FACE_HEAD_RTOL      = 1.0e-10_wp
+   real(wp),    parameter :: FACE_HEAD_STEP_RTOL = 1.0e-14_wp
+   real(wp),    parameter :: FACE_HEAD_SCALE     = 1.0e-3_wp     ! [m]
    !--- The most stores that evaporate: every porous layer and the top soil layer.
    integer(ik), parameter :: N_EVAP_MAX = N_POROUS + 1_ik
 
@@ -376,10 +388,8 @@ contains
    ! curve: a porous or soil layer's with its ice held, and below its residual at its curve's dry
    ! end, the water it lacks carried as the offset (soil_ice_t), each cohort's tissues from their water per
    ! plant. A leafless cohort's leaves hold none, so their unknown is the wood's potential less the
-   ! head to the crown, where an empty leaf comes to rest. The pond's is its water's head, but no
-   ! higher than the head at which it neither gives nor takes water from the node below it, the top
-   ! porous layer or the top soil layer: over dry ground a trace pond empties within the step, and
-   ! its own head would start Newton at a flow thousands of times what it holds.
+   ! head to the crown, where an empty leaf comes to rest. The pond's is its water's head, zero when
+   ! it is empty; the step puts an empty pond at its slack (pond_slack_head, water_step).
    !---~---
    subroutine unknowns_from_water(static, profile, hyd, ice, porous, st)
       type(fast_static_state_t), intent(in)    :: static
@@ -389,7 +399,7 @@ contains
       type(water_porous_t),      intent(in)    :: porous     ! the porous layers in the network
       type(water_state_t),       intent(inout) :: st
       integer(ik) :: k, i, j, soff
-      real(wp)    :: psi, dpsi, w, dw, kk, dk, head1, elev
+      real(wp)    :: psi, dpsi, w, dw
       soff = 1_ik + porous%n
       do j = 1_ik, porous%n
          st%tau_soil(1_ik + j) = soil_theta_to_unknown(porous%curve(j), porous%ice(j),                               &
@@ -399,15 +409,7 @@ contains
          st%tau_soil(soff + k) = soil_theta_to_unknown(profile%layer_curve(k), ice(k),                             &
                                                        st%water_soil(soff + k) / (rho_h2o * profile%dz(k)))
       end do
-      if (porous%n > 0_ik) then
-         call soil_water_relations(porous%curve(1), porous%ice(1), st%tau_soil(2), psi, dpsi, w, dw, kk, dk)
-         elev = -0.5_wp * porous%depth(1)
-      else
-         call soil_water_relations(profile%layer_curve(1), ice(1), st%tau_soil(2), psi, dpsi, w, dw, kk, dk)
-         elev = profile%z_node(1)
-      end if
-      head1 = psi / grav_head
-      st%tau_soil(POND) = min(pond_water_to_head(st%water_soil(POND)), head1 + elev)
+      st%tau_soil(POND) = pond_water_to_head(st%water_soil(POND))
       do i = 1_ik, static%n
          associate (hp => hyd%pft(static%pft(i)))
             st%tau_coh(WOOD, i) = tissue_rwc_to_unknown(tissue_water_to_rwc(hp%wood_curve, static%bwood_water(i),   &
@@ -450,12 +452,11 @@ contains
       logical,                   intent(in)    :: with_jacobian
       logical,         optional, intent(in)    :: cut(:) ! (nsoil) nodes detached from the solve
       integer(ik) :: k, i, ca, cb, c, nsl, nsoil, n_porous, soff
-      real(wp) :: q, dq_pa, dq_pb, dq_ka, dq_kb, dqa, dqb, u, s, ds_w, ds_l
+      real(wp) :: q, dq_pa, dq_pb, dqa, dqb, u, s, ds_w, ds_l
       real(wp) :: e, de, qbot, dsrc, e_vap(N_EVAP_MAX), de_vap(N_EVAP_MAX, N_EVAP_MAX)
       real(wp) :: psi_w, dpsi_w, u_sum, dqb_sum, du_dpsi(profile%n_active), du_dk(profile%n_active)
-      real(wp) :: w_b, dist
       integer(ik) :: m
-      logical  :: wet, is_cut(size(tau_soil))
+      logical  :: is_cut(size(tau_soil))
 
       nsl   = profile%n_active
       n_porous = drive%porous%n
@@ -504,11 +505,9 @@ contains
       do c = 1_ik, nsoil - 1_ik
          ca = c
          cb = c + 1_ik
-         call core_face_geometry(profile, drive, c, w_b, dist, wet)
-         call core_face_flux(wet, ev%k_soil(ca), ev%k_soil(cb), w_b, ev%psi_soil(ca), ev%psi_soil(cb), dist,          &
-                             q, dq_pa, dq_pb, dq_ka, dq_kb)
-         dqa = dq_pa * ev%dpsi_soil(ca) + dq_ka * ev%dk_soil(ca)
-         dqb = dq_pb * ev%dpsi_soil(cb) + dq_kb * ev%dk_soil(cb)
+         call kirchhoff_face(profile, drive, c, ev%psi_soil(ca), ev%psi_soil(cb), q, dq_pa, dq_pb)
+         dqa = dq_pa * ev%dpsi_soil(ca)
+         dqb = dq_pb * ev%dpsi_soil(cb)
          ev%face_dqa(c) = dqa
          ev%face_dqb(c) = dqb
          if (is_cut(ca) .or. is_cut(cb)) then
@@ -651,76 +650,260 @@ contains
    end subroutine core_node_relations
 
    !---~---
-   !   Face c of the chain, joining node c to node c + 1: the weight of node c + 1's conductivity
-   ! in the face's, the distance between the two nodes, which is also the drop in elevation, and
-   ! whether it wets (core_face_flux): the pond's face onto the top porous layer alone. Every face
-   ! below the pond takes the thickness-weighted geometric mean of its nodes' conductivities, as a
-   ! soil face does, one conductance whichever way the water flows: into the top soil layer, the
-   ! soil's conductivity limits what enters it. The pond counts as a saturated layer as thick as the node
-   ! below it.
+   !   The flow down face c of the chain [kg/m2/s], from node c to node c + 1, and its slopes in the
+   ! two nodes' potentials [per MPa] (docs/science/soil_biophysics.md eqs. (3)-(4)). Each side of the face is
+   ! a half-cell of its node's material, from the node to the face, which carries
+   !     q = (Phi(h_upper) - Phi(h_lower)) / l + G,
+   ! Phi the material's Kirchhoff potential (kirchhoff_state) times its node's ice impedance, l the
+   ! half-cell's length and G its gravity term (half_gravity). The flow rises with the upper head
+   ! and falls with the lower one at every state. Without gravity it is exact for steady flow
+   ! through a uniform half-cell however dry or steep it is; with it, exact at uniform head and at
+   ! hydrostatic equilibrium, and up to 10 % high where a wet half-cell drains into a drier one.
+   ! Three kinds of face:
+   !   * the pond's: the face sits at the pond's head, the whole path the top node's half-cell.
+   !     Below zero head (an empty pond's slack) the face follows the line it has at zero head, so
+   !     an empty pond's head measures the surface's spare capacity (pond_slack_head);
+   !   * one material on both sides (same_material): one path, Phi over the whole length;
+   !   * two materials: the face's head is where the two halves carry one flow, found by Newton
+   !     kept within a bracket that always holds it; the flow's slopes are the halves' in series.
+   !     The flow is the halves' at the face's head with one more Newton step folded in, which
+   !     weighs each half by the other's slope: the half that limits the flow sets it. Where one
+   !     half conducts 1e16 times the other (a frozen litter over a thawed soil), the face's head
+   !     to round-off still leaves the conducting half's flow off by more than the whole flow.
    !---~---
-   pure subroutine core_face_geometry(profile, drive, c, w_b, dist, wet)
+   pure subroutine kirchhoff_face(profile, drive, c, psi_a, psi_b, q, dq_pa, dq_pb)
       type(soil_profile_t), intent(in)  :: profile
       type(water_drive_t),  intent(in)  :: drive
       integer(ik),          intent(in)  :: c
-      real(wp),             intent(out) :: w_b, dist
-      logical,              intent(out) :: wet
-      integer(ik) :: n_porous, j
-      n_porous = drive%porous%n
-      if (c == 1_ik) then
-         w_b = 0.5_wp
-         if (n_porous > 0_ik) then
-            dist = 0.5_wp * drive%porous%depth(1)
-         else
-            dist = -profile%z_node(1)
-         end if
-         wet = n_porous > 0_ik
-      else if (c <= n_porous + 1_ik) then
-         j = c - 1_ik
-         if (j < n_porous) then
-            w_b  = drive%porous%depth(j) / (drive%porous%depth(j) + drive%porous%depth(j + 1_ik))
-            dist = 0.5_wp * (drive%porous%depth(j) + drive%porous%depth(j + 1_ik))
-         else
-            w_b  = drive%porous%depth(j) / (drive%porous%depth(j) + profile%dz(1))
-            dist = 0.5_wp * drive%porous%depth(j) - profile%z_node(1)
-         end if
-         wet = .false.
+      real(wp),             intent(in)  :: psi_a, psi_b            ! [MPa] the upper and lower nodes'
+      real(wp),             intent(out) :: q, dq_pa, dq_pb
+      real(wp)    :: ha, hb, hp, l_a, l_b, ll, f, fn, lo, hi, g, dg, ga, gb, qa, qb, aa, af, bf, bb, dq_ha, dq_hb
+      real(wp)    :: pa, dpa, ka, dka, pb, dpb, kb, dkb, paf, dpaf, kaf, dkaf, pbf, dpbf, kbf, dkbf
+      real(wp)    :: gr, gr_u, gr_l, gra, gra_u, gra_l, grb, grb_u, grb_l
+      integer(ik) :: it
+      ha = psi_a / grav_head
+      hb = psi_b / grav_head
+      call half_cells(profile, drive, c, l_a, l_b)
+      if (c == POND) then
+         !--- The pond: the top node's half-cell from the pond's head, at zero head below it (the slack).
+         call node_kirchhoff(profile, drive, c + 1_ik, hb, pb, dpb, kb, dkb)
+         hp = ha
+         if (ha < 0.0_wp) hp = 0.0_wp
+         call node_kirchhoff(profile, drive, c + 1_ik, hp, pa, dpa, ka, dka)
+         call half_gravity(profile, drive, c + 1_ik, hp, hb, l_b, pa, dpa, dka, gr, gr_u, gr_l)
+         q     = (pa - pb) / l_b + gr
+         dq_ha = dpa / l_b + gr_u
+         dq_hb = -dpb / l_b + gr_l
+         if (hp /= ha) q = q + dq_ha * ha                     ! the line at zero head, carried on below it
+      else if (same_material(profile, drive, c)) then
+         !--- One material: one path over both halves.
+         call node_kirchhoff(profile, drive, c, ha, pa, dpa, ka, dka)
+         call node_kirchhoff(profile, drive, c, hb, pb, dpb, kb, dkb)
+         ll = l_a + l_b
+         call half_gravity(profile, drive, c, ha, hb, ll, pa, dpa, dka, gr, gr_u, gr_l)
+         q     = (pa - pb) / ll + gr
+         dq_ha = dpa / ll + gr_u
+         dq_hb = -dpb / ll + gr_l
       else
-         j = c - 1_ik - n_porous
-         w_b  = profile%face_weight(j)
-         dist = profile%dz_node(j)
-         wet  = .false.
+         !---~---
+         !   Two materials: the face's head f, where the upper half's flow qa equals the lower half's
+         ! qb. g = qa - qb falls as f rises. Above hi the upper half carries water up and the lower
+         ! one down, below lo the reverse (each half carries at least its conductivity at the head
+         ! nearer the face), so [lo, hi] holds the root. Newton from both halves at their nodes'
+         ! conductivities, kept in the bracket, which each evaluation narrows; a step that leaves it
+         ! halves it, geometrically in |h| where the heads are far below zero.
+         !---~---
+         call node_kirchhoff(profile, drive, c, ha, pa, dpa, ka, dka)
+         call node_kirchhoff(profile, drive, c + 1_ik, hb, pb, dpb, kb, dkb)
+         lo = min(ha, hb - l_b)
+         hi = max(ha + l_a, hb)
+         ga = ka / l_a
+         gb = max(kb, tiny_num) / l_b
+         f  = (ga * (ha + l_a) + gb * (hb - l_b)) / (ga + gb)
+         f  = min(max(f, lo), hi)
+         do it = 1_ik, FACE_HEAD_ITER_MAX
+            call node_kirchhoff(profile, drive, c, f, paf, dpaf, kaf, dkaf)
+            call node_kirchhoff(profile, drive, c + 1_ik, f, pbf, dpbf, kbf, dkbf)
+            call half_gravity(profile, drive, c, ha, f, l_a, pa, dpa, dka, gra, gra_u, gra_l)
+            call half_gravity(profile, drive, c + 1_ik, f, hb, l_b, pbf, dpbf, dkbf, grb, grb_u, grb_l)
+            qa = (pa - paf) / l_a + gra
+            qb = (pbf - pb) / l_b + grb
+            g  = qa - qb
+            if (abs(g) <= FACE_HEAD_RTOL * (abs(qa) + abs(qb)) + 1.0e-30_wp) exit   ! clamp-ok: no flow at all
+            if (g > 0.0_wp) then
+               lo = f
+            else
+               hi = f
+            end if
+            dg = (-dpaf / l_a + gra_l) - (dpbf / l_b + grb_u)
+            fn = f - g / min(dg, -tiny_num)
+            if (.not. (fn > lo .and. fn < hi)) then
+               if (hi < 0.0_wp .and. lo < 4.0_wp * hi) then
+                  fn = -sqrt(lo * hi)
+               else
+                  fn = 0.5_wp * (lo + hi)
+               end if
+            end if
+            if (abs(fn - f) <= FACE_HEAD_STEP_RTOL * max(FACE_HEAD_SCALE, abs(f))) exit
+            f = fn
+         end do
+         aa = dpa / l_a + gra_u                               ! the upper half's slope in its node's head
+         af = -dpaf / l_a + gra_l                             ! ... in the face's head
+         bf = dpbf / l_b + grb_u                              ! the lower half's slope in the face's head
+         bb = -dpb / l_b + grb_l                              ! ... in its node's head
+         q  = (bf * qa - af * qb) / (bf - af)                 ! the limiting half's flow
+         dq_ha = aa * bf / (bf - af)                          ! the two halves in series
+         dq_hb = bb * (-af) / (bf - af)
       end if
-   end subroutine core_face_geometry
+      q     = rho_h2o * q
+      dq_pa = rho_h2o * dq_ha / grav_head
+      dq_pb = rho_h2o * dq_hb / grav_head
+   end subroutine kirchhoff_face
 
    !---~---
-   !   The flow down a face of the chain [kg/m2/s] and its slopes. A face takes the
-   ! thickness-weighted geometric mean of its nodes' conductivities (soil_water_flux), but the
-   ! pond's face onto a porous layer wets: water flowing down it takes the pond's conductivity, the
-   ! saturated layer's, the upstream node's (Forsyth, Wu & Pruess 1995), so the pond's water
-   ! enters a dry litter at its saturated conductivity rather than at the vanishing one of its dry
-   ! pores; water flowing up takes the layer's own. The flow is the layer's conductivity times the
-   ! drive, plus the difference of the two conductivities times the drive's rounded positive part
-   ! (smooth_max0 over WET_BLEND_WIDTH): it rises with the drive at every drive, its slope between
-   ! the two conductivities', so Newton meets neither a switch nor a fold.
+   !   A half-cell's gravity term G [m/s] and its slopes in its upper and lower ends' heads: the
+   ! half-cell of node n's material from head hu at its upper end to hl at its lower end, length l;
+   ! phi_u, k_u and dk_u its Phi, K and dK/dh at hu. G is the mean conductivity over the heads from
+   ! hu up to hu + s, s the lower end's rise above the upper one (a smooth positive part over
+   ! GRAV_BLEND l): K(hu) where the lower end is drier, which keeps the flow rising with the upper
+   ! head where water enters a dry layer, and the span's mean where it is wetter, so a column at
+   ! hydrostatic equilibrium carries nothing.
    !---~---
-   pure subroutine core_face_flux(wet, k_a, k_b, w_b, psi_a, psi_b, dist, q, dq_pa, dq_pb, dq_ka, dq_kb)
-      logical,  intent(in)  :: wet
-      real(wp), intent(in)  :: k_a, k_b, w_b, psi_a, psi_b, dist
-      real(wp), intent(out) :: q, dq_pa, dq_pb, dq_ka, dq_kb
-      real(wp) :: drive, down, ddown
-      if (.not. wet) then
-         call soil_water_flux(k_a, k_b, w_b, psi_a, psi_b, dist, dist, q, dq_pa, dq_pb, dq_ka, dq_kb)
+   pure subroutine half_gravity(profile, drive, n, hu, hl, l, phi_u, k_u, dk_u, g, dg_hu, dg_hl)
+      type(soil_profile_t), intent(in)  :: profile
+      type(water_drive_t),  intent(in)  :: drive
+      integer(ik),          intent(in)  :: n
+      real(wp),             intent(in)  :: hu, hl, l, phi_u, k_u, dk_u
+      real(wp),             intent(out) :: g, dg_hu, dg_hl
+      real(wp) :: s, ds, phi_s, k_s, kk, dk_s, dgds
+      call smooth_max0(hl - hu, GRAV_BLEND * l, s, ds)
+      if (s <= 1.0e-9_wp * max(1.0_wp, abs(hu))) then         ! the span's limit: K(hu) + K'(hu) s / 2
+         g = k_u + 0.5_wp * dk_u * s
+         dgds = 0.5_wp * dk_u
+         dg_hu = dk_u - ds * dgds
+         dg_hl = ds * dgds
          return
       end if
-      drive = ((psi_a - psi_b) / grav_head + dist) / dist
-      call smooth_max0(drive, WET_BLEND_WIDTH, down, ddown)    ! the drive's rounded downward part
-      q      = rho_h2o * (k_b * drive + (k_a - k_b) * down)
-      dq_pa  = rho_h2o * (k_b + (k_a - k_b) * ddown) / (grav_head * dist)
-      dq_pb  = -dq_pa
-      dq_ka  = rho_h2o * down
-      dq_kb  = rho_h2o * (drive - down)
-   end subroutine core_face_flux
+      call node_kirchhoff(profile, drive, n, hu + s, phi_s, k_s, kk, dk_s)
+      g = (phi_s - phi_u) / s
+      dgds = (k_s - g) / s
+      dg_hu = (k_s - k_u) / s - ds * dgds
+      dg_hl = ds * dgds
+   end subroutine half_gravity
+
+   !--- Face c's half-cell lengths [m]: above it (none for the pond's face) and below it.
+   pure subroutine half_cells(profile, drive, c, l_a, l_b)
+      type(soil_profile_t), intent(in)  :: profile
+      type(water_drive_t),  intent(in)  :: drive
+      integer(ik),          intent(in)  :: c
+      real(wp),             intent(out) :: l_a, l_b
+      integer(ik) :: n_porous, j
+      n_porous = drive%porous%n
+      if (c == POND) then
+         l_a = 0.0_wp
+      else if (c <= n_porous + 1_ik) then
+         l_a = 0.5_wp * drive%porous%depth(c - 1_ik)
+      else
+         j = c - 1_ik - n_porous
+         l_a = profile%z_node(j) - profile%soil_layer_z(j + 1_ik)
+      end if
+      if (c < n_porous + 1_ik) then
+         l_b = 0.5_wp * drive%porous%depth(c)
+      else
+         j = c - n_porous
+         l_b = profile%soil_layer_z(j) - profile%z_node(j)
+      end if
+   end subroutine half_cells
+
+   !---~---
+   !   Whether face c joins two nodes of one material: the same conductivity curve and the same ice
+   ! (impedance and the head its pores fill at). Never a porous layer and a soil layer.
+   !---~---
+   pure logical function same_material(profile, drive, c)
+      type(soil_profile_t), intent(in) :: profile
+      type(water_drive_t),  intent(in) :: drive
+      integer(ik),          intent(in) :: c
+      integer(ik) :: n_porous, j
+      n_porous = drive%porous%n
+      same_material = .false.
+      if (c <= n_porous + 1_ik) then
+         if (c >= n_porous + 1_ik) return
+         j = c - 1_ik
+         same_material = same_curve(drive%porous%curve(j), drive%porous%curve(j + 1_ik))                    &
+                         .and. same_ice(drive%porous%ice(j), drive%porous%ice(j + 1_ik))
+      else
+         j = c - 1_ik - n_porous
+         same_material = same_curve(profile%layer_curve(j), profile%layer_curve(j + 1_ik))                  &
+                         .and. same_ice(drive%ice(j), drive%ice(j + 1_ik))
+      end if
+   contains
+      pure logical function same_curve(u, v)
+         type(soil_layer_curve_t), intent(in) :: u, v
+         same_curve = u%retention == v%retention .and. u%par_a == v%par_a .and. u%par_n == v%par_n            &
+                      .and. u%ksat == v%ksat
+      end function same_curve
+      pure logical function same_ice(u, v)
+         type(soil_ice_t), intent(in) :: u, v
+         same_ice = u%impedance == v%impedance .and. u%head_full == v%head_full
+      end function same_ice
+   end function same_material
+
+   !---~---
+   !   Node n's Phi [m2/s], dPhi/dh [m/s], K [m/s] and dK/dh [1/s] at head h, its material's
+   ! (kirchhoff_state) times its ice impedance. Ice in its pores holds the liquid at the head that
+   ! fills the pores the ice leaves (soil_ice_t's head_full), where the node's own conductivity
+   ! stays (soil_water_relations): above that head Phi rises at that conductivity, so a frozen
+   ! half-cell conducts as its node does.
+   !---~---
+   pure subroutine node_kirchhoff(profile, drive, n, h, phi, dphi, k, dk)
+      type(soil_profile_t), intent(in)  :: profile
+      type(water_drive_t),  intent(in)  :: drive
+      integer(ik),          intent(in)  :: n
+      real(wp),             intent(in)  :: h
+      real(wp),             intent(out) :: phi, dphi, k, dk
+      integer(ik) :: soff, j
+      real(wp)    :: imp, h_cap
+      soff  = 1_ik + drive%porous%n
+      h_cap = h
+      if (n <= soff) then
+         j = n - 1_ik
+         if (drive%porous%ice(j)%theta_ice > 0.0_wp) h_cap = min(h, drive%porous%ice(j)%head_full)
+         call kirchhoff_state(drive%porous%curve(j), drive%porous%kirchhoff(j), h_cap, phi, dphi, k, dk)
+         imp = drive%porous%ice(j)%impedance
+      else
+         j = n - soff
+         if (drive%ice(j)%theta_ice > 0.0_wp) h_cap = min(h, drive%ice(j)%head_full)
+         call kirchhoff_state(profile%layer_curve(j), profile%kirchhoff(j), h_cap, phi, dphi, k, dk)
+         imp = drive%ice(j)%impedance
+      end if
+      if (h > h_cap) then
+         phi  = phi + k * (h - h_cap)
+         dphi = k
+         dk   = 0.0_wp
+      end if
+      phi  = phi * imp
+      dphi = dphi * imp
+      k    = k * imp
+      dk   = dk * imp
+   end subroutine node_kirchhoff
+
+   !---~---
+   !   pond_slack_head -- the head [m] at which an empty pond's face carries what reaches the ground,
+   ! the top node at potential psi_top [MPa]: on the line the face follows below zero head
+   ! (kirchhoff_face), read at SLACK_PROBE_HEAD; zero when the ground cannot take it all, so the
+   ! pond fills. An empty pond starts each step there (water_step): the face then carries the
+   ! water as it arrives, and the pond's balance starts near zero instead of at a suction in the
+   ! node below it.
+   !---~---
+   pure function pond_slack_head(profile, drive, psi_top) result(h)
+      type(soil_profile_t), intent(in) :: profile
+      type(water_drive_t),  intent(in) :: drive
+      real(wp),             intent(in) :: psi_top
+      real(wp) :: h, q, dqa, dqb
+      call kirchhoff_face(profile, drive, POND, SLACK_PROBE_HEAD * grav_head, psi_top, q, dqa, dqb)
+      h = 0.0_wp
+      if (dqa > 0.0_wp) h = min(0.0_wp, SLACK_PROBE_HEAD + (drive%rain - q) / (dqa * grav_head))
+   end function pond_slack_head
 
    !---~---
    !   Core node c's own sources, besides its faces, its roots and its vapour, added to its net
@@ -820,13 +1003,12 @@ contains
       real(wp),                  intent(in)  :: psi_wood(:)  ! (ncoh) [MPa]
       real(wp),                  intent(out) :: r, dr
       real(wp), optional,        intent(out) :: dr_up, dr_down
-      real(wp) :: psi, dpsi, w, dw, kc, dkc, q, dq_pa, dq_pb, dq_ka, dq_kb, w_b, dist, inflow, dinflow
+      real(wp) :: psi, dpsi, w, dw, kc, dkc, q, dq_pa, dq_pb, inflow, dinflow
       real(wp) :: qbot, dsrc, d_up, d_down
       real(wp) :: u, du_ds, du_dw, du_dk, above(6), below(6)
       real(wp) :: vp(N_EVAP_MAX), vdp(N_EVAP_MAX), vw(N_EVAP_MAX), vdw(N_EVAP_MAX), kdum, dkdum
       real(wp) :: e_vap(N_EVAP_MAX), de_vap(N_EVAP_MAX, N_EVAP_MAX)
       integer(ik) :: nsl, soff, nsoil, k, i, m, j
-      logical :: wet
       nsl   = profile%n_active
       soff  = 1_ik + drive%porous%n
       nsoil = soff + nsl
@@ -840,22 +1022,20 @@ contains
          if (.not. (cut(c) .or. cut(c - 1_ik))) then
             call core_node_relations(profile, drive, c - 1_ik, tau_soil(c - 1_ik), above(1), above(2), above(3),     &
                                      above(4), above(5), above(6))
-            call core_face_geometry(profile, drive, c - 1_ik, w_b, dist, wet)
-            call core_face_flux(wet, above(5), kc, w_b, above(1), psi, dist, q, dq_pa, dq_pb, dq_ka, dq_kb)
+            call kirchhoff_face(profile, drive, c - 1_ik, above(1), psi, q, dq_pa, dq_pb)
             inflow  = inflow + q
-            dinflow = dinflow + dq_pb * dpsi + dq_kb * dkc
-            d_up    = -(dq_pa * above(2) + dq_ka * above(6))
+            dinflow = dinflow + dq_pb * dpsi
+            d_up    = -dq_pa * above(2)
          end if
       end if
       if (c < nsoil) then
          if (.not. (cut(c) .or. cut(c + 1_ik))) then
             call core_node_relations(profile, drive, c + 1_ik, tau_soil(c + 1_ik), below(1), below(2), below(3),     &
                                      below(4), below(5), below(6))
-            call core_face_geometry(profile, drive, c, w_b, dist, wet)
-            call core_face_flux(wet, kc, below(5), w_b, psi, below(1), dist, q, dq_pa, dq_pb, dq_ka, dq_kb)
+            call kirchhoff_face(profile, drive, c, psi, below(1), q, dq_pa, dq_pb)
             inflow  = inflow - q
-            dinflow = dinflow - (dq_pa * dpsi + dq_ka * dkc)
-            d_down  = dq_pb * below(2) + dq_kb * below(6)
+            dinflow = dinflow - dq_pa * dpsi
+            d_down  = dq_pb * below(2)
          end if
       end if
       dsrc = 0.0_wp

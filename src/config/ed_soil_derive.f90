@@ -11,7 +11,7 @@ module ed_soil_derive
    use ed_kinds,           only : wp, ik
    use ed_constants,       only : n_soil_layer_max
    use ed_soil_hydr_lib,   only : soil_head_to_theta, soil_matric_potential, soil_texture_t,  &
-                                  build_soil_layer_curve
+                                  build_soil_layer_curve, build_kirchhoff_curve
    use ed_soil_params,     only : soil_params_t, soil_texture_layers_t, soil_profile_t
    use ed_maps_params,     only : map_inputs_t
    implicit none
@@ -242,8 +242,7 @@ contains
          profile%z_node(k) = 0.5_wp * (profile%soil_layer_z(k) + profile%soil_layer_z(k+1))
       end do
       do k = 1_ik, n_active - 1_ik
-         profile%dz_node(k)     = profile%z_node(k) - profile%z_node(k+1)
-         profile%face_weight(k) = profile%dz(k) / (profile%dz(k) + profile%dz(k+1))
+         profile%dz_node(k) = profile%z_node(k) - profile%z_node(k+1)
       end do
       profile%dz_node(n_active) = profile%dz(n_active)      ! unused at the bottom face; kept > 0
 
@@ -258,10 +257,11 @@ contains
       profile%theta_fc(1:n_active) = soil_head_to_theta(retention, psi_fc_m, theta_sat(1:n_active),    &
                                         theta_res(1:n_active), par_a(1:n_active), par_n(1:n_active))
 
-      !--- Each layer's curve in the water network's unknown.
+      !--- Each layer's curve in the water network's unknown, and its Kirchhoff table.
       do k = 1_ik, n_active
          call build_soil_layer_curve(retention, theta_sat(k), theta_res(k), par_a(k), par_n(k), ksat(k),    &
                                      profile%dz(k), profile%layer_curve(k))
+         call build_kirchhoff_curve(retention, par_a(k), par_n(k), ksat(k), profile%kirchhoff(k))
       end do
    end subroutine build_profile_hydraulics_layers
 

@@ -2,8 +2,9 @@
 !---~---
 !   ed_soil_water -- how water moves through and out of the soil column, each flux with
 ! its derivatives (docs/science/soil_biophysics.md, "The soil water column"):
-!   * soil_water_flux         -- Darcy flow between two layers, or the pond and the top
-!                                layer;
+!   * soil_water_flux         -- Darcy flow at the geometric mean of two conductivities: the
+!                                aquifer face (the chain's faces are Kirchhoff half-cells,
+!                                ed_fast_integ_derivs: kirchhoff_face);
 !   * bottom_flux             -- drainage through the bottom face, or a two-way aquifer;
 !   * ground_vapour           -- the evaporation of the ground's stores on the snow-free
 !                                share, each through its own path up to the ground's surface
@@ -94,10 +95,11 @@ module ed_soil_water
 contains
 
    !---~---
-   !   The Darcy flux of soil water [kg/m2/s] from node a to node b, two layers or the pond and
-   ! the top layer, with its derivatives: the face conductivity k_a^(1-w_b) k_b^w_b times the
+   !   The Darcy flux of soil water [kg/m2/s] from node a to node b with its derivatives: the
+   ! face conductivity k_a^(1-w_b) k_b^w_b, ED2's thickness-weighted geometric mean, times the
    ! potential difference plus the elevation drop z_drop of a above b, over the node distance
-   ! dist (docs/science/soil_biophysics.md eq. (3)).
+   ! dist. The aquifer face's law (bottom_flux); the chain's faces are Kirchhoff half-cells
+   ! (docs/science/soil_biophysics.md eqs. (3)-(4)).
    !---~---
    elemental subroutine soil_water_flux(k_a, k_b, w_b, psi_a, psi_b, z_drop, dist, q,               &
                                         dq_dpsi_a, dq_dpsi_b, dq_dk_a, dq_dk_b)
@@ -115,8 +117,8 @@ contains
 
    !---~---
    !   The bottom-face flux [m/s, down-positive] with its derivatives: drainage at
-   ! drain_factor times K(theta_n), or the two-way aquifer boundary, the column's own face
-   ! rule (soil_water_flux, eq. (3)) between layer n's node and the saturated table at the
+   ! drain_factor times K(theta_n), or the two-way aquifer boundary, ED2's geometric-mean
+   ! face (soil_water_flux) between layer n's node and the saturated table at the
    ! base, half a layer below it (docs/science/soil_biophysics.md, "Boundary conditions,
    ! and what the aquifer option actually means"). psi_n arrives in MPa. The path to the
    ! table lies in layer n, so the table's side takes the layer's ice impedance too.
