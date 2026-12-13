@@ -36,8 +36,8 @@ is u\*-filtered), and a plain mean over its measured hours would be mostly a mea
 |---|---|---|---|---|
 | BCI, default | 7.64 / 10.72 | 76.7 / 77.8 | 35.1 / 78.8 | 136.0 / 139.8 |
 | BCI, calibrated | 7.64 / 9.06 | 76.7 / 63.5 | 35.1 / 90.6 | 136.0 / 139.5 |
-| Harvard, default | 4.56 / 4.82 | 41.1 / 52.4 | 25.2 / 46.1 | 87.3 / 88.4 |
-| Harvard, calibrated | 4.56 / 5.12 | 41.1 / 46.3 | 25.2 / 51.1 | 87.3 / 88.2 |
+| Harvard, default | 4.56 / 4.81 | 41.1 / 52.5 | 25.2 / 46.0 | 87.3 / 88.4 |
+| Harvard, calibrated | 4.56 / 5.08 | 41.1 / 44.8 | 25.2 / 52.0 | 87.3 / 87.9 |
 | Tonzi, default | 2.85 / 3.47 | 31.9 / 39.4 | 57.8 / 52.7 | 103.3 / 87.2 |
 | Tonzi, calibrated | 2.85 / 2.67 | 31.9 / 26.8 | 57.8 / 62.5 | 103.3 / 86.7 |
 

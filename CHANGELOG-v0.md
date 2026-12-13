@@ -403,7 +403,8 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   absorbed light. Each layer's absorption now comes from its own absorptances, so it scales with the
   area like every other term, down to an area index of 10⁻²⁰. A grass cohort at Tonzi, at 10⁻¹⁸, had
   gone below absolute zero and stopped the run with gfortran. A tissue at 0 K or NaN now stops the
-  run and names its cohort. (#104)
+  run and names its cohort. Examples 02, 04 and 05 are refit after #100's soil water faces; their
+  READMEs give the results. (#104)
 
 ## [0.4.1] - 2026-10-26
 
