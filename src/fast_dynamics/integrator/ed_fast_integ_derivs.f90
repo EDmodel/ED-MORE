@@ -664,6 +664,10 @@ contains
    !   * one material on both sides (same_material): one path, Phi over the whole length;
    !   * two materials: the face's head is where the two halves carry one flow, found by Newton
    !     kept within a bracket that always holds it; the flow's slopes are the halves' in series.
+   !     The flow is the halves' at the face's head with one more Newton step folded in, which
+   !     weighs each half by the other's slope: the half that limits the flow sets it. Where one
+   !     half conducts 1e16 times the other (a frozen litter over a thawed soil), the face's head
+   !     to round-off still leaves the conducting half's flow off by more than the whole flow.
    !---~---
    pure subroutine kirchhoff_face(profile, drive, c, psi_a, psi_b, q, dq_pa, dq_pb)
       type(soil_profile_t), intent(in)  :: profile
@@ -741,11 +745,11 @@ contains
             if (abs(fn - f) <= FACE_HEAD_STEP_RTOL * max(FACE_HEAD_SCALE, abs(f))) exit
             f = fn
          end do
-         q  = 0.5_wp * (qa + qb)
          aa = dpa / l_a + gra_u                               ! the upper half's slope in its node's head
          af = -dpaf / l_a + gra_l                             ! ... in the face's head
          bf = dpbf / l_b + grb_u                              ! the lower half's slope in the face's head
          bb = -dpb / l_b + grb_l                              ! ... in its node's head
+         q  = (bf * qa - af * qb) / (bf - af)                 ! the limiting half's flow
          dq_ha = aa * bf / (bf - af)                          ! the two halves in series
          dq_hb = bb * (-af) / (bf - af)
       end if
