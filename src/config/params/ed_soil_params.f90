@@ -126,7 +126,7 @@ module ed_soil_params
       !---~---
       !   What the soil-plant water network reads (DERIVED): each layer's curve in the
       ! network's unknown, and each active van Genuchten layer's Kirchhoff table, which its
-      ! faces read (docs/science/soil_plant_water.md §3).
+      ! faces read (docs/science/soil_biophysics.md, "The faces").
       !---~---
       type(soil_layer_curve_t) :: layer_curve(n_soil_layer_max)
       type(kirchhoff_curve_t)  :: kirchhoff(n_soil_layer_max)

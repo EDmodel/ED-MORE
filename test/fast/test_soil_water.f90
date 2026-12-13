@@ -2,7 +2,7 @@
 !---~---
 !   test_soil_water -- the soil's water flows (ed_soil_water;
 ! docs/science/soil_biophysics.md, docs/science/soil_plant_water.md §3).
-!   1. DARCY (soil_water_flux, soil_biophysics.md eq. (3)): its four derivatives against
+!   1. DARCY (soil_water_flux, the aquifer face's law): its four derivatives against
 !      central differences; the pond face at zero head is the infiltration capacity.
 !   2. EVAPORATION (ground_evaporation_rate, ground_evaporation_setup): its derivatives
 !      against central differences, and the closed form where no dry surface layer forms.

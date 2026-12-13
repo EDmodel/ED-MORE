@@ -13,8 +13,8 @@
 ! (SE_MIN), a very dry head (LOG_HEAD_MAX) and an underflowing slope are guarded
 ! (docs/science/soil_plant_water.md §2). The Kirchhoff potential (kirchhoff_state), the
 ! integral of a curve's conductivity over head, gives the network's faces their flow
-! (soil_plant_water.md §3). Flow between soil layers is in ed_soil_water; the plant's side is
-! ed_plant_hydr_lib.
+! (soil_biophysics.md, "The faces"). The faces themselves are in ed_fast_integ_derivs
+! (kirchhoff_face), the boundaries in ed_soil_water; the plant's side is ed_plant_hydr_lib.
 !---~---
 module ed_soil_hydr_lib
    use ed_kinds,       only : wp, ik
@@ -865,7 +865,7 @@ contains
 
    !---~---
    !   A curve's Kirchhoff potential Phi [m2/s] at head h [m], its slope dPhi/dh = K [m/s], and K's
-   ! slope dK/dh [1/s] (docs/science/soil_plant_water.md §3). Campbell's curve in closed form, one
+   ! slope dK/dh [1/s] (docs/science/soil_biophysics.md, "The faces"). Campbell's curve in closed form, one
    ! power: K = Ks (h/psi_s)^-eta, eta = 2 + 3/b, below its air-entry head psi_s, Ks above it. A van
    ! Genuchten curve from its table t: one logarithm and one exponential, Phi and ln K each a cubic
    ! Hermite panel in u = ln|h|; drier than the table, the dry power law; between the table's wet

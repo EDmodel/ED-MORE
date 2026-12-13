@@ -651,7 +651,7 @@ contains
 
    !---~---
    !   The flow down face c of the chain [kg/m2/s], from node c to node c + 1, and its slopes in the
-   ! two nodes' potentials [per MPa] (docs/science/soil_plant_water.md §3). Each side of the face is
+   ! two nodes' potentials [per MPa] (docs/science/soil_biophysics.md eqs. (3)-(4)). Each side of the face is
    ! a half-cell of its node's material, from the node to the face, which carries
    !     q = (Phi(h_upper) - Phi(h_lower)) / l + G,
    ! Phi the material's Kirchhoff potential (kirchhoff_state) times its node's ice impedance, l the
