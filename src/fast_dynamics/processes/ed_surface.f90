@@ -23,7 +23,7 @@ module ed_surface
                                        sat_specific_humidity_temp_deriv, enthalpy_vapor,           &
                                        internal_energy_liquid, precip_enthalpy
    use ed_patch_state_vars,     only : ground_store_t, surface_layer_t, ground_store_present, store_move,      &
-                                       set_water_layer_temp
+                                       set_water_layer_temp, water_layer_ice
    use ed_ground_surface_params, only : water_material_t, N_POROUS
    use ed_linear_algebra,       only : thomas_solve
    use ed_numerics,             only : root_bracket_t, regula_falsi_point, illinois_narrow, within_roundoff
@@ -1153,11 +1153,5 @@ contains
       layer%energy = layer%energy + energy_in
       layer%water  = max(0.0_wp, layer%water - vapour_out)   ! clamp-ok: round-off (asserted)
    end subroutine commit_surface_layer_exchange
-
-   !--- [kg/m2] The water layer's ice, from its water and its liquid fraction.
-   elemental real(wp) function water_layer_ice(layer) result(ice)
-      type(surface_layer_t),     intent(in) :: layer
-      ice = (1.0_wp - layer%fliq) * layer%water
-   end function water_layer_ice
 
 end module ed_surface

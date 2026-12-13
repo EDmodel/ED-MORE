@@ -26,12 +26,11 @@ module ed_fast_state
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
                                         set_cohort_tissue_temps, hold_cohort_tissue_temps
    use ed_met_types,             only : met_forcing_t
-   use ed_patch_state_vars,      only : decomp_xi_t, set_surface_layer_temps
+   use ed_patch_state_vars,      only : decomp_xi_t
    use ed_ground_surface_params, only : WATER_LAYER
    use ed_polygon_state_vars,    only : polygon_t
    use ed_state_defaults,        only : DMAX_PSI_LEAF_ACCUM_RESET
    use ed_canopy_aerodynamics,   only : canopy_roughness, open_canopy_fraction, canopy_burial_fraction
-   use ed_ground_surface_lib,    only : porous_layer_temp
    use ed_fast_integ_types,          only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,  &
                                         ensure_static_capacity
    implicit none
@@ -171,20 +170,13 @@ contains
 
       !--- The patch's stores.
       dynamic%cas           = poly%patch%cas(ip)
-      dynamic%soil          = poly%patch%soil(ip)
       !---~---
-      !   The soil's temperatures and liquid fractions are what its energies give, whatever wrote
-      ! them last (a restart, a patch fusion's blend): the same function the commit diagnoses
-      ! with, so a consistent state reads back unchanged.
+      !   The soil's and the surface layers' temperatures and liquid fractions are stored
+      ! consistent with their energies: every writer reads them off what it wrote (the fast
+      ! step's commit, a patch blend's settle_patch_stores, a start or a restart).
       !---~---
-      associate (prof => poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
-         call porous_layer_temp(dynamic%soil%energy(1:prof%n_active),                           &
-                              dynamic%soil%theta(1:prof%n_active), prof%dry_heat_capacity(1:prof%n_active), &
-                              prof%layer_curve(1:prof%n_active), dynamic%soil%temp(1:prof%n_active), &
-                              dynamic%soil%fliq(1:prof%n_active))
-      end associate
+      dynamic%soil           = poly%patch%soil(ip)
       dynamic%ground_surface = poly%patch%ground_surface(ip)
-      call set_surface_layer_temps(dynamic%ground_surface, cfg%ground_surface)   ! after a blend, as the soil's
       dynamic%adapt_dt_last = poly%patch%adapt_dt_last(ip)   ! per-patch, not loop-carried
       do j = 1_ik, ncoh
          i = i0 + j - 1_ik

@@ -15,7 +15,7 @@
 module ed_slow_update
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : tiny_num, lnexp_min, lnexp_max, almost_one, yr_sec, rho_air_ref, umol_2_kgc
-   use ed_ground_surface_params, only : ground_surface_layer_params_t
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, WATER_LAYER
    use ed_biogeochem_params,    only : IP_FAST_GRND
    use ed_numerics,             only : equal_height_layers, conserved, pair_mean
    use ed_cohort_state_vars,    only : cohort_block, cohort_deriv_block, set_cohort_size_from_carbon,    &
@@ -28,7 +28,7 @@ module ed_slow_update
    use ed_patch_state_vars,     only : patch_block, soil_carbon_state_t, blend_patch_stores,             &
                                        add_shed_water, patch_physical_state, DIST_TREEFALL,              &
                                        expand_patch_block, reorder_patch_block, cas_set_depth,           &
-                                       set_surface_layer_depth, set_surface_layer_temps,                 &
+                                       settle_patch_stores, water_layer_ice, surface_layer_of,            &
                                        set_litter_layer_from_carbon
    use ed_polygon_state_vars,   only : polygon_t, rebuild_cohort_map, assign_cohort_id,                  &
                                        patch_polygon_area, rebuild_patch_map, assign_patch_id
@@ -510,7 +510,7 @@ contains
       real(wp),            intent(out)   :: water_shed  ! [kg/m2 polygon] tissue + surface water -> the gaps' ground
       type(kill_report_t), intent(out)   :: kills       ! the killed canopy's carbon (kill_litter)
       integer(ik) :: np0, newp, d, i, i0, i1, m, m0, nsurv, is, p0, p1
-      real(wp)    :: new_area, atot
+      real(wp)    :: new_area, atot, ice_mixed
       real(wp), allocatable :: donor_area(:)
       real(wp)    :: lost_density
       real(wp)    :: kill_frac, w_kill, w_tot
@@ -595,12 +595,16 @@ contains
             !---~---
             atot = sum(patch%area(p0:p1))                       ! donors still hold pre-disturbance area here
             if (atot > tiny_num) then
+               ice_mixed = 0.0_wp
+               do d = p0, p1
+                  ice_mixed = ice_mixed + patch%area(d) / atot                                              &
+                                          * water_layer_ice(surface_layer_of(patch%ground_surface(d), WATER_LAYER))
+               end do
                call blend_patch_stores(patch, newp, patch%area(p0) / atot, p0, 0.0_wp, p0)
                do d = p0 + 1_ik, p1
                   call blend_patch_stores(patch, newp, 1.0_wp, newp, patch%area(d) / atot, d)
                end do
-               call set_surface_layer_depth(patch%ground_surface(newp), cfg%ground_surface)
-               call set_surface_layer_temps(patch%ground_surface(newp), cfg%ground_surface)
+               call settle_patch_stores(patch, newp, poly%site%surface(is), cfg%ground_surface, ice_mixed)
             end if
 
             !---~---
@@ -1218,7 +1222,7 @@ contains
       type(polygon_t),                     intent(inout) :: poly
       type(ground_surface_layer_params_t), intent(in)    :: params   ! the porous layers' materials
       integer(ik),                         intent(in)    :: recp, donp, r0, r1
-      real(wp)    :: ar, ad, anew, rawgt, dawgt
+      real(wp)    :: ar, ad, anew, rawgt, dawgt, ice_mixed
       integer(ik) :: i, i0, i1
 
       associate (patch => poly%patch, cohort => poly%cohort)
@@ -1239,14 +1243,14 @@ contains
          !--- 1. The age, area-weighted.
          patch%age(recp)            = rawgt * patch%age(recp)            + dawgt * patch%age(donp)
          !---~---
-         !   3-7, 9. The stores, area-weighted, which conserves each; a porous layer's depth follows
-         ! its blended matter, and the surface layers' temperatures and liquid fractions are read
-         ! off their blended energy, as a fused cohort's are. The soil's are re-diagnosed in the
-         ! fast loop.
+         !   3-7, 9. The stores, area-weighted, which conserves each; then what they imply is read
+         ! off them (settle_patch_stores), as a fused cohort's size and temperatures are read off
+         ! its merged carbon and energy.
          !---~---
+         ice_mixed = rawgt * water_layer_ice(surface_layer_of(patch%ground_surface(recp), WATER_LAYER))        &
+                     + dawgt * water_layer_ice(surface_layer_of(patch%ground_surface(donp), WATER_LAYER))
          call blend_patch_stores(patch, recp, rawgt, recp, dawgt, donp)
-         call set_surface_layer_depth(patch%ground_surface(recp), params)
-         call set_surface_layer_temps(patch%ground_surface(recp), params)
+         call settle_patch_stores(patch, recp, poly%site%surface(patch%owner_site(recp)), params, ice_mixed)
          !--- 8. The shed water, its enthalpy and the CO2 owed are per-area rates: area-weighted.
          patch%shed_water_rate(recp) = rawgt*patch%shed_water_rate(recp) + dawgt*patch%shed_water_rate(donp)
          patch%shed_water_enth(recp) = rawgt*patch%shed_water_enth(recp) + dawgt*patch%shed_water_enth(donp)

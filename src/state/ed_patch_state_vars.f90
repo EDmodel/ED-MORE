@@ -18,11 +18,11 @@ module ed_patch_state_vars
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : n_soil_layer_max, tiny_num, t_3ple, rho_h2o, cp_organic, c2b
-   use ed_therm_lib,          only : cas_molar_density, internal_energy_to_temp
+   use ed_therm_lib,          only : cas_molar_density, internal_energy_to_temp, cas_enthalpy_to_temp
    use ed_numerics,           only : within_roundoff
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, soil_head_to_theta
    use ed_ground_surface_lib, only : porous_layer_depth, porous_layer_capacity, porous_layer_temp,              &
-                                     porous_layer_energy, porous_layer_matter
+                                     porous_layer_energy, porous_layer_matter, matrix_depth_update
    use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, LITTER_LAYER, &
                                         WATER_LAYER, N_SURFACE_LAYER_MAX, MASS_FROM_METABOLIC_LITTER
    use ed_diag_vars,          only : patch_diag_block, expand_patch_diag, reorder_patch_diag
@@ -38,13 +38,13 @@ module ed_patch_state_vars
    public :: surface_layer_of, put_surface_layer
    public :: ground_store_present, surface_layer_totals, surface_layer_top_temp, store_move
    public :: surface_layer_curve, surface_layer_energy_at
-   public :: set_water_layer_temp, set_surface_layer_temps, set_surface_layer_depth
+   public :: set_water_layer_temp, water_layer_ice, set_surface_layer_temps, set_surface_layer_depth
    public :: set_litter_layer_from_carbon, set_surface_layer_water, spill_surface_layer_water
    public :: decomp_xi_t, litter_input_t
    public :: blend_cas, cas_set_depth, cas_capacities, cas_capacity_change
    public :: blend_ground_surface, blend_soil, blend_soil_carbon
    public :: soil_water_store, soil_energy_store
-   public :: blend_decomp_xi, blend_litter_input, blend_patch_stores, add_shed_water
+   public :: blend_decomp_xi, blend_litter_input, blend_patch_stores, settle_patch_stores, add_shed_water
    public :: patch_block, alloc_patch_block, expand_patch_block, reorder_patch_block, free_patch_block
    public :: patch_physical_state
    public :: canopy_air_bad_field, canopy_air_field_name
@@ -222,8 +222,11 @@ contains
    !---~---
    !   BLENDS: the store of a patch made from two, in a fusion or a disturbance gap. w1
    ! and w2 are area fractions, w1 = a1/(a1+a2), so a quantity per ground area keeps its
-   ! site total; the canopy air is weighted by air mass instead. Diagnosed fields are
-   ! mixed only for a provisional value: the caller re-diagnoses them
+   ! site total; the canopy air is weighted by air mass instead. A blend mixes only what
+   ! is stored and conserved. What those amounts imply -- the temperatures and liquid
+   ! fractions, the porous layers' depths, the water layer's frame -- the caller reads off
+   ! them once its blends are done (settle_patch_stores), as a fused cohort's size and
+   ! temperatures are read off its merged carbon and energy
    ! (docs/science/coupled_biophysics.md, "Mixing two patches").
    !---~---
 
@@ -250,13 +253,11 @@ contains
          c%can_enthalpy = (m1 * a%can_enthalpy + m2 * b%can_enthalpy) / mt
          c%can_shv      = (m1 * a%can_shv      + m2 * b%can_shv     ) / mt
          c%can_co2      = (m1 * a%can_co2      + m2 * b%can_co2     ) / mt
-         c%can_temp     = (m1 * a%can_temp     + m2 * b%can_temp    ) / mt
       else
          !--- both boxes are empty: nothing to conserve, so area weights
          c%can_enthalpy = w1 * a%can_enthalpy + w2 * b%can_enthalpy
          c%can_shv      = w1 * a%can_shv      + w2 * b%can_shv
          c%can_co2      = w1 * a%can_co2      + w2 * b%can_co2
-         c%can_temp     = w1 * a%can_temp     + w2 * b%can_temp
       end if
    end function blend_cas
 
@@ -358,9 +359,9 @@ contains
 
    !---~---
    !   The ground's surface layers area-weighted, layer by layer: each layer's dry matter, water,
-   ! energy and frame depth, all extensive. A porous layer's material is the run's, so its depth
-   ! follows its matter: the caller sets it again (set_surface_layer_depth). The temperatures and
-   ! liquid fractions are provisional, read off the blend before they are used.
+   ! energy and frame depth, all extensive. The porous layers' depths, every layer's temperature
+   ! and liquid fraction, and the water layer's frame after its phase settles are read off these
+   ! by settle_patch_stores.
    !---~---
    pure function blend_ground_surface(w1, a, w2, b) result(c)
       real(wp),                     intent(in) :: w1, w2
@@ -370,8 +371,6 @@ contains
       c%water    = w1 * a%water    + w2 * b%water
       c%energy   = w1 * a%energy   + w2 * b%energy
       c%depth    = w1 * a%depth    + w2 * b%depth
-      c%temp     = w1 * a%temp     + w2 * b%temp                ! provisional
-      c%fliq     = w1 * a%fliq     + w2 * b%fliq                ! provisional
    end function blend_ground_surface
 
    pure function blend_soil(w1, a, w2, b) result(c)
@@ -380,8 +379,6 @@ contains
       type(soil_state_t)             :: c
       c%theta  = w1 * a%theta  + w2 * b%theta
       c%energy = w1 * a%energy + w2 * b%energy
-      c%temp   = w1 * a%temp   + w2 * b%temp
-      c%fliq   = w1 * a%fliq   + w2 * b%fliq
    end function blend_soil
 
    pure function blend_soil_carbon(w1, a, w2, b) result(c)
@@ -546,6 +543,12 @@ contains
          layer%fliq = 0.0_wp
       end if
    end subroutine set_water_layer_temp
+
+   !--- [kg/m2] The water layer's ice, from its water and its liquid fraction.
+   elemental real(wp) function water_layer_ice(layer) result(ice)
+      type(surface_layer_t), intent(in) :: layer
+      ice = (1.0_wp - layer%fliq) * layer%water
+   end function water_layer_ice
 
    !--- Each surface layer's temperature and liquid fraction from its energy, by its kind's law.
    pure subroutine set_surface_layer_temps(gs, params)
@@ -957,6 +960,43 @@ contains
       patch%decomp_xi(dst)   = blend_decomp_xi(w1, patch%decomp_xi(src1), w2, patch%decomp_xi(src2))
       patch%litter_in(dst)   = blend_litter_input(w1, patch%litter_in(src1), w2, patch%litter_in(src2))
    end subroutine blend_patch_stores
+
+   !---~---
+   !   After a patch's blends: what its blended amounts imply, read off them, so that the stored
+   ! state is consistent before anything reads it.
+   !   1. The canopy air's temperature, from its enthalpy and humidity.
+   !   2. Each soil layer's temperature and liquid fraction, from its energy and water.
+   !   3. Each porous surface layer's depth, from its dry matter; each surface layer's
+   !      temperature and liquid fraction, from its energy.
+   !   4. The water layer's frame. Mixing two water layers mixes their ice, ice_mixed (the
+   !      blend's weights on each one's ice); where the mixed energy then melts or freezes some
+   !      of it, the frame follows its ice by the law the fast step advances it with
+   !      (matrix_depth_update; docs/science/ground_surface_layers.md eq. (3)).
+   !---~---
+   pure subroutine settle_patch_stores(patch, ip, surf, params, ice_mixed)
+      type(patch_block),                   intent(inout) :: patch
+      integer(ik),                         intent(in)    :: ip
+      type(site_surface_t),                intent(in)    :: surf       ! the patch's site's surface
+      type(ground_surface_layer_params_t), intent(in)    :: params
+      real(wp),                            intent(in)    :: ice_mixed  ! [kg/m2] the water layer's ice as mixed
+      integer(ik) :: n
+      !--- 1. The canopy air.
+      patch%cas(ip)%can_temp = cas_enthalpy_to_temp(patch%cas(ip)%can_enthalpy, patch%cas(ip)%can_shv)
+      !--- 2. The soil.
+      n = surf%soil_profile%n_active
+      call porous_layer_temp(patch%soil(ip)%energy(1:n), patch%soil(ip)%theta(1:n),                          &
+                             surf%soil_profile%dry_heat_capacity(1:n), surf%soil_profile%layer_curve(1:n),    &
+                             patch%soil(ip)%temp(1:n), patch%soil(ip)%fliq(1:n))
+      !--- 3. The surface layers.
+      call set_surface_layer_depth(patch%ground_surface(ip), params)
+      call set_surface_layer_temps(patch%ground_surface(ip), params)
+      !--- 4. The water layer's frame.
+      associate (gs => patch%ground_surface(ip))
+         gs%depth(WATER_LAYER) = matrix_depth_update(gs%depth(WATER_LAYER), ice_mixed,                        &
+                                                     water_layer_ice(surface_layer_of(gs, WATER_LAYER)),       &
+                                                     0.0_wp, params%water%fresh_density)
+      end associate
+   end subroutine settle_patch_stores
 
    !---~---
    !   Add water [kg/m2 of patch] and its enthalpy [J/m2] to patch ip's shed channel, as rates
