@@ -405,6 +405,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   gone below absolute zero and stopped the run with gfortran. A tissue at 0 K or NaN now stops the
   run and names its cohort. Examples 02, 04 and 05 are refit after #100's soil water faces; their
   READMEs give the results. (#104)
+- Example 02's `fetch_phenology_data.py` downloads the two Harvard Forest files part 2 reads, HF003's
+  spring record and HF069's LAI-2000 surveys; from a fresh download part 2 stopped in
+  `prepare_observations.py`. (#104)
 
 ## [0.4.1] - 2026-10-26
 

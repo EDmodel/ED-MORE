@@ -6,8 +6,10 @@ These data are not in the repository. Sources (all open; cite them if you use th
 
 Harvard Forest, Massachusetts (42.54 N), Harvard Forest Data Archive:
   HF001  Boose & Gould, Fisher Meteorological Station: daily mean air temperature.
-  HF003  O'Keefe, Phenology of woody species: percent leaf fall of tagged trees.
-  HF069  Munger & Wofsy, EMS tower: litter baskets, by species and date.
+  HF003  O'Keefe, Phenology of woody species: percent leaf fall of tagged trees, and their spring
+         leaf and shoot development.
+  HF069  Munger & Wofsy, EMS tower: litter baskets, by species and date, and the LAI-2000 surveys
+         of the plots around the tower.
   MODIS  MCD15A3H leaf area index (Myneni et al.), the ORNL DAAC fixed subset for the site; the
          median of the 3 x 3 pixels around the tower is kept.
 Hyytiala, Finland (61.85 N), ICOS ETC Level 2 archive for FI-Hyy (CC BY 4.0):
@@ -42,9 +44,11 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HF = "https://harvardforest.fas.harvard.edu/data"
-HF_FILES = {"hf001-06-daily-m.csv": f"{HF}/p00/hf001/hf001-06-daily-m.csv",
-            "hf003-04-fall.csv":    f"{HF}/p00/hf003/hf003-04-fall.csv",
-            "hf069-05-litter.csv":  f"{HF}/p06/hf069/hf069-05-litter.csv"}
+HF_FILES = {"hf001-06-daily-m.csv":  f"{HF}/p00/hf001/hf001-06-daily-m.csv",
+            "hf003-03-spring.csv":   f"{HF}/p00/hf003/hf003-03-spring.csv",
+            "hf003-04-fall.csv":     f"{HF}/p00/hf003/hf003-04-fall.csv",
+            "hf069-02-lai-site.csv": f"{HF}/p06/hf069/hf069-02-lai-site.csv",
+            "hf069-05-litter.csv":   f"{HF}/p06/hf069/hf069-05-litter.csv"}
 MODIS = ("https://modis.ornl.gov/rst/api/v1/MCD15A3H/us_massachusetts_harvard_forest/"
          "subsetFiltered?band=Lai_500m&startDate=A{y}001&endDate=A{y}366")
 MODIS_YEARS = range(2003, 2024)
