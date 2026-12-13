@@ -11,8 +11,10 @@
 ! (water_derivs) a store's potential, water and conductivity with their derivatives in
 ! the variable it solves for, with no floors on the curve itself: only a dry layer's start
 ! (SE_MIN), a very dry head (LOG_HEAD_MAX) and an underflowing slope are guarded
-! (docs/science/soil_plant_water.md §2). Flow
-! between soil layers is in ed_soil_water; the plant's side is ed_plant_hydr_lib.
+! (docs/science/soil_plant_water.md §2). The Kirchhoff potential (kirchhoff_state), the
+! integral of a curve's conductivity over head, gives the network's faces their flow
+! (soil_plant_water.md §3). Flow between soil layers is in ed_soil_water; the plant's side is
+! ed_plant_hydr_lib.
 !---~---
 module ed_soil_hydr_lib
    use ed_kinds,       only : wp, ik
@@ -35,6 +37,8 @@ module ed_soil_hydr_lib
    public :: soil_layer_curve_t, build_soil_layer_curve, soil_water_relations, soil_theta_to_unknown
    public :: soil_ice_t, soil_ice_state, ice_impedance
    public :: pond_water_relations, pond_water_to_head
+   !--- The Kirchhoff potential: a curve's table, and its potential and conductivity at a head.
+   public :: kirchhoff_curve_t, build_kirchhoff_curve, kirchhoff_state
 
    !--- One soil layer as the soil maps describe it (SoilGrids 2.0's quantities).
    type :: soil_texture_t
@@ -137,6 +141,31 @@ module ed_soil_hydr_lib
       real(wp) :: k_melt     = 0.0_wp          ! [m/s] its conductivity, unimpeded
       real(wp) :: deficit    = 0.0_wp          ! [kg/m2] the water the layer lacks of its residual at its start
    end type soil_ice_t
+
+   !---~---
+   !   The Kirchhoff potential's table (build_kirchhoff_curve): KIRCH_PANELS panels evenly spaced
+   ! in u = ln|h|, from |h| = 1e-6 m to 1e8 m. Phi and K change by decades over a curve's heads, and
+   ! evenly in ln|h|, so the table is in u; 1024 panels hold Phi within 1e-7 of itself for n up to 1.6
+   ! and 4e-7 at n = 2. Between the wet end and zero head K rises linearly to Ks (kirchhoff_state).
+   !---~---
+   integer(ik), parameter :: KIRCH_PANELS = 1024_ik
+   real(wp),    parameter :: KIRCH_U_WET  = -13.815510557964274_wp   ! ln(1e-6): the wet end, |h| [m]
+   real(wp),    parameter :: KIRCH_U_DRY  =  18.420680743952367_wp   ! ln(1e8): the dry end
+   real(wp),    parameter :: KIRCH_H_WET  = -exp(KIRCH_U_WET)        ! [m] the wet end's head
+
+   !---~---
+   !   A van Genuchten curve's Kirchhoff table: at the panels' ends, Phi and ln K with their slopes
+   ! in u, which a cubic Hermite panel interpolates between; how fast K falls drier than the table
+   ! (K ~ |h|^-tail_exp); and K at the wet end. Campbell's curve has Phi in closed form and no table:
+   ! its arrays stay unallocated, as do those of a curve no table was built for.
+   !---~---
+   type :: kirchhoff_curve_t
+      real(wp) :: du       = 0.0_wp                  ! [-] a panel's width in u
+      real(wp) :: tail_exp = 0.0_wp                  ! [-] K's power of |h| drier than the table
+      real(wp) :: k_wet    = 0.0_wp                  ! [m/s] K at the wet end
+      real(wp), allocatable :: phi(:), dphi_du(:)    ! (0:KIRCH_PANELS) [m2/s] Phi and dPhi/du
+      real(wp), allocatable :: lnk(:), dlnk_du(:)    ! (0:KIRCH_PANELS) ln(K [m/s]) and d ln K/du
+   end type kirchhoff_curve_t
 
    !--- [-] CLM5's ice impedance exponent (Swenson et al. 2012, e_ice).
    real(wp), parameter :: ICE_IMPEDANCE_EXP = 6.0_wp
@@ -748,5 +777,149 @@ contains
       corner(3) = ice%tau_full - ice%head_full / ice%dhead_full
       on = any(within_roundoff(tau - corner, abs(corner)))
    end function on_curve_corner
+
+   !--- The Kirchhoff potential.
+
+   !---~---
+   !   K [m/s] and dK/dh [1/s] at head h [m] on a curve: head_to_conductivity's below zero head, Ks
+   ! at and above it.
+   !---~---
+   elemental subroutine conductivity_at_head(retention, par_a, par_n, ksat, h, k, dk)
+      integer(ik), intent(in)  :: retention
+      real(wp),    intent(in)  :: par_a, par_n, ksat, h
+      real(wp),    intent(out) :: k, dk
+      if (h >= 0.0_wp) then
+         k  = ksat
+         dk = 0.0_wp
+         return
+      end if
+      call head_to_conductivity(retention, par_a, par_n, ksat, h, k, dk)
+   end subroutine conductivity_at_head
+
+   !---~---
+   !   A van Genuchten curve's Kirchhoff table (kirchhoff_curve_t), built once per curve: Phi(h), the
+   ! integral of K from -infinity to h. Drier than the table K is Mualem's dry power law, |h| to the
+   ! -tail_exp = -n (m L + 2), so there Phi = K |h| / (tail_exp - 1); from the dry end Phi gathers
+   ! K |h| du panel by panel, each by 5-point Gauss-Legendre quadrature. A Campbell curve has Phi in
+   ! closed form, and a curve that is not a valid van Genuchten one (alpha, n - 1 and Ks positive)
+   ! gets no table: the configuration's checks name it.
+   !---~---
+   pure subroutine build_kirchhoff_curve(retention, par_a, par_n, ksat, t)
+      integer(ik),             intent(in)  :: retention
+      real(wp),                intent(in)  :: par_a, par_n, ksat   ! vG alpha [1/m], n [-], Ks [m/s]
+      type(kirchhoff_curve_t), intent(out) :: t
+      real(wp), parameter :: GX(5) = [-0.9061798459386640_wp, -0.5384693101056831_wp, 0.0_wp,                  &
+                                       0.5384693101056831_wp, 0.9061798459386640_wp]
+      real(wp), parameter :: GW(5) = [0.2369268850561891_wp, 0.4786286704993665_wp, 0.5688888888888889_wp,     &
+                                       0.4786286704993665_wp, 0.2369268850561891_wp]
+      real(wp)    :: u, k, dk, panel, a, b, m
+      integer(ik) :: j, i
+      if (retention /= SOIL_RETENTION_VG) return
+      if (.not. (par_a > 0.0_wp .and. par_n > 1.0_wp .and. ksat > 0.0_wp)) return
+      allocate(t%phi(0:KIRCH_PANELS), t%dphi_du(0:KIRCH_PANELS), t%lnk(0:KIRCH_PANELS), t%dlnk_du(0:KIRCH_PANELS))
+      m = 1.0_wp - 1.0_wp / par_n
+      t%tail_exp = par_n * (m * VG_PORE_CONNECTIVITY + 2.0_wp)
+      t%du = (KIRCH_U_DRY - KIRCH_U_WET) / real(KIRCH_PANELS, wp)
+      call conductivity_at_head(retention, par_a, par_n, ksat, KIRCH_H_WET, t%k_wet, dk)
+      u = KIRCH_U_DRY
+      call conductivity_at_head(retention, par_a, par_n, ksat, -exp(u), k, dk)
+      t%phi(KIRCH_PANELS) = k * exp(u) / (t%tail_exp - 1.0_wp)
+      do j = KIRCH_PANELS, 0_ik, -1_ik
+         u = KIRCH_U_WET + real(j, wp) * t%du
+         call conductivity_at_head(retention, par_a, par_n, ksat, -exp(u), k, dk)
+         t%dphi_du(j) = -k * exp(u)                                     ! dPhi/du = K dh/du, dh/du = h
+         t%lnk(j)     = log(max(k, tiny(1.0_wp)))
+         t%dlnk_du(j) = dk * (-exp(u)) / max(k, tiny(1.0_wp))          ! d ln K/du = (dK/dh) h / K
+         if (j < KIRCH_PANELS) then
+            a = u
+            b = u + t%du
+            panel = 0.0_wp
+            do i = 1_ik, 5_ik
+               call conductivity_at_head(retention, par_a, par_n, ksat,                                          &
+                                         -exp(0.5_wp * (a + b) + 0.5_wp * (b - a) * GX(i)), k, dk)
+               panel = panel + GW(i) * k * exp(0.5_wp * (a + b) + 0.5_wp * (b - a) * GX(i))
+            end do
+            t%phi(j) = t%phi(j + 1_ik) + 0.5_wp * (b - a) * panel
+         end if
+      end do
+   end subroutine build_kirchhoff_curve
+
+   !---~---
+   !   A curve's Kirchhoff potential Phi [m2/s] at head h [m], its slope dPhi/dh = K [m/s], and K's
+   ! slope dK/dh [1/s] (docs/science/soil_plant_water.md §3). Campbell's curve in closed form, one
+   ! power: K = Ks (h/psi_s)^-eta, eta = 2 + 3/b, below its air-entry head psi_s, Ks above it. A van
+   ! Genuchten curve from its table t: one logarithm and one exponential, Phi and ln K each a cubic
+   ! Hermite panel in u = ln|h|; drier than the table, the dry power law; between the table's wet
+   ! end and zero head, K rising linearly to Ks, so K is continuous and Phi's slope is K at every
+   ! head; above zero head, Ks.
+   !---~---
+   pure subroutine kirchhoff_state(c, t, h, phi, dphi, k, dk)
+      type(soil_layer_curve_t), intent(in)  :: c
+      type(kirchhoff_curve_t),  intent(in)  :: t
+      real(wp),                 intent(in)  :: h
+      real(wp),                 intent(out) :: phi, dphi, k, dk
+      real(wp)    :: eta, r, tt, x, u, h00, h10, h01, h11, d00, d10, d01, d11, lk, dlk
+      integer(ik) :: j
+      if (c%retention == SOIL_RETENTION_CAMPBELL) then
+         eta = 2.0_wp + 3.0_wp / c%par_n
+         if (h < c%par_a) then
+            r    = h / c%par_a
+            tt   = r ** (-eta)
+            k    = c%ksat * tt
+            dk   = -eta * k / h
+            phi  = c%ksat * abs(c%par_a) * r * tt / (eta - 1.0_wp)
+         else
+            k    = c%ksat
+            dk   = 0.0_wp
+            phi  = c%ksat * abs(c%par_a) / (eta - 1.0_wp) + c%ksat * (h - c%par_a)
+         end if
+         dphi = k
+         return
+      end if
+      if (.not. allocated(t%phi)) error stop 'kirchhoff_state: a van Genuchten curve without its Kirchhoff table'
+      !--- Wetter than the table: K linear in h from the wet end's to Ks at zero head, Ks above.
+      if (h >= KIRCH_H_WET) then
+         if (h < 0.0_wp) then
+            dk  = (c%ksat - t%k_wet) / (-KIRCH_H_WET)
+            k   = t%k_wet + dk * (h - KIRCH_H_WET)
+            phi = t%phi(0) + 0.5_wp * (t%k_wet + k) * (h - KIRCH_H_WET)
+         else
+            dk  = 0.0_wp
+            k   = c%ksat
+            phi = t%phi(0) + 0.5_wp * (t%k_wet + c%ksat) * (-KIRCH_H_WET) + c%ksat * h
+         end if
+         dphi = k
+         return
+      end if
+      u = log(-h)
+      !--- Drier than the table: the dry power law.
+      if (u >= KIRCH_U_DRY) then
+         phi  = t%phi(KIRCH_PANELS) * exp((1.0_wp - t%tail_exp) * (u - KIRCH_U_DRY))
+         dphi = (t%tail_exp - 1.0_wp) * phi / abs(h)
+         k    = exp(t%lnk(KIRCH_PANELS) - t%tail_exp * (u - KIRCH_U_DRY))
+         dk   = t%tail_exp * k / abs(h)
+         return
+      end if
+      !--- On the table: panel j, at tt of its width; the Hermite basis and its slopes in tt.
+      x  = (u - KIRCH_U_WET) / t%du
+      j  = min(int(x, ik), KIRCH_PANELS - 1_ik)
+      tt = x - real(j, wp)
+      h00 = (2.0_wp * tt - 3.0_wp) * tt * tt + 1.0_wp
+      h10 = ((tt - 2.0_wp) * tt + 1.0_wp) * tt
+      h01 = (3.0_wp - 2.0_wp * tt) * tt * tt
+      h11 = (tt - 1.0_wp) * tt * tt
+      d00 = 6.0_wp * tt * (tt - 1.0_wp)
+      d10 = (3.0_wp * tt - 4.0_wp) * tt + 1.0_wp
+      d01 = -d00
+      d11 = (3.0_wp * tt - 2.0_wp) * tt
+      phi  = h00 * t%phi(j) + h10 * t%du * t%dphi_du(j) + h01 * t%phi(j + 1_ik) + h11 * t%du * t%dphi_du(j + 1_ik)
+      dphi = (d00 * t%phi(j) + d10 * t%du * t%dphi_du(j) + d01 * t%phi(j + 1_ik) + d11 * t%du * t%dphi_du(j + 1_ik)) &
+             / t%du / h                                              ! dPhi/dh = (dPhi/du) / h
+      lk   = h00 * t%lnk(j) + h10 * t%du * t%dlnk_du(j) + h01 * t%lnk(j + 1_ik) + h11 * t%du * t%dlnk_du(j + 1_ik)
+      dlk  = (d00 * t%lnk(j) + d10 * t%du * t%dlnk_du(j) + d01 * t%lnk(j + 1_ik) + d11 * t%du * t%dlnk_du(j + 1_ik)) &
+             / t%du
+      k    = exp(lk)
+      dk   = k * dlk / h
+   end subroutine kirchhoff_state
 
 end module ed_soil_hydr_lib

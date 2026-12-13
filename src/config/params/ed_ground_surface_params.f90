@@ -7,7 +7,7 @@
 !---~---
 module ed_ground_surface_params
    use ed_kinds,         only : wp, ik
-   use ed_soil_hydr_lib, only : SOIL_RETENTION_VG, SOIL_RETENTION_CAMPBELL
+   use ed_soil_hydr_lib, only : SOIL_RETENTION_VG, SOIL_RETENTION_CAMPBELL, kirchhoff_curve_t
    implicit none
    private
 
@@ -89,6 +89,8 @@ module ed_ground_surface_params
          porous_material_t(mass_source=MASS_FROM_METABOLIC_LITTER, bulk_density=45.0_wp, k_dry=0.10_wp,        &
                            k_wet=0.1294_wp, retention=SOIL_RETENTION_CAMPBELL, theta_sat=0.98_wp,              &
                            theta_res=0.01_wp, curve_par_a=-0.0103_wp, curve_par_n=2.3_wp, ksat=1.83e-3_wp)]
+      !--- DERIVED: each porous material's Kirchhoff table, a van Genuchten one's (build_kirchhoff_curve).
+      type(kirchhoff_curve_t) :: porous_kirchhoff(N_POROUS)
    end type ground_surface_layer_params_t
 
 end module ed_ground_surface_params
