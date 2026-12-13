@@ -47,7 +47,7 @@ module ed_fast_integ_derivs
 
    public :: surface_derivs, canopy_demand, march_derivs, cas_conductances
    public :: set_water_state, unknowns_from_water, water_derivs, node_balance, core_node_relations, wood_potentials
-   public :: pond_slack_head
+   public :: pond_slack_head, kirchhoff_face
 
    !---~---
    !   [-] A half-cell's gravity term is the mean conductivity over the heads from its upper end's
@@ -656,8 +656,10 @@ contains
    !     q = (Phi(h_upper) - Phi(h_lower)) / l + G,
    ! Phi the material's Kirchhoff potential (kirchhoff_state) times its node's ice impedance, l the
    ! half-cell's length and G its gravity term (half_gravity). The flow rises with the upper head
-   ! and falls with the lower one at every state, and is exact for steady flow through a uniform
-   ! half-cell however dry or steep it is. Three kinds of face:
+   ! and falls with the lower one at every state. Without gravity it is exact for steady flow
+   ! through a uniform half-cell however dry or steep it is; with it, exact at uniform head and at
+   ! hydrostatic equilibrium, and up to 10 % high where a wet half-cell drains into a drier one.
+   ! Three kinds of face:
    !   * the pond's: the face sits at the pond's head, the whole path the top node's half-cell.
    !     Below zero head (an empty pond's slack) the face follows the line it has at zero head, so
    !     an empty pond's head measures the surface's spare capacity (pond_slack_head);
