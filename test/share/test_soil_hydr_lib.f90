@@ -26,8 +26,9 @@
 !      from -infinity to h, against a fine quadrature of the closed-form K for van Genuchten
 !      curves of n 1.10 to 3.34 and a Campbell curve, from 0.1 mm to 1 km of suction; K and the
 !      slopes dPhi/dh = K and dK/dh; the wet end's ramp to Ks at zero head, continuous, and Ks
-!      above it; the dry end's power law, continuous with the table; and no table for a Campbell
-!      curve or an invalid van Genuchten one.
+!      above it; the dry end's power law, continuous with the table; a layer's own conductivity
+!      (soil_water_relations) is its table's, through the wet end's ramp, with a bounded slope;
+!      and no table for a Campbell curve or an invalid van Genuchten one.
 !---~---
 program test_soil_hydr_lib
    use ed_test_assert,     only : check_true, check_close, test_report
@@ -569,15 +570,21 @@ contains
    ! quadrature, K against the closed form, dPhi/dh = K, and K's slope against a central difference
    ! of the K it returns, as d ln K / d ln|h| (the table's own variable: near zero head dK/dh is
    ! small beside K/|h|). At the table's wet end (1 um) Phi and K are continuous; K is Ks at zero head
-   ! and Phi rises at Ks above it; at the dry end (1e8 m) the power law meets the table.
+   ! and Phi rises at Ks above it; at the dry end (1e8 m) the power law meets the table. A layer's
+   ! own conductivity, which its node's flows read (soil_water_relations), is the table's from
+   ! 0.1 mm of suction into the wet end's ramp, and its slope there the ramp's: Mualem's slope is
+   ! unbounded at zero head for n < 2, which a Newton step linearised there cannot follow.
    !---~---
    subroutine test_kirchhoff_potential()
-      integer, parameter :: NC = 7, NH = 31
+      integer, parameter :: NC = 7, NH = 31, NW = 8
       type(soil_layer_curve_t) :: c(NC)
       type(kirchhoff_curve_t)  :: t(NC), none
+      type(soil_ice_t)         :: no_ice
       character(len=24) :: label(NC)
       real(wp) :: rtol_phi(NC), h, phi, dphi, k, dk, pp, dpp, kp, dkp, pm, dpm, km, dkm, eps, ref
-      real(wp) :: err_phi, err_k, err_dphi, err_dk, hw
+      real(wp) :: err_phi, err_k, err_dphi, err_dk, hw, err_node, err_dnode, psi, w, dw, kn, dkn
+      real(wp), parameter :: H_WET(NW) = [-1.0e-4_wp, -1.0e-5_wp, -2.0e-6_wp, -1.000001e-6_wp, -9.0e-7_wp, -5.0e-7_wp, &
+                                          -1.0e-7_wp, -1.0e-9_wp]
       integer  :: ic, ih
       print '(a)', 'test_kirchhoff_potential:'
       call build_soil_layer_curve(SOIL_RETENTION_VG, 0.43_wp, 0.10_wp, 0.5_wp, 1.10_wp, 2.0e-7_wp, 0.10_wp, c(1))
@@ -628,6 +635,18 @@ contains
          call kirchhoff_state(c(ic), t(ic), hw * (1.0_wp - 1.0e-9_wp), pm, dpm, km, dkm)
          call check_true(trim(label(ic))//': the wet end joins (Phi, K)',                                         &
                          abs(pp - pm) <= 1.0e-8_wp * abs(pp) .and. abs(kp - km) <= 1.0e-6_wp * kp)
+         !--- The layer's own conductivity and its slope in the head, through the wet end.
+         err_node  = 0.0_wp
+         err_dnode = 0.0_wp
+         do ih = 1, NW
+            call kirchhoff_state(c(ic), t(ic), H_WET(ih), phi, dphi, k, dk)
+            call soil_water_relations(c(ic), no_ice, c(ic)%se_switch + c(ic)%slope_switch * (H_WET(ih)              &
+                                      - c(ic)%head_switch), psi, dphi, w, dw, kn, dkn)
+            err_node = max(err_node, abs(kn - k) / k)
+            if (H_WET(ih) >= -1.0e-6_wp) err_dnode = max(err_dnode, abs(dkn * c(ic)%slope_switch - dk) / dk)
+         end do
+         call check_true(trim(label(ic))//': the layer''s K is its table''s through the wet end', err_node <= 1.0e-5_wp)
+         call check_true(trim(label(ic))//': ... with the ramp''s slope', err_dnode <= 1.0e-9_wp)
          !--- The dry end, 1e8 m: the power law meets the table.
          call kirchhoff_state(c(ic), t(ic), -1.0e8_wp * (1.0_wp - 1.0e-9_wp), pp, dpp, kp, dkp)
          call kirchhoff_state(c(ic), t(ic), -1.0e8_wp * (1.0_wp + 1.0e-9_wp), pm, dpm, km, dkm)

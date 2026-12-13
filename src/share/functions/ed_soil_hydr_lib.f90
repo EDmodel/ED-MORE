@@ -477,7 +477,7 @@ contains
          dpsi  = grav_head * dhead
          if (head < 0.0_wp) then
             call head_to_saturation(c%retention, c%par_a, c%par_n, head, se, dse_dhead)
-            call head_to_conductivity(c%retention, c%par_a, c%par_n, c%ksat, head, kcond, dk_dhead)
+            call wet_conductivity(c, head, kcond, dk_dhead)
             w      = rho_h2o * c%dz * (c%theta_res + dtheta * se)
             dw     = rho_h2o * c%dz * dtheta * dse_dhead * dhead
             dkcond = dk_dhead * dhead
@@ -669,6 +669,25 @@ contains
    ! like head_to_saturation. The slope is taken in the head directly: near
    ! saturation dK/dSe grows without bound while dSe/dhead goes to zero.
    !---~---
+   !---~---
+   !   A layer's conductivity [m/s] and its slope [1/s] at a head below zero, as its Kirchhoff table
+   ! has it (kirchhoff_state): a van Genuchten curve's rises linearly to Ks between KIRCH_H_WET and
+   ! zero head, where Mualem's would rise with an unbounded slope for n < 2.
+   !---~---
+   elemental subroutine wet_conductivity(c, head, kcond, dk_dhead)
+      type(soil_layer_curve_t), intent(in)  :: c
+      real(wp),                 intent(in)  :: head
+      real(wp),                 intent(out) :: kcond, dk_dhead
+      real(wp) :: k_wet, dk_wet
+      if (c%retention /= SOIL_RETENTION_CAMPBELL .and. head >= KIRCH_H_WET) then
+         call head_to_conductivity(c%retention, c%par_a, c%par_n, c%ksat, KIRCH_H_WET, k_wet, dk_wet)
+         dk_dhead = (c%ksat - k_wet) / (-KIRCH_H_WET)
+         kcond    = k_wet + dk_dhead * (head - KIRCH_H_WET)
+      else
+         call head_to_conductivity(c%retention, c%par_a, c%par_n, c%ksat, head, kcond, dk_dhead)
+      end if
+   end subroutine wet_conductivity
+
    elemental subroutine head_to_conductivity(retention, par_a, par_n, ksat, head, kcond, dk_dhead)
       integer(ik), intent(in)  :: retention
       real(wp),    intent(in)  :: par_a, par_n, ksat, head
