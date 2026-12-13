@@ -399,6 +399,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   parameter record by the configs alone, so a run after a rebuild reused the old build's results. Each
   name now hashes the model's compiled code too, and `calibrate_fast.py check` finds the trials it ran.
   (#100)
+- A cohort whose leaves have decayed to round-off no longer takes the two-stream's round-off as its
+  absorbed light. Each layer's absorption now comes from its own absorptances, so it scales with the
+  area like every other term, down to an area index of 10⁻²⁰. A grass cohort at Tonzi, at 10⁻¹⁸, had
+  gone below absolute zero and stopped the run with gfortran. A tissue at 0 K or NaN now stops the
+  run and names its cohort. Examples 02, 04 and 05 are refit after #100's soil water faces; their
+  READMEs give the results. (#104)
+- Example 02's `fetch_phenology_data.py` downloads the two Harvard Forest files part 2 reads, HF003's
+  spring record and HF069's LAI-2000 surveys; from a fresh download part 2 stopped in
+  `prepare_observations.py`. (#104)
 
 ## [0.4.1] - 2026-10-26
 

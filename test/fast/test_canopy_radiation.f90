@@ -25,6 +25,11 @@
 !  11. WOOD ANGLE           : the wood's own G(mu) sets its beam extinction.
 !  12. BEAM SPLIT           : leaves and wood take the beam's first hit by the area each shows the
 !                             sun, and tied cohorts of different leaf-to-wood ratios are their merger.
+!  13. THIN LAYERS          : a layer far thinner than one absorbs, scatters and emits in proportion
+!                             to its area, down to an area index of 1e-20: its scattered beam is the
+!                             single-scatter split of what it intercepts, and a woodless cohort's
+!                             leaves, below or above a tree, absorb per unit area what a 1e-8 layer
+!                             does, never less than nothing in the shortwave.
 ! The leaf-angle distribution and its moments are test_optics_lib's.
 !---~---
 program test_canopy_radiation
@@ -36,6 +41,7 @@ program test_canopy_radiation
    use ed_optics_lib,       only : gfun_direct
    use ed_pft_derive,       only : derive_rad_optics, moments_to_beta_params
    use ed_canopy_radiation, only : canopy_radiation, ground_optics, layer_beam_sources
+   use ed_numerics,         only : exp_minus_one
    implicit none
 
    real(wp), parameter :: TOL = 1.0e-9_wp
@@ -52,6 +58,7 @@ program test_canopy_radiation
    call test_no_cohorts()
    call test_wood_angle()
    call test_beam_split()
+   call test_thin_layers()
 
    call test_report('test_canopy_radiation')
 
@@ -646,5 +653,74 @@ contains
          call check('tied cohorts = their merger: albedo', two%albedo(b), one%albedo(b), 1.0e-12_wp)
       end do
    end subroutine test_beam_split
+
+   !---~---
+   !   13. THIN LAYERS. A cohort whose leaves have decayed to round-off, an area index of 1e-18,
+   ! is a layer the two-stream must still resolve: everything it absorbs, scatters and emits is
+   ! proportional to its area, and its leaves' balance takes it with a coupling as small. Taken
+   ! as the difference of the column's fluxes, hundreds of W/m2, a thin layer's absorption is
+   ! that difference's round-off, ~1e-13 W/m2 whatever its area, a thousand times what such a
+   ! leaf absorbs; its temperature then runs away. The scattered beam is checked against the
+   ! single-scatter split, and a woodless cohort's leaves, below and above a tree, against what a
+   ! layer of 1e-8 absorbs per unit area.
+   !---~---
+   subroutine test_thin_layers()
+      type(rad_pft_optics_t) :: opt
+      type(rad_env_t)        :: f
+      type(rad_out_t)        :: flux
+      real(wp), parameter    :: THIN(4) = [1.0e-20_wp, 1.0e-16_wp, 1.0e-12_wp, 1.0e-8_wp]
+      real(wp), parameter    :: REL = 1.0e-6_wp     ! the next order in the area is below 1e-8
+      integer(ik) :: pft(2), b, k, pos, ithin
+      real(wp)    :: hgt(2), lai(2), wai(2), t(2), up, dn, intercept, per_area(RAD_VIS:RAD_LW, 4), worst
+      logical     :: nonneg
+      print '(a)', '[13] thin layers (down to an area index of 1e-20)'
+      !--- The scattered beam: omega_beam beta0 up and omega_beam (1 - beta0) down of what it intercepts.
+      worst = 0.0_wp
+      do k = 1_ik, size(THIN)
+         call layer_beam_sources(0.15_wp, 0.5_wp, 0.25_wp, 0.4_wp, 0.6_wp, THIN(k), 100.0_wp, up, dn)
+         intercept = -100.0_wp * exp_minus_one(-0.6_wp * THIN(k))
+         worst = max(worst, abs(up / (0.25_wp * 0.4_wp * intercept) - 1.0_wp),                          &
+                     abs(dn / (0.25_wp * 0.6_wp * intercept) - 1.0_wp))
+      end do
+      print '(a,es10.3)', '   scattered beam against the single-scatter split, worst relative difference ', worst
+      call check_true('thin layer: its scattered beam is the single-scatter split, down to 1e-20', worst <= REL, worst)
+      !--- A woodless cohort below a tree (pos 1) and above one (pos 2).
+      call build_optics(45.0_wp, opt)
+      call build_forcing(0.87_wp, 290.0_wp, 298.0_wp, f)
+      pft = [1_ik, 2_ik]
+      t = [298.0_wp, 296.0_wp]
+      do pos = 1_ik, 2_ik
+         nonneg = .true.
+         do k = 1_ik, size(THIN)
+            if (pos == 1_ik) then
+               ithin = 1_ik
+               hgt = [0.5_wp, 20.0_wp]
+               lai = [THIN(k), 3.0_wp]
+               wai = [0.0_wp, 0.5_wp]
+            else
+               ithin = 2_ik
+               hgt = [20.0_wp, 30.0_wp]
+               lai = [3.0_wp, THIN(k)]
+               wai = [0.5_wp, 0.0_wp]
+            end if
+            call canopy_radiation(opt, f, 2_ik, pft, hgt, lai, wai, t, t, flux)
+            do b = RAD_VIS, RAD_LW
+               per_area(b,k) = flux%abs_leaf(b,ithin) / THIN(k)
+               if (b /= RAD_LW) nonneg = nonneg .and. flux%abs_leaf(b,ithin) >= 0.0_wp
+            end do
+         end do
+         worst = 0.0_wp
+         do b = RAD_VIS, RAD_LW
+            do k = 1_ik, size(THIN) - 1_ik
+               worst = max(worst, abs(per_area(b,k) / per_area(b,size(THIN)) - 1.0_wp))
+            end do
+         end do
+         print '(a,i0,a,3es12.4,a,es10.3)', '   position ', pos, ': absorbed per unit leaf area (VIS NIR LW) ',  &
+               per_area(:,size(THIN)), ' W/m2; worst relative difference ', worst
+         call check_true('thin cohort: its leaves absorb no less than nothing in the shortwave', nonneg)
+         call check_true('thin cohort: its leaves absorb in proportion to their area, down to 1e-20', worst <= REL, &
+                         worst)
+      end do
+   end subroutine test_thin_layers
 
 end program test_canopy_radiation

@@ -201,6 +201,16 @@ contains
                   ' K stored vs ', t_leaf_e, ' K from its energy; wood ', poly%cohort%wood_temp(i), ' vs ', t_wood_e
             error stop 'fast_dynamics: a cohort''s tissue temperatures are not the ones its energy gives'
          end if
+         !---~---
+         !   A tissue at or below absolute zero, or not a number, has gone wrong: its emission's
+         ! slope is negative there, so its balance would grow rather than relax. The run stops
+         ! here, at the first step that reads it, naming the cohort.
+         !---~---
+         if (.not. (poly%cohort%leaf_temp(i) > 0.0_wp .and. poly%cohort%wood_temp(i) > 0.0_wp)) then
+            write(*, '(a,i0,a,i0,a,i0,2(a,es12.5),a)') ' fast_dynamics: cohort ', i, ' (PFT ', poly%cohort%pft(i), &
+                  ', patch ', ip, '): leaf ', poly%cohort%leaf_temp(i), ' K, wood ', poly%cohort%wood_temp(i), ' K'
+            error stop 'fast_dynamics: a cohort''s tissue is at or below absolute zero'
+         end if
          dynamic%leaf_energy(j) = poly%cohort%leaf_energy(i) * poly%cohort%nplant(i)
          dynamic%wood_energy(j) = poly%cohort%wood_energy(i) * poly%cohort%nplant(i)
          dynamic%leaf_temp(j)   = poly%cohort%leaf_temp(i)

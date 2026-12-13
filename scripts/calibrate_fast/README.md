@@ -254,20 +254,20 @@ Two choices are BCI's own:
 
 | key | calibrated (68 % range) | prior centre |
 |---|---|---|
-| `vcmax25` [µmol m⁻² s⁻¹] | 34.4 (33.5–35.4) | 44.7 (from the climate) |
-| `stomatal_g1` [kPa^0.5] | 2.99 (2.91–3.07) | 2.78 (from the climate) |
-| `stomatal_g0` [mol m⁻² s⁻¹] | 0.0005 (0.0003–0.0012) | 0.01 |
-| `leaf_angle_mean` [°] | 43.1 (38.5–47.7) | 45 |
-| `z0m_ratio` | 0.049 (0.048–0.051) | 0.13 |
-| `wstress_sref_stomata` | 3.4 (1.8–5.3: the data barely constrain it) | 2 |
-| κ | 0.692 (0.660–0.724) | 0.65 |
+| `vcmax25` [µmol m⁻² s⁻¹] | 34.8 (33.9–35.8) | 44.7 (from the climate) |
+| `stomatal_g1` [kPa^0.5] | 2.76 (2.70–2.83) | 2.78 (from the climate) |
+| `stomatal_g0` [mol m⁻² s⁻¹] | 0.0003 (0.0002–0.0005) | 0.01 |
+| `leaf_angle_mean` [°] | 53.1 (49.1–57.0) | 45 |
+| `z0m_ratio` | 0.052 (0.050–0.053) | 0.13 |
+| `wstress_sref_stomata` | 3.1 (1.6–5.0: the data barely constrain it) | 2 |
+| κ | 0.695 (0.663–0.726) | 0.65 |
 
 On the validation windows, the RMSE in units of each target's error goes from default to calibrated:
-u\* 2.17 → 0.74, GPP 2.34 → 1.59, upwelling longwave 4.16 → 4.03, LE 1.61 → 1.57, and H 3.84 → 4.24.
+u\* 2.16 → 0.75, GPP 2.29 → 1.60, upwelling longwave 4.17 → 4.05, LE 1.61 → 1.55, and H 3.74 → 4.25.
 **The validation fails on H**: the protocol asks that no target do more than 10 % worse than the default,
-and H does 10.4 % worse. The calibrated parameters ship as the fit's best, with H flagged: lowering the
+and H does 13.6 % worse. The calibrated parameters ship as the fit's best, with H flagged: lowering the
 canopy's sensible heat would cost GPP, u\* and the longwave. Sharing the energy-balance gap between H and
-LE instead moves `stomatal_g1` to 4.83 and `vcmax25` to 30.8. The fit's 836 runs took 45 minutes on 120
+LE instead moves `stomatal_g1` to 4.97 and `vcmax25` to 30.1. The fit's 1106 runs took 51 minutes on 120
 cores of three nodes, with the queue workers of [Run](#run).
 
 ```bash

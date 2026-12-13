@@ -38,6 +38,10 @@
 !      deep leaves half its crown and half its leaf area above it, and buries the canopy by its
 !      depth over the canopy's height; a pack above its top buries the crown whole. Over a night
 !      and a noon window under either, every budget closes.
+!  11. LEAVES AT ROUND-OFF (the two-stream's thin layers, then fast_dynamics): a woodless seedling
+!      cohort whose leaves have decayed to 5.3e-23 kgC per plant, an area index of ~1e-18, under a
+!      tree through the late morning and noon: its leaves stay at a physical temperature and every
+!      budget closes.
 !---~---
 program test_fast_driver
    use ed_kinds,                 only : wp, ik
@@ -812,6 +816,65 @@ program test_fast_driver
                        trim(tag)//' a window closes every budget')
          end do
       end do
+   end block
+
+   !---~---
+   !   11. LEAVES AT ROUND-OFF (docs/science/canopy_radiation_transfer.md eq. (13);
+   ! docs/science/vegetation_energy_dynamics.md, "A thin tissue is a small tissue"). A cohort of
+   ! a woodless PFT, as a grass is, 1000 seedlings per m2 under a tree, through the whole fast
+   ! loop over the late morning and noon, with leaves of 5.3e-23 kgC each, decayed to round-off
+   ! (an area index of ~1e-18, a layer of the two-stream of its own), and of 5.3e-15. Every term
+   ! of a leaf's balance scales with its area, so the two reach the same leaf temperature, and
+   ! every budget closes. Taken as the difference of the column's fluxes, the thinner layer's
+   ! absorption was that difference's round-off, ~1e-13 W/m2 whatever its area: here it put the
+   ! leaves 0.1 K off, and at a savanna's grass a thousand times its coupling, below absolute zero.
+   !---~---
+   block
+      real(wp),        parameter :: LEAF_C(2) = [5.3e-23_wp, 5.3e-15_wp]    ! [kgC/plant]
+      type(ed_time_t), parameter :: WINDOWS(2) = [DAY, NOON]
+      real(wp)    :: wai_b1_3, c0, lai_thin(2), t_leaf(2,2), t_wood(2,2)
+      integer(ik) :: i, ithin, icase, iwin, nfail
+      wai_b1_3 = cfg%pft%allom(3)%wai_b1
+      cfg%pft%allom(3)%wai_b1 = 0.0_wp                                 ! PFT 3 has no wood area
+      do icase = 1_ik, 2_ik
+         call init_bare_ground(poly, cfg, 1_ik)
+         call use_test_column(poly)
+         call add_cohort(poly, cfg, 1_ik, 1_ik, 0.3_wp, 16.0_wp)                                    ! the tree
+         call add_cohort(poly, cfg, 1_ik, 3_ik, 1000.0_wp, height_to_diameter(cfg%pft%allom(3), 1.0_wp))  ! the seedlings
+         call finalize_init(poly)
+         ithin = 0_ik
+         do i = 1_ik, poly%cohort%n
+            if (poly%cohort%pft(i) == 3_ik) ithin = i
+         end do
+         c0 = poly%cohort%leaf_carbon(ithin)
+         poly%cohort%leaf_water_mass(ithin) = poly%cohort%leaf_water_mass(ithin) * LEAF_C(icase) / c0
+         poly%cohort%leaf_carbon(ithin) = LEAF_C(icase)
+         call set_cohort_size_from_carbon(poly%cohort, ithin)
+         call hold_cohort_tissue_temps(poly%cohort, ithin)
+         call init_fast_state(poly, cfg)
+         lai_thin(icase) = poly%cohort%nplant(ithin) * poly%cohort%leaf_area(ithin)
+         do iwin = 1_ik, size(WINDOWS, kind=ik)
+            call site_cursor(cur)
+            call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=WINDOWS(iwin), worst_energy=we,    &
+                               worst_water=ww, n_budget_fail=nfail)
+            t_leaf(icase,iwin) = poly%cohort%leaf_temp(ithin)
+            t_wood(icase,iwin) = poly%cohort%wood_temp(ithin)
+            write(*,'(a,es10.3,a,i0,3(a,f9.4),a)') '   (seedling leaf area index ', lai_thin(icase), ', window ', iwin, &
+                  ': leaf ', t_leaf(icase,iwin), ' K, wood ', t_wood(icase,iwin), ' K, canopy air ',              &
+                  poly%patch%cas(1)%can_temp, ' K)'
+            call check(nfail == 0_ik .and. we < 1.0e-3_wp .and. ww < 1.0e-8_wp,                               &
+                       'leaves at round-off: a window closes every budget')
+         end do
+      end do
+      call check(poly%cohort%wood_area(ithin) == 0.0_wp .and. lai_thin(1) < 1.0e-15_wp,                        &
+                 'leaves at round-off: a woodless cohort with an area index below 1e-15')
+      call check(all(t_leaf(1,:) > 250.0_wp .and. t_leaf(1,:) < 340.0_wp),                                    &
+                 'leaves at round-off: its leaves stay at a physical temperature')
+      write(*,'(a,2es10.3,a)') '   (leaves at round-off against 1e8 times their area: leaf, wood ',            &
+            maxval(abs(t_leaf(1,:) - t_leaf(2,:))), maxval(abs(t_wood(1,:) - t_wood(2,:))), ' K apart)'
+      call check(maxval(abs(t_leaf(1,:) - t_leaf(2,:))) < 1.0e-6_wp .and. maxval(abs(t_wood(1,:) - t_wood(2,:))) < 1.0e-6_wp, &
+                 'leaves at round-off: they reach the temperature of leaves 1e8 times their area')
+      cfg%pft%allom(3)%wai_b1 = wai_b1_3
    end block
 
    call met_close(src)
