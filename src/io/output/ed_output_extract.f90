@@ -487,12 +487,12 @@ contains
                theta(1:nl) = theta_x(1:nl, ip)
                fliq(1:nl)  = fliq_x(1:nl, ip)
             else
-               theta(1:nl) = poly%patch%soil_water(ip)%theta(1:nl)
-               fliq(1:nl)  = poly%patch%soil_energy(ip)%soil_fliq(1:nl)
+               theta(1:nl) = poly%patch%soil(ip)%theta(1:nl)
+               fliq(1:nl)  = poly%patch%soil(ip)%fliq(1:nl)
             end if
             select case (src)
             case (FLD_L_SOIL_TEMP)
-               col(1:nl, ip) = poly%patch%soil_energy(ip)%soil_temp(1:nl)
+               col(1:nl, ip) = poly%patch%soil(ip)%temp(1:nl)
             case (FLD_L_SOIL_WATER)
                col(1:nl, ip) = theta(1:nl)
             case (FLD_L_SOIL_FLIQ)

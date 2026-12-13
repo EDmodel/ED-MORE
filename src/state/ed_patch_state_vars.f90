@@ -33,7 +33,7 @@ module ed_patch_state_vars
    implicit none
    private
 
-   public :: cas_state_t, soil_water_state_t, soil_energy_state_t, soil_carbon_state_t
+   public :: cas_state_t, soil_state_t, soil_carbon_state_t
    public :: ground_store_t, surface_layer_t, ground_surface_state_t
    public :: surface_layer_of, put_surface_layer
    public :: ground_store_present, surface_layer_totals, surface_layer_top_temp, store_move
@@ -42,7 +42,7 @@ module ed_patch_state_vars
    public :: set_litter_layer_from_carbon, set_surface_layer_water, spill_surface_layer_water
    public :: decomp_xi_t, litter_input_t
    public :: blend_cas, cas_set_depth, cas_capacities, cas_capacity_change
-   public :: blend_ground_surface, blend_soil_water, blend_soil_energy, blend_soil_carbon
+   public :: blend_ground_surface, blend_soil, blend_soil_carbon
    public :: soil_water_store, soil_energy_store
    public :: blend_decomp_xi, blend_litter_input, blend_patch_stores, add_shed_water
    public :: patch_block, alloc_patch_block, expand_patch_block, reorder_patch_block, free_patch_block
@@ -106,20 +106,16 @@ module ed_patch_state_vars
       real(wp) :: fliq(N_SURFACE_LAYER_MAX)     = 0.0_wp   ! [-] liquid fraction, diagnosed
    end type ground_surface_state_t
 
-   !--- Soil water: each layer's water content, liquid and ice.
-   type :: soil_water_state_t
-      real(wp) :: theta(n_soil_layer_max) = 0.0_wp   ! [m3/m3] volumetric water content (prognostic)
-   end type soil_water_state_t
-
    !---~---
-   !   Soil heat: internal energy per volume of each layer, with temperature and liquid
-   ! fraction read off it.
+   !   The soil: each layer's water content (liquid and ice) and internal energy per
+   ! volume, with its temperature and liquid fraction read off the two.
    !---~---
-   type :: soil_energy_state_t
-      real(wp) :: soil_energy(n_soil_layer_max) = 0.0_wp    ! [J/m3] internal energy (prognostic)
-      real(wp) :: soil_temp(n_soil_layer_max)   = 0.0_wp    ! [K]    diagnosed
-      real(wp) :: soil_fliq(n_soil_layer_max)   = 1.0_wp    ! [-]    liquid fraction, diagnosed
-   end type soil_energy_state_t
+   type :: soil_state_t
+      real(wp) :: theta(n_soil_layer_max)  = 0.0_wp   ! [m3/m3] volumetric water content (prognostic)
+      real(wp) :: energy(n_soil_layer_max) = 0.0_wp   ! [J/m3]  internal energy (prognostic)
+      real(wp) :: temp(n_soil_layer_max)   = 0.0_wp   ! [K]     diagnosed
+      real(wp) :: fliq(n_soil_layer_max)   = 1.0_wp   ! [-]     liquid fraction, diagnosed
+   end type soil_state_t
 
    !---~---
    !   The soil-carbon pools, the matrix state vector X (docs/science/soil_carbon.md
@@ -192,8 +188,7 @@ module ed_patch_state_vars
       !--- 5. GROUND SURFACE LAYERS
       type(ground_surface_state_t), allocatable :: ground_surface(:)   ! the water layer and the litter
       !--- 6. SOIL WATER AND HEAT
-      type(soil_water_state_t),   allocatable :: soil_water(:)   ! soil water
-      type(soil_energy_state_t),  allocatable :: soil_energy(:)  ! soil heat
+      type(soil_state_t),         allocatable :: soil(:)         ! soil water and heat
       !--- 7. SOIL CARBON
       type(soil_carbon_state_t),  allocatable :: soil_carbon(:)  ! soil-carbon pools
       !--- 8. DAILY SLOW-TO-FAST RATES (set once per slow step, held fixed all day)
@@ -379,21 +374,15 @@ contains
       c%fliq     = w1 * a%fliq     + w2 * b%fliq                ! provisional
    end function blend_ground_surface
 
-   pure function blend_soil_water(w1, a, w2, b) result(c)
-      real(wp),                  intent(in) :: w1, w2
-      type(soil_water_state_t),  intent(in) :: a, b
-      type(soil_water_state_t)              :: c
-      c%theta     = w1 * a%theta     + w2 * b%theta
-   end function blend_soil_water
-
-   pure function blend_soil_energy(w1, a, w2, b) result(c)
-      real(wp),                  intent(in) :: w1, w2
-      type(soil_energy_state_t),  intent(in) :: a, b
-      type(soil_energy_state_t)              :: c
-      c%soil_energy = w1 * a%soil_energy + w2 * b%soil_energy
-      c%soil_temp   = w1 * a%soil_temp   + w2 * b%soil_temp
-      c%soil_fliq   = w1 * a%soil_fliq   + w2 * b%soil_fliq
-   end function blend_soil_energy
+   pure function blend_soil(w1, a, w2, b) result(c)
+      real(wp),           intent(in) :: w1, w2
+      type(soil_state_t), intent(in) :: a, b
+      type(soil_state_t)             :: c
+      c%theta  = w1 * a%theta  + w2 * b%theta
+      c%energy = w1 * a%energy + w2 * b%energy
+      c%temp   = w1 * a%temp   + w2 * b%temp
+      c%fliq   = w1 * a%fliq   + w2 * b%fliq
+   end function blend_soil
 
    pure function blend_soil_carbon(w1, a, w2, b) result(c)
       real(wp),                  intent(in) :: w1, w2
@@ -747,7 +736,7 @@ contains
       !--- 5. Ground surface layers
       allocate(patch%ground_surface(cap))                        ! default-initialised by its type
       !--- 6. Soil water and heat
-      allocate(patch%soil_water(cap), patch%soil_energy(cap))    ! default-initialised by its type
+      allocate(patch%soil(cap))                                  ! default-initialised by its type
       !--- 7. Soil carbon
       allocate(patch%soil_carbon(cap))                           ! default-initialised by its type
       !--- 8. Daily slow-to-fast rates
@@ -796,8 +785,7 @@ contains
       !--- 5. Ground surface layers
       tmp%ground_surface(1:m) = patch%ground_surface(1:m)
       !--- 6. Soil water and heat
-      tmp%soil_water(1:m)  = patch%soil_water(1:m)
-      tmp%soil_energy(1:m) = patch%soil_energy(1:m)
+      tmp%soil(1:m) = patch%soil(1:m)
       !--- 7. Soil carbon
       tmp%soil_carbon(1:m) = patch%soil_carbon(1:m)
       !--- 8. Daily slow-to-fast rates
@@ -828,8 +816,7 @@ contains
       !--- 5. Ground surface layers
       call move_alloc(tmp%ground_surface, patch%ground_surface)
       !--- 6. Soil water and heat
-      call move_alloc(tmp%soil_water, patch%soil_water)
-      call move_alloc(tmp%soil_energy, patch%soil_energy)
+      call move_alloc(tmp%soil, patch%soil)
       !--- 7. Soil carbon
       call move_alloc(tmp%soil_carbon, patch%soil_carbon)
       !--- 8. Daily slow-to-fast rates
@@ -870,8 +857,7 @@ contains
       !--- 5. Ground surface layers
       patch%ground_surface(1:m) = patch%ground_surface(perm(1:m))
       !--- 6. Soil water and heat
-      patch%soil_water(1:m)  = patch%soil_water(perm(1:m))
-      patch%soil_energy(1:m) = patch%soil_energy(perm(1:m))
+      patch%soil(1:m) = patch%soil(perm(1:m))
       !--- 7. Soil carbon
       patch%soil_carbon(1:m) = patch%soil_carbon(perm(1:m))
       !--- 8. Daily slow-to-fast rates
@@ -897,8 +883,7 @@ contains
       if (allocated(patch%area)) deallocate(patch%global_id, patch%dist_type, patch%owner_site, patch%area,    &
                                             patch%age,                                                         &
                                             patch%cohort_offset, patch%cohort_count, patch%recruit_pool,       &
-                                            patch%cas, patch%ground_surface, patch%soil_water,                 &
-                                            patch%soil_energy,                                                 &
+                                            patch%cas, patch%ground_surface, patch%soil,                       &
                                             patch%soil_carbon, patch%shed_water_rate, patch%shed_water_enth,   &
                                             patch%slow_co2_rate,                                               &
                                             patch%decomp_xi, patch%litter_in, patch%adapt_dt_last,      &
@@ -913,13 +898,13 @@ contains
    ! with where it stands. Every patch is seeded from its start (init_bare_sites, a
    ! restart's file, a gap's donors). `surf` is the patch's site's surface.
    !---~---
-   pure subroutine patch_physical_state(cas, soil_water, surf, temp, psi)
+   pure subroutine patch_physical_state(cas, soil, surf, temp, psi)
       type(cas_state_t),         intent(in)  :: cas          ! the patch's canopy air
-      type(soil_water_state_t), intent(in)  :: soil_water   ! the patch's soil water
+      type(soil_state_t),        intent(in)  :: soil         ! the patch's soil
       type(site_surface_t),      intent(in)  :: surf
       real(wp),                  intent(out) :: temp, psi
       temp = cas%can_temp
-      psi  = top_soil_psi(surf%soil_profile, soil_water%theta(1))
+      psi  = top_soil_psi(surf%soil_profile, soil%theta(1))
    end subroutine patch_physical_state
 
    !--- BOUNDS: the check the driver runs every step
@@ -967,8 +952,7 @@ contains
       patch%recruit_pool(:, dst) = w1 * patch%recruit_pool(:, src1) + w2 * patch%recruit_pool(:, src2)
       patch%cas(dst)         = blend_cas(w1, patch%cas(src1), w2, patch%cas(src2))
       patch%ground_surface(dst) = blend_ground_surface(w1, patch%ground_surface(src1), w2, patch%ground_surface(src2))
-      patch%soil_water(dst)  = blend_soil_water(w1, patch%soil_water(src1), w2, patch%soil_water(src2))
-      patch%soil_energy(dst) = blend_soil_energy(w1, patch%soil_energy(src1), w2, patch%soil_energy(src2))
+      patch%soil(dst)        = blend_soil(w1, patch%soil(src1), w2, patch%soil(src2))
       patch%soil_carbon(dst) = blend_soil_carbon(w1, patch%soil_carbon(src1), w2, patch%soil_carbon(src2))
       patch%decomp_xi(dst)   = blend_decomp_xi(w1, patch%decomp_xi(src1), w2, patch%decomp_xi(src2))
       patch%litter_in(dst)   = blend_litter_input(w1, patch%litter_in(src1), w2, patch%litter_in(src2))

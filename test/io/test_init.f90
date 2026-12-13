@@ -344,9 +344,9 @@ contains
       call init_fast_state(poly, cfg)
       nsl = prof%n_active
       do ip = 1_ik, poly%patch%n
-         call check(all(abs(poly%patch%soil_energy(ip)%soil_temp(1:nsl) - 298.65_wp) < 1.0e-12_wp),         &
+         call check(all(abs(poly%patch%soil(ip)%temp(1:nsl) - 298.65_wp) < 1.0e-12_wp),         &
                     'a soil layer did not start at [init].soil_temp')
-         call check(all(abs(poly%patch%soil_water(ip)%theta(1:nsl) - 0.25_wp) < 1.0e-12_wp),              &
+         call check(all(abs(poly%patch%soil(ip)%theta(1:nsl) - 0.25_wp) < 1.0e-12_wp),              &
                     'a soil layer did not start at [init].soil_theta')
          call check(poly%patch%cas(ip)%can_temp == ref%air_temp .and. poly%patch%cas(ip)%can_shv == ref%air_shv, &
                     'a laid-out patch''s canopy air is not at the reference climate')
@@ -358,15 +358,15 @@ contains
       !---~---
       cfg%init%soil_temp = 260.0_wp
       call init_bare_ground(poly, cfg, 3_ik)
-      associate (se => poly%patch%soil_energy(2), surf => poly%site%surface(1))
+      associate (se => poly%patch%soil(2), surf => poly%site%surface(1))
          do k = 1_ik, nsl
-            call porous_layer_temp(se%soil_energy(k), surf%theta_start(k), surf%soil_profile%dry_heat_capacity(k),   &
+            call porous_layer_temp(se%energy(k), surf%theta_start(k), surf%soil_profile%dry_heat_capacity(k),   &
                                  surf%soil_profile%layer_curve(k), tdiag, fdiag)
             call check_close(tdiag, 260.0_wp, 1.0e-10_wp, 'a frozen start does not give back its temperature')
             call soil_liquid_capacity(surf%soil_profile%layer_curve(k), 260.0_wp, theta_liq, dtheta)
-            call check_close(se%soil_fliq(k), theta_liq / surf%theta_start(k), 1.0e-10_wp,                        &
+            call check_close(se%fliq(k), theta_liq / surf%theta_start(k), 1.0e-10_wp,                        &
                              'a frozen start does not hold its freezing curve''s liquid')
-            call check(fdiag == se%soil_fliq(k) .and. fdiag < 0.5_wp, 'a frozen start is not mostly ice')
+            call check(fdiag == se%fliq(k) .and. fdiag < 0.5_wp, 'a frozen start is not mostly ice')
          end do
       end associate
       cfg%init%soil_temp = 298.65_wp
@@ -402,7 +402,7 @@ contains
       end associate
       call finalize_init(poly)
       call init_fast_state(poly, cfg)
-      call check(all(poly%patch%soil_water(2)%theta(1:n) == prof%theta_fc(1:n)),                                          &
+      call check(all(poly%patch%soil(2)%theta(1:n) == prof%theta_fc(1:n)),                                          &
                  'a patch''s soil did not start at field capacity')
 
       !--- 3b. A temperature per layer, top down: each layer starts at its own, thawed or frozen.
@@ -411,10 +411,10 @@ contains
          cfg%init%soil_temp(k) = 280.0_wp - 25.0_wp * real(k - 1_ik, wp) / real(max(n - 1_ik, 1_ik), wp)
       end do
       call init_bare_ground(poly, cfg, 3_ik)
-      call check(all(abs(poly%patch%soil_energy(2)%soil_temp(1:n) - cfg%init%soil_temp(1:n)) < 1.0e-10_wp), &
+      call check(all(abs(poly%patch%soil(2)%temp(1:n) - cfg%init%soil_temp(1:n)) < 1.0e-10_wp), &
                  'a soil layer did not start at its own [init].soil_temp')
-      call check(poly%patch%soil_energy(2)%soil_fliq(1) == 1.0_wp .and.                                      &
-                 poly%patch%soil_energy(2)%soil_fliq(n) < 0.5_wp, 'a thawed top over a frozen bottom did not start so')
+      call check(poly%patch%soil(2)%fliq(1) == 1.0_wp .and.                                      &
+                 poly%patch%soil(2)%fliq(n) < 0.5_wp, 'a thawed top over a frozen bottom did not start so')
       cfg%init%n_soil_temp = 0_ik
       cfg%init%soil_temp   = 298.65_wp
 

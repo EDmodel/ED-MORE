@@ -728,11 +728,11 @@ contains
       integer(ik) :: ip, k
 
       do ip = 1_ik, poly%patch%n
-         associate (gs => poly%patch%ground_surface(ip), se => poly%patch%soil_energy(ip),                    &
-                    theta1 => poly%patch%soil_water(ip)%theta(1),                                              &
+         associate (gs => poly%patch%ground_surface(ip), soil => poly%patch%soil(ip),                    &
+                    theta1 => poly%patch%soil(ip)%theta(1),                                              &
                     prof => poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
             if (all(gs%dry_mass(1:N_POROUS) == dry_before(:, ip))) cycle
-            associate (c => prof%layer_curve(1), dz => prof%dz(1), t1 => se%soil_temp(1), fl1 => se%soil_fliq(1))
+            associate (c => prof%layer_curve(1), dz => prof%dz(1), t1 => soil%temp(1), fl1 => soil%fliq(1))
                th_liq = fl1 * theta1
                do k = 1_ik, N_POROUS
                   curve(k) = surface_layer_curve(cfg%ground_surface%porous(k), surface_layer_of(gs, k))
@@ -747,8 +747,8 @@ contains
                call set_surface_layer_water(gs, cfg%ground_surface, dry_before(:, ip), head, water_energy,          &
                                             added, e_added, spare)
                theta1            = theta1 - added / (rho_h2o * dz)
-               se%soil_energy(1) = se%soil_energy(1) - e_added / dz
-               call porous_layer_temp(se%soil_energy(1), theta1, prof%dry_heat_capacity(1), c, t1, fl1)
+               soil%energy(1) = soil%energy(1) - e_added / dz
+               call porous_layer_temp(soil%energy(1), theta1, prof%dry_heat_capacity(1), c, t1, fl1)
             end associate
          end associate
       end do

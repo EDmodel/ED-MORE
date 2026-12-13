@@ -50,7 +50,7 @@ contains
       ncoh = static%n
       !--- The uncovered ground's albedo per band from [soil] (no longwave reflection) and its emission temperature.
       soil_albedo   = [cfg%soil%ground_albedo_vis, cfg%soil%ground_albedo_nir, 0.0_wp]
-      soil_temp_top = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil_energy%soil_temp(1))
+      soil_temp_top = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil%temp(1))
 
       !--- The cohorts bottom -> top; the tissues emit at their start-of-step temperatures.
       do j = 1_ik, ncoh

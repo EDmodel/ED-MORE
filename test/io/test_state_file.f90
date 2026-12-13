@@ -445,12 +445,12 @@ contains
                !--- The litter's depth its matter gives, as the reader derives it.
                call set_surface_layer_depth(gs, cfg%ground_surface)
             end associate
-            pa%soil_water(ip)%theta(1:n_soil_layer_max) = [(0.20_wp + 0.005_wp * real(k, wp) + x, k = 1_ik, n_soil_layer_max)]
-            pa%soil_energy(ip)%soil_energy(1:n_soil_layer_max) = [(2.0e8_wp + 1.0e6_wp * real(k, wp) + x,         &
+            pa%soil(ip)%theta(1:n_soil_layer_max) = [(0.20_wp + 0.005_wp * real(k, wp) + x, k = 1_ik, n_soil_layer_max)]
+            pa%soil(ip)%energy(1:n_soil_layer_max) = [(2.0e8_wp + 1.0e6_wp * real(k, wp) + x,         &
                                                                    k = 1_ik, n_soil_layer_max)]
-            pa%soil_energy(ip)%soil_temp(1:n_soil_layer_max) = [(284.0_wp + 0.1_wp * real(k, wp) + x,             &
+            pa%soil(ip)%temp(1:n_soil_layer_max) = [(284.0_wp + 0.1_wp * real(k, wp) + x,             &
                                                                  k = 1_ik, n_soil_layer_max)]
-            pa%soil_energy(ip)%soil_fliq(1:n_soil_layer_max) = 0.9_wp + x
+            pa%soil(ip)%fliq(1:n_soil_layer_max) = 0.9_wp + x
             !--- The daily slow-to-fast rates.
             pa%shed_water_rate(ip) = 3.0e-8_wp + 1.0e-9_wp * x
             pa%shed_water_enth(ip) = pa%shed_water_rate(ip) * 1.1e5_wp

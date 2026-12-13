@@ -187,8 +187,8 @@ contains
          end do
       end if
       do ip = 1_ik, poly%patch%n
-         associate (gs => poly%patch%ground_surface(ip), t1 => poly%patch%soil_energy(ip)%soil_temp(1),         &
-                    fl1 => poly%patch%soil_energy(ip)%soil_fliq(1), theta1 => poly%patch%soil_water(ip)%theta(1), &
+         associate (gs => poly%patch%ground_surface(ip), t1 => poly%patch%soil(ip)%temp(1),         &
+                    fl1 => poly%patch%soil(ip)%fliq(1), theta1 => poly%patch%soil(ip)%theta(1), &
                     c => poly%site%surface(poly%patch%owner_site(ip))%soil_profile%layer_curve(1))
             dry_before = gs%dry_mass(1:N_POROUS)
             call set_litter_layer_from_carbon(gs, cfg%ground_surface, poly%patch%soil_carbon(ip)%carbon(IP_FAST_GRND), &
@@ -231,9 +231,9 @@ contains
       real(wp)    :: psi
       call seed_patch_stores(poly, cfg)
       do ip = 1_ik, poly%patch%n
-         associate (cas => poly%patch%cas(ip), sw => poly%patch%soil_water(ip),                       &
+         associate (cas => poly%patch%cas(ip), soil => poly%patch%soil(ip),                       &
                     surf => poly%site%surface(poly%patch%owner_site(ip)))
-            psi = top_soil_psi(surf%soil_profile, sw%theta(1))
+            psi = top_soil_psi(surf%soil_profile, soil%theta(1))
             do i = poly%patch%cohort_offset(ip), poly%patch%cohort_offset(ip) + poly%patch%cohort_count(ip) - 1_ik
                poly%cohort%leaf_temp(i) = cas%can_temp
                poly%cohort%wood_temp(i) = cas%can_temp

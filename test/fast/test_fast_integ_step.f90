@@ -230,14 +230,14 @@ contains
             exit
          end if
          associate (dy => col%dynamic)
-            d%ss_min = min(d%ss_min, dy%soil_energy%soil_temp(1))
-            d%ss_max = max(d%ss_max, dy%soil_energy%soil_temp(1))
-            d%sd_min = min(d%sd_min, dy%soil_energy%soil_temp(NSL))
-            d%sd_max = max(d%sd_max, dy%soil_energy%soil_temp(NSL))
-            d%th_min = min(d%th_min, dy%soil_water%theta(1))
-            d%th_max = max(d%th_max, dy%soil_water%theta(1))
-            d%theta_min  = min(d%theta_min, minval(dy%soil_water%theta(1:NSL)))
-            d%theta_peak = max(d%theta_peak, maxval(dy%soil_water%theta(1:NSL)))
+            d%ss_min = min(d%ss_min, dy%soil%temp(1))
+            d%ss_max = max(d%ss_max, dy%soil%temp(1))
+            d%sd_min = min(d%sd_min, dy%soil%temp(NSL))
+            d%sd_max = max(d%sd_max, dy%soil%temp(NSL))
+            d%th_min = min(d%th_min, dy%soil%theta(1))
+            d%th_max = max(d%th_max, dy%soil%theta(1))
+            d%theta_min  = min(d%theta_min, minval(dy%soil%theta(1:NSL)))
+            d%theta_peak = max(d%theta_peak, maxval(dy%soil%theta(1:NSL)))
             d%surf_water_peak  = max(d%surf_water_peak, dy%leaf_surf_water(1) + dy%wood_surf_water(1))
             d%intercepted      = d%intercepted + col%out%report%exports%intercept_export
             d%pond_peak  = max(d%pond_peak, col%out%report%exports%free_water)
@@ -249,17 +249,17 @@ contains
                                       col%static%bleaf(1))
             d%physical = d%physical .and. dy%cas%can_temp > 270.0_wp .and. dy%cas%can_temp < 325.0_wp              &
                          .and. dy%cas%can_shv > 0.0_wp .and. dy%leaf_temp(1) > 250.0_wp .and. dy%leaf_temp(1) < 340.0_wp &
-                         .and. all(dy%soil_water%theta(1:NSL) > 0.0_wp) .and. all(dy%soil_water%theta(1:NSL) < 0.6_wp) &
-                         .and. all(dy%soil_energy%soil_temp(1:NSL) > 260.0_wp)                                   &
-                         .and. all(dy%soil_energy%soil_temp(1:NSL) < 340.0_wp)                                   &
+                         .and. all(dy%soil%theta(1:NSL) > 0.0_wp) .and. all(dy%soil%theta(1:NSL) < 0.6_wp) &
+                         .and. all(dy%soil%temp(1:NSL) > 260.0_wp)                                   &
+                         .and. all(dy%soil%temp(1:NSL) < 340.0_wp)                                   &
                          .and. dy%leaf_water_mass(1) > 0.0_wp .and. dy%wood_water_mass(1) > 0.0_wp               &
                          .and. psi < 0.5_wp .and. psi > -12.0_wp
             if (ground_store_present(surface_layer_of(dy%ground_surface, WATER_LAYER))) then
                d%snow_physical = d%snow_physical .and. dy%ground_surface%water(WATER_LAYER) >= 0.0_wp              &
                                  .and. dy%ground_surface%temp(WATER_LAYER) > 200.0_wp                              &
                                  .and. dy%ground_surface%temp(WATER_LAYER) < 290.0_wp                              &
-                                 .and. all(dy%soil_energy%soil_temp(1:NSL) > 230.0_wp)                              &
-                                 .and. all(dy%soil_energy%soil_temp(1:NSL) < 340.0_wp)
+                                 .and. all(dy%soil%temp(1:NSL) > 230.0_wp)                              &
+                                 .and. all(dy%soil%temp(1:NSL) < 340.0_wp)
             end if
             if (istep == 13_ik * STEPS_PER_HOUR + STEPS_PER_HOUR / 2_ik) then          ! 13:30
                d%ct_noon     = dy%cas%can_temp
@@ -284,12 +284,12 @@ contains
    !--- The column's water at the day's end: the soil layers and the water layer [kg/m2].
    real(wp) function column_water() result(w)
       w = col%dynamic%ground_surface%water(WATER_LAYER)                                                                &
-          + sum(col%dynamic%soil_water%theta(1:NSL) * col%site%soil_profile%dz(1:NSL)) * rho_h2o
+          + sum(col%dynamic%soil%theta(1:NSL) * col%site%soil_profile%dz(1:NSL)) * rho_h2o
    end function column_water
 
    !--- The soil's and the water layer's energy [J/m2].
    real(wp) function ground_energy() result(e)
-      e = sum(col%dynamic%soil_energy%soil_energy(1:NSL) * col%site%soil_profile%dz(1:NSL))                    &
+      e = sum(col%dynamic%soil%energy(1:NSL) * col%site%soil_profile%dz(1:NSL))                    &
           + col%dynamic%ground_surface%energy(WATER_LAYER)
    end function ground_energy
 
@@ -568,15 +568,15 @@ contains
          nm = scheme_name(SCHEMES(is))
          d = day_t()
          call march_day(d)
-         theta_dry = sum(col%dynamic%soil_water%theta(1:NSL))
+         theta_dry = sum(col%dynamic%soil%theta(1:NSL))
          d = day_t(rain_all_day = 8.0e-5_wp)
          call march_day(d)
          call check_true(trim(nm)//' wet day: the ledgers ran on every step (no guard stopped it)',                &
                          col%out%report%ledgers%whole_water%n_check == STEPS_PER_DAY,                               &
                          real(col%out%report%ledgers%whole_water%n_check, wp))
          call check_true(trim(nm)//' wet day: the rain wetted the soil (wetter than the dry day)',                 &
-                         sum(col%dynamic%soil_water%theta(1:NSL)) > theta_dry,                                     &
-                         sum(col%dynamic%soil_water%theta(1:NSL)) - theta_dry)
+                         sum(col%dynamic%soil%theta(1:NSL)) > theta_dry,                                     &
+                         sum(col%dynamic%soil%theta(1:NSL)) - theta_dry)
          call check_true(trim(nm)//' wet day: all seven ledgers close', all_ledgers_closed(col%out%report))
          call check_true(trim(nm)//' wet day: whole-column energy closes within 1 J',                             &
                          col%out%report%ledgers%whole_energy%worst < 1.0_wp, col%out%report%ledgers%whole_energy%worst)
@@ -602,12 +602,12 @@ contains
          nm = scheme_name(SCHEMES(is))
          d = day_t()
          call march_day(d)
-         theta_dry = sum(col%dynamic%soil_water%theta(1:NSL))
+         theta_dry = sum(col%dynamic%soil%theta(1:NSL))
          d = day_t(shed = 8.0e-5_wp)
          call march_day(d)
          call check_true(trim(nm)//' shed water: it alone wetted the soil (wetter than without it)',               &
-                         sum(col%dynamic%soil_water%theta(1:NSL)) > theta_dry,                                     &
-                         sum(col%dynamic%soil_water%theta(1:NSL)) - theta_dry)
+                         sum(col%dynamic%soil%theta(1:NSL)) > theta_dry,                                     &
+                         sum(col%dynamic%soil%theta(1:NSL)) - theta_dry)
          call check_true(trim(nm)//' shed water: whole-column water closes',                                      &
                          col%out%report%ledgers%whole_water%n_fail == 0_ik, real(col%out%report%ledgers%whole_water%n_fail, wp))
          call check_true(trim(nm)//' shed water: whole-column energy closes',                                     &
@@ -775,8 +775,8 @@ contains
          call check_true(trim(nm)//' aquifer: whole-column energy closes',                                         &
                          col%out%report%ledgers%whole_energy%n_fail == 0_ik,                                        &
                          real(col%out%report%ledgers%whole_energy%n_fail, wp))
-         call check_true(trim(nm)//' aquifer: the dry column wets from below', col%dynamic%soil_water%theta(nb) > 0.15_wp, &
-                         col%dynamic%soil_water%theta(nb) - 0.15_wp)
+         call check_true(trim(nm)//' aquifer: the dry column wets from below', col%dynamic%soil%theta(nb) > 0.15_wp, &
+                         col%dynamic%soil%theta(nb) - 0.15_wp)
          print '(3a,i0,a,i0)', '   ', trim(nm), ' aquifer, last step: sub-steps = ', col%out%report%work(WORK_INTEG_STEPS), &
                ', rescues = ', col%out%report%work(WORK_RK45_RESCUE)
       end do
@@ -1370,9 +1370,9 @@ contains
             physical = physical .and. dy%leaf_temp(1) > 250.0_wp .and. dy%leaf_temp(1) < 340.0_wp                   &
                        .and. dy%wood_temp(1) > 250.0_wp .and. dy%wood_temp(1) < 340.0_wp                            &
                        .and. dy%cas%can_temp > 250.0_wp .and. dy%cas%can_temp < 340.0_wp                            &
-                       .and. all(dy%soil_water%theta(1:NSL) >= 0.0_wp) .and. all(dy%soil_water%theta(1:NSL) <= 0.6_wp) &
-                       .and. all(dy%soil_energy%soil_temp(1:NSL) > 250.0_wp)                                       &
-                       .and. all(dy%soil_energy%soil_temp(1:NSL) < 340.0_wp)                                       &
+                       .and. all(dy%soil%theta(1:NSL) >= 0.0_wp) .and. all(dy%soil%theta(1:NSL) <= 0.6_wp) &
+                       .and. all(dy%soil%temp(1:NSL) > 250.0_wp)                                       &
+                       .and. all(dy%soil%temp(1:NSL) < 340.0_wp)                                       &
                        .and. col%out%gpp_coh(1) == col%out%gpp_coh(1)
          end associate
       end do
@@ -1407,8 +1407,8 @@ contains
          associate (dy => col%dynamic)
             physical = physical .and. dy%cas%can_temp > 250.0_wp .and. dy%cas%can_temp < 340.0_wp                   &
                        .and. dy%leaf_temp(1) > 250.0_wp .and. dy%leaf_temp(1) < 340.0_wp                            &
-                       .and. all(dy%soil_energy%soil_temp(1:NSL) > 250.0_wp)                                       &
-                       .and. all(dy%soil_energy%soil_temp(1:NSL) < 340.0_wp)                                       &
+                       .and. all(dy%soil%temp(1:NSL) > 250.0_wp)                                       &
+                       .and. all(dy%soil%temp(1:NSL) < 340.0_wp)                                       &
                        .and. col%out%gpp_coh(1) == col%out%gpp_coh(1)
          end associate
       end do
@@ -1433,7 +1433,7 @@ contains
       d = day_t(theta_seed = 0.14_wp, hours = 12_ik)
       call march_day(d)
       associate (sp => col%site%soil_profile)
-         psi_top = soil_theta_to_head(sp%retention, col%dynamic%soil_water%theta(1), sp%theta_sat(1), sp%theta_res(1), &
+         psi_top = soil_theta_to_head(sp%retention, col%dynamic%soil%theta(1), sp%theta_sat(1), sp%theta_res(1), &
                                       sp%curve_par_a(1), sp%curve_par_n(1))
       end associate
       call check_true('RK45 dry seam: the soil really is moderately dry (-150 m < psi < -3 m)',                      &

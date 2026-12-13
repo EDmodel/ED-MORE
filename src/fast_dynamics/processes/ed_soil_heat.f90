@@ -14,7 +14,7 @@ module ed_soil_heat
    use ed_constants,          only : rho_h2o, n_soil_layer_max, cp_liq
    use ed_soil_params,        only : soil_profile_t, soil_params_t,                                    &
                                      ENERGY_BC_DIRICHLET
-   use ed_patch_state_vars,     only : soil_energy_state_t
+   use ed_patch_state_vars,     only : soil_state_t
    use ed_therm_lib,          only : internal_energy_liquid, soil_thermal_conductivity,                         &
                                      soil_volumetric_heat_capacity
    use ed_ground_surface_lib, only : porous_layer_temp, porous_energy_state
@@ -111,7 +111,7 @@ contains
    ! energy, for the step and the tendency alike.
    !---~---
    pure subroutine layer_thermal_state(col, forcing, profile, n, temp, fliq, kappa)
-      type(soil_energy_state_t), intent(in)  :: col
+      type(soil_state_t), intent(in)  :: col
       type(soil_heat_env_t),     intent(in)  :: forcing
       type(soil_profile_t),      intent(in)  :: profile
       integer(ik),               intent(in)  :: n                  ! number of active layers
@@ -119,7 +119,7 @@ contains
       real(wp),                  intent(out) :: kappa(:)           ! [W/m/K]
       integer(ik) :: k
       do k = 1_ik, n
-         call porous_layer_temp(col%soil_energy(k), forcing%soil_water(k), profile%dry_heat_capacity(k),          &
+         call porous_layer_temp(col%energy(k), forcing%soil_water(k), profile%dry_heat_capacity(k),          &
                               profile%layer_curve(k), temp(k), fliq(k))
          kappa(k) = soil_thermal_conductivity(forcing%soil_water(k), fliq(k), profile%theta_sat(k),            &
                                               profile%solid_conductivity(k), profile%dry_conductivity(k))
@@ -211,7 +211,7 @@ contains
    ! residual, and the temperatures diagnosed from them.
    !---~---
    subroutine soil_energy_step_implicit(col, forcing, profile, soil, dt, flux)
-      type(soil_energy_state_t),   intent(inout) :: col       ! the layers' energy, temperature, liquid fraction
+      type(soil_state_t),   intent(inout) :: col       ! the layers' energy, temperature, liquid fraction
       type(soil_heat_env_t),      intent(in)    :: forcing
       type(soil_profile_t),        intent(in)    :: profile
       type(soil_params_t),         intent(in)    :: soil
@@ -230,7 +230,7 @@ contains
       !   Each layer's temperature, liquid fraction and apparent heat capacity at the step's
       ! start, and its ice-aware conductivity, held over the step.
       !---~---
-      e_n(1:n) = col%soil_energy(1:n)
+      e_n(1:n) = col%energy(1:n)
       call porous_energy_state(e_n(1:n), forcing%soil_water(1:n), profile%dry_heat_capacity(1:n),                &
                             profile%layer_curve(1:n), now%temp(1:n), fl_n(1:n), now%de(1:n))
       do k = 1_ik, n
@@ -306,14 +306,14 @@ contains
       e1 = 0.0_wp
       do k = 1_ik, n
          e0  = e0 + e_n(k) * profile%dz(k)
-         col%soil_energy(k) = e_n(k) + dt / profile%dz(k) * ((now%hf(k) - now%hf(k-1)) + (now%qwf(k) - now%qwf(k-1))) &
+         col%energy(k) = e_n(k) + dt / profile%dz(k) * ((now%hf(k) - now%hf(k-1)) + (now%qwf(k) - now%qwf(k-1))) &
                               + dt * q_src(k)
-         e1  = e1 + col%soil_energy(k) * profile%dz(k)
+         e1  = e1 + col%energy(k) * profile%dz(k)
       end do
 
       !--- Temperature and liquid fraction from the new energy.
-      call porous_layer_temp(col%soil_energy(1:n), forcing%soil_water(1:n), profile%dry_heat_capacity(1:n),        &
-                           profile%layer_curve(1:n), col%soil_temp(1:n), col%soil_fliq(1:n))
+      call porous_layer_temp(col%energy(1:n), forcing%soil_water(1:n), profile%dry_heat_capacity(1:n),        &
+                           profile%layer_curve(1:n), col%temp(1:n), col%fliq(1:n))
 
       !--- Diagnostics and the column's energy budget.
       flux%bottom_heat  = -now%hf(n)
@@ -373,7 +373,7 @@ contains
    ! bottom_face is the bottom face's heat flux.
    !---~---
    pure subroutine soil_energy_time_deriv(col, forcing, profile, soil, dedt, bottom_face)
-      type(soil_energy_state_t),   intent(in)  :: col
+      type(soil_state_t),   intent(in)  :: col
       type(soil_heat_env_t),      intent(in)  :: forcing
       type(soil_profile_t),        intent(in)  :: profile
       type(soil_params_t),         intent(in)  :: soil

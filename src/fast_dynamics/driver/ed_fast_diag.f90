@@ -169,7 +169,7 @@ contains
                              out%aero%ustar, out%aero%ggnet, out%aero%rough, out%aero%displace,         &
                              dynamic%cas%can_temp, dynamic%cas%can_shv, dynamic%cas%can_co2,            &
                              gpp_patch, out%report%exports%nee_last, npp_patch,                         &
-                             dynamic%soil_energy%soil_temp(1), out%report%ledgers%whole_energy%resid,   &
+                             dynamic%soil%temp(1), out%report%ledgers%whole_energy%resid,   &
                              out%report%ledgers%whole_water%resid, forcing%wind, forcing%air_temp,      &
                              static%z_top, forcing%sw_in_vis, forcing%sw_in_nir, forcing%sw_up_vis,     &
                              forcing%sw_up_nir, lw_up,                                                  &
@@ -179,7 +179,7 @@ contains
          !   The ground's surface layers: the temperature of its top (the litter's, the soil top's
          ! without it), the litter's water, and the share the water layer covered.
          !---~---
-         prow(PA_GROUND_TOP_TEMP)   = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil_energy%soil_temp(1))
+         prow(PA_GROUND_TOP_TEMP)   = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil%temp(1))
          prow(PA_LITTER_WATER)      = dynamic%ground_surface%water(LITTER_LAYER)
          prow(PA_WATER_LAYER_COVER) = out%report%exports%water_layer_cover
       end if
@@ -187,9 +187,9 @@ contains
       if (do_fast) then
          out_bufs%fast_patch(:, ip, isub) = prow
          kb = (ip - 1_ik) * nl
-         out_bufs%fast_soil_temp_patch(kb+1_ik:kb+nl, isub)  = dynamic%soil_energy%soil_temp(1:nl)
-         out_bufs%fast_soil_water_patch(kb+1_ik:kb+nl, isub) = dynamic%soil_water%theta(1:nl)
-         out_bufs%fast_soil_fliq_patch(kb+1_ik:kb+nl, isub)  = dynamic%soil_energy%soil_fliq(1:nl)
+         out_bufs%fast_soil_temp_patch(kb+1_ik:kb+nl, isub)  = dynamic%soil%temp(1:nl)
+         out_bufs%fast_soil_water_patch(kb+1_ik:kb+nl, isub) = dynamic%soil%theta(1:nl)
+         out_bufs%fast_soil_fliq_patch(kb+1_ik:kb+nl, isub)  = dynamic%soil%fliq(1:nl)
          do j = 1_ik, ncoh
             i = i0 + j - 1_ik
             out_bufs%fast_cohort_gpp(i,isub)    = out%gpp_coh(j)

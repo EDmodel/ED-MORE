@@ -118,8 +118,7 @@ machine precision.
 | Store | Type | Prognostic variable(s) | Diagnosed |
 |---|---|---|---|
 | Canopy air space | `cas_state_t` | `can_enthalpy`, `can_shv`, `can_co2` (`can_depth` is set by the slow step) | `can_temp` |
-| Soil water | `soil_water_state_t` | `theta(:)` | `psi_soil` |
-| Soil thermal | `soil_energy_state_t` | `soil_energy(:)` [J m⁻³] | `soil_temp`, `soil_fliq` |
+| Soil water and heat | `soil_state_t` | `theta(:)` [m³ m⁻³], `energy(:)` [J m⁻³] | `temp`, `fliq`; `psi_soil` |
 | The water layer (snow, ice and ponded water; its free water is the pond), slot `WATER_LAYER` | `ground_surface_state_t` | `water` [kg m⁻²], `energy` [J m⁻²], `depth` [m], its matrix's | `temp`, `fliq` |
 | The litter, its own node, slot `LITTER_LAYER` | `ground_surface_state_t` | `dry_mass`, `water` [kg m⁻²], `energy` [J m⁻²]; `depth` [m] derived from its matter and stored | `temp`, `fliq` |
 | Leaf / wood tissue | `fast_dynamic_state_t` | `leaf_energy`, `wood_energy` [J m⁻²; on the cohort block, J plant⁻¹] (exact exponential relaxation) | `leaf_temp`, `wood_temp` |
@@ -196,4 +195,4 @@ fractions $`w_i = a_i/(a_1+a_2)`$:
 | Cash–Karp step (config `rk45`) | `ed_fast_integ_rk45`: `rk45_step`, `rk45_state_railed` |
 | whole-patch tendency right-hand side | `ed_fast_integ_derivs`: `march_derivs` (`rk45`), `surface_derivs` (both) |
 | explicit tendency siblings | `ed_soil_heat`: `soil_energy_time_deriv`; the soil and plant water tendencies are the water network's rates, set in `march_derivs` |
-| prognostic state types | `ed_patch_state_vars`: `cas_state_t`, `ground_surface_state_t` (per-slot arrays; one slot is a `surface_layer_t`, a `ground_store_t`), `soil_water_state_t`, `soil_energy_state_t` |
+| prognostic state types | `ed_patch_state_vars`: `cas_state_t`, `ground_surface_state_t` (per-slot arrays; one slot is a `surface_layer_t`, a `ground_store_t`), `soil_state_t` |

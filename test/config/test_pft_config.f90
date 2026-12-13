@@ -108,7 +108,7 @@ program test_pft_config
       real(wp)                   :: lw_up
       call ensure_static_capacity(bare, 0_ik)
       call ensure_forcing_capacity(forcing, 0_ik)
-      dyn%soil_energy%soil_temp(1) = 290.0_wp
+      dyn%soil%temp(1) = 290.0_wp
       call patch_forcing(cfg, bare, met, .false., forcing)
       call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.0_wp, forcing)
       call check_close(forcing%sw_up_vis, 0.11_wp * forcing%sw_in_vis, 1.0e-12_wp,                            &
@@ -205,7 +205,7 @@ program test_pft_config
       call add_cohort(poly, cfg, 1_ik, 2_ik, 0.5_wp, 20.0_wp)
       call finalize_init(poly)
       i2 = merge(1_ik, 2_ik, poly%cohort%pft(1) == 2_ik)        ! the PFT-2 cohort, after the sort
-      call patch_physical_state(poly%patch%cas(1), poly%patch%soil_water(1), poly%site%surface(1),          &
+      call patch_physical_state(poly%patch%cas(1), poly%patch%soil(1), poly%site%surface(1),          &
                                 t_birth, psi_birth)
       w_expect = tissue_psi_to_water(psi_birth, tab%pft(2)%leaf_curve, poly%cohort%leaf_carbon(i2))
       call check_close(poly%cohort%leaf_water_mass(i2), w_expect, 1.0e-12_wp,                      &

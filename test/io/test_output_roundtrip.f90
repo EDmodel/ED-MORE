@@ -29,7 +29,7 @@ contains
    subroutine set_site_soil_temp(poly, t)
       type(polygon_t), intent(inout) :: poly
       real(wp),     intent(in)    :: t
-      poly%patch%soil_energy(1)%soil_temp(:) = t
+      poly%patch%soil(1)%temp(:) = t
    end subroutine set_site_soil_temp
 end module test_ro_support
 

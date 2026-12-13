@@ -28,9 +28,9 @@ ALLOWED_MODULES = {"ed_state_defaults"}                      # the unset sentine
 INTRINSIC = {"iso_c_binding", "iso_fortran_env", "ieee_arithmetic", "ieee_exceptions", "omp_lib"}
 PATCH_MODULE = "ed_patch_state_vars"
 OPERATORS = ("src/slow_dynamics/driver/ed_slow_update.f90",)  # they apply what they are given
-PATCH_STORE_TYPES = {"cas_state_t", "soil_water_state_t", "soil_energy_state_t",
+PATCH_STORE_TYPES = {"cas_state_t", "soil_state_t",
                      "soil_carbon_state_t", "decomp_xi_t", "litter_input_t", "blend_cas",
-                     "blend_soil_water", "blend_soil_energy", "blend_soil_carbon", "blend_decomp_xi",
+                     "blend_soil", "blend_soil_carbon", "blend_decomp_xi",
                      "blend_litter_input", "cas_set_depth", "cas_capacities", "cas_capacity_change",
                      "soil_water_store", "soil_energy_store",
                      "ground_store_t", "surface_layer_t", "ground_surface_state_t", "surface_layer_of",

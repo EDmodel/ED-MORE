@@ -326,8 +326,7 @@ The heterotrophic soil CO₂ flux $`R_h`$ comes from one formula, the CENTURY tr
 
 | Store | Type | Prognostic variable(s) | Diagnosed |
 |---|---|---|---|
-| Soil water | `soil_water_state_t` | `theta(:)`, `w_surface`, `w_surface_energy` | none |
-| Soil thermal | `soil_energy_state_t` | `soil_energy(:)` [J m⁻³] | `soil_temp`, `soil_fliq` |
+| Soil water and heat | `soil_state_t` | `theta(:)` [m³ m⁻³], `energy(:)` [J m⁻³] | `temp`, `fliq` |
 
 ## Parameters
 
@@ -373,7 +372,7 @@ Fixed in the code: the Mualem pore connectivity $L=-1$, the wet-end line over th
 | bottom thermal boundary, eqs. (12)–(13) | `ed_soil_heat`: `bottom_heat_face`, `deep_conductance` |
 | the profile from the soil maps | `ed_maps`: `read_map_inputs`; `ed_config`: `apply_map_inputs`; `ed_soil_derive`: `map_layer_texture` |
 | soil heterotrophic respiration | `ed_respiration`: `heterotrophic_respiration`; `ed_fast_integ_frozen`: `patch_heterotrophic_respiration` |
-| prognostic soil types | `ed_patch_state_vars`: `soil_water_state_t`, `soil_energy_state_t` |
+| prognostic soil type | `ed_patch_state_vars`: `soil_state_t`, `blend_soil` |
 
 ## References
 - ED2 (`ED/src/dynamics/`): `lsm_hyd.f90`, `soil_respiration.f90` — the soil stores in the reference model.

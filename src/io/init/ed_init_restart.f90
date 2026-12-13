@@ -861,10 +861,10 @@ contains
          end do
          !--- 6. Soil water and heat.
          do ip = 1_ik, npat
-            call put_dbl(r, 'soil_theta_layer_pa',  p%soil_water(ip)%theta(1:n_soil_layer_max),        item=ip)
-            call put_dbl(r, 'soil_energy_layer_pa', p%soil_energy(ip)%soil_energy(1:n_soil_layer_max), item=ip)
-            call put_dbl(r, 'soil_temp_layer_pa',   p%soil_energy(ip)%soil_temp(1:n_soil_layer_max),   item=ip)
-            call put_dbl(r, 'soil_fliq_layer_pa',   p%soil_energy(ip)%soil_fliq(1:n_soil_layer_max),   item=ip)
+            call put_dbl(r, 'soil_theta_layer_pa',  p%soil(ip)%theta(1:n_soil_layer_max),        item=ip)
+            call put_dbl(r, 'soil_energy_layer_pa', p%soil(ip)%energy(1:n_soil_layer_max), item=ip)
+            call put_dbl(r, 'soil_temp_layer_pa',   p%soil(ip)%temp(1:n_soil_layer_max),   item=ip)
+            call put_dbl(r, 'soil_fliq_layer_pa',   p%soil(ip)%fliq(1:n_soil_layer_max),   item=ip)
          end do
          !--- 7. Soil carbon: each pool by its name, then the structural pools' lignin.
          do kp = 1_ik, N_SOIL_POOL
@@ -943,10 +943,10 @@ contains
          end if
          !--- 6. Soil water and heat.
          do ip = 1_ik, npat
-            call get_dbl(r, 'soil_theta_layer_pa',  p%soil_water(ip)%theta(1:n_soil_layer_max),        item=ip)
-            call get_dbl(r, 'soil_energy_layer_pa', p%soil_energy(ip)%soil_energy(1:n_soil_layer_max), item=ip)
-            call get_dbl(r, 'soil_temp_layer_pa',   p%soil_energy(ip)%soil_temp(1:n_soil_layer_max),   item=ip)
-            call get_dbl(r, 'soil_fliq_layer_pa',   p%soil_energy(ip)%soil_fliq(1:n_soil_layer_max),   item=ip)
+            call get_dbl(r, 'soil_theta_layer_pa',  p%soil(ip)%theta(1:n_soil_layer_max),        item=ip)
+            call get_dbl(r, 'soil_energy_layer_pa', p%soil(ip)%energy(1:n_soil_layer_max), item=ip)
+            call get_dbl(r, 'soil_temp_layer_pa',   p%soil(ip)%temp(1:n_soil_layer_max),   item=ip)
+            call get_dbl(r, 'soil_fliq_layer_pa',   p%soil(ip)%fliq(1:n_soil_layer_max),   item=ip)
          end do
          !---~---
          !   A file that holds the pond apart: it is the water layer's free water, so it joins the

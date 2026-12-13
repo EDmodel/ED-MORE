@@ -19,7 +19,7 @@ module ed_fast_integ_types
    use ed_constants, only : n_soil_layer_max
    use ed_ground_surface_params, only : N_POROUS
    use ed_pft_params, only : leaf_photo_table_t
-   use ed_patch_state_vars,   only : cas_state_t, soil_water_state_t, soil_energy_state_t, soil_carbon_state_t,      &
+   use ed_patch_state_vars,   only : cas_state_t, soil_state_t, soil_carbon_state_t,      &
                                      ground_surface_state_t, ground_store_t
    use ed_therm_lib, only : cas_temp_to_enthalpy, cas_enthalpy_to_temp
    use ed_biophysics_params,   only : aero_params_t
@@ -222,8 +222,7 @@ module ed_fast_integ_types
    !---~---
    type :: fast_dynamic_state_t
       type(cas_state_t)          :: cas               ! canopy-air-space twins (enthalpy/shv/co2)
-      type(soil_energy_state_t)  :: soil_energy       ! soil thermal column (internal energy; temp diagnosed)
-      type(soil_water_state_t)   :: soil_water        ! soil water column (theta; psi_soil diagnosed)
+      type(soil_state_t)         :: soil              ! soil column (theta and energy; temp, fliq diagnosed)
       type(ground_surface_state_t) :: ground_surface  ! the water layer and the litter
       real(wp), allocatable      :: leaf_energy(:)    ! [J/m2 ground] per-cohort leaf internal energy
       real(wp), allocatable      :: wood_energy(:)    ! [J/m2 ground] per-cohort wood internal energy

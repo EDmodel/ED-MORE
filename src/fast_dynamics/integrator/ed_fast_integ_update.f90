@@ -92,8 +92,8 @@ contains
       !--- The capacities this step held, which the next step books its change from.
       dynamic%cas%air_mass_capacity  = frozen%cas%box%air_mass_capacity
       dynamic%cas%air_molar_capacity = frozen%cas%box%air_molar_capacity
-      call diagnose_soil_temps(y_out, site%soil_profile, nsl, dynamic%soil_energy%soil_temp,                    &
-                               dynamic%soil_energy%soil_fliq)
+      call diagnose_soil_temps(y_out, site%soil_profile, nsl, dynamic%soil%temp,                    &
+                               dynamic%soil%fliq)
       t_leaf_avg(1:n) = acc%tissue_leaf_int(1:n) / dt_fast
       t_wood_avg(1:n) = acc%tissue_wood_int(1:n) / dt_fast
       !--- The buried tissue ends at the temperature the heat the water layer's node gave it brings it to.
@@ -154,7 +154,7 @@ contains
       ! the water layer's.
       !---~---
       moved%vapour_ice = acc%stores%vapour_out(STORE_WATER) * (1.0_wp - dynamic%ground_surface%fliq(WATER_LAYER)) &
-                         + frozen%ground%soil_evap * dt_fast * (1.0_wp - dynamic%soil_energy%soil_fliq(1))
+                         + frozen%ground%soil_evap * dt_fast * (1.0_wp - dynamic%soil%fliq(1))
       do k = 1_ik, N_POROUS
          moved%vapour_ice = moved%vapour_ice + acc%stores%vapour_out(STORE_WATER + k)                             &
                                                * (1.0_wp - dynamic%ground_surface%fliq(k))
@@ -373,8 +373,8 @@ contains
       dynamic%cas%can_shv = y_out%cas_shv
       dynamic%cas%can_co2 = y_out%cas_co2
       dynamic%cas%can_temp = cas_enthalpy_to_temp(y_out%cas_enthalpy, y_out%cas_shv)
-      dynamic%soil_energy%soil_energy(1:nsl) = y_out%soil_energy(1:nsl)
-      dynamic%soil_water%theta(1:nsl)       = y_out%theta(1:nsl)
+      dynamic%soil%energy(1:nsl) = y_out%soil_energy(1:nsl)
+      dynamic%soil%theta(1:nsl)       = y_out%theta(1:nsl)
       dynamic%leaf_water_mass(1:n) = y_out%leaf_water_mass(1:n)
       dynamic%wood_water_mass(1:n) = y_out%wood_water_mass(1:n)
       dynamic%leaf_surf_water(1:n) = y_out%leaf_surf_water(1:n)

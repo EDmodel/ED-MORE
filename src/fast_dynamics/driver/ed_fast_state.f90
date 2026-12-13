@@ -171,18 +171,17 @@ contains
 
       !--- The patch's stores.
       dynamic%cas           = poly%patch%cas(ip)
-      dynamic%soil_energy   = poly%patch%soil_energy(ip)
-      dynamic%soil_water    = poly%patch%soil_water(ip)
+      dynamic%soil          = poly%patch%soil(ip)
       !---~---
       !   The soil's temperatures and liquid fractions are what its energies give, whatever wrote
       ! them last (a restart, a patch fusion's blend): the same function the commit diagnoses
       ! with, so a consistent state reads back unchanged.
       !---~---
       associate (prof => poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
-         call porous_layer_temp(dynamic%soil_energy%soil_energy(1:prof%n_active),                           &
-                              dynamic%soil_water%theta(1:prof%n_active), prof%dry_heat_capacity(1:prof%n_active), &
-                              prof%layer_curve(1:prof%n_active), dynamic%soil_energy%soil_temp(1:prof%n_active), &
-                              dynamic%soil_energy%soil_fliq(1:prof%n_active))
+         call porous_layer_temp(dynamic%soil%energy(1:prof%n_active),                           &
+                              dynamic%soil%theta(1:prof%n_active), prof%dry_heat_capacity(1:prof%n_active), &
+                              prof%layer_curve(1:prof%n_active), dynamic%soil%temp(1:prof%n_active), &
+                              dynamic%soil%fliq(1:prof%n_active))
       end associate
       dynamic%ground_surface = poly%patch%ground_surface(ip)
       call set_surface_layer_temps(dynamic%ground_surface, cfg%ground_surface)   ! after a blend, as the soil's
@@ -235,8 +234,7 @@ contains
       integer(ik) :: i0, i, j
       i0 = poly%patch%cohort_offset(ip)
       poly%patch%cas(ip)           = dynamic%cas
-      poly%patch%soil_energy(ip)   = dynamic%soil_energy
-      poly%patch%soil_water(ip)    = dynamic%soil_water
+      poly%patch%soil(ip)          = dynamic%soil
       poly%patch%ground_surface(ip) = dynamic%ground_surface
       poly%patch%adapt_dt_last(ip) = dynamic%adapt_dt_last
       do j = 1_ik, poly%patch%cohort_count(ip)

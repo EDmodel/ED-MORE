@@ -1004,17 +1004,17 @@ contains
       ! destroy that content outright; it is merged into the largest survivor, so the site
       ! total must come through untouched.
       !---~---
-      poly%patch%soil_water(1)%theta(1) = 0.20_wp
-      poly%patch%soil_water(2)%theta(1) = 0.20_wp
-      poly%patch%soil_water(3)%theta(1) = 0.45_wp        ! the slivers are much wetter
-      poly%patch%soil_water(4)%theta(1) = 0.50_wp
+      poly%patch%soil(1)%theta(1) = 0.20_wp
+      poly%patch%soil(2)%theta(1) = 0.20_wp
+      poly%patch%soil(3)%theta(1) = 0.45_wp        ! the slivers are much wetter
+      poly%patch%soil(4)%theta(1) = 0.50_wp
       n0 = total_nplant(poly)
-      w_before = sum(poly%patch%area(1:4) * [(poly%patch%soil_water(ip)%theta(1), ip = 1, 4)])
+      w_before = sum(poly%patch%area(1:4) * [(poly%patch%soil(ip)%theta(1), ip = 1, 4)])
       call terminate_patches(poly, cfg)
       call check(poly%patch%n == 2_ik, 'sub-threshold patch not removed')
       call check_close(total_area(poly), 1.0_wp, 1.0e-9_wp, 'areas not renormalized to 1')
       w_after = sum(poly%patch%area(1:poly%patch%n)                                                   &
-                    * [(poly%patch%soil_water(ip)%theta(1), ip = 1, poly%patch%n)])
+                    * [(poly%patch%soil(ip)%theta(1), ip = 1, poly%patch%n)])
       call check_close(w_after, w_before, 1.0e-12_wp,                                                 &
                        'terminate_patches must MERGE the sliver, not discard its content')
       call check_close(total_nplant(poly), n0, 1.0e-12_wp,                                            &
@@ -1033,12 +1033,12 @@ contains
       call add_cohort(poly, cfg, 1_ik, 1_ik, 0.5_wp, 12.0_wp)   ! identical cohort in each patch
       call add_cohort(poly, cfg, 2_ik, 1_ik, 0.5_wp, 12.0_wp)   ! -> identical light profiles -> fuse
       call finalize_init(poly)
-      poly%patch%soil_water(1)%theta(1)       = 0.20_wp
-      poly%patch%soil_water(2)%theta(1)       = 0.40_wp
+      poly%patch%soil(1)%theta(1)       = 0.20_wp
+      poly%patch%soil(2)%theta(1)       = 0.40_wp
       poly%patch%cas(1)%can_enthalpy      = 1000.0_wp
       poly%patch%cas(2)%can_enthalpy      = 2000.0_wp
-      poly%patch%soil_energy(1)%soil_energy(3) = 1.0e6_wp
-      poly%patch%soil_energy(2)%soil_energy(3) = 3.0e6_wp
+      poly%patch%soil(1)%energy(3) = 1.0e6_wp
+      poly%patch%soil(2)%energy(3) = 3.0e6_wp
       !---~---
       !   DIFFERENT canopy depths, or this fixture cannot tell the two weightings apart. The
       ! canopy air is intensive per kg of AIR, and the air mass is area x depth, so the merged
@@ -1058,8 +1058,8 @@ contains
       call fuse_patches(poly, cfg)
       call check(poly%patch%n == 1_ik, 'reservoir patches should fuse to one')
       call check_ground_mix(poly%patch%ground_surface(1), 0.75_wp, gs_a, 0.25_wp, gs_b, 'patch fusion')
-      call check_close(poly%patch%soil_water(1)%theta(1),       0.25_wp,   1.0e-9_wp, 'soil water not area-weighted on fusion')
-      call check_close(poly%patch%soil_energy(1)%soil_energy(3), 1.5e6_wp,  1.0e-3_wp, 'soil energy not area-weighted on fusion')
+      call check_close(poly%patch%soil(1)%theta(1),       0.25_wp,   1.0e-9_wp, 'soil water not area-weighted on fusion')
+      call check_close(poly%patch%soil(1)%energy(3), 1.5e6_wp,  1.0e-3_wp, 'soil energy not area-weighted on fusion')
       call check_close(poly%patch%cas(1)%can_depth,         25.0_wp,   1.0e-9_wp, 'CAS depth not area-weighted on fusion')
       call check_close(poly%patch%cas(1)%can_enthalpy,      1100.0_wp, 1.0e-9_wp, 'CAS enthalpy not AIR-MASS-weighted on fusion')
       !--- and the point of that weighting: the extensive content survives the merge.
@@ -1069,12 +1069,12 @@ contains
       call init_bare_ground(poly, cfg, 2_ik)
       poly%patch%age(1) = 1.0_wp
       poly%patch%age(2) = 5.0_wp                                          ! patch 2 is older
-      poly%patch%soil_water(1)%theta(1) = 0.11_wp
-      poly%patch%soil_water(2)%theta(1) = 0.55_wp
+      poly%patch%soil(1)%theta(1) = 0.11_wp
+      poly%patch%soil(2)%theta(1) = 0.55_wp
       call finalize_init(poly)
       call sort_patches(poly)                                             ! sorts age-descending: older first
       call check_close(poly%patch%age(1), 5.0_wp, 1.0e-12_wp, 'sort did not put the older patch first')
-      call check_close(poly%patch%soil_water(1)%theta(1), 0.55_wp, 1.0e-12_wp, 'reservoir did not follow its patch through sort')
+      call check_close(poly%patch%soil(1)%theta(1), 0.55_wp, 1.0e-12_wp, 'reservoir did not follow its patch through sort')
 
       !---~---
       !   The tolerance ceiling: dissimilar patches stay apart even above max_patch.
@@ -1180,10 +1180,10 @@ contains
       m = poly%cohort%n + 1_ik
       t_save = poly%patch%cas(1)%can_temp
       poly%patch%cas(1)%can_temp = 268.0_wp        ! a cold, seeded patch
-      call patch_physical_state(poly%patch%cas(1), poly%patch%soil_water(1), poly%site%surface(1),       &
+      call patch_physical_state(poly%patch%cas(1), poly%patch%soil(1), poly%site%surface(1),       &
                                 t_birth, psi_birth)
       call check_close(t_birth, 268.0_wp, 1.0e-12_wp, 'birth: a seeded patch gives its canopy-air temperature')
-      call check_close(psi_birth, top_soil_psi(poly%site%surface(1)%soil_profile, poly%patch%soil_water(1)%theta(1)), &
+      call check_close(psi_birth, top_soil_psi(poly%site%surface(1)%soil_profile, poly%patch%soil(1)%theta(1)), &
                        1.0e-12_wp,                                                                        &
                        'birth: a seeded patch gives its top soil layer''s potential')
       call init_cohort(poly%cohort, m, cfg%pft, 1_ik, 1_ik, 0.01_wp, 0.45_wp, t_birth, psi_birth)
@@ -1373,8 +1373,8 @@ contains
       end associate
       call alloc_patch_block(patch, 1_ik, 1_ik)
       patch%n = 1_ik
-      patch%soil_water(1)%theta(1)        = 0.30_wp
-      patch%soil_energy(1)%soil_energy(1) = 2.0e8_wp
+      patch%soil(1)%theta(1)        = 0.30_wp
+      patch%soil(1)%energy(1) = 2.0e8_wp
       associate (gs => patch%ground_surface(1))
          gs = ground_surface_state_t()
          gs%dry_mass(LITTER_LAYER) = 0.02_wp * o%porous(LITTER_LAYER)%bulk_density
@@ -1465,16 +1465,16 @@ contains
             left = spare
             call set_surface_layer_water(gs, o, dry_before, -1.0_wp, u_water, added, e_added, left)
          end associate
-         patch%soil_water(1)%theta(1)        = patch%soil_water(1)%theta(1) - added / (rho_h2o * SOIL_DZ)
-         patch%soil_energy(1)%soil_energy(1) = patch%soil_energy(1)%soil_energy(1) - e_added / SOIL_DZ
+         patch%soil(1)%theta(1)        = patch%soil(1)%theta(1) - added / (rho_h2o * SOIL_DZ)
+         patch%soil(1)%energy(1) = patch%soil(1)%energy(1) - e_added / SOIL_DZ
       end subroutine follow_litter
       real(wp) function total_water()
          total_water = sum(patch%ground_surface(1)%water(1:N_POROUS)) + patch%ground_surface(1)%water(WATER_LAYER)            &
-                       + rho_h2o * SOIL_DZ * patch%soil_water(1)%theta(1)
+                       + rho_h2o * SOIL_DZ * patch%soil(1)%theta(1)
       end function total_water
       real(wp) function total_energy()
          total_energy = sum(patch%ground_surface(1)%energy(1:N_POROUS)) + patch%ground_surface(1)%energy(WATER_LAYER)         &
-                        + SOIL_DZ * patch%soil_energy(1)%soil_energy(1)
+                        + SOIL_DZ * patch%soil(1)%energy(1)
       end function total_energy
    end subroutine run_litter_follows
 end module test_slow_update_litter
@@ -1521,17 +1521,17 @@ contains
       !--- At a start: the water from outside, at the top soil layer's head, temperature and liquid fraction.
       call frozen_stand(cfg, poly)
       associate (c => poly%site%surface(1)%soil_profile%layer_curve(1), m => cfg%ground_surface%porous(LITTER_LAYER), &
-                 se => poly%patch%soil_energy(1), theta1 => poly%patch%soil_water(1)%theta(1))
-         head     = soil_theta_to_head(c%retention, se%soil_fliq(1) * theta1, c%theta_sat, c%theta_res, c%par_a, c%par_n)
+                 se => poly%patch%soil(1), theta1 => poly%patch%soil(1)%theta(1))
+         head     = soil_theta_to_head(c%retention, se%fliq(1) * theta1, c%theta_sat, c%theta_res, c%par_a, c%par_n)
          theta_in = soil_head_to_theta(m%retention, head, m%theta_sat, m%theta_res, m%curve_par_a, m%curve_par_n)
          w_new    = theta_in * rho_h2o * LITTER / m%bulk_density
-         u_water  = se%soil_fliq(1) * internal_energy_liquid(se%soil_temp(1))                                    &
-                    + (1.0_wp - se%soil_fliq(1)) * cp_ice * se%soil_temp(1)
-         e_new    = cp_organic * LITTER * se%soil_temp(1) + w_new * u_water
+         u_water  = se%fliq(1) * internal_energy_liquid(se%temp(1))                                    &
+                    + (1.0_wp - se%fliq(1)) * cp_ice * se%temp(1)
+         e_new    = cp_organic * LITTER * se%temp(1) + w_new * u_water
       end associate
       dry_before(:, 1) = poly%patch%ground_surface(1)%dry_mass(1:N_POROUS)
       call set_litter_layer_from_carbon(poly%patch%ground_surface(1), cfg%ground_surface,                         &
-                                        poly%patch%soil_carbon(1)%carbon(IP_FAST_GRND), poly%patch%soil_energy(1)%soil_temp(1), &
+                                        poly%patch%soil_carbon(1)%carbon(IP_FAST_GRND), poly%patch%soil(1)%temp(1), &
                                         heat(1))
       call set_surface_layer_water(poly%patch%ground_surface(1), cfg%ground_surface, dry_before(:, 1), head, u_water, &
                                    water(1), e_water)
@@ -1573,16 +1573,16 @@ contains
          real(wp) :: theta_liq, dtheta
          call init_bare_ground(p_out, c_in, 1_ik)
          call finalize_init(p_out)
-         associate (prof => p_out%site%surface(1)%soil_profile, se => p_out%patch%soil_energy(1),                  &
-                    theta1 => p_out%patch%soil_water(1)%theta(1))
+         associate (prof => p_out%site%surface(1)%soil_profile, se => p_out%patch%soil(1),                  &
+                    theta1 => p_out%patch%soil(1)%theta(1))
             call soil_liquid_capacity(prof%layer_curve(1), T_SOIL, theta_liq, dtheta)
             theta1 = theta_liq / FLIQ_SOIL
             call check(theta1 < prof%theta_sat(1), 'frozen stand: the top soil layer holds its water within its pores')
-            se%soil_energy(1) = porous_layer_energy(T_SOIL, theta1, prof%dry_heat_capacity(1), prof%layer_curve(1))
-            call porous_layer_temp(se%soil_energy(1), theta1, prof%dry_heat_capacity(1), prof%layer_curve(1),        &
-                                   se%soil_temp(1), se%soil_fliq(1))
-            call check_close(se%soil_temp(1), T_SOIL, 1.0e-10_wp, 'frozen stand: the top soil layer''s temperature')
-            call check_close(se%soil_fliq(1), FLIQ_SOIL, 1.0e-10_wp, 'frozen stand: its liquid fraction')
+            se%energy(1) = porous_layer_energy(T_SOIL, theta1, prof%dry_heat_capacity(1), prof%layer_curve(1))
+            call porous_layer_temp(se%energy(1), theta1, prof%dry_heat_capacity(1), prof%layer_curve(1),        &
+                                   se%temp(1), se%fliq(1))
+            call check_close(se%temp(1), T_SOIL, 1.0e-10_wp, 'frozen stand: the top soil layer''s temperature')
+            call check_close(se%fliq(1), FLIQ_SOIL, 1.0e-10_wp, 'frozen stand: its liquid fraction')
          end associate
          p_out%patch%soil_carbon(1)%carbon(IP_FAST_GRND) = LITTER / c2b
       end subroutine frozen_stand
@@ -1590,14 +1590,14 @@ contains
       real(wp) function ground_water(p, dz) result(w)
          type(polygon_t), intent(in) :: p
          real(wp),        intent(in) :: dz
-         w = rho_h2o * dz * p%patch%soil_water(1)%theta(1) + p%patch%ground_surface(1)%water(WATER_LAYER)                &
+         w = rho_h2o * dz * p%patch%soil(1)%theta(1) + p%patch%ground_surface(1)%water(WATER_LAYER)                &
              + p%patch%ground_surface(1)%water(LITTER_LAYER)
       end function ground_water
       !--- [J/m2] Their energy.
       real(wp) function ground_energy(p, dz) result(e)
          type(polygon_t), intent(in) :: p
          real(wp),        intent(in) :: dz
-         e = dz * p%patch%soil_energy(1)%soil_energy(1) + p%patch%ground_surface(1)%energy(WATER_LAYER)                   &
+         e = dz * p%patch%soil(1)%energy(1) + p%patch%ground_surface(1)%energy(WATER_LAYER)                   &
              + p%patch%ground_surface(1)%energy(1)
       end function ground_energy
    end subroutine run_porous_sources

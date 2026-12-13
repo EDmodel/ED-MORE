@@ -300,7 +300,7 @@ contains
       do ip = 1_ik, patch%n
          call set_litter_layer_from_carbon(patch%ground_surface(ip), params,                                   &
                                            patch%soil_carbon(ip)%carbon(IP_FAST_GRND),                         &
-                                           patch%soil_energy(ip)%soil_temp(1), heat(ip))
+                                           patch%soil(ip)%temp(1), heat(ip))
       end do
    end subroutine commit_litter_layer
 
@@ -459,7 +459,7 @@ contains
                !   Born in its patch's state: at the canopy-air temperature, holding the water
                ! its tissues hold at the top soil layer's potential (patch_physical_state).
                !---~---
-               call patch_physical_state(patch%cas(ip), patch%soil_water(ip),                          &
+               call patch_physical_state(patch%cas(ip), patch%soil(ip),                          &
                                          poly%site%surface(patch%owner_site(ip)), t_birth, psi_birth)
                call init_cohort(cohort, m, pft, pf, ip, patch%recruit_pool(pf, ip), recruit_diameter,   &
                                 t_birth, psi_birth)
