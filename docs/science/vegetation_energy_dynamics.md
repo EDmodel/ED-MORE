@@ -81,6 +81,18 @@ a resolvable size to the canopy air (`leaf_resolvable`/`wood_resolvable`); a flo
 ground-area units, pulls a thin cohort toward the canopy-air temperature, and two half-density cohorts
 then differ from one.
 
+That holds in floating point only if every term is computed so that it vanishes with the area,
+rather than as the difference of two large numbers. The coupling and heat capacity are products, so
+they do. The absorbed radiation is the one term computed from fluxes of the whole column. When it was
+taken as the difference of the fluxes above and below a layer, a woodless grass cohort with leaves of
+an area index of 10⁻¹⁸ absorbed that difference's round-off, about 10⁻¹³ W m⁻² of either sign. That is
+a thousand times the leaves' coupling, and within a step it put them below absolute zero, where the
+emission slope's sign flips and the relaxation grows. The two-stream now takes each layer's absorption
+from its own absorptances (canopy_radiation_transfer.md, eq. (13)), so it scales with the area like
+every other term, down to 10⁻²⁰ (tested). If a tissue ever reaches 0 K or NaN by some other path, the
+run stops at the next step that reads it and names the cohort, before the energy reaches the sap flow
+and the wood.
+
 **A tissue with no area** — a leafless deciduous cohort's leaves, or wood with no wood area — has no
 coupling and no heat capacity, so eq. (1) gives it no temperature. It takes the temperature of what
 it grows from: a leafless leaf takes its wood's (a bud sits on its twig), and wood with no area takes

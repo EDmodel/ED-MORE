@@ -399,6 +399,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   parameter record by the configs alone, so a run after a rebuild reused the old build's results. Each
   name now hashes the model's compiled code too, and `calibrate_fast.py check` finds the trials it ran.
   (#100)
+- A cohort whose leaves have decayed to round-off no longer takes the two-stream's round-off as its
+  absorbed light. Each layer's absorption now comes from its own absorptances, so it scales with the
+  area like every other term, down to an area index of 10⁻²⁰. A grass cohort at Tonzi, at 10⁻¹⁸, had
+  gone below absolute zero and stopped the run with gfortran. A tissue at 0 K or NaN now stops the
+  run and names its cohort. (#104)
 
 ## [0.4.1] - 2026-10-26
 

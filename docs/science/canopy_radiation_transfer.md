@@ -172,7 +172,19 @@ r_{dd}=\frac{r_\infty(1-e^2)}{1-r_\infty^2 e^2} \qquad(9)
 ```
 
 ($\omega$ is capped at $1-10^{-6}$ to avoid the conservative-scattering singularity at $\omega\to1$;
-$`\sigma_b\to0`$ collapses to pure Beer attenuation with $r_{dd}=0$.)
+$`\sigma_b\to0`$ collapses to pure Beer attenuation with $r_{dd}=0$.) The layer absorbs the rest of the
+diffuse light reaching a face,
+
+```math
+a_{dd}=1-r_{dd}-t_{dd}=\frac{(1-r_\infty)(1-e)}{1+r_\infty e} \qquad(9a)
+```
+
+**A thin layer.** $`r_{dd}`$ and $`a_{dd}`$ vanish with the layer's depth, and so must everything it
+absorbs, scatters and emits: a cohort whose leaves have decayed to round-off, an area index of
+$`10^{-18}`$, is still a layer. Computed as differences, $`1-e^2`$ and $`1-r_{dd}-t_{dd}`$ are 0 below
+an area index of about $`10^{-16}`$, where $e$ rounds to 1, and round-off above it. So $1-e$, $`1-e^2`$
+and the like are taken as $`-\mathrm{expm1}(-x)`$ (`exp_minus_one` in `ed_numerics`, its Taylor series
+at small $x$), and every quantity below that vanishes with the depth is written in such factors.
 
 **Direct beam.** The collimated beam attenuates by Beer's law from the top down,
 
@@ -196,7 +208,20 @@ b = \frac{\omega_0 k S_0\,[(1-\beta_0)(\mathrm{att}+k) + \sigma_b\beta_0]}{m^2-k
 
 The diffuse modes $`e^{-mx}`$ and $`e^{m(x-\mathrm{ETAI})}`$, in the ratio $`r_\infty`$ of up to
 down, take the boundary conditions. $k = m$ is a removable singularity, avoided by moving $k$ off $m$ by
-a relative $`10^{-6}`$.
+a relative $`10^{-6}`$. With $`e_k=e^{-k\,\mathrm{ETAI}}`$ and $`D=1-r_\infty^2e^2`$, the light leaving
+the top and the bottom is
+
+```math
+s^b_{up}=\frac{r_\infty(1-e^2)\,(r_\infty e\,e_k\,a-b)}{D}+a\,(1-e\,e_k) \qquad(11a)
+```
+
+```math
+s^b_{dn}=\frac{b\,\big[(e_k-e)+r_\infty^2\,e\,(1-e\,e_k)\big]-r_\infty\,a\,e_k\,(1-e^2)}{D} \qquad(11b)
+```
+
+written in the three factors that vanish with the depth (the smaller exponential carries $`e_k-e`$, so
+nothing overflows). Summed as the solution's terms instead, they cancel to round-off of the beam's size
+in a layer whose $e$ and $`e_k`$ round to 1.
 
 A thin layer's sources tend to the single-scatter split, $`\beta_0\,\omega_0\,\Delta I`$ up and
 $`(1-\beta_0)\,\omega_0\,\Delta I`$ down of the beam it intercepts. A thick layer's do not, because light
@@ -204,7 +229,7 @@ scattered deep in the layer is absorbed on its way out. Injecting the single-sca
 instead would make the result depend on how the canopy is cut into cohorts; the exact source gives the
 same albedo for any cut.
 
-For the thermal band each layer adds a blackbody source $`(1-r_{dd}-t_{dd})\,\sigma T^4`$ to both
+For the thermal band each layer adds a blackbody source $`a_{dd}\,\sigma T^4`$ to both
 faces. Each tissue emits at its absorptivity (Kirchhoff's law), so a cohort's $`\sigma T^4`$ is the
 mean of its tissues' at their start-of-step temperatures, weighted as their absorption is, by the
 thermal band's `leaf_frac` (eq. (7)):
@@ -222,14 +247,23 @@ s_{bel}(i) = s_{up}(i) + t_{dd}(i)\,\frac{s_{bel}(i{-}1)+r_{bel}(i{-}1)\,s_{dn}(
 ```
 
 The top-down sweep, which starts from the incident diffuse radiation at the canopy top, then recovers
-the upward and downward diffuse fluxes at every interface. The radiation **absorbed by a layer** is the
-beam plus diffuse flux divergence (in minus out), so energy is conserved by construction:
+the upward and downward diffuse fluxes at every interface. The radiation **absorbed by a layer** is what
+its own absorptances take of the light reaching it, less its emission from both faces:
 
 ```math
-A_i = \big(I^\downarrow_0(i{+}1)-I^\downarrow_0(i)\big)
-      + \big(d^\downarrow_{in}(i)+u^\uparrow_{up}(i)\big)
-      - \big(u^\uparrow_{top}(i)+d^\downarrow_{bot}(i)\big) \qquad(13)
+A_i = \big(\Delta I_i - s^b_{up}(i) - s^b_{dn}(i)\big)
+      + a_{dd}(i)\,\big(d^\downarrow_{in}(i)+u^\uparrow_{up}(i)\big)
+      - 2\,a_{dd}(i)\,\sigma T_i^4,\qquad
+\Delta I_i = I^\downarrow_0(i{+}1)\,\big(1-e^{-k_i\,\mathrm{ETAI}_i}\big) \qquad(13)
 ```
+
+(the emission term in the thermal band only). This is the flux divergence, beam and diffuse in less
+out, term by term: what leaves a layer is $`r_{dd}`$ and $`t_{dd}`$ of what enters it plus its sources.
+The divergence itself is a difference of the column's fluxes, hundreds of W m⁻², so for a thin layer it
+is their round-off, about $`10^{-13}`$ W m⁻² whatever the layer's area: for leaves of an area index of
+$`10^{-18}`$, a thousand times what they absorb, which their energy balance turns into a temperature
+hundreds of kelvin off. Eq. (13) keeps every term proportional to the layer's area, and the band's
+energy then closes to round-off rather than by construction.
 
 The solver also returns the downwelling flux below the canopy $`d_{ground}`$, the upwelling flux from
 the ground $`u_{ground}`$, and the patch **albedo**, the upward flux leaving the top over the total
@@ -361,7 +395,7 @@ vegetation indices are built on. A snow-covered ground raises both.
 | per-PFT optics table ($\omega, g$), eq. (4) | `ed_pft_derive`: `build_rad_optics`, `derive_rad_optics`, once at load onto the PFT table (`cfg%pft%optics`) |
 | per-cohort blend ($\beta, \beta_0, k, \omega_0$, `leaf_frac`, `beam_leaf_frac`), eqs. (5)–(7) | `ed_canopy_radiation`: `blend_cohort_optics` |
 | ground reflectance and emission | `ed_canopy_radiation`: `ground_optics` (`ground_optics_env_t`) |
-| single-band adding solve, eqs. (8)–(13) | `ed_canopy_radiation`: `solve_band`, `layer_rt`, `layer_beam_sources` |
+| single-band adding solve, eqs. (8)–(13) | `ed_canopy_radiation`: `solve_band`, `layer_rt`, `layer_beam_sources`; `ed_numerics`: `exp_minus_one` |
 | the per-patch entry point, tied-cohort layers, each tissue's emission and the leaf/wood split, eqs. (14)–(15) | `ed_canopy_radiation`: `canopy_radiation` |
 | cohorts of one height are one layer (as in the wind and the overtopping LAI) | `ed_numerics`: `equal_height_layers` |
 | types | `ed_pft_params`: `rad_pft_optics_t` and the bands `RAD_VIS`, `RAD_NIR`, `RAD_LW`; `ed_canopy_radiation`: `rad_env_t`, `rad_out_t`, `ground_optics_env_t` |

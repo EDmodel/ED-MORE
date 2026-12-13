@@ -20,12 +20,14 @@
 !      pole-facing one less, and an east-facing one more of the morning sun.
 !  11. linear_interpolate: states are linear between the bracketing records.
 !  12. cbrt: the real cube root, with the sign of its argument.
+!  13. exp_minus_one: exp(x) - 1 to round-off, its first-order term exactly at |x| of 1e-20, and
+!      continuous where its series meets exp(x) - 1.
 !---~---
 program test_numerics
    use ed_test_assert, only : check, check_true, test_report
    use ed_kinds,          only : wp, ik
    use ed_numerics,       only : quadratic_smaller_root, adaptive_step_update, ascending_order, conserved, &
-                                 pair_mean, equal_height_layers, linear_interpolate, cbrt
+                                 pair_mean, equal_height_layers, linear_interpolate, cbrt, exp_minus_one
    use ed_linear_algebra,   only : thomas_solve
    use ed_time,           only : ed_time_t, is_leap_year, days_in_month, days_in_year, day_of_year,           &
                                  time_advance_days, time_advance_months, time_lt, time_eq, string_to_time,    &
@@ -49,6 +51,7 @@ program test_numerics
    call test_calendar()
    call test_slope_sun()
    call test_interpolation()
+   call test_exp_minus_one()
 
    call test_report('test_numerics')
 
@@ -438,4 +441,26 @@ contains
       integer(ik), intent(in) :: year, doy
       t = time_advance_days(ed_time_t(year = year, month = 1_ik, day = 1_ik), doy - 1_ik)
    end function date_of_doy
+   !--- 13. exp_minus_one: exp(x) - 1 without its cancellation.
+   subroutine test_exp_minus_one()
+      real(wp), parameter :: XS(6) = [-30.0_wp, -2.0_wp, -0.5_wp, 0.15_wp, 1.0_wp, 5.0_wp]
+      real(wp) :: worst, below, above
+      integer  :: i
+      print '(a)', 'test_exp_minus_one:'
+      worst = 0.0_wp
+      do i = 1, size(XS)
+         worst = max(worst, abs(exp_minus_one(XS(i)) / (exp(XS(i)) - 1.0_wp) - 1.0_wp))
+      end do
+      call check_true('exp_minus_one: exp(x) - 1 where that loses nothing', worst < 4.0e-16_wp, worst)
+      call check_true('exp_minus_one: x at |x| of 1e-20, whose square is below round-off',                 &
+                      exp_minus_one(1.0e-20_wp) == 1.0e-20_wp .and. exp_minus_one(-1.0e-20_wp) == -1.0e-20_wp)
+      call check_true('exp_minus_one: x + x**2/2 at 1e-6',                                                  &
+                      abs(exp_minus_one(-1.0e-6_wp) / (-1.0e-6_wp + 0.5e-12_wp - 1.0e-18_wp / 6.0_wp) - 1.0_wp) &
+                      < 4.0e-16_wp)
+      below = exp_minus_one(-0.1_wp * (1.0_wp - epsilon(1.0_wp)))
+      above = exp_minus_one(-0.1_wp)
+      call check_true('exp_minus_one: continuous where its series meets exp(x) - 1',                        &
+                      abs(below / above - 1.0_wp) < 1.0e-15_wp, below / above - 1.0_wp)
+   end subroutine test_exp_minus_one
+
 end program test_numerics
