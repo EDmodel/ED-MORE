@@ -645,7 +645,7 @@ contains
       type(soil_layer_curve_t)     :: c
       type(surface_layer_t)        :: pack
       type(water_stage_out_t)      :: st
-      real(wp) :: cap_litter, fill, e0
+      real(wp) :: cap_litter, fill, e0, d0
       print '(a)', 'test_porous_layers:'
       gs = ground_with_litter(o, 0.0_wp, 280.0_wp)
       cap_litter = o%porous(LITTER_LAYER)%theta_sat * 1000.0_wp * 0.03_wp            ! 29.4 kg/m2
@@ -714,6 +714,19 @@ contains
                       pack%fliq == 0.0_wp .and. abs(pack%temp - 265.0_wp) < 1.0e-7_wp, pack%temp)
       call check('under a pack: its stage frees no water', st%free%water, 0.0_wp, 0.0_wp)
       call check('under a pack: and keeps its matrix', pack%depth, 30.0_wp / o%water%fresh_density, 1.0e-15_wp)
+      !---~---
+      !   A warm litter's excess (5 kg/m2 at 283 K) into a pack near melting (10 kg/m2 at 272 K): its
+      ! heat melts some of the pack, and the pack's matrix shrinks with its ice
+      ! (ground_surface_layers.md eq. (3)).
+      !---~---
+      gs = ground_with_litter(o, cap_litter + 5.0_wp, 283.0_wp)
+      call put_surface_layer(gs, WATER_LAYER, cold_pack(10.0_wp, 272.0_wp, o%water))
+      d0 = gs%depth(WATER_LAYER)
+      call spill_surface_layer_water(gs, o)
+      pack = surface_layer_of(gs, WATER_LAYER)
+      call check_true('a warm spill: it melts some of the pack', water_layer_ice(pack) < 10.0_wp, water_layer_ice(pack))
+      call check('a warm spill: the matrix shrinks with its ice', pack%depth, d0 * water_layer_ice(pack) / 10.0_wp,  &
+                 1.0e-15_wp)
    end subroutine test_porous_layers
 
    !--- A porous layer as the stack reads it: water [kg/m2] at temp, its matter's heat, its resistance.

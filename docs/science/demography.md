@@ -250,8 +250,11 @@ fraction of its site, so no operator moves area between sites.
 - **The gap inherits the area-weighted mean of its donors' stores:** canopy air, snow, soil water and
   heat, soil carbon, the day's litter and decomposition integral, and the recruit pool. A gap does
   not sterilise the ground it opens.
-- **It starts with none of its own rates**: the shed water, the CO₂ owed to the canopy air, the
-  integrator's step seed and the cost estimate. It has no cohorts of its own yet.
+- **And its share of what the donors are owed.** The last slow step left each donor's ground the
+  shed water and its heat, and its canopy air the CO₂ owed, as rates per m² the next fast window
+  delivers ([conservation](conservation.md) §3). A donor keeps $`(1-f)`$ of its area, so the gap takes
+  the donors' area-weighted mean rates, and the site is delivered all of it.
+- **It starts the integrator cold**: no step seed, no cost estimate.
 - **Survivors** (shorter than the threshold) are copied into the gap, at the density the disturbed
   share of their patch gives over the gap's area.
 - **The killed canopy's carbon becomes litter** in the gap, and its tissue and surface water goes to

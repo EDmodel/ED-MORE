@@ -251,7 +251,8 @@ contains
                              gs%water(WATER_LAYER), snow(ip, 1) + pond(ip, 1), 1.0e-12_wp)
             call check_close('v0.4.1 file, patch '//trim(tag)//': and their energy', gs%energy(WATER_LAYER),       &
                              snow(ip, 2) + pond(ip, 2), 1.0e-9_wp * abs(snow(ip, 2)))
-            call check_close('v0.4.1 file, patch '//trim(tag)//': as deep as the pack', gs%depth(WATER_LAYER),     &
+            call check_close('v0.4.1 file, patch '//trim(tag)//': as deep as the pack, the pond frozen in its pores', &
+                             gs%depth(WATER_LAYER),                                                              &
                              snow(ip, 3), 0.0_wp)
             call check_true('v0.4.1 file, patch '//trim(tag)//': no litter layer',                                &
                             gs%dry_mass(LITTER_LAYER) == 0.0_wp .and. gs%water(LITTER_LAYER) == 0.0_wp .and.     &

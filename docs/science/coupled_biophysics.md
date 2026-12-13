@@ -142,14 +142,17 @@ aerodynamics, each cohort's carbon fluxes and leaf potential, H and LE, and the 
 ### Mixing two patches
 
 When two patches fuse, or a disturbance carves a gap from its donors, each store of the new patch is
-mixed from the two by a `blend_*` function (`ed_patch_state_vars`). The weights are the area
-fractions $`w_i = a_i/(a_1+a_2)`$:
+mixed from the two by a `blend_*` function (`ed_patch_state_vars`). One rule covers every field:
+**a blend mixes only what is stored and conserved, each on the weight that conserves it; what those
+amounts imply is read off them once the blends are done** (`settle_patch_stores`), as a fused
+cohort's size and temperatures are read off its merged carbon and energy. The weights are the area
+fractions $`w_i = a_i/(a_1+a_2)`$, or the content they scale:
 
 - **Per ground area: area-weighted.** Soil water and soil energy per layer, the ground's surface
   layers (each layer's water and energy, the porous layers' matter and the water layer's matrix depth,
   `blend_ground_surface`), the soil-carbon pools, and the day's accumulators (`decomp_xi`, `litter_in`)
   are all amounts per m² of ground, so $`w_1 v_1 + w_2 v_2`$ keeps the site total.
-- **The canopy air: weighted by air mass.** Its enthalpy, humidity and CO₂ are per kg of air, and a
+- **The canopy air: weighted by its content.** Its enthalpy and humidity are per kg of air, and a
   patch holds $`\rho\,a\,d`$ of air over depth $d$. The merged depth is area-weighted (the merged volume
   over the merged ground), so conserving the content gives
 
@@ -157,14 +160,31 @@ fractions $`w_i = a_i/(a_1+a_2)`$:
   v = \frac{a_1 d_1 v_1 + a_2 d_2 v_2}{a_1 d_1 + a_2 d_2} \qquad(1)
   ```
 
-  where $\rho$, uniform over the site, cancels. Weighting on area alone would drop the covariance
+  where $\rho$, uniform over the site, cancels. Its CO₂ is per mole of dry air, so it takes eq. (1)
+  with each weight times the air's dry share $`(1-q_i)`$. Weighting on area alone would drop the covariance
   term $`w_1 w_2 (d_1-d_2)(v_1-v_2)`$: fusing a tall patch with a gap would shift the canopy air's
   energy, humidity and CO₂ by the same relative error.
 - **The cohorts: only their density.** A cohort's amounts are per plant (its carbon, tissue water and
   energy, and surface water), so the cohorts of the merged patch keep them, and their densities take
   the area weights.
-- **Diagnosed fields** (temperatures, liquid fractions) are mixed on the same weights only so that a
-  read before the caller re-diagnoses them from the blended energy is not far off.
+
+| Field | Mixed on | Read off the mix |
+| --- | --- | --- |
+| canopy air: enthalpy, humidity | air mass, $`a\,d`$ | its temperature, from both (`cas_enthalpy_to_temp`) |
+| canopy air: CO₂ | dry air's moles, $`a\,d\,(1-q)`$ | |
+| canopy air: depth | area | |
+| soil, per layer: water, energy | area | temperature and liquid fraction (`porous_layer_temp`) |
+| surface layers: water, energy | area | temperature and liquid fraction, by each layer's law |
+| porous layers: dry matter | area | depth, from the matter (`set_surface_layer_depth`) |
+| water layer: matrix depth | area | moved with its ice by eq. (3) of [ground surface layers](ground_surface_layers.md), where the mixed energy melts or freezes some |
+| soil carbon, the day's accumulators, the recruit pool | area | |
+| the handoffs: shed water, its enthalpy, the CO₂ owed | area; a gap takes its donors' mean ([demography](demography.md) §4) | |
+| cohorts | their density, by area | (per-plant amounts kept) |
+
+The stored temperatures and liquid fractions are therefore what the stored energies give wherever
+the stand is restructured, and the fast loop reads them as stored. The step controller's seed and
+the cost estimate are not stores: fusion area-weights the seed and adds the costs, and a gap starts
+both cold.
 
 ## References
 

@@ -761,8 +761,8 @@ contains
       !---~---
       call alloc_patch_diag(poly%patch%diag, poly%patch%n + 1_ik, .true.)
       !---~---
-      !   The donor's own shed rate, which the gap must not inherit, and the tissue water the dying
-      ! canopy holds, which it must receive.
+      !   The shed water the last slow step left the donor's ground, still to be delivered, of which
+      ! the gap takes its share; and the tissue water the dying canopy holds, which the gap receives.
       !---~---
       poly%patch%shed_water_rate(1) = 7.0_wp
       w_canopy = poly%cohort%nplant(1) * (poly%cohort%leaf_water_mass(1) + poly%cohort%wood_water_mass(1))
@@ -807,8 +807,11 @@ contains
       end do
       call check(ig > 0_ik, 'no treefall gap patch found')
       call check_close(poly%patch%age(ig), 0.0_wp, 1.0e-12_wp, 'gap patch should have age 0')
-      call check_close(poly%patch%shed_water_rate(ig), w_canopy / cfg%dt_slow, 1.0e-12_wp,             &
-                       'gap patch starts a fresh shed_water_rate, like age, and receives the dead canopy''s water')
+      call check_close(poly%patch%shed_water_rate(ig), 7.0_wp + w_canopy / cfg%dt_slow, 1.0e-12_wp,    &
+                       'the gap takes its donor''s pending shed water per unit area, and the dead canopy''s water')
+      call check_close(sum(poly%patch%area(1:2) * poly%patch%shed_water_rate(1:2)),                     &
+                       7.0_wp + dist_frac * w_canopy / cfg%dt_slow, 1.0e-12_wp,                         &
+                       'the site is delivered all the shed water it was owed, and the dead canopy''s')
       !--- The gap holds its donor's ground per unit area, the donor keeps its own, and the stand's is unchanged.
       call check_ground_mix(poly%patch%ground_surface(ig), 1.0_wp, gs_donor, 0.0_wp, gs_donor, 'the treefall gap')
       call check_ground_mix(poly%patch%ground_surface(3_ik - ig), 1.0_wp, gs_donor, 0.0_wp, gs_donor, 'its donor')
@@ -939,7 +942,11 @@ module test_slow_update_patches
    use ed_slow_update, only : fuse_patches, terminate_patches, sort_patches, patch_light_profile
    use ed_output_reduce, only : total_nplant, total_area
    use ed_cohort_state_vars, only : cohort_surface_water
-   use ed_patch_state_vars, only : ground_surface_state_t
+   use ed_patch_state_vars, only : ground_surface_state_t, surface_layer_t, surface_layer_of, water_layer_ice
+   use ed_ground_surface_params, only : WATER_LAYER
+   use ed_ground_surface_lib, only : porous_layer_temp
+   use ed_therm_lib, only : temp_to_internal_energy, internal_energy_to_temp, cas_enthalpy_to_temp
+   use ed_constants, only : n_soil_layer_max
    use test_slow_update_ground, only : ground_layers, check_ground_mix
    use ed_test_support, only : banner, build_test_config, check, check_close
    implicit none
@@ -1065,6 +1072,7 @@ contains
       !--- and the point of that weighting: the extensive content survives the merge.
       cas_after = poly%patch%area(1) * poly%patch%cas(1)%can_depth * poly%patch%cas(1)%can_enthalpy
       call check_close(cas_after, cas_before, 1.0e-12_wp, 'patch fusion must conserve canopy-air energy')
+      call check_fusion_settles()
 
       call init_bare_ground(poly, cfg, 2_ik)
       poly%patch%age(1) = 1.0_wp
@@ -1133,6 +1141,58 @@ contains
          w = w + p%patch%area(p%cohort%owner_patch(i)) * cohort_surface_water(p%cohort, i)
       end do
    end function site_surf_water
+
+   !---~---
+   !   A fusion reads what its blended amounts imply off them (settle_patch_stores): a cold pack
+   ! fused with a warm pond loses some of its ice to the pond's heat, and its matrix shrinks with
+   ! its ice by eq. (3) of ground_surface_layers.md; every temperature and liquid fraction it
+   ! stores is what its energy gives.
+   !---~---
+   subroutine check_fusion_settles()
+      type(surface_layer_t) :: wl
+      real(wp)    :: t, fl, ice_mixed, ice_after, depth_mixed
+      real(wp)    :: t_soil(n_soil_layer_max), f_soil(n_soil_layer_max)
+      integer(ik) :: n
+      call init_bare_ground(poly, cfg, 2_ik)                     ! area 0.5 each
+      call add_cohort(poly, cfg, 1_ik, 1_ik, 0.5_wp, 12.0_wp)   ! identical light profiles: they fuse
+      call add_cohort(poly, cfg, 2_ik, 1_ik, 0.5_wp, 12.0_wp)
+      call finalize_init(poly)
+      poly%patch%ground_surface(1) = ground_layers(cfg%ground_surface, .true., .false.)   ! 40 kg/m2 at 265 K
+      associate (gs => poly%patch%ground_surface(2))                                       ! 60 kg/m2 at 290 K
+         gs%water(WATER_LAYER)  = 60.0_wp
+         gs%energy(WATER_LAYER) = temp_to_internal_energy(0.0_wp, 60.0_wp, 290.0_wp, 1.0_wp)
+         gs%temp(WATER_LAYER)   = 290.0_wp
+         gs%fliq(WATER_LAYER)   = 1.0_wp
+      end associate
+      ice_mixed   = 0.5_wp * water_layer_ice(surface_layer_of(poly%patch%ground_surface(1), WATER_LAYER))
+      depth_mixed = 0.5_wp * poly%patch%ground_surface(1)%depth(WATER_LAYER)
+      !--- A warmer soil and a warmer canopy air in the second patch.
+      n = poly%site%surface(1)%soil_profile%n_active
+      poly%patch%soil(2)%energy(1:n) = poly%patch%soil(2)%energy(1:n) + 5.0e6_wp
+      poly%patch%cas(2)%can_enthalpy = poly%patch%cas(2)%can_enthalpy + 5.0e3_wp
+      call fuse_patches(poly, cfg)
+      call check(poly%patch%n == 1_ik, 'the pack''s patch and the pond''s fuse')
+      !--- The water layer.
+      wl = surface_layer_of(poly%patch%ground_surface(1), WATER_LAYER)
+      call internal_energy_to_temp(wl%energy, wl%water, 0.0_wp, t, fl)
+      call check(wl%temp == t .and. wl%fliq == fl, 'the fused water layer''s temperature and liquid fraction are its energy''s')
+      ice_after = water_layer_ice(wl)
+      call check(ice_after < ice_mixed, 'the pond''s heat melts some of the pack')
+      call check_close(wl%depth, depth_mixed * ice_after / ice_mixed, 1.0e-12_wp,                               &
+                       'the matrix shrinks with its ice (ground_surface_layers.md eq. (3))')
+      !--- The soil.
+      associate (prof => poly%site%surface(1)%soil_profile, soil => poly%patch%soil(1))
+         call porous_layer_temp(soil%energy(1:n), soil%theta(1:n), prof%dry_heat_capacity(1:n),                 &
+                                prof%layer_curve(1:n), t_soil(1:n), f_soil(1:n))
+         call check(all(soil%temp(1:n) == t_soil(1:n)) .and. all(soil%fliq(1:n) == f_soil(1:n)),               &
+                    'the fused soil''s temperatures and liquid fractions are its energies''')
+      end associate
+      !--- The canopy air.
+      associate (cas => poly%patch%cas(1))
+         call check(cas%can_temp == cas_enthalpy_to_temp(cas%can_enthalpy, cas%can_shv),                       &
+                    'the fused canopy air''s temperature is its enthalpy''s')
+      end associate
+   end subroutine check_fusion_settles
 
 end module test_slow_update_patches
 

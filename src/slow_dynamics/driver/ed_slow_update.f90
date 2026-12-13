@@ -581,20 +581,27 @@ contains
             patch%age(newp)            = 0.0_wp
             patch%dist_type(newp)      = DIST_TREEFALL
             patch%owner_site(newp)     = is
-            !--- A fresh gap has no cohorts of its own yet, so none of its own rates (demography.md §4).
+            !--- The handoffs, set from the donors' below; the integrator's seed starts cold.
             patch%shed_water_rate(newp) = 0.0_wp
             patch%shed_water_enth(newp) = 0.0_wp
-            patch%slow_co2_rate(newp)   = 0.0_wp   ! fresh gap: no cohort of its own respired today
+            patch%slow_co2_rate(newp)   = 0.0_wp
             patch%adapt_dt_last(newp)   = 0.0_wp   ! a fresh gap cold-starts the controller
             patch%fast_cost(newp)       = 0.0_wp   ! and is not yet measured
             patch%n = newp
 
             !---~---
             !   The gap inherits the area-weighted mean of its donors' stores, the recruit pool among
-            ! them: a gap does not sterilise the ground it opens (demography.md §4).
+            ! them: a gap does not sterilise the ground it opens (demography.md §4). So too the
+            ! handoffs the last slow step left the donors' ground and air, as rates per m2 the next
+            ! fast window delivers (the shed water and its heat, the CO2 owed; conservation.md §3):
+            ! the donors keep 1 - frac of their area, so the gap, cut from the rest, takes the
+            ! rest of what they are owed.
             !---~---
             atot = sum(patch%area(p0:p1))                       ! donors still hold pre-disturbance area here
             if (atot > tiny_num) then
+               patch%shed_water_rate(newp) = sum(patch%area(p0:p1) * patch%shed_water_rate(p0:p1)) / atot
+               patch%shed_water_enth(newp) = sum(patch%area(p0:p1) * patch%shed_water_enth(p0:p1)) / atot
+               patch%slow_co2_rate(newp)   = sum(patch%area(p0:p1) * patch%slow_co2_rate(p0:p1)) / atot
                ice_mixed = 0.0_wp
                do d = p0, p1
                   ice_mixed = ice_mixed + patch%area(d) / atot                                              &

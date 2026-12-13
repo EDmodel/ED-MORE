@@ -128,6 +128,10 @@ would hide it. The declared terms:
   - It is a **handoff**, live across the fast window, not across the slow step. By the time the next
     slow step opens it is in the soil, while the rate variable still holds it. Carrying it as a store
     would count it twice at every open.
+  - The stand's restructuring at a calendar boundary runs before that fast window, so it is still
+    owed then. A rate is per m² of the patch it lands on: fusion area-weights it, and a treefall gap
+    takes its donors' area-weighted mean, so the site is delivered all of it
+    ([demography](demography.md) §4). The CO₂ owed is handed over the same way.
 - **The canopy air's open volume** (canopy depth, in or out). A canopy-air volume that grows with the
   canopy entrains air from above, and one that shrinks detrains it. The intensive state is kept, so
   the content moves, and that is an exchange with the atmosphere.

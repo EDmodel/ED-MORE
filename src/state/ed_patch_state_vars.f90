@@ -231,15 +231,17 @@ contains
    !---~---
 
    !---~---
-   !   Mix two canopy airs on their air mass, area x depth: enthalpy, humidity and CO2
-   ! are per kg of air. The depth is area-weighted, the merged volume over the merged
-   ! ground, and that is also the total mass weight.
+   !   Mix two canopy airs on what each quantity is per. Enthalpy and humidity are per kg of
+   ! air, so they mix on the air's mass, area x depth (the site's air density cancels). CO2
+   ! is per mole of dry air, so it mixes on the dry air's moles, the mass's dry share
+   ! (1 - humidity). The depth is area-weighted, the merged volume over the merged ground,
+   ! and that is also the total mass weight.
    !---~---
    pure function blend_cas(w1, a, w2, b) result(c)
       real(wp),          intent(in) :: w1, w2
       type(cas_state_t), intent(in) :: a, b
       type(cas_state_t)             :: c
-      real(wp) :: m1, m2, mt
+      real(wp) :: m1, m2, mt, n1, n2
       m1 = w1 * a%can_depth
       m2 = w2 * b%can_depth
       mt = m1 + m2
@@ -252,7 +254,9 @@ contains
       if (mt > tiny_num) then        ! below it, a blend has no air mass to conserve
          c%can_enthalpy = (m1 * a%can_enthalpy + m2 * b%can_enthalpy) / mt
          c%can_shv      = (m1 * a%can_shv      + m2 * b%can_shv     ) / mt
-         c%can_co2      = (m1 * a%can_co2      + m2 * b%can_co2     ) / mt
+         n1 = m1 * (1.0_wp - a%can_shv)
+         n2 = m2 * (1.0_wp - b%can_shv)
+         c%can_co2      = (n1 * a%can_co2      + n2 * b%can_co2     ) / (n1 + n2)
       else
          !--- both boxes are empty: nothing to conserve, so area weights
          c%can_enthalpy = w1 * a%can_enthalpy + w2 * b%can_enthalpy
@@ -682,16 +686,19 @@ contains
    ! temperature on its freezing curve (surface_layer_energy_at), so the layer keeps its
    ! temperature. A slot with no matter holds nothing: all it holds, water and energy, a
    ! round-off's included, passes. The water network keeps a layer within its pores but for a
-   ! sub-step it took although unconverged, and the slow step changes a layer's matter.
+   ! sub-step it took although unconverged, and the slow step changes a layer's matter. The
+   ! water layer's frame then follows its ice, as it does wherever the water layer gains or
+   ! loses ice (matrix_depth_update; docs/science/ground_surface_layers.md eq. (3)).
    !---~---
    pure subroutine spill_surface_layer_water(gs, params)
       type(ground_surface_state_t),        intent(inout) :: gs
       type(ground_surface_layer_params_t), intent(in)    :: params
       type(surface_layer_t) :: layer, kept, receiver   ! a porous layer, what it keeps, the water layer
-      real(wp)    :: excess
+      real(wp)    :: excess, ice_before
       integer(ik) :: k
       call set_surface_layer_temps(gs, params)
       receiver = surface_layer_of(gs, WATER_LAYER)
+      ice_before = water_layer_ice(receiver)
       do k = 1_ik, N_POROUS
          layer = surface_layer_of(gs, k)
          if (.not. (layer%dry_mass > 0.0_wp)) then
@@ -710,6 +717,9 @@ contains
       end do
       call put_surface_layer(gs, WATER_LAYER, receiver)
       call set_surface_layer_temps(gs, params)
+      gs%depth(WATER_LAYER) = matrix_depth_update(gs%depth(WATER_LAYER), ice_before,                          &
+                                                  water_layer_ice(surface_layer_of(gs, WATER_LAYER)), 0.0_wp,  &
+                                                  params%water%fresh_density)
    end subroutine spill_surface_layer_water
 
    !--- THE PATCH LOCKSTEP: the routines that list every patch field, in section order
