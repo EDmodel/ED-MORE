@@ -223,11 +223,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   freeze-up and spring, which forced sub-steps through or ended a run in NaN, now solve. Example 04's
   first year moves with the surface layers above. (#100)
 - The soil water faces are Kirchhoff half-cells (docs/science/soil_biophysics.md eqs. (3)–(4)): each
-  side of a face is its own node's material, exact for steady flow, two materials in series, where
-  ED2's geometric mean gave a thin litter over clay about 2,000 times the series flow. An empty pond's
-  head is the ground's spare capacity; frozen ground takes no more than it conducts. First year at
-  example 04's sites: LE +1.8 % (BCI), +2.1 % (Harvard), +8.1 % (Tonzi, October–December), H −1.9,
-  −2.9, −4.5 %, GPP +0.03, −0.14, +5.2 %.
+  side of a face conducts as its own node's material, two materials in series, exact for steady flow
+  but for gravity's part. ED2's geometric mean gave a thin litter over clay about 2,000 times the series
+  flow. An empty pond's head is the ground's spare capacity; frozen ground takes no more than it
+  conducts. Example 04's first year against the previous faces, gfortran: LE +1.8 % (BCI), +2.1 %
+  (Harvard), +8.1 % (Tonzi, most of it from October to December); H −1.9, −2.9, −4.5 %; GPP +0.03,
+  −0.14, +5.2 %. (#100)
 
 ### Added
 
