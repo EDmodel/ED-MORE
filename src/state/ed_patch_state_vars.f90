@@ -162,6 +162,11 @@ module ed_patch_state_vars
       real(wp) :: storage_c  = 0.0_wp      ! non-structural carbon of dead plants
       real(wp) :: repro_c    = 0.0_wp      ! reproduction carbon that made no recruit (fruit, seed)
       real(wp) :: exudate_c  = 0.0_wp      ! root exudate (carbon the growth sink could not use)
+      !---~---
+      !   [J/m2] The dry heat labile_grnd brings the litter layer: each tissue's matter at its own
+      ! temperature as it falls, as shed water carries its enthalpy (shed_water_enth).
+      !---~---
+      real(wp) :: heat_grnd  = 0.0_wp
    end type litter_input_t
 
    !---~---
@@ -417,6 +422,7 @@ contains
       c%storage_c     = w1 * a%storage_c     + w2 * b%storage_c
       c%repro_c       = w1 * a%repro_c       + w2 * b%repro_c
       c%exudate_c     = w1 * a%exudate_c     + w2 * b%exudate_c
+      c%heat_grnd     = w1 * a%heat_grnd     + w2 * b%heat_grnd
    end function blend_litter_input
 
 
@@ -583,37 +589,51 @@ contains
    !---~---
    !   Each porous layer's dry matter from its source's carbon, as a cohort's size follows its
    ! carbon (docs/science/ground_surface_layers.md §5): the above-ground metabolic litter pool's
-   ! [kgC/m2] (mass_source), a layer only from min_depth (porous_layer_matter), or none. Matter
-   ! that arrives enters at the layer's temperature, or at t_new [K] (the top soil layer's) in a
-   ! layer it starts; matter that leaves takes its dry heat at the layer's temperature. A layer
-   ! that goes holding no water takes all its energy with its matter, the energy of its matter
-   ! alone (its temperature is read off it only to the phase law's tolerance, far coarser than
-   ! round-off). heat [J/m2] returns the dry heat that came in (out if < 0), for the caller to
-   ! declare. The depth follows the matter; the water stays, and what new matter brings is
-   ! set_surface_layer_water's.
+   ! [kgC/m2] (mass_source), a layer only from min_depth (porous_layer_matter), or none. The
+   ! step's inputs to that pool, matter_in [kg/m2] with its dry heat heat_in [J/m2] (given
+   ! together; litter_input_t's heat_grnd), enter at the temperatures their tissues fell at,
+   ! where there is a layer to enter. The rest of the change, matter that decomposed or that a
+   ! blend brought, moves at the layer's temperature, or at t_new [K] (the top soil layer's) in
+   ! a layer it starts. A layer that goes holding no water takes all its energy with its matter,
+   ! the energy of its matter alone (its temperature is read off it only to the phase law's
+   ! tolerance, far coarser than round-off). heat [J/m2] returns the dry heat that came in (out
+   ! if < 0), for the caller to declare. The depth follows the matter; the water stays, and what
+   ! new matter brings is set_surface_layer_water's.
    !---~---
-   pure subroutine set_litter_layer_from_carbon(gs, params, litter_carbon, t_new, heat)
+   pure subroutine set_litter_layer_from_carbon(gs, params, litter_carbon, t_new, heat, matter_in, heat_in)
       type(ground_surface_state_t),        intent(inout) :: gs
       type(ground_surface_layer_params_t), intent(in)    :: params
       real(wp),                            intent(in)    :: litter_carbon   ! [kgC/m2]
       real(wp),                            intent(in)    :: t_new           ! [K]
       real(wp),                            intent(out)   :: heat            ! [J/m2]
-      real(wp)    :: target(N_POROUS), temp, dm, q_dry
+      real(wp),                  optional, intent(in)    :: matter_in       ! [kg/m2]
+      real(wp),                  optional, intent(in)    :: heat_in         ! [J/m2]
+      real(wp)    :: target(N_POROUS), temp, dm, q_dry, m_in, q_in
+      logical     :: fed(N_POROUS)   ! the slot the inputs enter: the pool's, with a layer after
       integer(ik) :: k
       heat = 0.0_wp
+      m_in = 0.0_wp
+      q_in = 0.0_wp
+      if (present(matter_in)) then
+         m_in = matter_in
+         q_in = heat_in
+      end if
       do k = 1_ik, N_POROUS
          target(k) = 0.0_wp
          if (params%porous(k)%mass_source == MASS_FROM_METABOLIC_LITTER)                                     &
             target(k) = porous_layer_matter(c2b * litter_carbon, params%porous(k)%bulk_density, params%min_depth)
+         fed(k) = params%porous(k)%mass_source == MASS_FROM_METABOLIC_LITTER .and. target(k) > 0.0_wp      &
+                  .and. m_in > 0.0_wp
       end do
-      if (all(target == gs%dry_mass(1:N_POROUS))) return
+      if (all(target == gs%dry_mass(1:N_POROUS)) .and. .not. any(fed)) return
       call set_surface_layer_temps(gs, params)
       do k = 1_ik, N_POROUS
-         if (target(k) == gs%dry_mass(k)) cycle
+         if (target(k) == gs%dry_mass(k) .and. .not. fed(k)) cycle
          temp = gs%temp(k)
          if (gs%dry_mass(k) <= 0.0_wp) temp = t_new
          dm    = target(k) - gs%dry_mass(k)
          q_dry = cp_organic * dm * temp
+         if (fed(k)) q_dry = q_in + cp_organic * (dm - m_in) * temp
          if (target(k) <= 0.0_wp .and. .not. (gs%water(k) > 0.0_wp)) q_dry = -gs%energy(k)
          gs%dry_mass(k) = target(k)
          gs%energy(k)   = gs%energy(k) + q_dry

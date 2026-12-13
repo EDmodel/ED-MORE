@@ -1270,7 +1270,11 @@ module test_slow_update_ledger
    use ed_kinds,                only : wp, ik
    use ed_config,               only : ed_config_t
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
-   use ed_biogeochem_params,    only : N_SOIL_POOL
+   use ed_biogeochem_params,    only : N_SOIL_POOL, IP_FAST_GRND
+   use ed_constants,            only : c2b
+   use ed_patch_state_vars,     only : set_litter_layer_from_carbon
+   use ed_ground_surface_params, only : LITTER_LAYER
+   use ed_ground_surface_lib,   only : porous_layer_matter
    use ed_init_bare_ground,     only : init_bare_ground, add_cohort, finalize_init
    use ed_slow_dynamics,        only : advance_boundary_dynamics, advance_slow_dynamics
    use ed_slow_ledger,          only : slow_ledger_t, slow_ledger_open, slow_ledger_failures,             &
@@ -1281,7 +1285,7 @@ module test_slow_update_ledger
    implicit none
    private
 
-   public :: run_restructure_ledger
+   public :: run_restructure_ledger, run_litter_through_boundary
 
 contains
 
@@ -1320,7 +1324,6 @@ contains
       poly%patch%recruit_pool(:, 1) = 2.0_wp * cfg%demography%min_recruit_size
       patch_id0  = poly%patch%global_id(1:poly%patch%n)
       cohort_id0 = poly%cohort%global_id(1:poly%cohort%n)
-
       !--- The boundary: every phase runs and closes, and each operator declared what it moved.
       led%active = .true.
       call slow_ledger_open(led, poly, cfg)
@@ -1357,6 +1360,52 @@ contains
                     'the step''s '//trim(STEP_NAME(k))//' phase closes on carbon, water and energy')
       end do
    end subroutine run_restructure_ledger
+
+   !---~---
+   !   The litter follows its pool through a boundary: litter on both sides of the layer's
+   ! threshold (the middle patch's pool makes less than min_depth of litter, so it has a pool and
+   ! no layer), which the gap and the fusions mix apart from the layers' matter. After them every
+   ! layer holds its pool's matter, and the phases close on the dry heat that moved.
+   !---~---
+   subroutine run_litter_through_boundary()
+      type(ed_config_t)   :: cfg
+      type(polygon_t)     :: poly
+      type(slow_ledger_t) :: led
+      integer(ik) :: ip
+      real(wp)    :: heat
+      logical     :: follows
+      call banner('the litter follows its pool through a gap and fusions')
+      cfg = build_test_config()
+      cfg%soil_carbon%soil_carbon_on = .true.
+      cfg%demography%patch_disturbance_rate = 0.2_wp
+      call init_bare_ground(poly, cfg, 3_ik)
+      call add_cohort(poly, cfg, 1_ik, 2_ik, 0.05_wp, 40.0_wp)
+      call add_cohort(poly, cfg, 2_ik, 2_ik, 0.05_wp, 35.0_wp)
+      call add_cohort(poly, cfg, 3_ik, 1_ik, 0.80_wp,  2.0_wp)
+      call finalize_init(poly)
+      do ip = 1_ik, poly%patch%n
+         poly%patch%soil_carbon(ip)%carbon(IP_FAST_GRND) = merge(1.0e-3_wp, 0.4_wp, ip == 2_ik)
+         call set_litter_layer_from_carbon(poly%patch%ground_surface(ip), cfg%ground_surface,               &
+                                           poly%patch%soil_carbon(ip)%carbon(IP_FAST_GRND),                 &
+                                           poly%patch%soil(ip)%temp(1), heat)
+      end do
+      call check(poly%patch%ground_surface(2)%dry_mass(LITTER_LAYER) == 0.0_wp,                         &
+                 'the middle patch''s litter pool makes no layer')
+      led%active = .true.
+      call slow_ledger_open(led, poly, cfg)
+      call advance_boundary_dynamics(poly, cfg, .true., .true., led)
+      follows = .true.
+      do ip = 1_ik, poly%patch%n
+         follows = follows .and. poly%patch%ground_surface(ip)%dry_mass(LITTER_LAYER)                       &
+                   == porous_layer_matter(c2b * poly%patch%soil_carbon(ip)%carbon(IP_FAST_GRND),            &
+                                          cfg%ground_surface%porous(LITTER_LAYER)%bulk_density,             &
+                                          cfg%ground_surface%min_depth)
+      end do
+      call check(follows, 'after the gap and the fusions, every litter layer holds its pool''s matter')
+      call check(slow_ledger_failures(led, SLOW_PHASE_DISTURB) == 0_ik .and.                             &
+                 slow_ledger_failures(led, SLOW_PHASE_PATCH) == 0_ik,                                    &
+                 'the gap''s and the fusions'' phases close on the litter''s dry heat')
+   end subroutine run_litter_through_boundary
 
    logical function all_distinct(ids)
       integer(ik), intent(in) :: ids(:)
@@ -1555,7 +1604,8 @@ module test_slow_update_sources
    use ed_therm_lib,             only : internal_energy_liquid
    use ed_biogeochem_params,     only : IP_FAST_GRND
    use ed_polygon_state_vars,    only : polygon_t
-   use ed_patch_state_vars,      only : surface_layer_of, set_litter_layer_from_carbon, set_surface_layer_water
+   use ed_patch_state_vars,      only : surface_layer_of, set_litter_layer_from_carbon, set_surface_layer_water, &
+                                        litter_input_t
    use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER, N_POROUS
    use ed_ground_surface_lib,    only : porous_layer_energy, porous_layer_temp
    use ed_soil_hydr_lib,         only : soil_liquid_capacity, soil_theta_to_head, soil_head_to_theta
@@ -1573,7 +1623,7 @@ contains
    subroutine run_porous_sources()
       type(ed_config_t) :: cfg
       type(polygon_t)   :: poly
-      real(wp) :: heat(1), water(1), head, theta_in, u_water, w_new, e_new, w0, e0, dz1, e_water
+      real(wp) :: heat(1), water(1), head, theta_in, u_water, w_new, e_new, w0, e0, dz1, e_water, t0
       real(wp) :: dry_before(N_POROUS, 1)
       call banner('new litter on frozen ground')
       cfg = build_test_config()
@@ -1613,7 +1663,7 @@ contains
       w0  = ground_water(poly, dz1)
       e0  = ground_energy(poly, dz1)
       dry_before(:, 1) = poly%patch%ground_surface(1)%dry_mass(1:N_POROUS)
-      call commit_litter_layer(poly%patch, cfg%ground_surface, heat)
+      call commit_litter_layer(poly%patch, cfg%ground_surface, .false., heat)
       call fill_new_litter_water(poly, cfg, dry_before)
       call check(poly%patch%ground_surface(1)%water(LITTER_LAYER) > 0.0_wp,                                &
                  'drawn on frozen ground: the litter takes water from the soil')
@@ -1621,6 +1671,27 @@ contains
                        'drawn on frozen ground: the top soil layer''s water and the litter''s are unchanged')
       call check_close(ground_energy(poly, dz1), e0 + heat(1), 1.0e-12_wp,                                          &
                        'drawn on frozen ground: the energy closes on the declared heat')
+
+      !---~---
+      !   The next step's litterfall, from leaves at 290 K onto the 268 K litter, enters the pool
+      ! (as the soil-carbon step adds it, here with nothing decomposed) and the layer at its
+      ! leaves' temperature: the dry heat the layer gains is the heat the litter brought.
+      !---~---
+      associate (lit => poly%patch%litter_in(1))
+         lit = litter_input_t()
+         lit%labile_grnd = 0.02_wp
+         lit%heat_grnd   = cp_organic * c2b * lit%labile_grnd * 290.0_wp
+         poly%patch%soil_carbon(1)%carbon(IP_FAST_GRND) = poly%patch%soil_carbon(1)%carbon(IP_FAST_GRND)        &
+                                                          + lit%labile_grnd
+      end associate
+      e0 = poly%patch%ground_surface(1)%energy(LITTER_LAYER)
+      t0 = poly%patch%ground_surface(1)%temp(LITTER_LAYER)
+      call commit_litter_layer(poly%patch, cfg%ground_surface, .true., heat)
+      call check_close(heat(1), poly%patch%litter_in(1)%heat_grnd, 1.0e-6_wp,                                   &
+                       'litterfall: it comes at its leaves'' temperature')
+      call check_close(poly%patch%ground_surface(1)%energy(LITTER_LAYER) - e0, heat(1), 1.0e-6_wp,               &
+                       'litterfall: its heat is the layer''s')
+      call check(poly%patch%ground_surface(1)%temp(LITTER_LAYER) > t0, 'litterfall: warmer litter warms the layer')
    contains
       !---~---
       !   One bare patch whose top soil layer is at T_SOIL, holding the water of which its freezing
@@ -1677,7 +1748,7 @@ program test_slow_update
    use test_slow_update_gaps, only : run_treefall_gaps
    use test_slow_update_patches, only : run_patch_operators
    use test_slow_update_birth, only : run_birth_state
-   use test_slow_update_ledger, only : run_restructure_ledger
+   use test_slow_update_ledger, only : run_restructure_ledger, run_litter_through_boundary
    use test_slow_update_litter, only : run_litter_follows
    use test_slow_update_sources, only : run_porous_sources
    use ed_test_support, only : test_report
@@ -1689,6 +1760,7 @@ program test_slow_update
    call run_patch_operators()
    call run_birth_state()
    call run_restructure_ledger()
+   call run_litter_through_boundary()
    call run_litter_follows()
    call run_porous_sources()
 

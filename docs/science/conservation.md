@@ -136,6 +136,11 @@ would hide it. The declared terms:
   canopy entrains air from above, and one that shrinks detrains it. The intensive state is kept, so
   the content moves, and that is an exchange with the atmosphere.
 - **The tissues' thermal mass** (§4).
+- **The litter layer's dry heat** (disturbance, patch fuse/term, soil carbon; in or out). The layer's
+  matter follows its pool, and what it gains or loses brings or takes its dry heat: falling litter at
+  the temperature its tissue fell at, the rest at the layer's
+  ([ground surface layers](ground_surface_layers.md) §5). The model makes thermal mass out of carbon here
+  too, as it does for the tissues.
 
 ## 4. The tissues' thermal mass
 

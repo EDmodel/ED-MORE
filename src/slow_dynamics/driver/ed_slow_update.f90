@@ -14,7 +14,8 @@
 !---~---
 module ed_slow_update
    use ed_kinds,                only : wp, ik
-   use ed_constants,            only : tiny_num, lnexp_min, lnexp_max, almost_one, yr_sec, rho_air_ref, umol_2_kgc
+   use ed_constants,            only : tiny_num, lnexp_min, lnexp_max, almost_one, yr_sec, rho_air_ref, umol_2_kgc, &
+                                       c2b
    use ed_ground_surface_params, only : ground_surface_layer_params_t, WATER_LAYER
    use ed_biogeochem_params,    only : IP_FAST_GRND
    use ed_numerics,             only : equal_height_layers, conserved, pair_mean
@@ -287,20 +288,29 @@ contains
    !   Each patch's litter layer follows its pool, as a cohort's size follows its carbon
    ! (set_litter_layer_from_carbon, docs/science/ground_surface_layers.md §5): its dry matter from
    ! the above-ground metabolic litter pool, matter that starts a layer entering at the top soil
-   ! layer's temperature. It runs every slow step, the soil-carbon step on or off, since a fusion
-   ! or a disturbance blends the pool and the dry matter apart. heat [J/m2] (patch) returns the
-   ! dry heat that came in (out if < 0), for the caller to declare; the water new matter brings
-   ! is ed_slow_state's fill_new_litter_water.
+   ! layer's temperature. with_inputs: the step's litter (litter_in) entered the pool, and its
+   ! above-ground labile matter comes at the temperatures its tissues fell at. heat [J/m2]
+   ! (patch) returns the dry heat that came in (out if < 0), for the caller to declare; the water
+   ! new matter brings is ed_slow_state's fill_new_litter_water.
    !---~---
-   subroutine commit_litter_layer(patch, params, heat)
+   subroutine commit_litter_layer(patch, params, with_inputs, heat)
       type(patch_block),                   intent(inout) :: patch
       type(ground_surface_layer_params_t), intent(in)    :: params
+      logical,                             intent(in)    :: with_inputs
       real(wp),                            intent(out)   :: heat(:)   ! [J/m2] (patch)
       integer(ik) :: ip
       do ip = 1_ik, patch%n
-         call set_litter_layer_from_carbon(patch%ground_surface(ip), params,                                   &
-                                           patch%soil_carbon(ip)%carbon(IP_FAST_GRND),                         &
-                                           patch%soil(ip)%temp(1), heat(ip))
+         if (with_inputs) then
+            call set_litter_layer_from_carbon(patch%ground_surface(ip), params,                                &
+                                              patch%soil_carbon(ip)%carbon(IP_FAST_GRND),                      &
+                                              patch%soil(ip)%temp(1), heat(ip),                                &
+                                              c2b * patch%litter_in(ip)%labile_grnd,                           &
+                                              patch%litter_in(ip)%heat_grnd)
+         else
+            call set_litter_layer_from_carbon(patch%ground_surface(ip), params,                                &
+                                              patch%soil_carbon(ip)%carbon(IP_FAST_GRND),                      &
+                                              patch%soil(ip)%temp(1), heat(ip))
+         end if
       end do
    end subroutine commit_litter_layer
 
@@ -641,7 +651,8 @@ contains
                      call report_kill(kills, patch%global_id(newp), cohort%pft(i),                    &
                               lost_density * cohort%leaf_carbon(i), lost_density * cohort%fineroot_carbon(i), &
                               lost_density * cohort%wood_carbon(i),                                    &
-                              lost_density * cohort%nonstructural_carbon(i))
+                              lost_density * cohort%nonstructural_carbon(i),                           &
+                              cohort%leaf_temp(i), cohort%wood_temp(i))
                      cycle
                   end if
                   m = m + 1_ik
@@ -1033,7 +1044,8 @@ contains
             call report_kill(kills, patch%global_id(ip), cohort%pft(i),                             &
                      cohort%nplant(i) * cohort%leaf_carbon(i), cohort%nplant(i) * cohort%fineroot_carbon(i), &
                      cohort%nplant(i) * cohort%wood_carbon(i),                                     &
-                     cohort%nplant(i) * cohort%nonstructural_carbon(i))
+                     cohort%nplant(i) * cohort%nonstructural_carbon(i),                            &
+                     cohort%leaf_temp(i), cohort%wood_temp(i))
          end do
       end associate
       water_shed = w_tot
