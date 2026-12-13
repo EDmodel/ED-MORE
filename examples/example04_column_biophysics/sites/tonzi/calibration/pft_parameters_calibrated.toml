@@ -1,17 +1,28 @@
-# SPDX-License-Identifier: Apache-2.0
 # CALIBRATED by scripts/calibrate_fast from pft_parameters.toml.
 # Every line is the base file's, comments included, except these keys the fit set
 # (calibrated value, the base file's value; EFFECTIVE: its value belongs to this model structure;
 # KATTGE & KNORR: fixed at the growth temperature's value, not fitted):
-#   pft.vcmax25                    46.6561  (130)
-#   pft.vcmax25 (PFT 2)            64.2072  (60)
-#   pft.stomatal_g1                0.809384  (4.45)
-#   pft.stomatal_g1 (PFT 2)        4.17286  (5.25)
-#   pft.stomatal_g0                0.00260757  (0.01)
-#   pft.stomatal_g0 (PFT 2)        0.0194  (0.01)
-#   pft.wstress_sref_stomata       0.865599  (0.6)  EFFECTIVE
+#   pft.vcmax25                    39.7586  (130)
+#   pft.vcmax25 (PFT 2)            42.2185  (60)
+#   pft.stomatal_g1                1.20992  (4.45)
+#   pft.stomatal_g1 (PFT 2)        1.87955  (5.25)
+#   pft.stomatal_g0                0.00417698  (0.01)
+#   pft.stomatal_g0 (PFT 2)        0.00711076  (0.01)
+#   pft.wstress_sref_stomata       0.923293  (0.6)  EFFECTIVE
 #   pft.jmax_vcmax_ratio           2.00726  (1.5)  KATTGE & KNORR
 #   pft.jmax_vcmax_ratio (PFT 2)   2.00726  (1.8)  KATTGE & KNORR
+# The phenology calibration (scripts/calibrate_phenology) set these values in pft_parameters.toml:
+#   phenology.flush_degree_days[PFT 1] = 300.548
+#   phenology.shed_base_temp[PFT 1] = 301.199
+#   phenology.shed_degree_days[PFT 1] = 485.777
+#   phenology.flush_water_sum[PFT 2] = 213.761
+#   phenology.flush_rate_max[PFT 2] = 0.00624367
+#   phenology.shed_water_sum[PFT 2] = 3.27944
+#   phenology.shed_water_sharpness[PFT 2] = 18.3583
+#   phenology.shed_rate_max[PFT 2] = 0.331193
+# From phenology.toml: 6 fit(s); see tonzi_stand_runs/iterations.json.
+
+# SPDX-License-Identifier: Apache-2.0
 # The Tonzi site's two PFTs: 1 blue oak (Quercus douglasii), cold- and drought-deciduous; 2 the C3 annual
 # grasses beneath and between the oaks (Brachypodium distachyon, Bromus hordeaceus, Avena and Vulpia),
 # as one grass with no stem. Every key is the repository PFT file's (ed_config_pft.toml), at its default
@@ -53,7 +64,7 @@ include_pft        = [1, 1]
 min_recruit_height = 2.0              # [m]
 min_repro_height   = [13.9, 0.3]      # [m] the grass sets seed at its height
 photosynthetic_pathway = [1, 1]
-vcmax25            = [46.6561, 64.2072]    # [umol/m2/s] blue oak at Tonzi, the largest of 2006-08 (O15, p. 8: Vcmax and Jmax
+vcmax25            = [39.7586, 42.2185]    # [umol/m2/s] blue oak at Tonzi, the largest of 2006-08 (O15, p. 8: Vcmax and Jmax
                                       #   130 and 195 at 25 C, DOY 127 2008); the grass: no leaf value was found, the
                                       #   repository's PFT 1
 jmax_vcmax_ratio   = [2.00726, 2.00726]       # the oak: O15's 195 / 130; the grass: the repository's
@@ -62,8 +73,8 @@ rd_vcmax_ratio     = [0.004, 0.015]   # the oak: mature blue oak leaves respire 
                                       #   127 (Xu & Baldocchi 2003, Tree Physiol. 23:865, doi:10.1093/treephys/23.13.865);
                                       #   the grass: the repository's
 kp25               = [1.0e-9, 1.0e-9]
-stomatal_g0        = [0.00260757, 0.0194]
-stomatal_g1        = [0.809384, 4.17286]     # Medlyn [kPa^0.5]: deciduous broadleaf and C3 grassland (DK15, Table 1)
+stomatal_g0        = [0.00417698, 0.00711076]
+stomatal_g1        = [1.20992, 1.87955]     # Medlyn [kPa^0.5]: deciduous broadleaf and C3 grassland (DK15, Table 1)
 stomatal_d0        = [1500.0, 1500.0]
 quantum_yield_c4   = [0.0, 0.0]
 theta_j            = [0.70, 0.70]
@@ -79,7 +90,7 @@ wstress_lambda_exp = [1.0, 1.0]
 # light is about half its spring value at a predawn -2.5 MPa and a quarter at -5 (XB03, Fig. 4, read off
 # the figure), slopes of 0.8 and 0.4 per MPa from the onset, half the turgor-loss point. The grass keeps
 # the repository's.
-wstress_sref_stomata = [0.865599, 2.0]     # [1/MPa]
+wstress_sref_stomata = [0.923293, 2.0]     # [1/MPa]
 # The oaks' leaves lose their capacity, and with it their stomata close, as they dry through the day: from
 # -2.0 MPa to nothing at -4.5 MPa, between blue oak's leaf and stem P50 (-3.88 and -4.47 MPa, S19); its
 # stomata close near the leaf's (A25). The start is fitted by hand with the oaks' leaf_kmax ([hydraulics])
@@ -207,15 +218,15 @@ flush_cue_mask        = [3, 4]
 shed_cue_mask         = [5, 4]
 flush_cue_timescale   = [5.0, 5.0]
 shed_cue_timescale    = [5.0, 5.0]
-flush_rate_max        = [0.06667, 0.00454569]
-shed_rate_max         = [0.05, 0.122446]
+flush_rate_max        = [0.06667, 0.00624367]
+shed_rate_max         = [0.05, 0.331193]
 min_leaf_cover        = [0.0, 0.0]
 bare_leaf_cover       = [0.02, 0.02]
 flush_base_temp       = [278.15, 278.15]
-flush_degree_days     = [325.369, 100.0]
+flush_degree_days     = [300.548, 100.0]
 flush_temp_sharpness  = [0.04, 0.04]
-shed_base_temp        = [302.322, 290.15]
-shed_degree_days      = [529.169, 50.0]
+shed_base_temp        = [301.199, 290.15]
+shed_degree_days      = [485.777, 50.0]
 shed_temp_sharpness   = [0.1, 0.1]
 par_min               = [2.0, 2.0]
 flush_light_hours     = [12.1698, 12.0]
@@ -223,7 +234,7 @@ flush_light_sharpness = [7.99321, 1.0]
 shed_light_hours      = [9.61012, 11.0]
 shed_light_sharpness  = [-1.0, -1.0]
 light_window          = [1.00135, 10.0]
-flush_water_sum       = [10.0, 90.5117]
+flush_water_sum       = [10.0, 213.761]
 flush_water_sharpness = [0.5, 0.5]
-shed_water_sum        = [332.88, 4.36544]
-shed_water_sharpness  = [0.1, 15.7579]
+shed_water_sum        = [332.88, 3.27944]
+shed_water_sharpness  = [0.1, 18.3583]

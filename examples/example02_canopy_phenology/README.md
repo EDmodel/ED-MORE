@@ -222,25 +222,26 @@ summer while the leaf area holds.
 
 | target | model − observed (RMSE) |
 |---|---|
-| oak bud break (BADM, 2011–2013) | +1 day (2.5) |
-| oak total leaf-off (BADM, 2011–2013) | +21 days (30) |
-| grass germination (BADM, 2011–2012) | +6 days (40) |
-| grass senescence (BADM, 2011–2013) | +8 days (9) |
-| grass PhenoCam greenness, scaled within each year | +0.05 (0.24) |
-| understory clip LAI, scaled within each year | +0.13 (0.32) |
-| canopies lost a year (1), oaks / grass | +0.08 / −0.01 |
+| oak bud break (BADM, 2011–2013) | +1 day (2.6) |
+| oak total leaf-off (BADM, 2011–2013) | +22 days (30) |
+| grass germination (BADM, 2011–2012) | +6 days (17) |
+| grass senescence (BADM, 2011–2013) | +2 days (11) |
+| grass PhenoCam greenness, scaled within each year | +0.07 (0.25) |
+| understory clip LAI, scaled within each year | +0.12 (0.32) |
+| canopies lost a year (1), oaks / grass | +0.05 / +0.01 |
 
-- **The grass fills over the winter**, at 0.45 % of its full canopy a day once the wet sum has reached
-  91 MPa day, and dies in May and June within days of the dry sum's 4.4 MPa day. Its peak follows the
-  year's rain: lower in the dry winters of 2013–2015.
+- **The grass fills over the winter**, at 0.62 % of its full canopy a day once the wet sum has reached
+  214 MPa day, and dies in May and June within days of the dry sum's 3.3 MPa day. Its peak follows the
+  year's rain: lower in the dry winters of 2013 and 2014.
 - **Germination is the weak target.** One first rain can come in September and the next only in
-  November: the grass started 34 days early in 2011 and 45 days late in 2012.
+  November: the grass started 22 days late in 2011 and 9 days early in 2012.
 - **The oaks miss the dry year's early fall.** In 2013 they lost their leaves on day 268; the model
   drops them on day 318. Their drought sum is not fitted, and their summer potentials (−2 to −2.5 MPa)
   stay too close to their turgor-loss point for it to act.
 - **The fit does not settle.** The grass's leaves dry the soil whose potential is its cue, so each fit,
   made on the last run's cues, overshoots on its own run. The tool keeps the values whose own coupled
-  run scored best (the fourth of six); the oaks' keys settled.
+  run scored best (the fourth of six). The oaks' keys vary by less than a tenth from fit to fit, the
+  grass's dry sum fivefold.
 
 ## Files
 
