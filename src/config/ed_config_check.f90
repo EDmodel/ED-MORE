@@ -12,7 +12,8 @@
 module ed_config_check
    use ed_kinds,              only : wp, ik
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-   use ed_constants,            only : n_soil_layer_max, day_sec, breast_height
+   use ed_constants,            only : n_soil_layer_max, day_sec, breast_height, rho_ice
+   use ed_ground_surface_params, only : water_material_t, porous_material_t, LITTER_LAYER
    use ed_output_params,        only : STATE_DAYS, FC_DAY, FC_MONTH, TIER_MONTHLY, TIER_ANNUAL
    use ed_time,                 only : time_lt, time_valid, time_to_string, whole_years_between
    use ed_toml,                 only : toml_table_t, toml_has, toml_has_section
@@ -45,7 +46,7 @@ module ed_config_check
 
    !---~---
    !   The [soil] keys a [[sites]] table may set, under the same names: the site's soil column
-   ! and its bottom. The ground's surface and its thermal boundary are the run's.
+   ! and its bottom. The rest of the ground's surface and its thermal boundary are the run's.
    !---~---
    character(len=*), parameter :: SITE_GROUND_KEYS(15) = [character(len=24) ::                     &
       'depth', 'layer_bottoms', 'retention', 'theta_sat', 'theta_res', 'ksat', 'curve_par_a',        &
@@ -58,6 +59,21 @@ module ed_config_check
       'soil.curve_par_a', 'soil.curve_par_n', 'soil.solid_conductivity', 'soil.dry_conductivity',       &
       'soil.dry_heat_capacity', 'soil.retention', 'soil.water_bottom_bc', 'soil.deep_temp',             &
       'soil.deep_depth', 'init.soil_theta']
+
+   !---~---
+   !   Keys the reference does not list, each with the key that holds its value: a run that sets
+   ! one is told which. The [snow] keys' values are [ground_surface_layer]'s.
+   !---~---
+   character(len=*), parameter :: GS = 'ground_surface_layer.'
+   character(len=*), parameter :: MOVED_KEYS(2, 15) = reshape([character(len=64) ::                     &
+      'snow.rho_snow', GS//'water.fresh_density', 'snow.k_snow', GS//'water.conductivity_at_fresh',            &
+      'snow.albedo_vis_fresh', GS//'water.albedo_vis_fresh', 'snow.albedo_nir_fresh', GS//'water.albedo_nir_fresh', &
+      'snow.albedo_vis_aged', GS//'water.albedo_vis_aged', 'snow.albedo_nir_aged', GS//'water.albedo_nir_aged',     &
+      'snow.snow_emiss', GS//'water.emissivity', 'snow.liquid_holding_frac', GS//'water.liquid_holding_frac',       &
+      'snow.min_new_snow_mass', GS//'min_depth', 'snow.tiny_snow_mass', GS//'min_depth',                           &
+      'snow.ny07_a', GS//'water.cover_scale_factor', 'snow.ny07_m', GS//'water.cover_density_exponent',            &
+      'soil.w_pond_max', GS//'water.pond_capacity', 'fast.snow_init_swe', GS//'water.initial_mass',                &
+      'fast.snow_init_temp', GS//'water.initial_temp'], [2, 15])
 
    !--- What the key checks found, one line per key, reported with the missing required keys.
    integer, parameter :: MAX_REPORT = 256
@@ -83,13 +99,22 @@ contains
       character(len=KEY_LEN) :: hint, key
       character(len=480)     :: line
       integer(ik) :: i
+      integer     :: j, moved
       do i = 1_ik, t%n
          key = table_key(t%key(i))
          if (any(known == key)) cycle
          if (key(1:6) == 'sites.' .and. any(SITE_GROUND_KEYS == key(7:))) cycle
          line = trim(t%key(i))//' (in '//trim(t%source)//') is not a key ED-MORE reads'
-         hint = nearest_key(key, known)
-         if (len_trim(hint) > 0) line = trim(line)//'; did you mean '//trim(hint)//'?'
+         moved = 0
+         do j = 1, size(MOVED_KEYS, 2)
+            if (MOVED_KEYS(1, j) == key) moved = j
+         end do
+         if (moved > 0) then
+            line = trim(line)//'; it is now '//trim(MOVED_KEYS(2, moved))
+         else
+            hint = nearest_key(key, known)
+            if (len_trim(hint) > 0) line = trim(line)//'; did you mean '//trim(hint)//'?'
+         end if
          call add_line(report, line)
       end do
    end subroutine check_config_keys
@@ -268,6 +293,7 @@ contains
       call check_run(cfg)
       call check_fast(cfg)
       call check_soil(cfg)
+      call check_ground_surface_layer(cfg)
       call check_demography(cfg)
       call check_init(cfg)
       call check_output(cfg)
@@ -411,6 +437,68 @@ contains
                        '(it is measured down from the surface, and the anchor conducts to it)'
       end if
    end subroutine check_soil
+
+   !---~---
+   !   [ground_surface_layer]: a positive min_depth, the water layer's material and the litter's.
+   !---~---
+   subroutine check_ground_surface_layer(cfg)
+      type(ed_config_t), intent(in) :: cfg
+      associate (g => cfg%ground_surface)
+         if (.not. (g%min_depth > 0.0_wp)) error stop TAG//'ground_surface_layer.min_depth must be > 0 [m]'
+         call check_water_material(g%water)
+         call check_porous_material('litter', g%porous(LITTER_LAYER))
+      end associate
+   end subroutine check_ground_surface_layer
+
+   !---~---
+   !   The water layer's material: densities, conductivity and holding share positive, the
+   ! albedos and the emissivity fractions, the thresholds ordered, and a start of no mass or
+   ! at a temperature.
+   !---~---
+   subroutine check_water_material(w)
+      type(water_material_t), intent(in) :: w
+      character(len=*), parameter :: PRE = TAG//'ground_surface_layer.water.'
+      if (.not. (w%fresh_density > 0.0_wp)) error stop PRE//'fresh_density must be > 0 [kg/m3]'
+      if (.not. (w%conductivity_at_fresh > 0.0_wp)) error stop PRE//'conductivity_at_fresh must be > 0 [W/m/K]'
+      associate (albedos => [w%albedo_vis_fresh, w%albedo_nir_fresh, w%albedo_vis_aged, w%albedo_nir_aged,        &
+                             w%albedo_vis_ice, w%albedo_nir_ice, w%albedo_vis_liquid, w%albedo_nir_liquid])
+         if (.not. all(albedos >= 0.0_wp .and. albedos < 1.0_wp)) error stop PRE//'the albedos must lie in [0, 1)'
+      end associate
+      if (.not. (w%fresh_density < rho_ice)) error stop PRE//'fresh_density must be below solid ice''s [kg/m3]'
+      if (.not. (w%emissivity > 0.0_wp .and. w%emissivity <= 1.0_wp)) error stop PRE//'emissivity must lie in (0, 1]'
+      if (.not. (w%liquid_holding_frac >= 0.0_wp .and. w%liquid_holding_frac < 1.0_wp))                     &
+         error stop PRE//'liquid_holding_frac must lie in [0, 1)'
+      if (.not. (w%cover_scale_factor > 0.0_wp)) error stop PRE//'cover_scale_factor must be > 0'
+      if (.not. (w%pond_capacity >= 0.0_wp)) error stop PRE//'pond_capacity must be >= 0 [kg/m2]'
+      if (.not. (w%initial_mass >= 0.0_wp)) error stop PRE//'initial_mass must be >= 0 [kg/m2]'
+      if (.not. (w%initial_temp > 0.0_wp)) error stop PRE//'initial_temp must be > 0 [K]'
+   end subroutine check_water_material
+
+   !---~---
+   !   A porous layer's material: a positive bulk density and conductivities, and a retention
+   ! curve as a soil layer's: 0 <= theta_res < theta_sat < 1, a positive saturated conductivity,
+   ! and van Genuchten's alpha > 0 and n > 1, or Campbell's air-entry head < 0 and b > 0.
+   !---~---
+   subroutine check_porous_material(name, m)
+      character(len=*),        intent(in) :: name
+      type(porous_material_t), intent(in) :: m
+      character(len=:), allocatable :: pre
+      pre = TAG//'ground_surface_layer.'//name//'.'
+      if (.not. (m%bulk_density > 0.0_wp)) error stop pre//'bulk_density must be > 0 [kg/m3]'
+      if (.not. (m%k_dry > 0.0_wp .and. m%k_wet > 0.0_wp)) error stop pre//'k_dry and k_wet must be > 0 [W/m/K]'
+      if (.not. (m%theta_sat > 0.0_wp .and. m%theta_sat < 1.0_wp))                                    &
+         error stop pre//'theta_sat must lie in (0, 1) m3/m3'
+      if (.not. (m%theta_res >= 0.0_wp .and. m%theta_res < m%theta_sat))                              &
+         error stop pre//'theta_res must lie in [0, theta_sat) m3/m3'
+      if (.not. (m%ksat > 0.0_wp)) error stop pre//'ksat must be > 0 [m/s]'
+      if (m%retention == SOIL_RETENTION_VG) then
+         if (.not. (m%curve_par_a > 0.0_wp)) error stop pre//'curve_par_a (van Genuchten alpha, 1/m) must be > 0'
+         if (.not. (m%curve_par_n > 1.0_wp)) error stop pre//'curve_par_n must exceed 1 for van Genuchten'
+      else
+         if (.not. (m%curve_par_a < 0.0_wp)) error stop pre//'curve_par_a (Campbell psi_sat, m) must be < 0'
+         if (.not. (m%curve_par_n > 0.0_wp)) error stop pre//'curve_par_n (Campbell b) must be > 0'
+      end if
+   end subroutine check_porous_material
 
    !---~---
    !   [demography]. A recruit must survive its own birth: the pool threshold exceeds the
@@ -780,6 +868,11 @@ contains
          if (any(p%allom(1:p%n)%height_allometry == HEIGHT_CHAVE .and.                                   &
                  p%allom(1:p%n)%diameter_height < breast_height))                                        &
             error stop TAG//'allometry.height_allometry = "chave2014" needs diameter_height >= 1.3 m (breast height)'
+         !--- The crown under a pack: its base below its top, and a bend that leaves it standing.
+         if (.not. all(p%allom(1:p%n)%crown_base_fraction >= 0.0_wp .and. p%allom(1:p%n)%crown_base_fraction < 1.0_wp)) &
+            error stop TAG//'allometry.crown_base_fraction must be in [0, 1)'
+         if (.not. all(p%allom(1:p%n)%snow_bending >= 0.0_wp .and. p%allom(1:p%n)%snow_bending < 1.0_wp))               &
+            error stop TAG//'allometry.snow_bending must be in [0, 1)'
       end associate
    end subroutine check_pft
 

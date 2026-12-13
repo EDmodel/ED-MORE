@@ -22,13 +22,15 @@ module ed_config
    use ed_pft_params,           only : pft_table_t, HYD_UNSET, leaf_photo_pft_t
    use ed_leaf_params,          only : leaf_physiology_params_t
    use ed_pft_derive,           only : derive_leaf_params, derive_pft_tables
-   use ed_soil_hydr_lib,        only : soil_texture_t, soil_texture_to_hydraulics, SOIL_RETENTION_VG
+   use ed_soil_hydr_lib,        only : soil_texture_t, soil_texture_to_hydraulics, SOIL_RETENTION_VG,           &
+                                       build_kirchhoff_curve
    use ed_therm_lib,            only : soil_texture_to_thermal
    use ed_fast_params,          only : INTEG_ESDIRK2
    use ed_soil_params,          only : soil_params_t, soil_profile_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER, &
                                        ANNUAL_DAMPING_DEPTH
    use ed_soil_derive,          only : soil_layers, build_soil_profile, map_layer_texture
-   use ed_biophysics_params,    only : snow_params_t, aero_params_t
+   use ed_biophysics_params,    only : aero_params_t
+   use ed_ground_surface_params, only : ground_surface_layer_params_t
    use ed_biogeochem_params,    only : soil_carbon_params_t
    use ed_demography_params,    only : demography_params_t
    use ed_trait_dynamics_params, only : trait_dynamics_params_t
@@ -92,15 +94,13 @@ module ed_config
       logical     :: canopy_water_on     = .false.        ! the canopy's surface water
       real(wp)    :: intercept_alpha     = 1.0_wp         ! [-] Beer interception efficiency
       real(wp)    :: intercept_k         = 0.5_wp         ! [1/PAI] Beer interception extinction
-      real(wp)    :: snow_init_swe       = 0.0_wp         ! [kg/m2] snow seeded at the run start
-      real(wp)    :: snow_init_temp      = 270.0_wp       ! [K] its temperature
       integer(ik) :: n_fast_per_slow                      ! DERIVED nint(dt_slow / dt_fast), at least 1
 
       !--- [soil]: the ground: its column, surface and bottom boundaries.
       type(soil_params_t) :: soil
-      !--- [snow], [aerodynamics].
-      type(snow_params_t) :: snow
-      type(aero_params_t) :: aero
+      !--- [ground_surface_layer], [aerodynamics].
+      type(ground_surface_layer_params_t) :: ground_surface
+      type(aero_params_t)                 :: aero
 
       !--- [demography], with the treefall gaps and recruitment.
       type(demography_params_t) :: demography
@@ -166,13 +166,21 @@ contains
 
    !---~---
    !   Every derived value, in one place for the loader and the test builder: the run's
-   ! (derive_config), the leaf capacities from their ratios to Vcmax25, and the PFT tables
-   ! the fast loop reads. A caller that changes a PFT trait or a [leaf_physiology] key
-   ! afterwards calls it again. Callers validate after this returns.
+   ! (derive_config), the leaf capacities from their ratios to Vcmax25, the PFT tables
+   ! the fast loop reads, and each porous material's Kirchhoff table. A caller that changes a
+   ! PFT trait, a [leaf_physiology] key or a porous material afterwards calls it again.
+   ! Callers validate after this returns.
    !---~---
    subroutine derive_parameters(cfg)
       type(ed_config_t), intent(inout) :: cfg
+      integer(ik) :: k
       call derive_config(cfg)
+      do k = 1_ik, size(cfg%ground_surface%porous, kind=ik)
+         associate (m => cfg%ground_surface%porous(k))
+            call build_kirchhoff_curve(m%retention, m%curve_par_a, m%curve_par_n, m%ksat,                      &
+                                       cfg%ground_surface%porous_kirchhoff(k))
+         end associate
+      end do
       call derive_leaf_params(cfg%pft)
       associate (lp => cfg%leaf_physiology)
          call derive_pft_tables(cfg%pft, leaf_photo_shared(lp), lp%stomatal_model, lp%temp_response_form,   &

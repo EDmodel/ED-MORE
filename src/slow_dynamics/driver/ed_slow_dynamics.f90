@@ -5,7 +5,7 @@
 ! nothing: ed_slow_state reads the stand and calls the processes, ed_slow_update
 ! writes the stand, and ed_slow_diag writes the slow rows.
 !   * advance_slow_dynamics     -- one slow step: vegetation_dynamics, patch ageing, the
-!                                  canopy-air depth, then the soil-carbon step.
+!                                  canopy-air depth, the soil-carbon step, then the litter layer.
 !   * vegetation_dynamics       -- phenology, plasticity, allocation, the vital rates, and
 !                                  the commit of growth and mortality.
 !   * advance_boundary_dynamics -- a calendar boundary: restructure_stand (the monthly
@@ -17,7 +17,7 @@ module ed_slow_dynamics
    use ed_kinds,                only : wp, ik
    use ed_config,               only : ed_config_t
    use ed_time,                 only : ed_time_t, day_of_year
-   use ed_polygon_state_vars,   only : polygon_t
+   use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
    use ed_patch_state_vars,     only : soil_carbon_state_t
    use ed_slow_ledger,          only : slow_ledger_t, slow_ledger_open, slow_ledger_heat_open,           &
                                        slow_ledger_heat_close, slow_ledger_mark, slow_ledger_rebase,     &
@@ -32,14 +32,16 @@ module ed_slow_dynamics
                                        compute_carbon_allocation, shed_turnover_water,                   &
                                        compute_vital_rates, fill_new_leaf_water,                         &
                                        accumulate_mortality_litter, shed_mortality_water,                &
-                                       shed_excess_tissue_water, advance_soil_carbon, hold_frozen_growth
+                                       shed_excess_tissue_water, advance_soil_carbon, hold_frozen_growth, &
+                                       fill_new_litter_water
    use ed_slow_update,          only : accumulate_recruit_pool, commit_vegetation_step, sort_cohorts,    &
                                        update_overtopping_lai, age_patches, refresh_canopy_depth,        &
                                        apply_recruitment, fuse_cohorts, terminate_cohorts,               &
                                        split_cohorts, apply_patch_disturbance, sort_patches,             &
                                        fuse_patches, terminate_patches, commit_trait_carbon,             &
-                                       commit_soil_carbon
+                                       commit_soil_carbon, commit_litter_layer
    use ed_slow_diag,            only : open_slow_cohort_rows, write_slow_patch_rows
+   use ed_ground_surface_params, only : N_POROUS
    implicit none
    private
 
@@ -53,8 +55,8 @@ contains
 
    !---~---
    !   Advance one slow step (order_of_processes.md §4): vegetation dynamics, patch ageing,
-   ! the canopy-air depth, then the daily soil-carbon step. Without `step_start` (a bare
-   ! test call) phenology is not advanced.
+   ! the canopy-air depth, the daily soil-carbon step, then the litter layer and its water.
+   ! Without `step_start` (a bare test call) phenology is not advanced.
    !---~---
    subroutine advance_slow_dynamics(poly, cfg, ledger, step_start)
       type(polygon_t),     intent(inout) :: poly
@@ -62,6 +64,8 @@ contains
       type(slow_ledger_t), intent(inout) :: ledger   ! the slow ledger; an inactive one books nothing
       type(ed_time_t),   intent(in), optional :: step_start   ! the slow step's start (its day of year)
       type(soil_carbon_state_t), allocatable :: soil_pools(:)
+      real(wp),                  allocatable :: heat(:), dry_before(:,:)
+      integer(ik) :: ip
 
       call slow_ledger_open(ledger, poly, cfg, step_start)
 
@@ -84,6 +88,18 @@ contains
          call advance_soil_carbon(poly, cfg, ledger, soil_pools)
          call commit_soil_carbon(poly%patch, soil_pools)
       end if
+      !---~---
+      !   The litter layer follows its pool, its dry heat declared, and new litter takes its
+      ! water from the top soil layer.
+      !---~---
+      allocate(heat(poly%patch%n), dry_before(N_POROUS, poly%patch%n))
+      do ip = 1_ik, poly%patch%n
+         dry_before(:, ip) = poly%patch%ground_surface(ip)%dry_mass(1:N_POROUS)
+      end do
+      call commit_litter_layer(poly%patch, cfg%ground_surface, heat)
+      call fill_new_litter_water(poly, cfg, dry_before)
+      call slow_ledger_declare(ledger, energy_in = sum([(patch_polygon_area(poly, ip) * heat(ip),                 &
+                                                         ip = 1_ik, poly%patch%n)]))
       call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_SOILC)
       call clear_litter(poly)
    end subroutine advance_slow_dynamics

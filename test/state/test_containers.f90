@@ -8,6 +8,11 @@
 !   2. THE FAST DIAGNOSTIC BLOCK (ed_diag_vars: reorder_cohort_diag, copy_cohort_diag,
 !      clear_cohort_diag, fuse_cohort_diag, cohort_diag_value): it moves in lockstep with
 !      the cohorts, and a fused cohort's diagnostics blend by each field's own kind.
+!   3. THE GROUND'S SURFACE LAYERS (ed_patch_state_vars: blend_ground_surface, surface_layer_totals,
+!      ground_store_present): two patches' layers blend by area, each store's water, energy and
+!      geometry, so the site's total is kept; a layer one patch lacks is present in the blend.
+!   4. MOVES BETWEEN STORES (store_move): a move keeps the two stores' sum exactly; a store asked
+!      for a round-off more than it holds gives what it holds.
 !---~---
 program test_containers
    use ed_kinds,             only : wp, ik
@@ -20,6 +25,10 @@ program test_containers
                                     CO_SAPFLOW, CO_ABS_SW, CO_WOOD_TEMP, CO_GSW
    use ed_test_support, only : banner, build_test_config, check, check_close
    use ed_slow_state,  only : kill_report_t
+   use ed_patch_state_vars, only : ground_surface_state_t, ground_store_t, blend_ground_surface,                &
+                                   surface_layer_totals, ground_store_present, store_move,                        &
+                                   surface_layer_of
+   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER
    implicit none
    type(kill_report_t)  :: kills   ! what the cull and the treefall killed
    real(wp)            :: shed_water   ! an operator's shed water, unread here
@@ -111,6 +120,8 @@ program test_containers
    call check(nread <= int(size(xshort), ik), 'extractor reported more than the caller''s array holds')
 
    call test_diag_lockstep()
+   call test_ground_surface_blend()
+   call test_store_moves()
 
    write(*,'(a)') '   PASS'
 
@@ -204,5 +215,50 @@ contains
          call check(n == 0_ik, 'inactive block reports no data and does not crash')
       end block
    end subroutine test_diag_lockstep
+
+   !--- 3. Two patches' surface layers blend by area: a pack and litter on one, a litter alone on the other.
+   subroutine test_ground_surface_blend()
+      type(ground_surface_state_t) :: a, b, c
+      type(ground_store_t)         :: sa, sb, sc
+      real(wp), parameter :: W1 = 0.3_wp, W2 = 0.7_wp
+      call banner('the ground surface layers blend by area')
+      a%water(WATER_LAYER)      = 40.0_wp
+      a%energy(WATER_LAYER)     = -3.0e7_wp
+      a%depth(WATER_LAYER)      = 0.16_wp
+      a%dry_mass(LITTER_LAYER)  = 0.9_wp
+      a%water(LITTER_LAYER)     = 2.0_wp
+      a%energy(LITTER_LAYER)    = 1.5e6_wp
+      b%dry_mass(LITTER_LAYER)  = 2.6_wp
+      b%water(LITTER_LAYER)     = 30.0_wp
+      b%energy(LITTER_LAYER)    = 3.6e7_wp
+      c  = blend_ground_surface(W1, a, W2, b)
+      sa = surface_layer_totals(a)
+      sb = surface_layer_totals(b)
+      sc = surface_layer_totals(c)
+      call check_close(c%water(WATER_LAYER), W1 * 40.0_wp, 1.0e-12_wp, 'the pack''s water blends by area')
+      call check_close(c%depth(WATER_LAYER), W1 * 0.16_wp, 1.0e-12_wp, 'and its depth')
+      call check_close(c%dry_mass(LITTER_LAYER), W1 * 0.9_wp + W2 * 2.6_wp, 1.0e-12_wp,                            &
+                       'the litter''s matter blends by area')
+      call check(ground_store_present(surface_layer_of(c, WATER_LAYER)), 'a pack one patch lacks is present in the blend')
+      call check_close(sc%water, W1 * sa%water + W2 * sb%water, 1.0e-12_wp, 'the layers'' water is kept')
+      call check_close(sc%energy, W1 * sa%energy + W2 * sb%energy, 1.0e-6_wp, 'and their energy')
+   end subroutine test_ground_surface_blend
+
+   !--- 4. A pond and a pack: moves are matched pairs, and no store gives more than it holds.
+   subroutine test_store_moves()
+      type(ground_store_t) :: pond, pack
+      real(wp) :: w_sum, e_sum
+      call banner('moves between the ground''s stores')
+      pond = ground_store_t(water=3.0_wp, energy=1.2e6_wp)
+      pack = ground_store_t(water=20.0_wp, energy=-6.0e6_wp)
+      w_sum = pond%water + pack%water
+      e_sum = pond%energy + pack%energy
+      call store_move(pond, pack, 1.0_wp, 4.0e5_wp)
+      call check(pond%water + pack%water == w_sum .and. pond%energy + pack%energy == e_sum,                   &
+                 'a move keeps the two stores'' water and energy')
+      call store_move(pond, pack, pond%water * (1.0_wp + 4.0_wp * epsilon(1.0_wp)), pond%energy)
+      call check(pond%water == 0.0_wp .and. pack%water == w_sum, 'a round-off more than the store holds: all of it')
+      call check(ground_store_present(pond) .eqv. (pond%energy /= 0.0_wp), 'an empty store with energy is present')
+   end subroutine test_store_moves
 
 end program test_containers

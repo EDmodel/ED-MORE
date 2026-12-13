@@ -11,9 +11,12 @@
 !      the configuration gives, listed in MADE_BY_THE_RUN;
 !   3. the restructuring owed is recorded: a year's, a month's, none;
 !   4. a run of another growth-window length seeds each cohort's rings full of its growth_avg;
-!   5. the reader refuses a file it cannot start from, and says why; and a run whose polygons
-!      the file does not each hold a row for is refused (restart_file_slots, as region_open
-!      matches them): a site run (polygon 0) a region's file, a region a site's file.
+!   5. the reader refuses a file it cannot start from, and says why (another PFT or site count,
+!      other surface-layer slots); and a run whose polygons the file does not each hold a row for
+!      is refused (restart_file_slots, as region_open matches them): a site run (polygon 0) a
+!      region's file, a region a site's file;
+!   6. a v0.4.1 file, which holds the snow pack and the pond apart: its snow pack's one layer is
+!      the water layer, its pond joins that layer, and it holds no litter layer.
 ! A store a restart drops comes back at its default: stomata reopened mid-drought, phenology
 ! reborn at flush 1 and shed 0, soil bone dry at 0 K. Section 1 catches it for every variable
 ! the file holds, and section 2 makes sure a new variable is stamped here before it counts.
@@ -22,9 +25,12 @@ program test_state_file
    use iso_c_binding,           only : c_int, c_size_t, c_double, c_char, c_null_char
    use iso_fortran_env,         only : int64
    use ed_kinds,                only : wp, ik
-   use ed_constants,            only : n_soil_layer_max, n_snow_layer_max
+   use ed_constants,            only : n_soil_layer_max
    use ed_biogeochem_params,    only : N_SOIL_POOL
    use ed_config,               only : ed_config_t, growth_window_steps
+   use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid
+   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER
+   use ed_patch_state_vars,     only : set_surface_layer_depth
    use ed_polygon_state_vars,   only : polygon_t, alloc_polygon
    use ed_site_state_vars,      only : make_site_surface
    use ed_cohort_state_vars,    only : hold_cohort_tissue_temps, set_cohort_size_from_carbon
@@ -33,9 +39,11 @@ program test_state_file
                                        read_restart_file, restart_file_slots
    use ed_time,                 only : ed_time_t
    use ed_netcdf_c,             only : NC_NOERR, NC_NOWRITE, nc_open_f, nc_close, nc_inq_varid_f, nc_inq_dimlen,  &
-                                       nc_get_vara_double
+                                       nc_get_vara_double, NC_DOUBLE, nc_def_dim_f, nc_def_var_f, nc_enddef,         &
+                                       nc_put_vara_double, nc_inq_dimid, cstr
+   use ed_netcdf_write,         only : put_global_text
    use ed_test_support,         only : build_test_config
-   use ed_test_assert,          only : check_true, test_report
+   use ed_test_assert,          only : check, check_true, check_close, test_report
    implicit none
 
    interface
@@ -50,7 +58,23 @@ program test_state_file
          character(kind=c_char), intent(out) :: name(*)
          integer(c_int),         intent(out) :: xtypep, ndimsp, dimidsp(*), nattsp
       end function nc_inq_var
+      integer(c_int) function nc_inq_attname(ncid, varid, attnum, name) bind(c, name='nc_inq_attname')
+         import :: c_int, c_char
+         integer(c_int), value,  intent(in)  :: ncid, varid, attnum
+         character(kind=c_char), intent(out) :: name(*)
+      end function nc_inq_attname
+      integer(c_int) function nc_redef(ncid) bind(c, name='nc_redef')
+         import :: c_int
+         integer(c_int), value, intent(in) :: ncid
+      end function nc_redef
+      integer(c_int) function nc_rename_var(ncid, varid, name) bind(c, name='nc_rename_var')
+         import :: c_int, c_char
+         integer(c_int), value,  intent(in) :: ncid, varid
+         character(kind=c_char), intent(in) :: name(*)
+      end function nc_rename_var
    end interface
+
+   integer(c_int), parameter :: NC_WRITE = 1_c_int   ! netCDF's open mode for writing
 
    !---~---
    !   The variables a reader that skipped them would still hold: the polygon's structure,
@@ -65,6 +89,8 @@ program test_state_file
    character(len=*), parameter :: FILE_B = './test_sf_b-S-20000101000000.nc'
    character(len=*), parameter :: FILE_Z = './test_sf_z-S-20000101000000.nc'
    character(len=*), parameter :: FILE_R = './test_sf_r-S-20000101000000.nc'   ! a region's: polygons 35, 18, 53
+   character(len=*), parameter :: FILE_O = './test_sf_o-S-20000101000000.nc'   ! a v0.4.1 file
+   character(len=*), parameter :: FILE_K = './test_sf_k-S-20000101000000.nc'   ! other surface-layer slots
 
    type(ed_config_t)   :: cfg
    type(polygon_t)     :: poly, back
@@ -80,6 +106,7 @@ program test_state_file
    call test_restructuring_owed()
    call test_other_window()
    call test_refusals()
+   call test_older_file()
 
    call test_report('test_state_file')
 
@@ -183,6 +210,10 @@ contains
       call read_restart_file(back, cfg, FILE_A, rt, found, polygon=1_ik, site_cfg=[cfg], why=why)
       call check_true('another site count: refused, naming both', .not. found .and.                       &
                       index(why, 'holds 2 sites and the configuration 1') > 0)
+      call write_other_slots('test_sf_k', FILE_K)
+      call read_restart_file(back, cfg, FILE_K, rt, found, polygon=1_ik, why=why)
+      call check_true('other surface-layer slots: refused, naming both', .not. found .and.               &
+                      index(why, 'holds the surface layers ''litter moss water'' and the run ''litter water''') > 0)
       !--- A region's file in a site run, and a site's file (FILE_A, polygon 0) in a region.
       call write_region_state('test_sf_r', [35_ik, 18_ik, 53_ik])
       call restart_file_slots(FILE_R, [0_ik], slot, why)
@@ -190,6 +221,151 @@ contains
       call restart_file_slots(FILE_A, [35_ik, 18_ik, 53_ik], slot, why)
       call check_true('a region refuses a site state file', index(why, 'does not hold polygon 35') > 0)
    end subroutine test_refusals
+
+   !---~---
+   !   6. A's surface-layer variables renamed away and a v0.4.1 file's put in their place: each
+   ! patch's snow pack as its one layer and its pond apart. The pack is 10 + ip kg/m2 at 265 K
+   ! at 250 kg/m3, the pond ip / 2 kg/m2 at 274 K.
+   !---~---
+   subroutine test_older_file()
+      real(c_double)    :: snow(3, 5), pond(3, 2)
+      integer(ik)       :: ip
+      character(len=2)  :: tag
+      print '(a)', '-- 6. a v0.4.1 state file, its snow pack and pond apart --'
+      do ip = 1_ik, 3_ik
+         snow(ip, 1) = 10.0_wp + real(ip, wp)
+         snow(ip, 2) = temp_to_internal_energy(0.0_wp, snow(ip, 1), 265.0_wp, 0.0_wp)
+         snow(ip, 3) = snow(ip, 1) / 250.0_wp
+         snow(ip, 4) = 265.0_wp
+         snow(ip, 5) = 0.0_wp
+         pond(ip, 1) = 0.5_wp * real(ip, wp)
+         pond(ip, 2) = pond(ip, 1) * internal_energy_liquid(274.0_wp)
+      end do
+      call write_older_state('test_sf_o', FILE_O, snow, pond)
+      call read_restart_file(back, cfg, FILE_O, rt, found, polygon=1_ik)
+      call check_true('v0.4.1 file: it is read', found .and. back%patch%n == 3_ik)
+      do ip = 1_ik, 3_ik
+         write(tag, '(i0)') ip
+         associate (gs => back%patch%ground_surface(ip))
+            call check_close('v0.4.1 file, patch '//trim(tag)//': the water layer holds the pack and the pond',     &
+                             gs%water(WATER_LAYER), snow(ip, 1) + pond(ip, 1), 1.0e-12_wp)
+            call check_close('v0.4.1 file, patch '//trim(tag)//': and their energy', gs%energy(WATER_LAYER),       &
+                             snow(ip, 2) + pond(ip, 2), 1.0e-9_wp * abs(snow(ip, 2)))
+            call check_close('v0.4.1 file, patch '//trim(tag)//': as deep as the pack', gs%depth(WATER_LAYER),     &
+                             snow(ip, 3), 0.0_wp)
+            call check_true('v0.4.1 file, patch '//trim(tag)//': no litter layer',                                &
+                            gs%dry_mass(LITTER_LAYER) == 0.0_wp .and. gs%water(LITTER_LAYER) == 0.0_wp .and.     &
+                            gs%energy(LITTER_LAYER) == 0.0_wp .and. gs%depth(LITTER_LAYER) == 0.0_wp)
+         end associate
+      end do
+   end subroutine test_older_file
+
+   !---~---
+   !   The fixture's state as a v0.4.1 file held it, at path, written as prefix: the surface-layer
+   ! variables renamed to names no reader takes, and the snow pack's layer (snow: water, energy,
+   ! depth, temperature and liquid fraction by patch) and the pond (pond: water and energy by
+   ! patch) defined and put.
+   !---~---
+   subroutine write_older_state(prefix, path, snow, pond)
+      character(len=*), intent(in) :: prefix, path
+      real(c_double),   intent(in) :: snow(:,:), pond(:,:)
+      character(len=*), parameter :: FIELD(6)  = [character(len=8) :: 'dry_mass', 'water', 'energy', 'depth',   &
+                                                  'temp', 'fliq']
+      character(len=*), parameter :: SNOW_VAR(5) = [character(len=6) :: 'swe', 'energy', 'depth', 'temp', 'fliq']
+      integer(c_int)    :: ncid, d_poly, d_patch, d_snow, v_snow(5), v_pond(2)
+      integer(c_size_t) :: n_patch
+      integer           :: k
+      n_patch = int(size(pond, 1), c_size_t)
+      call write_state(poly, prefix, .false., .false.)
+      !--- The renames first, on their own: a netCDF-4 file takes them in data mode.
+      call nc_ok(nc_open_f(path, NC_WRITE, ncid), 'open '//path)
+      call read_every_attribute(ncid)
+      do k = 1, size(FIELD)
+         call rename_var(ncid, 'surface_layer_'//trim(FIELD(k))//'_pa', 'unread_surface_layer_'//trim(FIELD(k))//'_pa')
+      end do
+      call nc_ok(nc_close(ncid), 'close after the renames')
+      !--- Then the v0.4.1 file's variables, defined and put.
+      call nc_ok(nc_open_f(path, NC_WRITE, ncid), 'reopen '//path)
+      call nc_ok(nc_redef(ncid), 'redef')
+      d_poly  = dim_id(ncid, 'polygon')
+      d_patch = dim_id(ncid, 'patch')
+      call nc_ok(nc_def_dim_f(ncid, 'snow_layer', 1_c_size_t, d_snow), 'def snow_layer')
+      do k = 1, size(SNOW_VAR)
+         call nc_ok(nc_def_var_f(ncid, 'snow_'//trim(SNOW_VAR(k))//'_layer_pa', NC_DOUBLE, 3_c_int,                &
+                                 [d_poly, d_patch, d_snow], v_snow(k)), 'def snow_'//trim(SNOW_VAR(k)))
+      end do
+      call nc_ok(nc_def_var_f(ncid, 'soil_w_surface_pa', NC_DOUBLE, 2_c_int, [d_poly, d_patch], v_pond(1)), 'def pond')
+      call nc_ok(nc_def_var_f(ncid, 'soil_w_surface_enth_pa', NC_DOUBLE, 2_c_int, [d_poly, d_patch], v_pond(2)),       &
+                 'def pond energy')
+      call nc_ok(nc_enddef(ncid), 'enddef')
+      do k = 1, size(SNOW_VAR)
+         call nc_ok(nc_put_vara_double(ncid, v_snow(k), [0_c_size_t, 0_c_size_t, 0_c_size_t],                     &
+                                       [1_c_size_t, n_patch, 1_c_size_t], snow(:, k)), 'put snow')
+      end do
+      do k = 1, 2
+         call nc_ok(nc_put_vara_double(ncid, v_pond(k), [0_c_size_t, 0_c_size_t], [1_c_size_t, n_patch], pond(:, k)), &
+                    'put pond')
+      end do
+      call nc_ok(nc_close(ncid), 'close '//path)
+   end subroutine write_older_state
+
+   !--- The fixture's state at path, written as prefix, its surface-layer slots recorded as other than the run's.
+   subroutine write_other_slots(prefix, path)
+      character(len=*), intent(in) :: prefix, path
+      integer(c_int) :: ncid
+      call write_state(poly, prefix, .false., .false.)
+      call nc_ok(nc_open_f(path, NC_WRITE, ncid), 'open '//path)
+      call nc_ok(nc_redef(ncid), 'redef')
+      call put_global_text(ncid, 'surface_layers', 'litter moss water')
+      call nc_ok(nc_enddef(ncid), 'enddef')
+      call nc_ok(nc_close(ncid), 'close '//path)
+   end subroutine write_other_slots
+
+   !---~---
+   !   Every variable's attributes listed, as a reader that opens a file whole lists them. The
+   ! netCDF library reads a netCDF-4 variable's attributes only when asked, and renaming a
+   ! variable before they are read makes the file's close fail.
+   !---~---
+   subroutine read_every_attribute(ncid)
+      integer(c_int), intent(in) :: ncid
+      character(kind=c_char) :: name(257)
+      integer(c_int) :: nvar, varid, xtype, ndims, dimids(8), natts, att
+      call nc_ok(nc_inq_nvars(ncid, nvar), 'inq nvars')
+      do varid = 0_c_int, nvar - 1_c_int
+         call nc_ok(nc_inq_var(ncid, varid, name, xtype, ndims, dimids, natts), 'inq var')
+         do att = 0_c_int, natts - 1_c_int
+            call nc_ok(nc_inq_attname(ncid, varid, att, name), 'inq attname')
+         end do
+      end do
+   end subroutine read_every_attribute
+
+   !--- Rename variable old_name to new_name in an open file.
+   subroutine rename_var(ncid, old_name, new_name)
+      integer(c_int),   intent(in) :: ncid
+      character(len=*), intent(in) :: old_name, new_name
+      character(kind=c_char) :: cname(len_trim(new_name) + 1)
+      integer(c_int) :: varid
+      call nc_ok(nc_inq_varid_f(ncid, old_name, varid), 'inq '//old_name)
+      cname = cstr(new_name)
+      call nc_ok(nc_rename_var(ncid, varid, cname), 'rename '//old_name)
+   end subroutine rename_var
+
+   !--- A dimension's id in an open file.
+   integer(c_int) function dim_id(ncid, name) result(id)
+      integer(c_int),   intent(in) :: ncid
+      character(len=*), intent(in) :: name
+      character(kind=c_char) :: cname(len_trim(name) + 1)
+      cname = cstr(name)
+      call nc_ok(nc_inq_dimid(ncid, cname, id), 'inq dim '//name)
+   end function dim_id
+
+   !--- A netCDF call that must succeed.
+   subroutine nc_ok(status, what)
+      integer(c_int),   intent(in) :: status
+      character(len=*), intent(in) :: what
+      if (status /= NC_NOERR) print '(3a,i0)', ' older file: netCDF ', what, ' returned ', status
+      call check(status == NC_NOERR, 'older file: netCDF '//what)
+   end subroutine nc_ok
 
    !---~---
    !   The fixture: two sites (0.3 and 0.7 of the polygon) of one and two patches, four
@@ -255,21 +431,27 @@ contains
             pa%cas(ip)%can_temp     = 291.0_wp + x
             pa%cas(ip)%air_mass_capacity  = 24.0_wp + x
             pa%cas(ip)%air_molar_capacity = 820.0_wp + 10.0_wp * x
-            pa%snow(ip)%nlayer = 1_ik
-            pa%snow(ip)%swe(1:n_snow_layer_max)         = 4.0_wp + x
-            pa%snow(ip)%snow_energy(1:n_snow_layer_max) = -1.0e5_wp - x
-            pa%snow(ip)%snow_depth(1:n_snow_layer_max)  = 0.02_wp + x
-            pa%snow(ip)%snow_temp(1:n_snow_layer_max)   = 270.0_wp + x
-            pa%snow(ip)%snow_fliq(1:n_snow_layer_max)   = 0.05_wp + x
+            associate (gs => pa%ground_surface(ip))
+               gs%dry_mass(LITTER_LAYER) = 1.3_wp + x
+               gs%water(LITTER_LAYER)    = 0.8_wp + x
+               gs%energy(LITTER_LAYER)   = 3.1e6_wp + x
+               gs%temp(LITTER_LAYER)     = 281.0_wp + x
+               gs%fliq(LITTER_LAYER)     = 0.7_wp + x
+               gs%water(WATER_LAYER)     = 4.0_wp + x
+               gs%energy(WATER_LAYER)    = -1.0e5_wp - x
+               gs%depth(WATER_LAYER)     = 0.02_wp + x
+               gs%temp(WATER_LAYER)      = 270.0_wp + x
+               gs%fliq(WATER_LAYER)      = 0.05_wp + x
+               !--- The litter's depth its matter gives, as the reader derives it.
+               call set_surface_layer_depth(gs, cfg%ground_surface)
+            end associate
             pa%soil_water(ip)%theta(1:n_soil_layer_max) = [(0.20_wp + 0.005_wp * real(k, wp) + x, k = 1_ik, n_soil_layer_max)]
             pa%soil_energy(ip)%soil_energy(1:n_soil_layer_max) = [(2.0e8_wp + 1.0e6_wp * real(k, wp) + x,         &
                                                                    k = 1_ik, n_soil_layer_max)]
             pa%soil_energy(ip)%soil_temp(1:n_soil_layer_max) = [(284.0_wp + 0.1_wp * real(k, wp) + x,             &
                                                                  k = 1_ik, n_soil_layer_max)]
             pa%soil_energy(ip)%soil_fliq(1:n_soil_layer_max) = 0.9_wp + x
-            !--- A ponded store with its enthalpy, and the daily slow-to-fast rates.
-            pa%soil_water(ip)%w_surface        = 1.5_wp + x
-            pa%soil_water(ip)%w_surface_energy = (1.5_wp + x) * 9.0e5_wp
+            !--- The daily slow-to-fast rates.
             pa%shed_water_rate(ip) = 3.0e-8_wp + 1.0e-9_wp * x
             pa%shed_water_enth(ip) = pa%shed_water_rate(ip) * 1.1e5_wp
             pa%slow_co2_rate(ip)   = 0.8_wp + x

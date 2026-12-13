@@ -2,8 +2,8 @@
 !---~---
 !   ed_patch_state_vars -- what one patch holds, and the block of all the site's patches.
 !
-!   A patch holds five stores -- canopy air, snow, soil water, soil energy and soil carbon
-! -- and two daily accumulators. Each is a derived type, and `patch_block` keeps an array
+!   A patch holds five stores -- canopy air, the ground's surface layers, soil water, soil
+! energy and soil carbon -- and two daily accumulators. Each is a derived type, and `patch_block` keeps an array
 ! of each, one element per patch, rather than one array per field as the cohort block
 ! does. A store is used whole and one patch at a time: a kernel takes one patch's store as
 ! its argument and sees nothing else of the state, the fast loop copies a patch's stores
@@ -17,8 +17,14 @@
 module ed_patch_state_vars
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : n_soil_layer_max, n_snow_layer_max, tiny_num, t_3ple, rho_h2o
-   use ed_therm_lib,          only : cas_molar_density
+   use ed_constants,          only : n_soil_layer_max, tiny_num, t_3ple, rho_h2o, cp_organic, c2b
+   use ed_therm_lib,          only : cas_molar_density, internal_energy_to_temp
+   use ed_numerics,           only : within_roundoff
+   use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, soil_head_to_theta
+   use ed_ground_surface_lib, only : porous_layer_depth, porous_layer_capacity, porous_layer_temp,              &
+                                     porous_layer_energy, porous_layer_matter
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, LITTER_LAYER, &
+                                        WATER_LAYER, N_SURFACE_LAYER_MAX, MASS_FROM_METABOLIC_LITTER
    use ed_diag_vars,          only : patch_diag_block, expand_patch_diag, reorder_patch_diag
    use ed_state_defaults,     only : UNSET_POSITIVE, CAN_CO2_UNSEEDED, CAN_DEPTH_UNSET
    use ed_soil_derive,        only : top_soil_psi
@@ -27,10 +33,16 @@ module ed_patch_state_vars
    implicit none
    private
 
-   public :: cas_state_t, snow_state_t, soil_water_state_t, soil_energy_state_t, soil_carbon_state_t
+   public :: cas_state_t, soil_water_state_t, soil_energy_state_t, soil_carbon_state_t
+   public :: ground_store_t, surface_layer_t, ground_surface_state_t
+   public :: surface_layer_of, put_surface_layer
+   public :: ground_store_present, surface_layer_totals, surface_layer_top_temp, store_move
+   public :: surface_layer_curve, surface_layer_energy_at
+   public :: set_water_layer_temp, set_surface_layer_temps, set_surface_layer_depth
+   public :: set_litter_layer_from_carbon, set_surface_layer_water, spill_surface_layer_water
    public :: decomp_xi_t, litter_input_t
    public :: blend_cas, cas_set_depth, cas_capacities, cas_capacity_change
-   public :: blend_snow, blend_soil_water, blend_soil_energy, blend_soil_carbon
+   public :: blend_ground_surface, blend_soil_water, blend_soil_energy, blend_soil_carbon
    public :: soil_water_store, soil_energy_store
    public :: blend_decomp_xi, blend_litter_input, blend_patch_stores, add_shed_water
    public :: patch_block, alloc_patch_block, expand_patch_block, reorder_patch_block, free_patch_block
@@ -57,28 +69,46 @@ module ed_patch_state_vars
    end type cas_state_t
 
    !---~---
-   !   Snow, or temporary surface water: mass and energy per ground area, with
-   ! temperature and liquid fraction read off them; nlayer = 0 is no snow
-   ! (docs/science/snow_biophysics.md).
+   !   The ground's surface layers (docs/science/ground_surface_layers.md §1). A store holds water
+   ! (liquid and ice) and its internal energy per ground area, its temperature and liquid fraction
+   ! read off them; a store holding nothing is absent. A store alone is a parcel in passage: the
+   ! free water, the condensate, a layer's totals.
    !---~---
-   type :: snow_state_t
-      real(wp) :: swe(n_snow_layer_max)         = 0.0_wp   ! [kg/m2] water-equivalent mass (prognostic)
-      real(wp) :: snow_energy(n_snow_layer_max) = 0.0_wp   ! [J/m2]  internal energy (prognostic)
-      real(wp) :: snow_depth(n_snow_layer_max)  = 0.0_wp   ! [m]     swe over the snow density
-      real(wp) :: snow_temp(n_snow_layer_max)   = t_3ple   ! [K]     diagnosed
-      real(wp) :: snow_fliq(n_snow_layer_max)   = 0.0_wp   ! [-]     liquid fraction, diagnosed
-      integer(ik) :: nlayer                     = 0_ik     ! layers in use (0 = no snow)
-   end type snow_state_t
+   type :: ground_store_t
+      real(wp) :: water  = 0.0_wp            ! [kg/m2] liquid and ice (prognostic)
+      real(wp) :: energy = 0.0_wp            ! [J/m2]  internal energy (prognostic)
+      real(wp) :: temp   = t_3ple            ! [K]     diagnosed
+      real(wp) :: fliq   = 0.0_wp            ! [-]     liquid fraction, diagnosed
+   end type ground_store_t
 
    !---~---
-   !   Soil water, and the pond on top of it. The pond holds its own energy, so water
-   ! that crosses into or out of it carries heat (docs/science/numerical_scheme.md,
-   ! "The pond holds heat").
+   !   One surface layer, the value a kernel works on: a store, its dry matter, and the depth of
+   ! its frame. A porous layer's frame is its dry matter, its depth that matter over the
+   ! material's bulk density (set_surface_layer_depth); the water layer's is its ice matrix, whose
+   ! depth is prognostic and which holds no dry matter.
    !---~---
+   type, extends(ground_store_t) :: surface_layer_t
+      real(wp) :: dry_mass = 0.0_wp          ! [kg/m2] dry matter (the slow step's)
+      real(wp) :: depth    = 0.0_wp          ! [m] the frame's depth
+   end type surface_layer_t
+
+   !---~---
+   !   A patch's surface layers, one field per array, a slot per layer counted up from the soil
+   ! (ed_ground_surface_params): the porous layers (LITTER_LAYER), then the water layer, which holds
+   ! snow, ice and ponded water, its liquid beyond what its ice holds its free water, the pond.
+   !---~---
+   type :: ground_surface_state_t
+      real(wp) :: dry_mass(N_SURFACE_LAYER_MAX) = 0.0_wp   ! [kg/m2] (the slow step's)
+      real(wp) :: water(N_SURFACE_LAYER_MAX)    = 0.0_wp   ! [kg/m2] liquid and ice (prognostic)
+      real(wp) :: energy(N_SURFACE_LAYER_MAX)   = 0.0_wp   ! [J/m2] internal energy (prognostic)
+      real(wp) :: depth(N_SURFACE_LAYER_MAX)    = 0.0_wp   ! [m] the frame's depth
+      real(wp) :: temp(N_SURFACE_LAYER_MAX)     = t_3ple   ! [K] diagnosed
+      real(wp) :: fliq(N_SURFACE_LAYER_MAX)     = 0.0_wp   ! [-] liquid fraction, diagnosed
+   end type ground_surface_state_t
+
+   !--- Soil water: each layer's water content, liquid and ice.
    type :: soil_water_state_t
       real(wp) :: theta(n_soil_layer_max) = 0.0_wp   ! [m3/m3] volumetric water content (prognostic)
-      real(wp) :: w_surface = 0.0_wp                 ! [kg/m2] ponded water (prognostic)
-      real(wp) :: w_surface_energy = 0.0_wp          ! [J/m2]  ponded water's internal energy (prognostic)
    end type soil_water_state_t
 
    !---~---
@@ -159,10 +189,10 @@ module ed_patch_state_vars
       real(wp),    allocatable :: recruit_pool(:,:)  ! [plant/m2] (pft, patch) recruits waiting to reach min_recruit_size
       !--- 4. CANOPY AIR
       type(cas_state_t),          allocatable :: cas(:)          ! canopy air
-      !--- 5. SNOW
-      type(snow_state_t),         allocatable :: snow(:)         ! snow, or temporary surface water
+      !--- 5. GROUND SURFACE LAYERS
+      type(ground_surface_state_t), allocatable :: ground_surface(:)   ! the water layer and the litter
       !--- 6. SOIL WATER AND HEAT
-      type(soil_water_state_t),   allocatable :: soil_water(:)   ! soil water and the pond
+      type(soil_water_state_t),   allocatable :: soil_water(:)   ! soil water
       type(soil_energy_state_t),  allocatable :: soil_energy(:)  ! soil heat
       !--- 7. SOIL CARBON
       type(soil_carbon_state_t),  allocatable :: soil_carbon(:)  ! soil-carbon pools
@@ -331,26 +361,29 @@ contains
       end do
    end function soil_energy_store
 
-   !--- nlayer is the larger; the caller sets it to 0 when no snow is left.
-   pure function blend_snow(w1, a, w2, b) result(c)
-      real(wp),            intent(in) :: w1, w2
-      type(snow_state_t),  intent(in) :: a, b
-      type(snow_state_t)              :: c
-      c%swe         = w1 * a%swe         + w2 * b%swe
-      c%snow_energy = w1 * a%snow_energy + w2 * b%snow_energy
-      c%snow_depth  = w1 * a%snow_depth  + w2 * b%snow_depth
-      c%snow_temp   = w1 * a%snow_temp   + w2 * b%snow_temp   ! provisional
-      c%snow_fliq   = w1 * a%snow_fliq   + w2 * b%snow_fliq   ! provisional
-      c%nlayer      = max(a%nlayer, b%nlayer)
-   end function blend_snow
+   !---~---
+   !   The ground's surface layers area-weighted, layer by layer: each layer's dry matter, water,
+   ! energy and frame depth, all extensive. A porous layer's material is the run's, so its depth
+   ! follows its matter: the caller sets it again (set_surface_layer_depth). The temperatures and
+   ! liquid fractions are provisional, read off the blend before they are used.
+   !---~---
+   pure function blend_ground_surface(w1, a, w2, b) result(c)
+      real(wp),                     intent(in) :: w1, w2
+      type(ground_surface_state_t), intent(in) :: a, b
+      type(ground_surface_state_t)             :: c
+      c%dry_mass = w1 * a%dry_mass + w2 * b%dry_mass
+      c%water    = w1 * a%water    + w2 * b%water
+      c%energy   = w1 * a%energy   + w2 * b%energy
+      c%depth    = w1 * a%depth    + w2 * b%depth
+      c%temp     = w1 * a%temp     + w2 * b%temp                ! provisional
+      c%fliq     = w1 * a%fliq     + w2 * b%fliq                ! provisional
+   end function blend_ground_surface
 
    pure function blend_soil_water(w1, a, w2, b) result(c)
       real(wp),                  intent(in) :: w1, w2
       type(soil_water_state_t),  intent(in) :: a, b
       type(soil_water_state_t)              :: c
       c%theta     = w1 * a%theta     + w2 * b%theta
-      c%w_surface = w1 * a%w_surface + w2 * b%w_surface
-      c%w_surface_energy = w1 * a%w_surface_energy + w2 * b%w_surface_energy
    end function blend_soil_water
 
    pure function blend_soil_energy(w1, a, w2, b) result(c)
@@ -397,6 +430,296 @@ contains
    end function blend_litter_input
 
 
+   !--- THE GROUND'S SURFACE LAYERS: what they hold, their temperature and their exchanges
+
+   !--- Whether a store holds anything: water, or the energy a store that gave its last water keeps.
+   pure logical function ground_store_present(store)
+      class(ground_store_t), intent(in) :: store
+      ground_store_present = store%water /= 0.0_wp .or. store%energy /= 0.0_wp
+   end function ground_store_present
+
+   !---~---
+   !   Move water [kg/m2] and the energy it carries [J/m2] from one store to another, a matched
+   ! pair: what the one gives the other takes, so every ledger that holds both sees no change. A
+   ! store asked for more water than it holds beyond round-off stops the run; within round-off it
+   ! gives what it holds. The amounts arrive as copies (value), so a store may give all it holds
+   ! by passing its own water and energy.
+   !---~---
+   pure subroutine store_move(from, to, water, energy)
+      class(ground_store_t), intent(inout) :: from, to
+      real(wp), value,       intent(in)    :: water, energy
+      real(wp) :: moved
+      moved = water
+      if (water > from%water) then
+         if (.not. within_roundoff(from%water - water, from%water + water))                                   &
+            error stop 'store_move: a store gave more water than it held'
+         moved = from%water
+      end if
+      from%water  = from%water  - moved
+      from%energy = from%energy - energy
+      to%water    = to%water    + moved
+      to%energy   = to%energy   + energy
+   end subroutine store_move
+
+   !--- Surface layer k of a patch's record, as the one layer a kernel works on.
+   pure function surface_layer_of(gs, k) result(layer)
+      type(ground_surface_state_t), intent(in) :: gs
+      integer(ik),                  intent(in) :: k
+      type(surface_layer_t) :: layer
+      layer%dry_mass = gs%dry_mass(k)
+      layer%water    = gs%water(k)
+      layer%energy   = gs%energy(k)
+      layer%depth    = gs%depth(k)
+      layer%temp     = gs%temp(k)
+      layer%fliq     = gs%fliq(k)
+   end function surface_layer_of
+
+   !--- A layer back into slot k of a patch's record.
+   pure subroutine put_surface_layer(gs, k, layer)
+      type(ground_surface_state_t), intent(inout) :: gs
+      integer(ik),                  intent(in)    :: k
+      type(surface_layer_t),        intent(in)    :: layer
+      gs%dry_mass(k) = layer%dry_mass
+      gs%water(k)    = layer%water
+      gs%energy(k)   = layer%energy
+      gs%depth(k)    = layer%depth
+      gs%temp(k)     = layer%temp
+      gs%fliq(k)     = layer%fliq
+   end subroutine put_surface_layer
+
+   !---~---
+   !   The ground's surface layers' water [kg/m2] and energy [J/m2] together, the stores the fast,
+   ! slow and restart ledgers read: the water layer's, then the porous layers'.
+   !---~---
+   pure function surface_layer_totals(gs) result(store)
+      type(ground_surface_state_t), intent(in) :: gs
+      type(ground_store_t) :: store
+      integer(ik) :: k
+      store%water  = gs%water(WATER_LAYER)
+      store%energy = gs%energy(WATER_LAYER)
+      do k = 1_ik, N_POROUS
+         store%water  = store%water  + gs%water(k)
+         store%energy = store%energy + gs%energy(k)
+      end do
+   end function surface_layer_totals
+
+   !---~---
+   !   [K] The temperature of the ground's top, which the canopy air and the radiation see: the
+   ! litter's where there is one, else the top soil node's.
+   !---~---
+   pure real(wp) function surface_layer_top_temp(gs, soil_temp_top) result(t)
+      type(ground_surface_state_t), intent(in) :: gs
+      real(wp),                     intent(in) :: soil_temp_top   ! [K]
+      t = soil_temp_top
+      if (gs%dry_mass(LITTER_LAYER) > 0.0_wp) t = gs%temp(LITTER_LAYER)
+   end function surface_layer_top_temp
+
+   !---~---
+   !   A porous layer's water retention and conductivity, its material's as a soil layer's
+   ! (build_soil_layer_curve), at its depth.
+   !---~---
+   pure function surface_layer_curve(m, layer) result(c)
+      type(porous_material_t), intent(in) :: m
+      type(surface_layer_t),   intent(in) :: layer
+      type(soil_layer_curve_t)            :: c
+      call build_soil_layer_curve(m%retention, m%theta_sat, m%theta_res, m%curve_par_a, m%curve_par_n, m%ksat,     &
+                                  layer%depth, c)
+   end function surface_layer_curve
+
+   !---~---
+   !   A porous layer's temperature and liquid fraction from its energy on its freezing curve, the
+   ! soil's law (porous_layer_temp, docs/science/soil_biophysics.md eq. (15)): its water over its
+   ! depth, its dry matter's heat capacity, and its material's curve at its depth
+   ! (surface_layer_curve). Water left where the matter has gone is that water's, on pure water's
+   ! law; the triple point, all liquid, where there is nothing.
+   !---~---
+   pure subroutine set_porous_layer_temp(layer, m)
+      type(surface_layer_t),   intent(inout) :: layer
+      type(porous_material_t), intent(in)    :: m
+      layer%temp = t_3ple
+      layer%fliq = 1.0_wp
+      if (layer%dry_mass > 0.0_wp) then
+         call porous_layer_temp(layer%energy / layer%depth, layer%water / (rho_h2o * layer%depth),                &
+                                cp_organic * layer%dry_mass / layer%depth, surface_layer_curve(m, layer),          &
+                                layer%temp, layer%fliq)
+      else if (layer%water > 0.0_wp) then
+         call internal_energy_to_temp(layer%energy, layer%water, 0.0_wp, layer%temp, layer%fliq)
+      end if
+   end subroutine set_porous_layer_temp
+
+   !--- The water layer's temperature and liquid fraction from its energy; the triple point, frozen, when it holds no water.
+   elemental subroutine set_water_layer_temp(layer)
+      type(surface_layer_t), intent(inout) :: layer
+      if (layer%water > 0.0_wp) then
+         call internal_energy_to_temp(layer%energy, layer%water, 0.0_wp, layer%temp, layer%fliq)
+      else
+         layer%temp = t_3ple
+         layer%fliq = 0.0_wp
+      end if
+   end subroutine set_water_layer_temp
+
+   !--- Each surface layer's temperature and liquid fraction from its energy, by its kind's law.
+   pure subroutine set_surface_layer_temps(gs, params)
+      type(ground_surface_state_t),        intent(inout) :: gs
+      type(ground_surface_layer_params_t), intent(in)    :: params
+      type(surface_layer_t) :: layer
+      integer(ik) :: k
+      do k = 1_ik, N_POROUS
+         layer = surface_layer_of(gs, k)
+         call set_porous_layer_temp(layer, params%porous(k))
+         call put_surface_layer(gs, k, layer)
+      end do
+      layer = surface_layer_of(gs, WATER_LAYER)
+      call set_water_layer_temp(layer)
+      call put_surface_layer(gs, WATER_LAYER, layer)
+   end subroutine set_surface_layer_temps
+
+   !--- Each porous layer's depth from its dry matter, over its material's bulk density (porous_layer_depth).
+   pure subroutine set_surface_layer_depth(gs, params)
+      type(ground_surface_state_t),        intent(inout) :: gs
+      type(ground_surface_layer_params_t), intent(in)    :: params
+      integer(ik) :: k
+      do k = 1_ik, N_POROUS
+         gs%depth(k) = porous_layer_depth(gs%dry_mass(k), params%porous(k)%bulk_density)
+      end do
+   end subroutine set_surface_layer_depth
+
+   !---~---
+   !   Each porous layer's dry matter from its source's carbon, as a cohort's size follows its
+   ! carbon (docs/science/ground_surface_layers.md §5): the above-ground metabolic litter pool's
+   ! [kgC/m2] (mass_source), a layer only from min_depth (porous_layer_matter), or none. Matter
+   ! that arrives enters at the layer's temperature, or at t_new [K] (the top soil layer's) in a
+   ! layer it starts; matter that leaves takes its dry heat at the layer's temperature. A layer
+   ! that goes holding no water takes all its energy with its matter, the energy of its matter
+   ! alone (its temperature is read off it only to the phase law's tolerance, far coarser than
+   ! round-off). heat [J/m2] returns the dry heat that came in (out if < 0), for the caller to
+   ! declare. The depth follows the matter; the water stays, and what new matter brings is
+   ! set_surface_layer_water's.
+   !---~---
+   pure subroutine set_litter_layer_from_carbon(gs, params, litter_carbon, t_new, heat)
+      type(ground_surface_state_t),        intent(inout) :: gs
+      type(ground_surface_layer_params_t), intent(in)    :: params
+      real(wp),                            intent(in)    :: litter_carbon   ! [kgC/m2]
+      real(wp),                            intent(in)    :: t_new           ! [K]
+      real(wp),                            intent(out)   :: heat            ! [J/m2]
+      real(wp)    :: target(N_POROUS), temp, dm, q_dry
+      integer(ik) :: k
+      heat = 0.0_wp
+      do k = 1_ik, N_POROUS
+         target(k) = 0.0_wp
+         if (params%porous(k)%mass_source == MASS_FROM_METABOLIC_LITTER)                                     &
+            target(k) = porous_layer_matter(c2b * litter_carbon, params%porous(k)%bulk_density, params%min_depth)
+      end do
+      if (all(target == gs%dry_mass(1:N_POROUS))) return
+      call set_surface_layer_temps(gs, params)
+      do k = 1_ik, N_POROUS
+         if (target(k) == gs%dry_mass(k)) cycle
+         temp = gs%temp(k)
+         if (gs%dry_mass(k) <= 0.0_wp) temp = t_new
+         dm    = target(k) - gs%dry_mass(k)
+         q_dry = cp_organic * dm * temp
+         if (target(k) <= 0.0_wp .and. .not. (gs%water(k) > 0.0_wp)) q_dry = -gs%energy(k)
+         gs%dry_mass(k) = target(k)
+         gs%energy(k)   = gs%energy(k) + q_dry
+         heat = heat + q_dry
+      end do
+      call set_surface_layer_depth(gs, params)
+      call set_surface_layer_temps(gs, params)
+   end subroutine set_litter_layer_from_carbon
+
+   !---~---
+   !   The water the dry matter that arrived in each porous layer (beyond dry_before [kg/m2]) holds
+   ! at matric head `head` [m], its own volume's on its material's curve, as a cohort's tissue
+   ! water at birth is set from a potential: with water_energy [J/kg] per kilogram, and all layers
+   ! together no more than spare [kg/m2] where it is given (what is left returns in it). Then what
+   ! a layer holds beyond its saturation, the water matter that left did not take, passes to the
+   ! water layer (spill_surface_layer_water). added [kg/m2] and e_added [J/m2] return the water
+   ! that came and its energy, for the caller to take from where it came. Where no layer's matter
+   ! changed, nothing is done.
+   !---~---
+   pure subroutine set_surface_layer_water(gs, params, dry_before, head, water_energy, added, e_added, spare)
+      type(ground_surface_state_t),        intent(inout) :: gs
+      type(ground_surface_layer_params_t), intent(in)    :: params
+      real(wp),                            intent(in)    :: dry_before(:)   ! [kg/m2] (porous layer)
+      real(wp),                            intent(in)    :: head            ! [m]
+      real(wp),                            intent(in)    :: water_energy    ! [J/kg]
+      real(wp),                            intent(out)   :: added, e_added  ! [kg/m2], [J/m2]
+      real(wp),                  optional, intent(inout) :: spare           ! [kg/m2]
+      real(wp)    :: dm, theta, add, e_add
+      integer(ik) :: k
+      added   = 0.0_wp
+      e_added = 0.0_wp
+      if (all(gs%dry_mass(1:N_POROUS) == dry_before)) return
+      do k = 1_ik, N_POROUS
+         dm = gs%dry_mass(k) - dry_before(k)
+         if (.not. (dm > 0.0_wp)) cycle
+         associate (m => params%porous(k))
+            theta = soil_head_to_theta(m%retention, head, m%theta_sat, m%theta_res, m%curve_par_a, m%curve_par_n)
+            add   = theta * rho_h2o * dm / m%bulk_density
+         end associate
+         if (present(spare)) then
+            add   = max(0.0_wp, min(add, spare))
+            spare = spare - add
+         end if
+         e_add = add * water_energy
+         gs%water(k)  = gs%water(k)  + add
+         gs%energy(k) = gs%energy(k) + e_add
+         added   = added   + add
+         e_added = e_added + e_add
+      end do
+      call spill_surface_layer_water(gs, params)
+   end subroutine set_surface_layer_water
+
+   !---~---
+   !   [J/m2] A porous layer's energy at a temperature [K] with the matter and water it holds, on
+   ! its freezing curve (porous_layer_energy); none with no matter.
+   !---~---
+   pure real(wp) function surface_layer_energy_at(layer, m, temp) result(e)
+      type(surface_layer_t),   intent(in) :: layer
+      type(porous_material_t), intent(in) :: m
+      real(wp),                intent(in) :: temp
+      e = 0.0_wp
+      if (layer%dry_mass <= 0.0_wp) return
+      e = porous_layer_energy(temp, layer%water / (rho_h2o * layer%depth), cp_organic * layer%dry_mass / layer%depth, &
+                              surface_layer_curve(m, layer)) * layer%depth
+   end function surface_layer_energy_at
+
+   !---~---
+   !   The water each porous layer holds beyond its saturation passes to the water layer, its free
+   ! water (store_move): its pores cannot hold it. It takes the energy that leaves the layer at its
+   ! temperature on its freezing curve (surface_layer_energy_at), so the layer keeps its
+   ! temperature. A slot with no matter holds nothing: all it holds, water and energy, a
+   ! round-off's included, passes. The water network keeps a layer within its pores but for a
+   ! sub-step it took although unconverged, and the slow step changes a layer's matter.
+   !---~---
+   pure subroutine spill_surface_layer_water(gs, params)
+      type(ground_surface_state_t),        intent(inout) :: gs
+      type(ground_surface_layer_params_t), intent(in)    :: params
+      type(surface_layer_t) :: layer, kept, receiver   ! a porous layer, what it keeps, the water layer
+      real(wp)    :: excess
+      integer(ik) :: k
+      call set_surface_layer_temps(gs, params)
+      receiver = surface_layer_of(gs, WATER_LAYER)
+      do k = 1_ik, N_POROUS
+         layer = surface_layer_of(gs, k)
+         if (.not. (layer%dry_mass > 0.0_wp)) then
+            if (.not. ground_store_present(layer)) cycle
+            call store_move(layer, receiver, layer%water, layer%energy)
+         else
+            kept = layer
+            kept%water = porous_layer_capacity(layer%dry_mass, params%porous(k)%bulk_density,                    &
+                                               params%porous(k)%theta_sat)
+            excess = layer%water - kept%water
+            if (.not. (excess > 0.0_wp)) cycle
+            call store_move(layer, receiver, excess, layer%energy - surface_layer_energy_at(kept, params%porous(k), &
+                                                                                             layer%temp))
+         end if
+         call put_surface_layer(gs, k, layer)
+      end do
+      call put_surface_layer(gs, WATER_LAYER, receiver)
+      call set_surface_layer_temps(gs, params)
+   end subroutine spill_surface_layer_water
+
    !--- THE PATCH LOCKSTEP: the routines that list every patch field, in section order
 
    subroutine alloc_patch_block(patch, cap, n_pft)
@@ -421,8 +744,8 @@ contains
       patch%recruit_pool = 0.0_wp
       !--- 4. Canopy air
       allocate(patch%cas(cap))                                   ! default-initialised by its type
-      !--- 5. Snow
-      allocate(patch%snow(cap))                                  ! default-initialised by its type
+      !--- 5. Ground surface layers
+      allocate(patch%ground_surface(cap))                        ! default-initialised by its type
       !--- 6. Soil water and heat
       allocate(patch%soil_water(cap), patch%soil_energy(cap))    ! default-initialised by its type
       !--- 7. Soil carbon
@@ -470,8 +793,8 @@ contains
       tmp%recruit_pool(:,1:m) = patch%recruit_pool(:,1:m)
       !--- 4. Canopy air
       tmp%cas(1:m) = patch%cas(1:m)
-      !--- 5. Snow
-      tmp%snow(1:m) = patch%snow(1:m)
+      !--- 5. Ground surface layers
+      tmp%ground_surface(1:m) = patch%ground_surface(1:m)
       !--- 6. Soil water and heat
       tmp%soil_water(1:m)  = patch%soil_water(1:m)
       tmp%soil_energy(1:m) = patch%soil_energy(1:m)
@@ -502,8 +825,8 @@ contains
       call move_alloc(tmp%recruit_pool, patch%recruit_pool)
       !--- 4. Canopy air
       call move_alloc(tmp%cas, patch%cas)
-      !--- 5. Snow
-      call move_alloc(tmp%snow, patch%snow)
+      !--- 5. Ground surface layers
+      call move_alloc(tmp%ground_surface, patch%ground_surface)
       !--- 6. Soil water and heat
       call move_alloc(tmp%soil_water, patch%soil_water)
       call move_alloc(tmp%soil_energy, patch%soil_energy)
@@ -544,8 +867,8 @@ contains
       patch%recruit_pool(:,1:m) = patch%recruit_pool(:,perm(1:m))
       !--- 4. Canopy air
       patch%cas(1:m) = patch%cas(perm(1:m))
-      !--- 5. Snow
-      patch%snow(1:m) = patch%snow(perm(1:m))
+      !--- 5. Ground surface layers
+      patch%ground_surface(1:m) = patch%ground_surface(perm(1:m))
       !--- 6. Soil water and heat
       patch%soil_water(1:m)  = patch%soil_water(perm(1:m))
       patch%soil_energy(1:m) = patch%soil_energy(perm(1:m))
@@ -574,7 +897,8 @@ contains
       if (allocated(patch%area)) deallocate(patch%global_id, patch%dist_type, patch%owner_site, patch%area,    &
                                             patch%age,                                                         &
                                             patch%cohort_offset, patch%cohort_count, patch%recruit_pool,       &
-                                            patch%cas, patch%snow, patch%soil_water, patch%soil_energy,        &
+                                            patch%cas, patch%ground_surface, patch%soil_water,                 &
+                                            patch%soil_energy,                                                 &
                                             patch%soil_carbon, patch%shed_water_rate, patch%shed_water_enth,   &
                                             patch%slow_co2_rate,                                               &
                                             patch%decomp_xi, patch%litter_in, patch%adapt_dt_last,      &
@@ -632,7 +956,7 @@ contains
 
    !---~---
    !   Patch dst's stores as w1 x src1's plus w2 x src2's, in the file's section order: the
-   ! recruit pool, the canopy air, snow, soil water and heat, soil carbon, the day's
+   ! recruit pool, the canopy air, the ground's surface layers, soil water and heat, soil carbon, the day's
    ! decomposition integral and litter. Patch fusion and a new treefall gap both blend
    ! through it, so a store added to the patch is blended in both.
    !---~---
@@ -642,7 +966,7 @@ contains
       real(wp),          intent(in)    :: w1, w2
       patch%recruit_pool(:, dst) = w1 * patch%recruit_pool(:, src1) + w2 * patch%recruit_pool(:, src2)
       patch%cas(dst)         = blend_cas(w1, patch%cas(src1), w2, patch%cas(src2))
-      patch%snow(dst)        = blend_snow(w1, patch%snow(src1), w2, patch%snow(src2))
+      patch%ground_surface(dst) = blend_ground_surface(w1, patch%ground_surface(src1), w2, patch%ground_surface(src2))
       patch%soil_water(dst)  = blend_soil_water(w1, patch%soil_water(src1), w2, patch%soil_water(src2))
       patch%soil_energy(dst) = blend_soil_energy(w1, patch%soil_energy(src1), w2, patch%soil_energy(src2))
       patch%soil_carbon(dst) = blend_soil_carbon(w1, patch%soil_carbon(src1), w2, patch%soil_carbon(src2))

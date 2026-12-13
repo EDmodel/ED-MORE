@@ -20,6 +20,8 @@ module ed_output_extract
    use ed_state_defaults,       only : is_unset_positive
    use ed_constants,     only : n_soil_layer_max
    use ed_soil_hydr_lib,      only : soil_matric_potential, soil_theta_to_saturation
+   use ed_ground_surface_lib, only : surface_layer_total_depth
+   use ed_ground_surface_params, only : WATER_LAYER
    use ed_output_reduce,  only : reduce_cohort_to_polygon, reduce_cohort_to_patch,             &
                                        reduce_cohort_to_pft, reduce_cohort_to_size,               &
                                        reduce_patch_to_polygon, reduce_patch_columns_to_sites,       &
@@ -40,7 +42,8 @@ module ed_output_extract
    public :: FLD_C_DIAG0, FLD_P_DIAG0, FLD_PY_DIAG0
    !--- Patch fields (2000-2999).
    public :: FLD_P_AREA, FLD_P_AGE, FLD_P_DIST_TYPE, FLD_P_COHORT_OFFSET, FLD_P_COHORT_COUNT
-   public :: FLD_P_GLOBAL_ID, FLD_P_SITE, FLD_P_CAS_DEPTH, FLD_P_SWE, FLD_P_SNOW_DEPTH
+   public :: FLD_P_GLOBAL_ID, FLD_P_SITE, FLD_P_CAS_DEPTH, FLD_P_WATER_LAYER_MASS, FLD_P_WATER_LAYER_DEPTH,      &
+             FLD_P_WATER_LAYER_ICE
    public :: FLD_P_SOILC_FAST_GRND, FLD_P_SOILC_FAST_SOIL, FLD_P_SOILC_STRUCT_GRND
    public :: FLD_P_SOILC_STRUCT_SOIL, FLD_P_SOILC_MICROBIAL, FLD_P_SOILC_SLOW
    public :: FLD_P_SOILC_PASSIVE, FLD_P_SOILC_TOTAL, FLD_P_RHET
@@ -146,8 +149,9 @@ module ed_output_extract
    ! are rows of the patch block (FLD_P_DIAG0 + PA_*), accumulated through the step.
    !---~---
    integer(ik), parameter :: FLD_P_CAS_DEPTH       = 2014_ik
-   integer(ik), parameter :: FLD_P_SWE             = 2016_ik
-   integer(ik), parameter :: FLD_P_SNOW_DEPTH      = 2017_ik
+   integer(ik), parameter :: FLD_P_WATER_LAYER_MASS  = 2016_ik
+   integer(ik), parameter :: FLD_P_WATER_LAYER_DEPTH = 2017_ik
+   integer(ik), parameter :: FLD_P_WATER_LAYER_ICE   = 2018_ik
    integer(ik), parameter :: FLD_P_SOILC_FAST_GRND   = 2020_ik
    integer(ik), parameter :: FLD_P_SOILC_FAST_SOIL   = 2021_ik
    integer(ik), parameter :: FLD_P_SOILC_STRUCT_GRND = 2022_ik
@@ -389,13 +393,23 @@ contains
          do ip = 1_ik, n
             x(ip) = poly%patch%cas(ip)%can_depth
          end do
-      case (FLD_P_SWE)
+      case (FLD_P_WATER_LAYER_MASS)
          do ip = 1_ik, n
-            x(ip) = sum(poly%patch%snow(ip)%swe(:))
+            x(ip) = poly%patch%ground_surface(ip)%water(WATER_LAYER)
          end do
-      case (FLD_P_SNOW_DEPTH)
+      case (FLD_P_WATER_LAYER_DEPTH)
          do ip = 1_ik, n
-            x(ip) = sum(poly%patch%snow(ip)%snow_depth(:))
+            associate (w => poly%patch%ground_surface(ip)%water(WATER_LAYER),                                   &
+                       fl => poly%patch%ground_surface(ip)%fliq(WATER_LAYER))
+               x(ip) = surface_layer_total_depth(poly%patch%ground_surface(ip)%depth(WATER_LAYER), (1.0_wp - fl) * w, &
+                                                 fl * w)
+            end associate
+         end do
+      case (FLD_P_WATER_LAYER_ICE)
+         do ip = 1_ik, n
+            associate (gs => poly%patch%ground_surface(ip))
+               x(ip) = (1.0_wp - gs%fliq(WATER_LAYER)) * gs%water(WATER_LAYER)
+            end associate
          end do
       case (FLD_P_SOILC_FAST_GRND)
          do ip = 1_ik, n

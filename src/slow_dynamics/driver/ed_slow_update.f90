@@ -15,6 +15,8 @@
 module ed_slow_update
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : tiny_num, lnexp_min, lnexp_max, almost_one, yr_sec, rho_air_ref, umol_2_kgc
+   use ed_ground_surface_params, only : ground_surface_layer_params_t
+   use ed_biogeochem_params,    only : IP_FAST_GRND
    use ed_numerics,             only : equal_height_layers, conserved, pair_mean
    use ed_cohort_state_vars,    only : cohort_block, cohort_deriv_block, set_cohort_size_from_carbon,    &
                                        hold_cohort_tissue_temps, reorder_cohort_block,                   &
@@ -25,7 +27,9 @@ module ed_slow_update
                                        cohort_deriv_alloc
    use ed_patch_state_vars,     only : patch_block, soil_carbon_state_t, blend_patch_stores,             &
                                        add_shed_water, patch_physical_state, DIST_TREEFALL,              &
-                                       expand_patch_block, reorder_patch_block, cas_set_depth
+                                       expand_patch_block, reorder_patch_block, cas_set_depth,           &
+                                       set_surface_layer_depth, set_surface_layer_temps,                 &
+                                       set_litter_layer_from_carbon
    use ed_polygon_state_vars,   only : polygon_t, rebuild_cohort_map, assign_cohort_id,                  &
                                        patch_polygon_area, rebuild_patch_map, assign_patch_id
    use ed_allometry_lib,        only : height_to_diameter, carbon_to_structure, GROWTH_GRASS
@@ -40,7 +44,7 @@ module ed_slow_update
 
    public :: commit_vegetation_step, update_cohort_derivatives, fill_cohort_deriv, update_cohort_states
    public :: advance_pool, accumulate_recruit_pool, age_patches, update_overtopping_lai
-   public :: commit_trait_carbon, commit_soil_carbon
+   public :: commit_trait_carbon, commit_soil_carbon, commit_litter_layer
    public :: refresh_canopy_depth, apply_recruitment, apply_patch_disturbance
    public :: sort_cohorts, max_cohort_count, fuse_cohorts, fuse_2_cohorts, split_cohorts, terminate_cohorts
    public :: sort_patches, patch_light_profile, fuse_patches, fuse_2_patches, terminate_patches
@@ -278,6 +282,27 @@ contains
       type(soil_carbon_state_t), intent(in)    :: pools_new(:)   ! (patch)
       patch%soil_carbon(1:patch%n) = pools_new(1:patch%n)
    end subroutine commit_soil_carbon
+
+   !---~---
+   !   Each patch's litter layer follows its pool, as a cohort's size follows its carbon
+   ! (set_litter_layer_from_carbon, docs/science/ground_surface_layers.md §5): its dry matter from
+   ! the above-ground metabolic litter pool, matter that starts a layer entering at the top soil
+   ! layer's temperature. It runs every slow step, the soil-carbon step on or off, since a fusion
+   ! or a disturbance blends the pool and the dry matter apart. heat [J/m2] (patch) returns the
+   ! dry heat that came in (out if < 0), for the caller to declare; the water new matter brings
+   ! is ed_slow_state's fill_new_litter_water.
+   !---~---
+   subroutine commit_litter_layer(patch, params, heat)
+      type(patch_block),                   intent(inout) :: patch
+      type(ground_surface_layer_params_t), intent(in)    :: params
+      real(wp),                            intent(out)   :: heat(:)   ! [J/m2] (patch)
+      integer(ik) :: ip
+      do ip = 1_ik, patch%n
+         call set_litter_layer_from_carbon(patch%ground_surface(ip), params,                                   &
+                                           patch%soil_carbon(ip)%carbon(IP_FAST_GRND),                         &
+                                           patch%soil_energy(ip)%soil_temp(1), heat(ip))
+      end do
+   end subroutine commit_litter_layer
 
    !---~---
    !   The leaf and storage carbon a trait change leaves, at constant total carbon: the
@@ -574,6 +599,8 @@ contains
                do d = p0 + 1_ik, p1
                   call blend_patch_stores(patch, newp, 1.0_wp, newp, patch%area(d) / atot, d)
                end do
+               call set_surface_layer_depth(patch%ground_surface(newp), cfg%ground_surface)
+               call set_surface_layer_temps(patch%ground_surface(newp), cfg%ground_surface)
             end if
 
             !---~---
@@ -1158,7 +1185,7 @@ contains
                similar = (davg <= tol) .and. (dmax <= tol * cfg%demography%patch_light_maxdev_factor)
             end if
             if (similar) then
-               call fuse_patch_into(poly, recp, donp, poly%patch%cohort_offset(recp), last(recp))
+               call fuse_patch_into(poly, cfg%ground_surface, recp, donp, poly%patch%cohort_offset(recp), last(recp))
                last(recp) = max(last(recp), last(donp))
                ncoh(recp) = ncoh(recp) + ncoh(donp)
                call light_profile_of(poly, cfg, recp, poly%patch%cohort_offset(recp), last(recp), prof(:, recp))
@@ -1175,10 +1202,11 @@ contains
    !   Merge patch donp into recp: the stores blend on area and the densities scale by each
    ! patch's share of the fused area, which conserves plant number (demography.md §4).
    !---~---
-   subroutine fuse_2_patches(poly, recp, donp)
-      type(polygon_t), intent(inout) :: poly
-      integer(ik),     intent(in)    :: recp, donp
-      call fuse_patch_into(poly, recp, donp, poly%patch%cohort_offset(recp),                               &
+   subroutine fuse_2_patches(poly, params, recp, donp)
+      type(polygon_t),                     intent(inout) :: poly
+      type(ground_surface_layer_params_t), intent(in)    :: params   ! the porous layers' materials
+      integer(ik),                         intent(in)    :: recp, donp
+      call fuse_patch_into(poly, params, recp, donp, poly%patch%cohort_offset(recp),                       &
                            poly%patch%cohort_offset(recp) + poly%patch%cohort_count(recp) - 1_ik)
    end subroutine fuse_2_patches
 
@@ -1186,9 +1214,10 @@ contains
    !   fuse_2_patches, with the receptor's cohorts those it owns among positions r0..r1 (its slice, or a
    ! fusion pass's widened one); the donor has absorbed nothing, so its own slice holds its cohorts.
    !---~---
-   subroutine fuse_patch_into(poly, recp, donp, r0, r1)
-      type(polygon_t), intent(inout) :: poly
-      integer(ik),     intent(in)    :: recp, donp, r0, r1
+   subroutine fuse_patch_into(poly, params, recp, donp, r0, r1)
+      type(polygon_t),                     intent(inout) :: poly
+      type(ground_surface_layer_params_t), intent(in)    :: params   ! the porous layers' materials
+      integer(ik),                         intent(in)    :: recp, donp, r0, r1
       real(wp)    :: ar, ad, anew, rawgt, dawgt
       integer(ik) :: i, i0, i1
 
@@ -1210,10 +1239,14 @@ contains
          !--- 1. The age, area-weighted.
          patch%age(recp)            = rawgt * patch%age(recp)            + dawgt * patch%age(donp)
          !---~---
-         !   3-7, 9. The stores, area-weighted, which conserves each; the temperatures and liquid
-         ! fractions are re-diagnosed in the fast loop.
+         !   3-7, 9. The stores, area-weighted, which conserves each; a porous layer's depth follows
+         ! its blended matter, and the surface layers' temperatures and liquid fractions are read
+         ! off their blended energy, as a fused cohort's are. The soil's are re-diagnosed in the
+         ! fast loop.
          !---~---
          call blend_patch_stores(patch, recp, rawgt, recp, dawgt, donp)
+         call set_surface_layer_depth(patch%ground_surface(recp), params)
+         call set_surface_layer_temps(patch%ground_surface(recp), params)
          !--- 8. The shed water, its enthalpy and the CO2 owed are per-area rates: area-weighted.
          patch%shed_water_rate(recp) = rawgt*patch%shed_water_rate(recp) + dawgt*patch%shed_water_rate(donp)
          patch%shed_water_enth(recp) = rawgt*patch%shed_water_enth(recp) + dawgt*patch%shed_water_enth(donp)
@@ -1286,7 +1319,7 @@ contains
             r1 = poly%patch%cohort_offset(p1) + poly%patch%cohort_count(p1) - 1_ik
             do ip = p0, p1
                if (pkeep(ip) .or. ip == imax) cycle
-               call fuse_patch_into(poly, imax, ip, r0, r1)
+               call fuse_patch_into(poly, cfg%ground_surface, imax, ip, r0, r1)
             end do
          end do
          call patch_compact(poly, pkeep)

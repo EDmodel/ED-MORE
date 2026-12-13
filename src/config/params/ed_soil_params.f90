@@ -10,7 +10,7 @@
 module ed_soil_params
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : n_soil_layer_max
-   use ed_soil_hydr_lib,      only : SOIL_RETENTION_VG, soil_layer_curve_t
+   use ed_soil_hydr_lib,      only : SOIL_RETENTION_VG, soil_layer_curve_t, kirchhoff_curve_t
    implicit none
    private
 
@@ -60,15 +60,14 @@ module ed_soil_params
       real(wp)    :: dry_conductivity   = 0.15_wp   ! [W/m/K]  dry-matrix conductivity
       real(wp)    :: dry_heat_capacity  = 2.0e6_wp  ! [J/m3/K] dry-matrix volumetric heat capacity
       !---~---
-      !   The surface: the pond, the dry surface layer (soil evaporation), and the bare-soil
-      ! optics, blended with snow where there is snow.
+      !   The surface: the dry surface layer (soil evaporation), and the bare-soil optics,
+      ! blended with snow where there is snow.
       !---~---
-      real(wp)    :: w_pond_max        = 5.0_wp     ! [kg/m2] ponding capacity before surface runoff
       real(wp)    :: dsl_dmax          = 0.015_wp   ! [m] DSL max thickness (soil evap)
       real(wp)    :: dsl_theta_init    = 0.8_wp     ! DSL initiation theta_1/theta_sat
       real(wp)    :: ground_albedo_vis = 0.15_wp    ! [-] soil albedo, visible
       real(wp)    :: ground_albedo_nir = 0.30_wp    ! [-] soil albedo, near infrared
-      real(wp)    :: ground_emissivity = 0.95_wp    ! [-] soil longwave emissivity
+      real(wp)    :: ground_emissivity = 0.96_wp    ! [-] soil longwave emissivity (CLM5's)
       !--- The water bottom boundary, with drainage's factor f of q = f K.
       integer(ik) :: water_bottom_bc = SOIL_BC_DRAIN    ! SOIL_BC_DRAIN | SOIL_BC_AQUIFER
       real(wp)    :: drain_factor    = 1.0_wp           ! [-] f in [0, 1]: free_drain 1, bedrock 0
@@ -107,7 +106,8 @@ module ed_soil_params
    ! layers' geometry, elevations z <= 0 below ground, dz and dz_node > 0, and each
    ! layer's hydraulic and thermal texture, the soil water and heat solvers' input.
    ! Fixed size (n_soil_layer_max), so the soil kernels stay allocatable-free and
-   ! GPU-eligible.
+   ! GPU-eligible; the van Genuchten layers' Kirchhoff tables alone are allocated, for the
+   ! active layers only, so a site carries no more of them than its curves need.
    !---~---
    type :: soil_profile_t
       integer(ik) :: n_active  = n_soil_layer_max            ! active layer count (<= n_soil_layer_max)
@@ -125,10 +125,11 @@ module ed_soil_params
       real(wp) :: theta_fc(n_soil_layer_max)  = 0.0_wp       ! [m3/m3] field capacity (DERIVED)
       !---~---
       !   What the soil-plant water network reads (DERIVED): each layer's curve in the
-      ! network's unknown, and the lower layer's weight in each face's conductivity.
+      ! network's unknown, and each active van Genuchten layer's Kirchhoff table, which its
+      ! faces read (docs/science/soil_biophysics.md, "The faces").
       !---~---
       type(soil_layer_curve_t) :: layer_curve(n_soil_layer_max)
-      real(wp) :: face_weight(n_soil_layer_max) = 0.0_wp     ! [-] the face below layer k
+      type(kirchhoff_curve_t)  :: kirchhoff(n_soil_layer_max)
       !--- Thermal texture.
       real(wp) :: solid_conductivity(n_soil_layer_max) = 0.0_wp   ! [W/m/K] kappa_solid
       real(wp) :: dry_conductivity(n_soil_layer_max)   = 0.0_wp   ! [W/m/K] kappa_dry
