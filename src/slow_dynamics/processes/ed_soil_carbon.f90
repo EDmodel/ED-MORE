@@ -20,7 +20,7 @@ module ed_soil_carbon
    use ed_biogeochem_params,   only : N_SOIL_POOL, soil_carbon_params_t, DECOMP_STEP_EXPM,               &
                                       IP_FAST_GRND, IP_FAST_SOIL, IP_STRUCT_GRND, IP_STRUCT_SOIL,        &
                                       IP_MICR, IP_SLOW, IP_PASSIVE
-   use ed_constants,           only : tiny_num
+   use ed_constants,           only : tiny_num, cp_organic, c2b
    use ed_linear_algebra,      only : matrix_exp, lu_factor, lu_solve
    use ed_respiration,         only : decomposition_transfer_matrix
    use, intrinsic :: ieee_arithmetic, only : ieee_is_nan
@@ -96,18 +96,28 @@ contains
 
    !---~---
    !   Add one group of dead tissue [kgC/m2] to a patch's litter accumulator: the pool
-   ! streams (reproduction going with the canopy) and the same carbon by tissue.
+   ! streams (reproduction going with the canopy) and the same carbon by tissue. The
+   ! above-ground labile stream feeds the litter layer, so it carries its dry heat, each
+   ! tissue's matter at the temperature it falls at: the canopy's (leaves, fruit and seed)
+   ! at t_leaf [K], the wood's and the storage it holds at t_wood [K].
    !---~---
    pure subroutine add_necromass(lit, leaf_c, root_c, wood_c, storage_c, repro_c,                   &
-                                 f_labile_leaf, f_labile_stem, aboveground_frac, lignin_frac)
+                                 f_labile_leaf, f_labile_stem, aboveground_frac, lignin_frac,       &
+                                 t_leaf, t_wood)
       type(litter_input_t), intent(inout) :: lit
       real(wp),             intent(in)    :: leaf_c, root_c, wood_c, storage_c, repro_c
       real(wp),             intent(in)    :: f_labile_leaf, f_labile_stem, aboveground_frac, lignin_frac
+      real(wp),             intent(in)    :: t_leaf, t_wood
       real(wp) :: lab_g, lab_s, str_g, str_s, lig_g, lig_s
+      real(wp) :: canopy_g, unused(5)   ! the canopy's share of lab_g; the rest of its split
 
       call necromass_to_litter(leaf_c + repro_c, root_c, wood_c, storage_c,                         &
                                f_labile_leaf, f_labile_stem, aboveground_frac, lignin_frac,         &
                                lab_g, lab_s, str_g, str_s, lig_g, lig_s)
+      call necromass_to_litter(leaf_c + repro_c, 0.0_wp, 0.0_wp, 0.0_wp,                            &
+                               f_labile_leaf, f_labile_stem, aboveground_frac, lignin_frac,         &
+                               canopy_g, unused(1), unused(2), unused(3), unused(4), unused(5))
+      lit%heat_grnd   = lit%heat_grnd + cp_organic * c2b * (canopy_g * t_leaf + (lab_g - canopy_g) * t_wood)
       lit%labile_grnd = lit%labile_grnd + lab_g
       lit%labile_soil = lit%labile_soil + lab_s
       lit%struct_grnd = lit%struct_grnd + str_g

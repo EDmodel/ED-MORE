@@ -155,6 +155,20 @@ contains
       c = blend_cas(0.25_wp, a, 0.75_wp, b)
       call check('CAPACITY: with one unset, the fused patch is unset', c%air_mass_capacity + c%air_molar_capacity, &
                  0.0_wp, 0.0_wp)
+      !--- A tall humid air and a short dry one: each content per ground area is kept.
+      b%can_shv      = 0.004_wp
+      b%can_enthalpy = cas_temp_to_enthalpy(301.0_wp, b%can_shv)
+      b%can_co2      = 520.0_wp
+      b%can_depth    = 2.0_wp
+      c = blend_cas(0.25_wp, a, 0.75_wp, b)
+      call check('BLEND: the air''s mass', c%can_depth, 0.25_wp * a%can_depth + 0.75_wp * b%can_depth, 1.0e-12_wp)
+      call check('BLEND: its enthalpy', c%can_depth * c%can_enthalpy,                                          &
+                 0.25_wp * a%can_depth * a%can_enthalpy + 0.75_wp * b%can_depth * b%can_enthalpy, 1.0e-6_wp)
+      call check('BLEND: its vapour', c%can_depth * c%can_shv,                                                 &
+                 0.25_wp * a%can_depth * a%can_shv + 0.75_wp * b%can_depth * b%can_shv, 1.0e-14_wp)
+      call check('BLEND: its CO2, on the dry air''s moles', c%can_depth * (1.0_wp - c%can_shv) * c%can_co2,    &
+                 0.25_wp * a%can_depth * (1.0_wp - a%can_shv) * a%can_co2                                     &
+                 + 0.75_wp * b%can_depth * (1.0_wp - b%can_shv) * b%can_co2, 1.0e-10_wp)
    end subroutine test_cas_capacity_change
 
 end program test_canopy_air_space

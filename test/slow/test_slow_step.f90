@@ -821,8 +821,8 @@ contains
       !   Give every reservoir a non-zero value, so a perturbation below is a change to a store
       ! that already exists rather than the creation of one.
       !---~---
-      poly%patch%soil_water(1)%theta(1:soil%n_active)      = 0.30_wp
-      poly%patch%soil_energy(1)%soil_energy(1:soil%n_active) = 5.0e7_wp
+      poly%patch%soil(1)%theta(1:soil%n_active)      = 0.30_wp
+      poly%patch%soil(1)%energy(1:soil%n_active) = 5.0e7_wp
       poly%patch%ground_surface(1)%water(WATER_LAYER)  = 5.0_wp
       poly%patch%ground_surface(1)%energy(WATER_LAYER) = -1.0e6_wp
       poly%patch%cas(1)%can_shv      = 0.008_wp

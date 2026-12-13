@@ -19,7 +19,7 @@ module ed_fast_integ_backward_euler
    use ed_constants,   only : tiny_num, cp_air, cp_vap, tsupercool_vap
    use ed_soil_heat,   only : soil_heat_env_t, soil_heat_out_t, soil_energy_step_implicit, set_soil_heat_env
    use ed_ground_surface_lib, only : porous_layer_temp
-   use ed_patch_state_vars,   only : soil_energy_state_t
+   use ed_patch_state_vars,   only : soil_state_t
    use ed_fast_integ_derivs, only : surface_derivs, cas_conductances, water_derivs, node_balance, wood_potentials, &
                                     unknowns_from_water, core_node_relations, pond_slack_head
    use ed_fast_integ_control, only : water_scales
@@ -184,7 +184,7 @@ contains
 
       type(surface_state_t)      :: y_stage
       type(cas_boundary_t)       :: cas_stage   ! the CAS boundary with this stage's conductances
-      type(soil_energy_state_t) :: se
+      type(soil_state_t) :: se
       type(soil_heat_env_t)     :: eforc
       type(soil_heat_out_t)        :: eflux
       real(wp)    :: t_ground, fliq1, cas_mass_capacity, cas_molar_capacity, g_atm_heat, g_atm_vapour, g_atm_co2
@@ -232,7 +232,7 @@ contains
       y_out%cas_co2      = co21
 
       !--- Soil heat: implicit backward Euler, Thomas solve.
-      se%soil_energy(1:nsl) = y%soil_energy(1:nsl)
+      se%energy(1:nsl) = y%soil_energy(1:nsl)
       !---~---
       !   The enthalpy of the water the network moved: across the soil's top in g_top, the ground
       ! surface's stack having valued it at its giver's temperature; across the faces below at its
@@ -250,7 +250,7 @@ contains
       !---~---
       if (ec%debug_error .and. abs(eflux%energy_resid) > ec%soil_energy_budget_atol * eflux%heat_capacity)    &
          error stop 'soil heat step: energy budget did not close'
-      y_out%soil_energy(1:nsl) = se%soil_energy(1:nsl)
+      y_out%soil_energy(1:nsl) = se%energy(1:nsl)
 
       !---~---
       !   Soil water is the network's, its end-of-step theta committed once by update_dynamic_state

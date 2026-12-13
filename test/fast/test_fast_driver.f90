@@ -144,7 +144,7 @@ program test_fast_driver
    call init_fast_state(poly, cfg)
 
    t_cas0    = poly%patch%cas(1)%can_temp
-   theta0_1  = poly%patch%soil_water(1)%theta(1)
+   theta0_1  = poly%patch%soil(1)%theta(1)
    !---~---
    !   init_fast_state starts the cohort in its patch's state: holding the water its tissues
    ! hold at the top soil layer's potential, so the fast loop's first touch reads a real store,
@@ -377,7 +377,7 @@ program test_fast_driver
                kb = (ip - 1_ik) * n_soil_layer_max
                own = own .and. ob%fast_patch(PA_CAS_TEMP, ip, nsub) == poly%patch%cas(ip)%can_temp     &
                          .and. all(ob%fast_soil_temp_patch(kb+1_ik:kb+na, nsub)                        &
-                                   == poly%patch%soil_energy(ip)%soil_temp(1:na))
+                                   == poly%patch%soil(ip)%temp(1:na))
                site_cas = site_cas + poly%patch%area(ip) * ob%fast_patch(PA_CAS_TEMP, ip, nsub)
                !---~---
                !   The skin temperature is the black-body temperature of the longwave up

@@ -47,7 +47,7 @@ program test_fast_integ_kernels
                                       temp_to_internal_energy, internal_energy_liquid, cas_heat_capacity
    use ed_soil_heat,           only : soil_heat_env_t, soil_energy_time_deriv
    use ed_ground_surface_lib,  only : porous_layer_temp
-   use ed_patch_state_vars,    only : soil_energy_state_t, surface_layer_t, ground_store_t
+   use ed_patch_state_vars,    only : soil_state_t, surface_layer_t, ground_store_t
    use ed_site_state_vars,     only : site_surface_t
    use ed_fast_integ_types,    only : surface_state_t, surface_tend_t, march_state_t, march_tend_t, frozen_t,      &
                                       error_control_t, tol_set_t, fast_dynamic_state_t, GRP_ENTH, GRP_SHV,         &
@@ -234,7 +234,7 @@ contains
       type(surface_state_t)     :: y_stage
       type(surface_tend_t)      :: surf_tend
       type(soil_heat_env_t)     :: eforc
-      type(soil_energy_state_t) :: se
+      type(soil_state_t) :: se
       real(wp)    :: dedt(n_soil_layer_max), canopy_to_cas, tcas, t_ground, fliq
       integer(ik) :: k, nsl
       logical     :: finite
@@ -287,7 +287,7 @@ contains
       ! water crossing the top included) and the water network's flows: the enthalpy leaving each
       ! layer with the uptake, the time-mean faces and the drainage at the bottom's.
       !---~---
-      se%soil_energy(1:nsl) = y%soil_energy(1:nsl)
+      se%energy(1:nsl) = y%soil_energy(1:nsl)
       eforc%g_top = surf_tend%g_top
       do k = 1_ik, nsl
          eforc%soil_water(k)     = y%theta(k)
@@ -666,8 +666,8 @@ contains
       call check('unpack: cas_shv committed', dyn%cas%can_shv, a%cas_shv, 0.0_wp)
       call check('unpack: cas_co2 committed', dyn%cas%can_co2, a%cas_co2, 0.0_wp)
       call check('unpack: soil_energy committed, every layer',                                                    &
-                 maxval(abs(dyn%soil_energy%soil_energy(1:NL) - a%soil_energy(1:NL))), 0.0_wp, 0.0_wp)
-      call check('unpack: theta committed, every layer', maxval(abs(dyn%soil_water%theta(1:NL) - a%theta(1:NL))),  &
+                 maxval(abs(dyn%soil%energy(1:NL) - a%soil_energy(1:NL))), 0.0_wp, 0.0_wp)
+      call check('unpack: theta committed, every layer', maxval(abs(dyn%soil%theta(1:NL) - a%theta(1:NL))),  &
                  0.0_wp, 0.0_wp)
       call check('unpack: leaf_water_mass committed, every cohort',                                                &
                  maxval(abs(dyn%leaf_water_mass - a%leaf_water_mass)), 0.0_wp, 0.0_wp)
@@ -974,7 +974,7 @@ contains
             wood_w(i) = tissue_psi_to_water(PSI_WOOD, hyd%pft(PFTS(i))%wood_curve, s%bwood_water(i))
             leaf_w(i) = tissue_psi_to_water(PSI_LEAF, hyd%pft(PFTS(i))%leaf_curve, s%bleaf(i))
          end do
-         call set_water_state(s, two%site%soil_profile, hyd, two%dynamic%soil_water%theta(1:nsl),                    &
+         call set_water_state(s, two%site%soil_profile, hyd, two%dynamic%soil%theta(1:nsl),                    &
                               fz%water_drive%ice(1:nsl), 0.0_wp, leaf_w, wood_w, water)
          call water_derivs(s, two%site%soil_profile, two%site%soil, hyd, fz%water_drive, water%state%tau_soil,       &
                            water%state%tau_coh, water%ev(1), water%sys, .false.)

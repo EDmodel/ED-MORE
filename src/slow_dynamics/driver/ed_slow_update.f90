@@ -14,8 +14,9 @@
 !---~---
 module ed_slow_update
    use ed_kinds,                only : wp, ik
-   use ed_constants,            only : tiny_num, lnexp_min, lnexp_max, almost_one, yr_sec, rho_air_ref, umol_2_kgc
-   use ed_ground_surface_params, only : ground_surface_layer_params_t
+   use ed_constants,            only : tiny_num, lnexp_min, lnexp_max, almost_one, yr_sec, rho_air_ref, umol_2_kgc, &
+                                       c2b
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, WATER_LAYER
    use ed_biogeochem_params,    only : IP_FAST_GRND
    use ed_numerics,             only : equal_height_layers, conserved, pair_mean
    use ed_cohort_state_vars,    only : cohort_block, cohort_deriv_block, set_cohort_size_from_carbon,    &
@@ -28,7 +29,7 @@ module ed_slow_update
    use ed_patch_state_vars,     only : patch_block, soil_carbon_state_t, blend_patch_stores,             &
                                        add_shed_water, patch_physical_state, DIST_TREEFALL,              &
                                        expand_patch_block, reorder_patch_block, cas_set_depth,           &
-                                       set_surface_layer_depth, set_surface_layer_temps,                 &
+                                       settle_patch_stores, water_layer_ice, surface_layer_of,            &
                                        set_litter_layer_from_carbon
    use ed_polygon_state_vars,   only : polygon_t, rebuild_cohort_map, assign_cohort_id,                  &
                                        patch_polygon_area, rebuild_patch_map, assign_patch_id
@@ -287,20 +288,29 @@ contains
    !   Each patch's litter layer follows its pool, as a cohort's size follows its carbon
    ! (set_litter_layer_from_carbon, docs/science/ground_surface_layers.md §5): its dry matter from
    ! the above-ground metabolic litter pool, matter that starts a layer entering at the top soil
-   ! layer's temperature. It runs every slow step, the soil-carbon step on or off, since a fusion
-   ! or a disturbance blends the pool and the dry matter apart. heat [J/m2] (patch) returns the
-   ! dry heat that came in (out if < 0), for the caller to declare; the water new matter brings
-   ! is ed_slow_state's fill_new_litter_water.
+   ! layer's temperature. with_inputs: the step's litter (litter_in) entered the pool, and its
+   ! above-ground labile matter comes at the temperatures its tissues fell at. heat [J/m2]
+   ! (patch) returns the dry heat that came in (out if < 0), for the caller to declare; the water
+   ! new matter brings is ed_slow_state's fill_new_litter_water.
    !---~---
-   subroutine commit_litter_layer(patch, params, heat)
+   subroutine commit_litter_layer(patch, params, with_inputs, heat)
       type(patch_block),                   intent(inout) :: patch
       type(ground_surface_layer_params_t), intent(in)    :: params
+      logical,                             intent(in)    :: with_inputs
       real(wp),                            intent(out)   :: heat(:)   ! [J/m2] (patch)
       integer(ik) :: ip
       do ip = 1_ik, patch%n
-         call set_litter_layer_from_carbon(patch%ground_surface(ip), params,                                   &
-                                           patch%soil_carbon(ip)%carbon(IP_FAST_GRND),                         &
-                                           patch%soil_energy(ip)%soil_temp(1), heat(ip))
+         if (with_inputs) then
+            call set_litter_layer_from_carbon(patch%ground_surface(ip), params,                                &
+                                              patch%soil_carbon(ip)%carbon(IP_FAST_GRND),                      &
+                                              patch%soil(ip)%temp(1), heat(ip),                                &
+                                              c2b * patch%litter_in(ip)%labile_grnd,                           &
+                                              patch%litter_in(ip)%heat_grnd)
+         else
+            call set_litter_layer_from_carbon(patch%ground_surface(ip), params,                                &
+                                              patch%soil_carbon(ip)%carbon(IP_FAST_GRND),                      &
+                                              patch%soil(ip)%temp(1), heat(ip))
+         end if
       end do
    end subroutine commit_litter_layer
 
@@ -459,7 +469,7 @@ contains
                !   Born in its patch's state: at the canopy-air temperature, holding the water
                ! its tissues hold at the top soil layer's potential (patch_physical_state).
                !---~---
-               call patch_physical_state(patch%cas(ip), patch%soil_water(ip),                          &
+               call patch_physical_state(patch%cas(ip), patch%soil(ip),                          &
                                          poly%site%surface(patch%owner_site(ip)), t_birth, psi_birth)
                call init_cohort(cohort, m, pft, pf, ip, patch%recruit_pool(pf, ip), recruit_diameter,   &
                                 t_birth, psi_birth)
@@ -510,7 +520,7 @@ contains
       real(wp),            intent(out)   :: water_shed  ! [kg/m2 polygon] tissue + surface water -> the gaps' ground
       type(kill_report_t), intent(out)   :: kills       ! the killed canopy's carbon (kill_litter)
       integer(ik) :: np0, newp, d, i, i0, i1, m, m0, nsurv, is, p0, p1
-      real(wp)    :: new_area, atot
+      real(wp)    :: new_area, atot, ice_mixed
       real(wp), allocatable :: donor_area(:)
       real(wp)    :: lost_density
       real(wp)    :: kill_frac, w_kill, w_tot
@@ -581,26 +591,37 @@ contains
             patch%age(newp)            = 0.0_wp
             patch%dist_type(newp)      = DIST_TREEFALL
             patch%owner_site(newp)     = is
-            !--- A fresh gap has no cohorts of its own yet, so none of its own rates (demography.md §4).
+            !--- The handoffs, set from the donors' below; the integrator's seed starts cold.
             patch%shed_water_rate(newp) = 0.0_wp
             patch%shed_water_enth(newp) = 0.0_wp
-            patch%slow_co2_rate(newp)   = 0.0_wp   ! fresh gap: no cohort of its own respired today
+            patch%slow_co2_rate(newp)   = 0.0_wp
             patch%adapt_dt_last(newp)   = 0.0_wp   ! a fresh gap cold-starts the controller
             patch%fast_cost(newp)       = 0.0_wp   ! and is not yet measured
             patch%n = newp
 
             !---~---
             !   The gap inherits the area-weighted mean of its donors' stores, the recruit pool among
-            ! them: a gap does not sterilise the ground it opens (demography.md §4).
+            ! them: a gap does not sterilise the ground it opens (demography.md §4). So too the
+            ! handoffs the last slow step left the donors' ground and air, as rates per m2 the next
+            ! fast window delivers (the shed water and its heat, the CO2 owed; conservation.md §3):
+            ! the donors keep 1 - frac of their area, so the gap, cut from the rest, takes the
+            ! rest of what they are owed.
             !---~---
             atot = sum(patch%area(p0:p1))                       ! donors still hold pre-disturbance area here
             if (atot > tiny_num) then
+               patch%shed_water_rate(newp) = sum(patch%area(p0:p1) * patch%shed_water_rate(p0:p1)) / atot
+               patch%shed_water_enth(newp) = sum(patch%area(p0:p1) * patch%shed_water_enth(p0:p1)) / atot
+               patch%slow_co2_rate(newp)   = sum(patch%area(p0:p1) * patch%slow_co2_rate(p0:p1)) / atot
+               ice_mixed = 0.0_wp
+               do d = p0, p1
+                  ice_mixed = ice_mixed + patch%area(d) / atot                                              &
+                                          * water_layer_ice(surface_layer_of(patch%ground_surface(d), WATER_LAYER))
+               end do
                call blend_patch_stores(patch, newp, patch%area(p0) / atot, p0, 0.0_wp, p0)
                do d = p0 + 1_ik, p1
                   call blend_patch_stores(patch, newp, 1.0_wp, newp, patch%area(d) / atot, d)
                end do
-               call set_surface_layer_depth(patch%ground_surface(newp), cfg%ground_surface)
-               call set_surface_layer_temps(patch%ground_surface(newp), cfg%ground_surface)
+               call settle_patch_stores(patch, newp, poly%site%surface(is), cfg%ground_surface, ice_mixed)
             end if
 
             !---~---
@@ -630,7 +651,8 @@ contains
                      call report_kill(kills, patch%global_id(newp), cohort%pft(i),                    &
                               lost_density * cohort%leaf_carbon(i), lost_density * cohort%fineroot_carbon(i), &
                               lost_density * cohort%wood_carbon(i),                                    &
-                              lost_density * cohort%nonstructural_carbon(i))
+                              lost_density * cohort%nonstructural_carbon(i),                           &
+                              cohort%leaf_temp(i), cohort%wood_temp(i))
                      cycle
                   end if
                   m = m + 1_ik
@@ -1022,7 +1044,8 @@ contains
             call report_kill(kills, patch%global_id(ip), cohort%pft(i),                             &
                      cohort%nplant(i) * cohort%leaf_carbon(i), cohort%nplant(i) * cohort%fineroot_carbon(i), &
                      cohort%nplant(i) * cohort%wood_carbon(i),                                     &
-                     cohort%nplant(i) * cohort%nonstructural_carbon(i))
+                     cohort%nplant(i) * cohort%nonstructural_carbon(i),                            &
+                     cohort%leaf_temp(i), cohort%wood_temp(i))
          end do
       end associate
       water_shed = w_tot
@@ -1218,7 +1241,7 @@ contains
       type(polygon_t),                     intent(inout) :: poly
       type(ground_surface_layer_params_t), intent(in)    :: params   ! the porous layers' materials
       integer(ik),                         intent(in)    :: recp, donp, r0, r1
-      real(wp)    :: ar, ad, anew, rawgt, dawgt
+      real(wp)    :: ar, ad, anew, rawgt, dawgt, ice_mixed
       integer(ik) :: i, i0, i1
 
       associate (patch => poly%patch, cohort => poly%cohort)
@@ -1239,14 +1262,14 @@ contains
          !--- 1. The age, area-weighted.
          patch%age(recp)            = rawgt * patch%age(recp)            + dawgt * patch%age(donp)
          !---~---
-         !   3-7, 9. The stores, area-weighted, which conserves each; a porous layer's depth follows
-         ! its blended matter, and the surface layers' temperatures and liquid fractions are read
-         ! off their blended energy, as a fused cohort's are. The soil's are re-diagnosed in the
-         ! fast loop.
+         !   3-7, 9. The stores, area-weighted, which conserves each; then what they imply is read
+         ! off them (settle_patch_stores), as a fused cohort's size and temperatures are read off
+         ! its merged carbon and energy.
          !---~---
+         ice_mixed = rawgt * water_layer_ice(surface_layer_of(patch%ground_surface(recp), WATER_LAYER))        &
+                     + dawgt * water_layer_ice(surface_layer_of(patch%ground_surface(donp), WATER_LAYER))
          call blend_patch_stores(patch, recp, rawgt, recp, dawgt, donp)
-         call set_surface_layer_depth(patch%ground_surface(recp), params)
-         call set_surface_layer_temps(patch%ground_surface(recp), params)
+         call settle_patch_stores(patch, recp, poly%site%surface(patch%owner_site(recp)), params, ice_mixed)
          !--- 8. The shed water, its enthalpy and the CO2 owed are per-area rates: area-weighted.
          patch%shed_water_rate(recp) = rawgt*patch%shed_water_rate(recp) + dawgt*patch%shed_water_rate(donp)
          patch%shed_water_enth(recp) = rawgt*patch%shed_water_enth(recp) + dawgt*patch%shed_water_enth(donp)

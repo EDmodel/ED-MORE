@@ -161,11 +161,11 @@ contains
                                                                               tissue_c_wood_dry),                   &
                                                      d%wood_water_mass(i) * s%nplant(i), T0)
          end do
-         d%soil_water%theta(1:NSL) = theta
+         d%soil%theta(1:NSL) = theta
          do k = 1_ik, NSL
-            d%soil_energy%soil_energy(k) = temp_to_internal_energy(col%site%soil_profile%dry_heat_capacity(k),      &
+            d%soil%energy(k) = temp_to_internal_energy(col%site%soil_profile%dry_heat_capacity(k),      &
                                                                    theta * rho_h2o, T0, 1.0_wp)
-            d%soil_energy%soil_temp(k) = T0
+            d%soil%temp(k) = T0
          end do
       end associate
       col%static%shed_water_rate = 0.0_wp
@@ -264,7 +264,7 @@ contains
       if (col%dynamic%ground_surface%water(WATER_LAYER) >= PACK_MIN) then
          col%forcing%lw_down_ground = stefan_boltzmann * col%dynamic%ground_surface%temp(WATER_LAYER) ** 4
       else
-         col%forcing%lw_down_ground = stefan_boltzmann * col%dynamic%soil_energy%soil_temp(1) ** 4
+         col%forcing%lw_down_ground = stefan_boltzmann * col%dynamic%soil%temp(1) ** 4
       end if
    end subroutine set_ground_tiles
 

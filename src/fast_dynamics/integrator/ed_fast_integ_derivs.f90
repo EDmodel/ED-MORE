@@ -20,7 +20,7 @@ module ed_fast_integ_derivs
    use ed_soil_heat,   only : soil_heat_env_t, soil_energy_time_deriv, set_soil_heat_env
    use ed_ground_surface_lib, only : porous_layer_temp
    use ed_surface, only : surface_env_t, ground_surface_exchange, N_SURFACE_STORE
-   use ed_patch_state_vars,   only : soil_energy_state_t
+   use ed_patch_state_vars,   only : soil_state_t
    use ed_canopy_air_space, only : cas_env_t, cas_box_time_deriv, cas_condensation
    use ed_canopy_aerodynamics, only : canopy_air_conductances
    use ed_plant_energy,   only : plant_energy_env_t, canopy_tissue_energy
@@ -272,7 +272,7 @@ contains
 
       type(surface_state_t)      :: y_stage
       type(surface_tend_t)       :: surf_tend
-      type(soil_energy_state_t)  :: soil_energy
+      type(soil_state_t)        :: soil
       type(soil_heat_env_t)     :: eforc
       real(wp)                   :: t_ground, fliq1, transp_i, e_drain, water_heat(nsl)
       integer(ik)                :: i
@@ -310,11 +310,11 @@ contains
       ! uses (docs/science/numerical_scheme.md §5b, soil_plant_water.md §5). The leaf pays its
       ! transpiration's full vapour enthalpy in surface_derivs.
       !---~---
-      soil_energy%soil_energy(1:nsl) = y%soil_energy(1:nsl)
+      soil%energy(1:nsl) = y%soil_energy(1:nsl)
       call set_soil_heat_env(nsl, surf_tend%g_top, y%theta, frozen%roots%root_heat,                              &
                              frozen%hydrology%w_flux_frozen, f%drainage_rate, frozen%hydrology%t_bot, eforc,      &
                              water_heat, e_drain)
-      call soil_energy_time_deriv(soil_energy, eforc, site%soil_profile, site%soil,   &
+      call soil_energy_time_deriv(soil, eforc, site%soil_profile, site%soil,   &
                                   f%dedt, bottom_face=f%g_bottom)
 
       !---~---

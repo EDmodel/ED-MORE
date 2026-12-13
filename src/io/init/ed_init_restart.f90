@@ -16,6 +16,7 @@ module ed_init_restart
    use ed_constants,        only : n_soil_layer_max
    use ed_therm_lib,        only : internal_energy_to_temp
    use ed_ground_surface_params, only : WATER_LAYER, N_SURFACE_LAYER_MAX, SURFACE_LAYER_KINDS
+   use ed_ground_surface_lib,    only : matrix_depth_update
    use ed_state_defaults,   only : is_unset_positive
    use ed_config,           only : ed_config_t, growth_window_steps
    use ed_time,             only : ed_time_t, time_to_stamp, time_to_decimal_year
@@ -27,7 +28,7 @@ module ed_init_restart
    use ed_netcdf_write,     only : define_var, put_global_text, define_polygon_axis, write_polygon_axis,             &
                                    define_site_statics, write_site_statics, RESTART_DEFLATE
    use ed_polygon_state_vars,           only : polygon_t, alloc_polygon, rebuild_patch_map, rebuild_cohort_map
-   use ed_patch_state_vars,             only : patch_block, set_surface_layer_depth
+   use ed_patch_state_vars,             only : patch_block, set_surface_layer_depth, water_layer_ice, surface_layer_of
    use ed_site_state_vars,              only : make_site_surface
    use ed_cohort_state_vars,            only : set_cohort_size_from_carbon
    use ed_slow_update, only : sort_cohorts
@@ -180,7 +181,7 @@ contains
       end if
       same_window = .true.
       if (poly%cohort%n > 0_ik) call get_cohort_vars(r, poly, cfg, same_window)
-      if (poly%patch%n > 0_ik)  call get_patch_vars(r, poly)
+      if (poly%patch%n > 0_ik)  call get_patch_vars(r, poly, cfg)
       call nc_check(nc_close(ncid), 'state nc_close (read)')
       call derive_after_read(poly, cfg, same_window)
       if (present(why)) why = ''
@@ -861,10 +862,10 @@ contains
          end do
          !--- 6. Soil water and heat.
          do ip = 1_ik, npat
-            call put_dbl(r, 'soil_theta_layer_pa',  p%soil_water(ip)%theta(1:n_soil_layer_max),        item=ip)
-            call put_dbl(r, 'soil_energy_layer_pa', p%soil_energy(ip)%soil_energy(1:n_soil_layer_max), item=ip)
-            call put_dbl(r, 'soil_temp_layer_pa',   p%soil_energy(ip)%soil_temp(1:n_soil_layer_max),   item=ip)
-            call put_dbl(r, 'soil_fliq_layer_pa',   p%soil_energy(ip)%soil_fliq(1:n_soil_layer_max),   item=ip)
+            call put_dbl(r, 'soil_theta_layer_pa',  p%soil(ip)%theta(1:n_soil_layer_max),        item=ip)
+            call put_dbl(r, 'soil_energy_layer_pa', p%soil(ip)%energy(1:n_soil_layer_max), item=ip)
+            call put_dbl(r, 'soil_temp_layer_pa',   p%soil(ip)%temp(1:n_soil_layer_max),   item=ip)
+            call put_dbl(r, 'soil_fliq_layer_pa',   p%soil(ip)%fliq(1:n_soil_layer_max),   item=ip)
          end do
          !--- 7. Soil carbon: each pool by its name, then the structural pools' lignin.
          do kp = 1_ik, N_SOIL_POOL
@@ -888,10 +889,11 @@ contains
    !   The patches as the file holds them, each per-patch number of a store through a contiguous
    ! buffer.
    !---~---
-   subroutine get_patch_vars(r, poly)
-      type(file_row_t), intent(in)    :: r
-      type(polygon_t),  intent(inout) :: poly
-      real(wp)    :: buf(poly%patch%n), sbuf(N_SURFACE_LAYER_MAX)
+   subroutine get_patch_vars(r, poly, cfg)
+      type(file_row_t),  intent(in)    :: r
+      type(polygon_t),   intent(inout) :: poly
+      type(ed_config_t), intent(in)    :: cfg
+      real(wp)    :: buf(poly%patch%n), sbuf(N_SURFACE_LAYER_MAX), ice_before(poly%patch%n)
       integer(ik) :: ibuf(poly%patch%n), npat, npft, ip, kp
       npat = poly%patch%n
       npft = poly%n_pft
@@ -943,18 +945,20 @@ contains
          end if
          !--- 6. Soil water and heat.
          do ip = 1_ik, npat
-            call get_dbl(r, 'soil_theta_layer_pa',  p%soil_water(ip)%theta(1:n_soil_layer_max),        item=ip)
-            call get_dbl(r, 'soil_energy_layer_pa', p%soil_energy(ip)%soil_energy(1:n_soil_layer_max), item=ip)
-            call get_dbl(r, 'soil_temp_layer_pa',   p%soil_energy(ip)%soil_temp(1:n_soil_layer_max),   item=ip)
-            call get_dbl(r, 'soil_fliq_layer_pa',   p%soil_energy(ip)%soil_fliq(1:n_soil_layer_max),   item=ip)
+            call get_dbl(r, 'soil_theta_layer_pa',  p%soil(ip)%theta(1:n_soil_layer_max),        item=ip)
+            call get_dbl(r, 'soil_energy_layer_pa', p%soil(ip)%energy(1:n_soil_layer_max), item=ip)
+            call get_dbl(r, 'soil_temp_layer_pa',   p%soil(ip)%temp(1:n_soil_layer_max),   item=ip)
+            call get_dbl(r, 'soil_fliq_layer_pa',   p%soil(ip)%fliq(1:n_soil_layer_max),   item=ip)
          end do
          !---~---
          !   A file that holds the pond apart: it is the water layer's free water, so it joins the
-         ! layer, its water and energy, and the layer's temperature is read off the sum.
+         ! layer, its water and energy, the layer's temperature is read off the sum, and its
+         ! matrix follows its ice (matrix_depth_update) where the sum melts or freezes some.
          !---~---
          if (has_var(r%ncid, 'soil_w_surface_pa')) then
             call get_dbl(r, 'soil_w_surface_pa', buf)
             do ip = 1_ik, npat
+               ice_before(ip) = water_layer_ice(surface_layer_of(p%ground_surface(ip), WATER_LAYER))
                p%ground_surface(ip)%water(WATER_LAYER) = p%ground_surface(ip)%water(WATER_LAYER) + buf(ip)
             end do
             call get_dbl(r, 'soil_w_surface_enth_pa', buf)
@@ -964,6 +968,9 @@ contains
                   if (gs%water(WATER_LAYER) > 0.0_wp)                                                           &
                      call internal_energy_to_temp(gs%energy(WATER_LAYER), gs%water(WATER_LAYER), 0.0_wp,        &
                                                   gs%temp(WATER_LAYER), gs%fliq(WATER_LAYER))
+                  gs%depth(WATER_LAYER) = matrix_depth_update(gs%depth(WATER_LAYER), ice_before(ip),            &
+                                                              water_layer_ice(surface_layer_of(gs, WATER_LAYER)), &
+                                                              0.0_wp, cfg%ground_surface%water%fresh_density)
                end associate
             end do
          end if

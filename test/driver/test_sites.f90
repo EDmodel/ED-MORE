@@ -431,7 +431,7 @@ contains
       associate (soil => poly%site%surface(is)%soil_profile)
          do ip = poly%site%patch_offset(is), poly%site%patch_offset(is) + poly%site%patch_count(is) - 1_ik
             do k = 1_ik, soil%n_active
-               w = w + poly%patch%area(ip) * poly%patch%soil_water(ip)%theta(k) * soil%dz(k) * rho_h2o
+               w = w + poly%patch%area(ip) * poly%patch%soil(ip)%theta(k) * soil%dz(k) * rho_h2o
             end do
          end do
       end associate

@@ -251,7 +251,8 @@ contains
                              gs%water(WATER_LAYER), snow(ip, 1) + pond(ip, 1), 1.0e-12_wp)
             call check_close('v0.4.1 file, patch '//trim(tag)//': and their energy', gs%energy(WATER_LAYER),       &
                              snow(ip, 2) + pond(ip, 2), 1.0e-9_wp * abs(snow(ip, 2)))
-            call check_close('v0.4.1 file, patch '//trim(tag)//': as deep as the pack', gs%depth(WATER_LAYER),     &
+            call check_close('v0.4.1 file, patch '//trim(tag)//': as deep as the pack, the pond frozen in its pores', &
+                             gs%depth(WATER_LAYER),                                                              &
                              snow(ip, 3), 0.0_wp)
             call check_true('v0.4.1 file, patch '//trim(tag)//': no litter layer',                                &
                             gs%dry_mass(LITTER_LAYER) == 0.0_wp .and. gs%water(LITTER_LAYER) == 0.0_wp .and.     &
@@ -445,12 +446,12 @@ contains
                !--- The litter's depth its matter gives, as the reader derives it.
                call set_surface_layer_depth(gs, cfg%ground_surface)
             end associate
-            pa%soil_water(ip)%theta(1:n_soil_layer_max) = [(0.20_wp + 0.005_wp * real(k, wp) + x, k = 1_ik, n_soil_layer_max)]
-            pa%soil_energy(ip)%soil_energy(1:n_soil_layer_max) = [(2.0e8_wp + 1.0e6_wp * real(k, wp) + x,         &
+            pa%soil(ip)%theta(1:n_soil_layer_max) = [(0.20_wp + 0.005_wp * real(k, wp) + x, k = 1_ik, n_soil_layer_max)]
+            pa%soil(ip)%energy(1:n_soil_layer_max) = [(2.0e8_wp + 1.0e6_wp * real(k, wp) + x,         &
                                                                    k = 1_ik, n_soil_layer_max)]
-            pa%soil_energy(ip)%soil_temp(1:n_soil_layer_max) = [(284.0_wp + 0.1_wp * real(k, wp) + x,             &
+            pa%soil(ip)%temp(1:n_soil_layer_max) = [(284.0_wp + 0.1_wp * real(k, wp) + x,             &
                                                                  k = 1_ik, n_soil_layer_max)]
-            pa%soil_energy(ip)%soil_fliq(1:n_soil_layer_max) = 0.9_wp + x
+            pa%soil(ip)%fliq(1:n_soil_layer_max) = 0.9_wp + x
             !--- The daily slow-to-fast rates.
             pa%shed_water_rate(ip) = 3.0e-8_wp + 1.0e-9_wp * x
             pa%shed_water_enth(ip) = pa%shed_water_rate(ip) * 1.1e5_wp

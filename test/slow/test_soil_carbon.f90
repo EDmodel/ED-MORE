@@ -22,7 +22,7 @@ program test_soil_carbon
    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
    use ed_test_assert, only : check, check_true, test_report
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : yr_day, kgcday_2_umols
+   use ed_constants,          only : yr_day, kgcday_2_umols, cp_organic, c2b
    use ed_patch_state_vars,   only : litter_input_t, soil_carbon_state_t
    use ed_soil_carbon,   only : soil_carbon_out_t, soil_carbon_bad_pool, SOILC_NEG_TOL, SOILC_MAX_PLAUSIBLE, &
                                 build_litter_input, soil_carbon_step, solve_soil_carbon_steady_state,    &
@@ -420,13 +420,18 @@ contains
       block
          type(litter_input_t) :: lit
          lit = litter_input_t()
-         call add_necromass(lit, leaf_c, root_c, wood_c, storage_c, 0.04_wp, 0.65_wp, 0.08_wp, 0.55_wp, 0.28_wp)
+         call add_necromass(lit, leaf_c, root_c, wood_c, storage_c, 0.04_wp, 0.65_wp, 0.08_wp, 0.55_wp, 0.28_wp, &
+                            290.0_wp, 285.0_wp)
          call necromass_to_litter(leaf_c + 0.04_wp, root_c, wood_c, storage_c, 0.65_wp, 0.08_wp, 0.55_wp, &
                                   0.28_wp, lg, ls, sg, ss, lig_g, lig_s)
          call check('add_necromass adds the split: labile_grnd', lit%labile_grnd, lg, 0.0_wp)
          call check('add_necromass adds the split: struct_soil', lit%struct_soil, ss, 0.0_wp)
          call check('add_necromass records the leaf by origin', lit%leaf_c, leaf_c, 0.0_wp)
          call check('add_necromass records fruit and seed by origin', lit%repro_c, 0.04_wp, 0.0_wp)
+         !--- The canopy's labile share (leaves, fruit and seed, all above ground) at 290 K, the wood's rest at 285 K.
+         call check('add_necromass: the above-ground labile stream''s dry heat, each tissue at its temperature', &
+                    lit%heat_grnd, cp_organic * c2b * ((leaf_c + 0.04_wp) * 0.65_wp * 290.0_wp                   &
+                                                      + (lg - (leaf_c + 0.04_wp) * 0.65_wp) * 285.0_wp), 1.0e-9_wp)
          call check('the origins sum to the pool streams',                                           &
                     lit%leaf_c + lit%fineroot_c + lit%wood_c + lit%storage_c + lit%repro_c,         &
                     lit%labile_grnd + lit%labile_soil + lit%struct_grnd + lit%struct_soil, 1.0e-14_wp)

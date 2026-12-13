@@ -306,8 +306,8 @@ contains
 
          !--- Soil column: the fast budgets' totals over the patch's site's layers.
          associate (soil => poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
-            w_soil = soil_water_store(poly%patch%soil_water(ip)%theta, soil%dz, soil%n_active)
-            e_soil = soil_energy_store(poly%patch%soil_energy(ip)%soil_energy, soil%dz, soil%n_active)
+            w_soil = soil_water_store(poly%patch%soil(ip)%theta, soil%dz, soil%n_active)
+            e_soil = soil_energy_store(poly%patch%soil(ip)%energy, soil%dz, soil%n_active)
          end associate
          store%water  = store%water  + a * w_soil
          store%energy = store%energy + a * e_soil

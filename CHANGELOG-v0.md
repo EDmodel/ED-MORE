@@ -229,6 +229,16 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   conducts. Example 04's first year against the previous faces, gfortran: LE +1.8 % (BCI), +2.1 %
   (Harvard), +8.1 % (Tonzi, most of it from October to December); H −1.9, −2.9, −4.5 %; GPP +0.03,
   −0.14, +5.2 %. (#100)
+- A patch mix (patch fusion, a treefall gap) follows one rule: it mixes what is stored and conserved,
+  each on the weight that conserves it, and reads what those amounts imply off them afterwards
+  (docs/science/coupled_biophysics.md, "Mixing two patches"). A gap now takes its share of the shed
+  water and the CO₂ its donors are still owed, which had been lost; the canopy air's CO₂ mixes on the
+  dry air's moles; the snow's matrix follows its ice when litter water spills into it. (#105)
+- The litter layer follows its pool after a treefall gap and patch fusion too, not a day later, and
+  falling litter enters it at its tissue's temperature: leaves, fruit and seed at the leaf
+  temperature, wood and its storage at the wood temperature (docs/science/ground_surface_layers.md
+  §5). With the mixing rule above, example 04's first year moves its yearly means by 2e-5 relative or
+  less; its largest hourly changes are 3e-3 in LE and, in one hour, 2e-2 in NEE, at Tonzi. (#105)
 
 ### Added
 
@@ -370,6 +380,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   less wall time in example 06's regions when the archive is not cached, about 1 % when it is. The
   log's forcing lines give the seconds the polygons waited and the seconds spent reading ahead. Bit
   for bit; the run holds one more month of forcing, about 24 kB per cell. (#75)
+- The soil's water and heat are one record per patch, `soil_state_t` (`theta`, `energy`, `temp`,
+  `fliq` by layer), with one mix, `blend_soil`, as the ground's surface layers are; the patch holds
+  `patch%soil`. A patch mix reads the temperatures, liquid fractions and depths off its mixed amounts
+  once (`settle_patch_stores`), and the fast loop reads them as stored. Bit for bit. The kernels lint
+  lists the new type and mix in place of the old. (#105)
 
 ### Fixed
 

@@ -121,13 +121,13 @@ contains
       ! where there is one (docs/science/ground_surface_layers.md §7): the aerodynamics and the
       ! litter's decomposition read its temperature, the soil's own evaporation the top soil node's.
       !---~---
-      t_soil_top = dynamic%soil_energy%soil_temp(1)
+      t_soil_top = dynamic%soil%temp(1)
       t_surface  = surface_layer_top_temp(dynamic%ground_surface, t_soil_top)
       call refresh_canopy_aerodynamics(cfg%aero, frozen%cas%env, static, forcing, dynamic%cas,               &
                                        t_surface, dynamic%leaf_temp, dynamic%wood_temp,                       &
                                        out%aero, tcas, qcas, press, rho, cp_cas, t_ground)
-      call root_zone_environment(site%soil_profile, static%root_frac_patch(1:nsl), dynamic%soil_energy%soil_temp, &
-                                 dynamic%soil_water%theta, soil_temp_root, theta_mean)
+      call root_zone_environment(site%soil_profile, static%root_frac_patch(1:nsl), dynamic%soil%temp, &
+                                 dynamic%soil%theta, soil_temp_root, theta_mean)
       call canopy_leaf_gas_exchange(static%leaf_photo, cfg%pft%hydraulics, site%soil_profile, static, forcing,     &
                                     out%aero, dynamic, tcas, qcas, press, rho, cp_cas, gpp, ra_leaf,             &
                                     frozen%tissue%h_coeff_leaf, frozen%tissue%g_transp_leaf, out%gpp_coh,        &
@@ -135,7 +135,7 @@ contains
       call canopy_maintenance_respiration(cfg%leaf_physiology%ea_rd, cfg%leaf_physiology%hd_rd,                   &
                                           cfg%leaf_physiology%ds_rd, site%soil_profile,                           &
                                           static%root_frac_patch(1:nsl), static, dynamic%wood_temp,               &
-                                          dynamic%soil_energy%soil_temp, ra_stem, ra_root, out%stem_resp_coh,     &
+                                          dynamic%soil%temp, ra_stem, ra_root, out%stem_resp_coh,     &
                                           out%root_resp_coh)
       if (dynamic%ground_surface%dry_mass(LITTER_LAYER) > 0.0_wp) then
          call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, t_ground, soil_temp_root, &
@@ -176,8 +176,8 @@ contains
       !---~---
       associate (prof => site%soil_profile)
          frozen%ground%r_soil_top = max(-prof%z_node(1), tiny_num)                                                &
-                                    / max(soil_thermal_conductivity(dynamic%soil_water%theta(1),                  &
-                                                                    dynamic%soil_energy%soil_fliq(1),             &
+                                    / max(soil_thermal_conductivity(dynamic%soil%theta(1),                  &
+                                                                    dynamic%soil%fliq(1),             &
                                                                     prof%theta_sat(1), prof%solid_conductivity(1), &
                                                                     prof%dry_conductivity(1)), tiny_num)
       end associate
@@ -194,7 +194,7 @@ contains
       call porous_network_drive(cfg%ground_surface, frozen)
 
       !--- The start states: the water network's, from the stores' state^n water and an empty pond, and the march's.
-      call set_water_state(static, site%soil_profile, cfg%pft%hydraulics, dynamic%soil_water%theta(1:nsl),       &
+      call set_water_state(static, site%soil_profile, cfg%pft%hydraulics, dynamic%soil%theta(1:nsl),       &
                            frozen%water_drive%ice(1:nsl), 0.0_wp,                                                &
                            dynamic%leaf_water_mass(1:n), dynamic%wood_water_mass(1:n), water,                    &
                            frozen%water_drive%porous)
@@ -245,8 +245,8 @@ contains
       else
          call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, static%shed_water_rate,           &
                                 static%shed_water_enth, dt_fast, cfg%ground_surface%water,                         &
-                                cfg%ground_surface%min_depth, dynamic%soil_energy%soil_temp(1),                     &
-                                dynamic%soil_energy%soil_fliq(1), frozen%ground%pack, frozen%stage)
+                                cfg%ground_surface%min_depth, dynamic%soil%temp(1),                     &
+                                dynamic%soil%fliq(1), frozen%ground%pack, frozen%stage)
          !--- A film's heat comes from the top soil layer, at the march's start.
          frozen%stage_soil_heat = frozen%stage%film_heat
       end if
@@ -498,7 +498,7 @@ contains
                dynamic%wood_water_mass(i), static%bwood_water(i), static%height(i),              &
                hyd_table%pft(static%pft(i)))
       end do
-      dmax_psi_seed = top_soil_psi(soil, dynamic%soil_water%theta(1))
+      dmax_psi_seed = top_soil_psi(soil, dynamic%soil%theta(1))
       do i = 1_ik, n
          if (is_unset_negative(static%dmax_psi_leaf(i))) then
             dmax_psi_arr(i) = dmax_psi_seed                    ! unset: seed from the soil
@@ -915,17 +915,17 @@ contains
          drive%ground%press           = forcing%press
          !--- Bare-soil aerodynamic resistance; snow_free_frac above weights the flux, not this.
          drive%ground%r_aero = 1.0_wp / max(ggnet, tiny_num)
-         drive%t_soil(1:nsl) = dynamic%soil_energy%soil_temp(1:nsl)
+         drive%t_soil(1:nsl) = dynamic%soil%temp(1:nsl)
          !---~---
          !   Each layer's ice beside the liquid it starts with: the ice is held over the step, and
          ! melts for the water drawn below that liquid (docs/science/soil_biophysics.md, "Frozen soil").
          !---~---
          drive%ice(1:nsl) = soil_ice_state(profile%layer_curve(1:nsl),                                            &
-                                           (1.0_wp - dynamic%soil_energy%soil_fliq(1:nsl))                        &
-                                           * dynamic%soil_water%theta(1:nsl),                                     &
-                                           dynamic%soil_energy%soil_fliq(1:nsl) * dynamic%soil_water%theta(1:nsl))
+                                           (1.0_wp - dynamic%soil%fliq(1:nsl))                        &
+                                           * dynamic%soil%theta(1:nsl),                                     &
+                                           dynamic%soil%fliq(1:nsl) * dynamic%soil%theta(1:nsl))
          !--- Each layer's roots lose their contact with it as it freezes (docs/science/plant_hydraulics.md §4, "Frozen layers").
-         drive%root_contact(1:nsl) = root_soil_contact(dynamic%soil_energy%soil_temp(1:nsl))
+         drive%root_contact(1:nsl) = root_soil_contact(dynamic%soil%temp(1:nsl))
          !---~---
          !   The rain the surface water captures and drips back is liquid at the air's temperature
          ! (precip_enthalpy's rain); the canopy air's when no rain falls.
@@ -950,9 +950,9 @@ contains
       y%cas_enthalpy = dynamic%cas%can_enthalpy
       y%cas_shv = dynamic%cas%can_shv
       y%cas_co2 = dynamic%cas%can_co2
-      y%soil_energy(1:nsl) = dynamic%soil_energy%soil_energy(1:nsl)
+      y%soil_energy(1:nsl) = dynamic%soil%energy(1:nsl)
       y%soil_energy(1)     = y%soil_energy(1) - film_heat / dz1
-      y%theta(1:nsl)       = dynamic%soil_water%theta(1:nsl)
+      y%theta(1:nsl)       = dynamic%soil%theta(1:nsl)
       y%leaf_water_mass(1:n) = dynamic%leaf_water_mass(1:n)
       y%wood_water_mass(1:n) = dynamic%wood_water_mass(1:n)
       y%leaf_surf_water(1:n) = dynamic%leaf_surf_water(1:n)
@@ -994,14 +994,14 @@ contains
          out%report%exports%runoff_surf_export = fl%spill
          out%report%exports%drainage_export    = fl%drain
          frozen%hydrology%runoff_enth    = fl%spill / dt_fast * internal_energy_liquid(frozen%stage%free_temp)
-         frozen%hydrology%t_bot          = dynamic%soil_energy%soil_temp(nsl)
+         frozen%hydrology%t_bot          = dynamic%soil%temp(nsl)
          frozen%hydrology%free_water1    = st%water_soil(POND)
          frozen%hydrology%w_flux_frozen(1:nsl)   = 0.0_wp
          frozen%hydrology%w_flux_frozen(1:nsl-1) = fl%face(soff+1:soff+nsl-1) / (rho_h2o * dt_fast)
          do k = 1_ik, nsl
             frozen%hydrology%theta1(k) = st%water_soil(soff + k) / (rho_h2o * site%soil_profile%dz(k))
          end do
-         frozen%hydrology%theta_rate(1:nsl) = (frozen%hydrology%theta1(1:nsl) - dynamic%soil_water%theta(1:nsl))  &
+         frozen%hydrology%theta_rate(1:nsl) = (frozen%hydrology%theta1(1:nsl) - dynamic%soil%theta(1:nsl))  &
                                               / dt_fast
 
          !---~---
@@ -1017,7 +1017,7 @@ contains
             if (k < nsl)    f_out = fl%face(soff + k)
             if (k == nsl)   f_out = fl%drain
             if (k == 1_ik)  f_in  = top - fl%evap
-            face_resid = face_resid + abs((frozen%hydrology%theta1(k) - dynamic%soil_water%theta(k))           &
+            face_resid = face_resid + abs((frozen%hydrology%theta1(k) - dynamic%soil%theta(k))           &
                                           * site%soil_profile%dz(k) * rho_h2o - (f_in - f_out - sum(fl%uptake(k, 1:n))))
          end do
          associate (ledger => out%report%ledgers%soil_face_mass)
@@ -1035,7 +1035,7 @@ contains
          !---~---
          frozen%roots%uptake = sum(fl%uptake(1:nsl, 1:n)) / dt_fast
          do k = 1_ik, nsl
-            u_liq_soil_k(k) = internal_energy_liquid(dynamic%soil_energy%soil_temp(k))
+            u_liq_soil_k(k) = internal_energy_liquid(dynamic%soil%temp(k))
             frozen%roots%root_share(k) = sum(fl%uptake(k, 1:n))
             frozen%roots%root_heat(k)  = sum(fl%uptake(k, 1:n)) * u_liq_soil_k(k) / dt_fast
          end do
