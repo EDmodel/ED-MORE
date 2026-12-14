@@ -23,6 +23,8 @@
 !      one less the gap fraction of its pieces' area index, none without matter, rising at the
 !      slope clumping x area_per_mass, less where clumped; the exposed shares are the random
 !      overlap's first contacts and, with the bare soil's, sum to the gap above them.
+!   7. THE BARE SOIL'S ALBEDO (soil_surface_albedo): saturated when wet, brighter as the top layer
+!      dries, never past the dry albedo.
 !---~---
 program test_ground_surface_lib
    use ed_test_assert,        only : check_true, check_close, test_report
@@ -37,7 +39,7 @@ program test_ground_surface_lib
                                      water_layer_cover, water_layer_albedo, water_layer_optics_shares,           &
                                      snow_matrix_conductivity,                                                   &
                                      water_layer_resistance, film_on_porous_layer, porous_layer_cover,           &
-                                     exposed_shares
+                                     exposed_shares, soil_surface_albedo
    use ed_therm_lib,          only : internal_energy_liquid
    implicit none
 
@@ -47,6 +49,7 @@ program test_ground_surface_lib
    call test_water_layer_surface()
    call test_film_on_porous_layer()
    call test_covers()
+   call test_soil_albedo()
 
    call test_report('test_ground_surface_lib')
 
@@ -243,5 +246,21 @@ contains
       call exposed_shares(2_ik, [0.5_wp, 0.6_wp], share(1:2), share_bare, gap_above=0.8_wp)
       call check_close('under a gap of 0.8 the shares sum to it', sum(share(1:2)) + share_bare, 0.8_wp, 1.0e-15_wp)
    end subroutine test_covers
+
+   !---~---
+   !   The bare soil's albedo (CLM5's law): saturated albedo when wet, rising as the top layer dries,
+   ! never past the dry albedo; class 9's visible pair, 0.26 dry and 0.15 saturated.
+   !---~---
+   subroutine test_soil_albedo()
+      real(wp), parameter :: DRY = 0.26_wp, SAT = 0.15_wp, OFFSET = 0.11_wp, SLOPE = 0.40_wp
+      call check_close('a wet top layer is at the saturated albedo', soil_surface_albedo(0.40_wp, DRY, SAT, OFFSET, SLOPE), &
+                       SAT, 1.0e-15_wp)
+      call check_close('from 0.275 m3/m3 down it brightens', soil_surface_albedo(0.20_wp, DRY, SAT, OFFSET, SLOPE),      &
+                       SAT + OFFSET - SLOPE * 0.20_wp, 1.0e-15_wp)
+      call check_close('a dry top layer: the gap closes at the dry albedo', soil_surface_albedo(0.0_wp, DRY, SAT,        &
+                       OFFSET, SLOPE), DRY, 1.0e-15_wp)
+      call check_close('never brighter than dry', soil_surface_albedo(0.0_wp, 0.20_wp, SAT, OFFSET, SLOPE), 0.20_wp,     &
+                       1.0e-15_wp)
+   end subroutine test_soil_albedo
 
 end program test_ground_surface_lib

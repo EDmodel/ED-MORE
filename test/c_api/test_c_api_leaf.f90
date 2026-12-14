@@ -225,10 +225,10 @@ contains
       call check(a_gross(2) == 0.0_c_double .and. a_net(2) < 0.0_c_double, 'C-API canopy: a dark leaf respires')
 
       !--- The two-stream over three hours: night, a low sun and a high one; NIR at 1.1 x VIS.
+      albedo = 0.15_wp                                ! the caller's ground, visible
       call ed_canopy_two_stream(3_c_int, COSZ, VB, VD, 1.1_c_double * VB, 1.1_c_double * VD, 2_c_int, pft2,    &
-                                HEIGHT, LAI, WAI, up_vis, up_nir, leaf_vis, wood_vis, ground_vis, coh_leaf_vis, &
-                                coh_incid_vis)
-      albedo = cfg%soil%ground_albedo_vis
+                                HEIGHT, LAI, WAI, real(albedo, c_double), 0.30_c_double, up_vis, up_nir,      &
+                                leaf_vis, wood_vis, ground_vis, coh_leaf_vis, coh_incid_vis)
       do h = 2, 3
          budget = real(up_vis(h) + leaf_vis(h) + wood_vis(h), wp) + (1.0_wp - albedo) * real(ground_vis(h), wp)
          call check(abs(budget - real(VB(h) + VD(h), wp)) <= 1.0e-9_wp * real(VB(h) + VD(h), wp),             &

@@ -284,8 +284,46 @@ gaps, so a layer that comes or goes changes the ground continuously. The mixed g
 temperature at which its emissivity emits what the surfaces emit at their own temperatures. What
 reaches the ground in each band is then shared among the surfaces at their own optics, and in their
 balances each layer forms its longwave at its own temperature
-([ground_surface_layers](ground_surface_layers.md), "The ground's radiation"). Litter and soil moisture do
-not change the albedo; standing water does, through the water layer's optics.
+([ground_surface_layers](ground_surface_layers.md), "The ground's radiation"). Standing water changes
+the albedo through the water layer's optics, and the bare soil's own albedo follows its top layer's
+water.
+
+**The bare soil's albedo** in each shortwave band is CLM5's (Lawrence et al. 2018, eq. 2.3.61, after
+Lawrence & Chase 2007): its colour class's saturated albedo, raised as its top layer dries, up to the
+class's dry albedo:
+
+```math
+\alpha_{soil} = \min\big(\alpha_{dry},\ \alpha_{sat} + \max(0,\ a - b\,\theta_1)\big) \qquad(14)
+```
+
+with $`\theta_1`$ the top soil layer's volumetric water, ice included (`soil_surface_albedo`). With
+CLM5's $a = 0.11$ and $b = 0.40$, a top layer wetter than 0.275 is at its saturated albedo. The 20
+colour classes, which CLM5 maps at 0.25° (its `mksrf_soilcolor` dataset, built from MODIS albedo), give
+the dry and saturated albedos ([soil] `albedo_vis_dry`, `albedo_nir_dry`, `albedo_vis_saturated`,
+`albedo_nir_saturated`; class 9 by default):
+
+| Class | Dry VIS | Dry NIR | Saturated VIS | Saturated NIR |
+|---|---|---|---|---|
+| 1 | 0.36 | 0.61 | 0.25 | 0.50 |
+| 2 | 0.34 | 0.57 | 0.23 | 0.46 |
+| 3 | 0.32 | 0.53 | 0.21 | 0.42 |
+| 4 | 0.31 | 0.51 | 0.20 | 0.40 |
+| 5 | 0.30 | 0.49 | 0.19 | 0.38 |
+| 6 | 0.29 | 0.48 | 0.18 | 0.36 |
+| 7 | 0.28 | 0.45 | 0.17 | 0.34 |
+| 8 | 0.27 | 0.43 | 0.16 | 0.32 |
+| 9 | 0.26 | 0.41 | 0.15 | 0.30 |
+| 10 | 0.25 | 0.39 | 0.14 | 0.28 |
+| 11 | 0.24 | 0.37 | 0.13 | 0.26 |
+| 12 | 0.23 | 0.35 | 0.12 | 0.24 |
+| 13 | 0.22 | 0.33 | 0.11 | 0.22 |
+| 14 | 0.20 | 0.31 | 0.10 | 0.20 |
+| 15 | 0.18 | 0.29 | 0.09 | 0.18 |
+| 16 | 0.16 | 0.27 | 0.08 | 0.16 |
+| 17 | 0.14 | 0.25 | 0.07 | 0.14 |
+| 18 | 0.12 | 0.23 | 0.06 | 0.12 |
+| 19 | 0.10 | 0.21 | 0.05 | 0.10 |
+| 20 | 0.08 | 0.16 | 0.04 | 0.08 |
 
 `canopy_radiation` (the per-patch entry point) loops over the bands, blends the optics per cohort and
 passes each band to `solve_band`.
@@ -305,7 +343,7 @@ built from); and each member is charged its own emission:
 A_{b,i} = \underbrace{B_{b,\ell}\,\frac{(1-\omega_{0,i})\,k_i\,\mathrm{ETAI}_i}{\sum_{j\in\ell}(1-\omega_{0,j})\,k_j\,\mathrm{ETAI}_j}}_{B_{b,i}}
           + \big(A_{b,\ell}+E_{b,\ell}-B_{b,\ell}\big)\,\frac{(1-\omega_i)\,\mathrm{ETAI}_i}{\sum_{j\in\ell}(1-\omega_j)\,\mathrm{ETAI}_j}
           - E_{b,i}
-\qquad(14)
+\qquad(15)
 ```
 
 A cohort's emission is its tissues', each from both faces of its area at its absorptivity,
@@ -323,7 +361,7 @@ they share its first hit of the beam $`B_{b,i}`$ by `beam_leaf_frac` and the res
 
 ```math
 A^{leaf}_{b,i} = B_{b,i}\,\mathrm{beam\_leaf\_frac}_i + \big(A_{b,i}+E_{b,i}-B_{b,i}\big)\,\mathrm{leaf\_frac}_i - E^{leaf}_{b,i}
-\qquad(15)
+\qquad(16)
 ```
 
 and the wood the complement. In a shortwave band, steep wood under a high sun therefore takes less of
@@ -363,7 +401,7 @@ which is not the ratio of the means, and at night the shortwave ratio is 0/0. Th
 wants, and what a satellite product reports, is
 
 ```math
-\alpha_b = \frac{\sum_t \mathrm{SW}^\uparrow_b}{\sum_t \mathrm{SW}^\downarrow_b} \qquad(16)
+\alpha_b = \frac{\sum_t \mathrm{SW}^\uparrow_b}{\sum_t \mathrm{SW}^\downarrow_b} \qquad(17)
 ```
 
 over the period of interest. The contrast between the low VIS and high NIR albedo is the vegetation
@@ -381,8 +419,9 @@ vegetation indices are built on. A snow-covered ground raises both.
 | $`\rho_{wood},\tau_{wood}`$ | `[pft].wood_reflect_vis`, `wood_reflect_nir`, `wood_transmit_vis`, `wood_transmit_nir` | wood reflectance and transmittance |
 | $`\varepsilon_{leaf},\varepsilon_{wood}`$ | `[pft].leaf_emissivity`, `wood_emissivity` | longwave: $`\rho=1-\varepsilon,\ \tau=0`$ |
 | $`\Omega_{leaf},\Omega_{wood}`$ | `[pft].leaf_clumping`, `wood_clumping` | clumping factors in $(0,1]$ |
-| $`\varepsilon_{soil}`$ | `[soil].ground_emissivity` (0.96, CLM5's soil, Lawrence et al. 2018, §2.4) | the uncovered ground's thermal emissivity (bare soil; litter takes it, unmeasured) |
-| — | `[soil].ground_albedo_vis`, `[soil].ground_albedo_nir` (0.15, 0.30) | the uncovered ground's shortwave albedo per band (bare soil and litter) |
+| $`\varepsilon_{soil}`$ | `[soil].ground_emissivity` (0.96, CLM5's soil, Lawrence et al. 2018, §2.4) | the bare soil's thermal emissivity |
+| $`\alpha_{dry},\alpha_{sat}`$ | `[soil].albedo_vis_dry`, `albedo_nir_dry`, `albedo_vis_saturated`, `albedo_nir_saturated` (0.26, 0.41, 0.15, 0.30: CLM5's class 9) | the bare soil's shortwave albedo per band, dry and saturated (eq. (14)) |
+| $a, b$ | `[soil].albedo_moisture_offset`, `albedo_moisture_slope` (0.11, 0.40 per m³/m³: CLM5's) | the rise of the bare soil's albedo as its top layer dries (eq. (14)) |
 | $`\alpha_{leaf}`$ | `[leaf_physiology].leaf_absorptance` | leaf VIS absorptance (the PAR conversion above) |
 
 ## Code map
@@ -395,8 +434,9 @@ vegetation indices are built on. A snow-covered ground raises both.
 | per-PFT optics table ($\omega, g$), eq. (4) | `ed_pft_derive`: `build_rad_optics`, `derive_rad_optics`, once at load onto the PFT table (`cfg%pft%optics`) |
 | per-cohort blend ($\beta, \beta_0, k, \omega_0$, `leaf_frac`, `beam_leaf_frac`), eqs. (5)–(7) | `ed_canopy_radiation`: `blend_cohort_optics` |
 | ground reflectance and emission | `ed_canopy_radiation`: `ground_optics` (`ground_optics_env_t`) |
+| the bare soil's albedo by colour and water, eq. (14) | `ed_ground_surface_lib`: `soil_surface_albedo`; `ed_fast_integ_radiation`: `canopy_ground_radiation` |
 | single-band adding solve, eqs. (8)–(13) | `ed_canopy_radiation`: `solve_band`, `layer_rt`, `layer_beam_sources`; `ed_numerics`: `exp_minus_one` |
-| the per-patch entry point, tied-cohort layers, each tissue's emission and the leaf/wood split, eqs. (14)–(15) | `ed_canopy_radiation`: `canopy_radiation` |
+| the per-patch entry point, tied-cohort layers, each tissue's emission and the leaf/wood split, eqs. (15)–(16) | `ed_canopy_radiation`: `canopy_radiation` |
 | cohorts of one height are one layer (as in the wind and the overtopping LAI) | `ed_numerics`: `equal_height_layers` |
 | types | `ed_pft_params`: `rad_pft_optics_t` and the bands `RAD_VIS`, `RAD_NIR`, `RAD_LW`; `ed_canopy_radiation`: `rad_env_t`, `rad_out_t`, `ground_optics_env_t` |
 | fast-loop join (PAR conversion, cohorts bottom to top, top-of-canopy fluxes) | `ed_fast_forcing`: `apply_rt_forcing` |
@@ -410,4 +450,5 @@ vegetation indices are built on. A snow-covered ground raises both.
 - van der Tol et al. (2009), *Biogeosciences* 6:3109: SCOPE (leaf angle and `volscatt`).
 - Goel & Strebel (1984), *Agron. J.* 76:800: Beta leaf-inclination distribution.
 - ED2 `../ED2/ED/src/dynamics/twostream_rad.f90`.
-- Lawrence, D. et al. (2018), *Technical Description of version 5.0 of the Community Land Model (CLM)*, NCAR, §2.4: the soil's longwave emissivity.
+- Lawrence, D. et al. (2018), *Technical Description of version 5.0 of the Community Land Model (CLM)*, NCAR, §2.4: the soil's longwave emissivity; §3.2.2, eq. 2.3.61: the soil's albedo by colour and water.
+- Lawrence, P. J. & Chase, T. N. (2007), Representing a new MODIS consistent land surface in the Community Land Model (CLM 3.0), *J. Geophys. Res.* 112, G01023: the soil colour classes.

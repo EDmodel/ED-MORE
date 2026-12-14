@@ -95,11 +95,15 @@ program test_pft_config
 
    !---~---
    !   4b. The ground optics come from [soil]: a bare patch reflects each shortwave band by its
-   ! albedo and returns the sky's longwave by 1 - emissivity, plus its own emission.
+   ! albedo, its saturated one raised by 0.11 - 0.40 theta_1 at a top layer of 0.20 m3/m3 (0.14
+   ! visible, 0.25 near infrared), and returns the sky's longwave by 1 - emissivity, plus its own
+   ! emission.
    !---~---
-   cfg%soil%ground_albedo_vis = 0.11_wp
-   cfg%soil%ground_albedo_nir = 0.22_wp
-   cfg%soil%ground_emissivity = 0.93_wp
+   cfg%soil%albedo_vis_dry       = 0.26_wp
+   cfg%soil%albedo_nir_dry       = 0.40_wp
+   cfg%soil%albedo_vis_saturated = 0.11_wp
+   cfg%soil%albedo_nir_saturated = 0.22_wp
+   cfg%soil%ground_emissivity    = 0.93_wp
    block
       type(fast_static_state_t)  :: bare
       type(fast_dynamic_state_t) :: dyn
@@ -108,14 +112,15 @@ program test_pft_config
       real(wp)                   :: lw_up
       call ensure_static_capacity(bare, 0_ik)
       call ensure_forcing_capacity(forcing, 0_ik)
-      dyn%soil%temp(1) = 290.0_wp
+      dyn%soil%temp(1)  = 290.0_wp
+      dyn%soil%theta(1) = 0.20_wp
       call patch_forcing(cfg, bare, met, .false., forcing)
       call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.0_wp,         &
                                    spread(1.0_wp, 1, N_POROUS), forcing)
-      call check_close(forcing%sw_up_vis, 0.11_wp * forcing%sw_in_vis, 1.0e-12_wp,                            &
-                       'soil.ground_albedo_vis did not reach the radiation solver')
-      call check_close(forcing%sw_up_nir, 0.22_wp * forcing%sw_in_nir, 1.0e-12_wp,                            &
-                       'soil.ground_albedo_nir did not reach the radiation solver')
+      call check_close(forcing%sw_up_vis, 0.14_wp * forcing%sw_in_vis, 1.0e-12_wp,                            &
+                       'the soil''s visible albedo, by its water, did not reach the radiation solver')
+      call check_close(forcing%sw_up_nir, 0.25_wp * forcing%sw_in_nir, 1.0e-12_wp,                            &
+                       'the soil''s near-infrared albedo, by its water, did not reach the radiation solver')
       lw_up = (1.0_wp - 0.93_wp) * met%lw_down + 0.93_wp * stefan_boltzmann * 290.0_wp**4
       call check_close(forcing%lw_up, lw_up, 1.0e-9_wp, 'soil.ground_emissivity did not reach the radiation solver')
       !---~---
@@ -130,12 +135,14 @@ program test_pft_config
       call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.3_wp,         &
                                    spread(1.0_wp, 1, N_POROUS), forcing)
       call check_close(forcing%sw_up_vis,                                                                       &
-                       (0.7_wp * 0.11_wp + 0.3_wp * cfg%ground_surface%water%albedo_vis_fresh) * forcing%sw_in_vis,   &
+                       (0.7_wp * 0.14_wp + 0.3_wp * cfg%ground_surface%water%albedo_vis_fresh) * forcing%sw_in_vis,   &
                        1.0e-12_wp, 'the two-stream''s ground takes the pack''s cover from the stage')
    end block
-   cfg%soil%ground_albedo_vis = 0.15_wp
-   cfg%soil%ground_albedo_nir = 0.30_wp
-   cfg%soil%ground_emissivity = 0.95_wp
+   cfg%soil%albedo_vis_dry       = 0.26_wp
+   cfg%soil%albedo_nir_dry       = 0.41_wp
+   cfg%soil%albedo_vis_saturated = 0.15_wp
+   cfg%soil%albedo_nir_saturated = 0.30_wp
+   cfg%soil%ground_emissivity    = 0.95_wp
 
    !--- 5. Clumping and the leaf-angle distribution are per PFT too.
    cfg%pft%leaf_clumping(2)   = 0.40_wp

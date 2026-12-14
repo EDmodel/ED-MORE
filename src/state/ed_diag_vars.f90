@@ -206,7 +206,7 @@ module ed_diag_vars
    !   TOP-OF-CANOPY radiative fluxes. Kept as FLUXES, not as a time-averaged albedo: a
    ! period-mean albedo is the mean of a RATIO, which is not the ratio of the means, and
    ! at night the shortwave ratio is 0/0. The albedo a reader wants is sum(up)/sum(down)
-   ! over the period (docs/science/canopy_radiation_transfer.md eq. (16)), which these
+   ! over the period (docs/science/canopy_radiation_transfer.md eq. (17)), which these
    ! make computable -- and which is what a satellite product is.
    !---~---
    integer(ik), parameter, public :: PA_SW_IN_VIS         =  4_ik  ! [W/m2] incident VIS at canopy top

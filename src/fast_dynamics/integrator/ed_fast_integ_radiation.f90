@@ -15,6 +15,7 @@ module ed_fast_integ_radiation
    use ed_surface,           only : ground_exposed_shares, ground_optics_mix, surface_shortwave, snow_albedos
    use ed_patch_state_vars,  only : surface_layer_t
    use ed_ground_surface_params, only : N_POROUS, WATER_LAYER, N_SURFACE_LAYER_MAX
+   use ed_ground_surface_lib, only : soil_surface_albedo
    use ed_fast_integ_types,  only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t
    implicit none
    private
@@ -55,8 +56,13 @@ contains
       logical :: he(N_RAD_BAND_DEFAULT)
 
       ncoh = static%n
-      !--- The bare soil's albedo per band from [soil] (no longwave reflection).
-      soil_albedo   = [cfg%soil%ground_albedo_vis, cfg%soil%ground_albedo_nir, 0.0_wp]
+      !--- The bare soil's albedo per band, by its colour and its top layer's water (no longwave reflection).
+      associate (s => cfg%soil)
+         soil_albedo = [soil_surface_albedo(dynamic%soil%theta(1), s%albedo_vis_dry, s%albedo_vis_saturated,      &
+                                            s%albedo_moisture_offset, s%albedo_moisture_slope),                   &
+                        soil_surface_albedo(dynamic%soil%theta(1), s%albedo_nir_dry, s%albedo_nir_saturated,      &
+                                            s%albedo_moisture_offset, s%albedo_moisture_slope), 0.0_wp]
+      end associate
       !---~---
       !   The ground's surfaces, top down, each with its exposed share, its own optics and the
       ! temperature it emits at: the water layer, then each porous layer at its material's optics,

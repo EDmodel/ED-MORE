@@ -10,7 +10,8 @@
 !   * the water layer (snow, ice and ponded water): the liquid its ice holds and the free water
 !     beyond, its depth over its ice matrix, its matrix's depth as snow falls, water freezes and
 !     ice leaves, its cover of the ground, its albedo, and its thermal resistance;
-!   * the layers together: the share of the ground each one is exposed over, from their covers.
+!   * the layers together: the share of the ground each one is exposed over, from their covers;
+!   * the bare soil: its albedo, by its colour and its top layer's water.
 ! Laws only: every routine takes its parameters as numbers, so the configuration, the state,
 ! the fast loop and the slow operators can all call them.
 !---~---
@@ -37,6 +38,8 @@ module ed_ground_surface_lib
    public :: snow_matrix_conductivity
    !--- The layers together.
    public :: exposed_shares, porous_layer_cover
+   !--- The bare soil.
+   public :: soil_surface_albedo
 
    !---~---
    !   The inversion of a porous medium's energy on its freezing curve: the most Newton steps,
@@ -437,6 +440,24 @@ contains
       real(wp), intent(in) :: depth, matrix_depth, k_matrix   ! [m], [m], [W/m/K]
       resistance = max(matrix_depth, tiny_num) / max(k_matrix, tiny_num) + max(0.0_wp, depth - matrix_depth) / k_water
    end function water_layer_resistance
+
+   !---~---
+   !   [-] The bare soil's albedo in a band, by its colour and its top layer's water (CLM5,
+   ! Lawrence et al. 2018, eq. 2.3.61, after Lawrence & Chase 2007): the saturated soil's, raised
+   ! by offset less slope times the water as it dries, up to the dry soil's,
+   !     albedo = min(dry, saturated + max(0, offset - slope theta)).
+   ! The colour class gives the dry and saturated albedos. At CLM5's offset and slope the soil is
+   ! at its saturated albedo from a water content of 0.275 up and brightens as it dries below it,
+   ! reaching its dry albedo only when it holds no water in most classes, whose two albedos are
+   ! 0.11 apart.
+   !---~---
+   elemental real(wp) function soil_surface_albedo(theta, dry, saturated, offset, slope) result(albedo)
+      real(wp), intent(in) :: theta               ! [m3/m3] the top soil layer's water, ice included
+      real(wp), intent(in) :: dry, saturated      ! [-] the class's albedos
+      real(wp), intent(in) :: offset              ! [-]
+      real(wp), intent(in) :: slope               ! [-/(m3/m3)]
+      albedo = min(dry, saturated + max(0.0_wp, offset - slope * theta))
+   end function soil_surface_albedo
 
    !---~---
    !   [-] The cover of a porous layer of dry matter [kg/m2] made of flat pieces of one-sided

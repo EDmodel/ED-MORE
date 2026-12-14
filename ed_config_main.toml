@@ -72,10 +72,17 @@ dry_heat_capacity  = 2.0e6 # [J/m3/K] dry-matrix volumetric heat capacity
 # ---- The surface. ----
 dsl_dmax       = 0.015        # [m]      dry-surface-layer thickness at most (soil evaporation)
 dsl_theta_init = 0.8          # [-]      the top layer's theta/theta_sat at which it starts
-ground_albedo_vis = 0.15      # [-]      the uncovered ground's albedo (bare soil, litter), visible
-ground_albedo_nir = 0.30      # [-]      the same, near infrared
-ground_emissivity = 0.96      # [-]      the uncovered ground's longwave emissivity: CLM5's soil (Lawrence et al.
-                              #          2018, §2.4); the litter takes it, unmeasured
+# The bare soil's albedo, min(dry, saturated + max(0, offset - slope x theta_1)) with theta_1 the top layer's
+# water (CLM5, Lawrence et al. 2018, eq. 2.3.61): its colour class's dry and saturated albedos (CLM5's 20
+# classes, docs/science/canopy_radiation_transfer.md §4; the defaults are class 9's).
+albedo_vis_dry    = 0.26      # [-]      dry, visible
+albedo_nir_dry    = 0.41      # [-]      dry, near infrared
+albedo_vis_saturated = 0.15   # [-]      saturated, visible
+albedo_nir_saturated = 0.30   # [-]      saturated, near infrared
+albedo_moisture_offset = 0.11 # [-]      how far above saturated a soil with no water could be (CLM5)
+albedo_moisture_slope  = 0.40 # [-/(m3/m3)] its fall with theta_1 (CLM5)
+ground_emissivity = 0.96      # [-]      the bare soil's longwave emissivity: CLM5's soil (Lawrence et al.
+                              #          2018, §2.4)
 # ---- The bottom boundaries (docs/configuration.md "The bottom thermal boundary"). ----
 water_bottom_bc = "free_drain" # free_drain | bedrock | aquifer: drainage q = f K at f = 1 and 0, or a
                                #   water table at the base (wet sites)

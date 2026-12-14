@@ -181,6 +181,12 @@ theta_res   = 0.10               # [m3/m3] the plot's dry branch: 0.24-0.25 at -
 curve_par_a = 2.0                # [1/m]   van Genuchten alpha: the aggregates' large pores drain at small suction
 curve_par_n = 1.23               # [-]     van Genuchten n: little water lost between -0.15 and -1.6 MPa
 ksat        = 1.0e-5             # [m/s]
+# The bare soil's colour: CLM5's soil colour class 16 at the site's 0.25-degree cell (its colour map,
+# after Lawrence & Chase 2007), whose dry and saturated albedos the top layer's water sets it between.
+albedo_vis_dry       = 0.16
+albedo_nir_dry       = 0.27
+albedo_vis_saturated = 0.08
+albedo_nir_saturated = 0.16
 thermal_bottom_bc = "dirichlet"
 deep_temp  = 298.65                # [K] the tower's mean air temperature, 2012-08 to 2017-08
 deep_depth = 3.145                  # [m] the bottom node (1.75 m) + 1.973 / sqrt(2), the default's rule:

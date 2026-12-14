@@ -146,15 +146,19 @@ contains
    ! reaching the ground, and for each cohort (nh x ncoh, hour fastest) its leaf-absorbed VIS and
    ! the downwelling VIS (beam plus diffuse) at the top of its layer, what an upward-facing sensor
    ! there would read. Cohorts come in any order and are sorted by height as the fast loop does
-   ! (apply_rt_forcing). The ground is the configuration's bare soil; no snow.
+   ! (apply_rt_forcing). The ground is the caller's: its albedo per band, the bare soil's
+   ! (soil_surface_albedo), the litter's or their mix (ground_optics_mix), as the caller's ground
+   ! is; no snow.
    !---~---
    subroutine ed_canopy_two_stream(nh, cosz, vis_beam, vis_diff, nir_beam, nir_diff, ncoh, pft,    &
-                                    height, lai, wai, up_vis, up_nir, leaf_vis, wood_vis, ground_vis, &
-                                    coh_leaf_vis, coh_incid_vis) bind(c, name="ed_canopy_two_stream")
+                                    height, lai, wai, ground_albedo_vis, ground_albedo_nir, up_vis, up_nir, &
+                                    leaf_vis, wood_vis, ground_vis, coh_leaf_vis, coh_incid_vis)            &
+                                    bind(c, name="ed_canopy_two_stream")
       integer(c_int), value, intent(in)  :: nh, ncoh
       real(c_double),        intent(in)  :: cosz(nh), vis_beam(nh), vis_diff(nh), nir_beam(nh), nir_diff(nh)
       integer(c_int),        intent(in)  :: pft(ncoh)
       real(c_double),        intent(in)  :: height(ncoh), lai(ncoh), wai(ncoh)
+      real(c_double), value, intent(in)  :: ground_albedo_vis, ground_albedo_nir   ! [-] the ground's
       real(c_double),        intent(out) :: up_vis(nh), up_nir(nh), leaf_vis(nh), wood_vis(nh), ground_vis(nh)
       real(c_double),        intent(out) :: coh_leaf_vis(nh, ncoh), coh_incid_vis(nh, ncoh)
       integer(ik), parameter :: NB = N_RAD_BAND_DEFAULT
@@ -177,7 +181,7 @@ contains
       call alloc_rad_env(rf, NB)
       surf%n_band = NB
       allocate(surf%soil_albedo(NB))
-      surf%soil_albedo = [g_cfg%soil%ground_albedo_vis, g_cfg%soil%ground_albedo_nir, 0.0_wp]
+      surf%soil_albedo = [real(ground_albedo_vis, wp), real(ground_albedo_nir, wp), 0.0_wp]
       surf%soil_emiss  = g_cfg%soil%ground_emissivity
       surf%soil_temp   = 298.15_wp
       he = [.false., .false., .true.]
