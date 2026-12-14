@@ -87,7 +87,7 @@ module ed_leaf_gas_exchange
       ! potential only in wet soil.
       !---~---
       real(wp) :: psi = 0.0_wp  ! [MPa] supply-side water potential driving beta_stomata (Sabot 2022)
-      !--- The share of the leaf a water film covers; read only by a leaf without stomata (§3.1).
+      !--- The share of the leaf a water film covers; read only by a leaf without stomata (§3.4).
       real(wp) :: wet_fraction = 0.0_wp   ! [-]
    end type leaf_env_t
 
@@ -133,7 +133,7 @@ module ed_leaf_gas_exchange
       real(wp)    :: vpd_min                                  ! [kPa] the least VPD the Medlyn and Katul models use
       !---~---
       !   The share of the conductance gs's CO2 path keeps under the leaf's water film: 1 for a leaf
-      ! with stomata, and for a moss 1 - (1 - film_co2_share) times its wet fraction (§3.1).
+      ! with stomata, and for a moss 1 - (1 - film_co2_share) times its wet fraction (§3.4).
       !---~---
       real(wp)    :: film = 1.0_wp                            ! [-]
    end type ci_problem_t
@@ -417,7 +417,7 @@ contains
                           vpd_min = p%vpd_min,                                                        &
                           lambda = lambda_eff)
       !---~---
-      !   A moss's water film (§3.1): the CO2 that reaches its cells crosses the water on its
+      !   A moss's water film (§3.4): the CO2 that reaches its cells crosses the water on its
       ! shoots, which leaves its conductance the share film_co2_share where the film is whole.
       ! The vapour conductance is the leaf's own: a wet moss evaporates its film freely.
       !---~---

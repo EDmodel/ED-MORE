@@ -98,9 +98,9 @@ A cohort's reproduction carbon $r$ [kgC plant⁻¹ per step] is its allocation's
   ```
 
 - $`c_{\min}`$ is the carbon of one plant at its PFT's recruit height (`[pft].min_recruit_height`), on
-  the PFT's allometry: a tree's aboveground biomass there. A grass has no wood, so its $`c_{\min}`$
-  is the whole plant at its PFT's height: its leaves on the allometry, their fine roots and its
-  storage target.
+  the PFT's allometry: a tree's aboveground biomass there. A grass or a moss has no wood, so its
+  $`c_{\min}`$ is the whole plant at its PFT's height: its leaves on the allometry, their fine roots (a
+  moss has none) and its storage target.
 - A PFT with `[pft].include_pft = 0` recruits nothing, seed rain included.
 
 ### Disturbance
@@ -195,8 +195,8 @@ founded.
 - Within a patch, a taller cohort absorbs every shorter cohort of its PFT whose height differs by
   less than the tolerance times the patch's top height, unless their combined LAI would reach
   `cohort_lai_cap`. The cap keeps one cohort's leaves from spanning much of the light profile. A
-  grass's leaves stand at one height, so a patch's grass of one PFT fuses into one cohort whatever its
-  LAI.
+  grass's or a moss's leaves stand at one height, so a patch's grass or moss of one PFT fuses into one
+  cohort whatever its LAI.
 - The tolerance scales with the stand, so a cohort that has pulled ahead in a young stand keeps its
   place in the light.
   - At a 2 % tolerance, two cohorts in a 3 m regrowth stand merge only within about 6 cm, and in a
@@ -355,7 +355,8 @@ of the phenology, soil water and soil temperature before a run starts.
   dynamic one does.
 - **A grass** (`[pft].growth_form = "grass"`) runs only in a frozen stand: its growth in number, its
   mortality and its recruits are not yet written, and the configuration check stops a dynamic run with
-  one. Its leaves, fine roots and storage follow the season as any cohort's.
+  one. Its leaves, fine roots and storage follow the season as any cohort's. **A moss** (`"moss"`) runs
+  only in a frozen stand too, its leaves and storage following the season.
 
 ## Parameters
 

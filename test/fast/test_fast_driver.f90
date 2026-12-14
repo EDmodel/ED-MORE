@@ -42,6 +42,10 @@
 !      cohort whose leaves have decayed to 5.3e-23 kgC per plant, an area index of ~1e-18, under a
 !      tree through the late morning and noon: its leaves stay at a physical temperature and every
 !      budget closes.
+!  12. A MOSS CARPET (fast_dynamics, end to end): a 4 cm moss of 5000 shoots per m2 under a tree,
+!      no stem, no roots and no stomata, its store the water its shoots hold, drawn from the top
+!      layer by contact: through the late morning and noon it assimilates, holds water and keeps a
+!      physical temperature, and every budget closes.
 !---~---
 program test_fast_driver
    use ed_kinds,                 only : wp, ik
@@ -62,7 +66,7 @@ program test_fast_driver
    use ed_fast_state,            only : gather_patch
    use ed_fast_integ_types,      only : fast_static_state_t, fast_dynamic_state_t, ensure_static_capacity,       &
                                         ensure_dynamic_capacity
-   use ed_allometry_lib,         only : crown_exposed_fraction, height_to_diameter
+   use ed_allometry_lib,         only : crown_exposed_fraction, height_to_diameter, GROWTH_MOSS
    use ed_canopy_aerodynamics,   only : canopy_burial_fraction
    use ed_therm_lib,             only : temp_to_internal_energy
    use ed_stepper,               only : advance_one_step, run_ledgers_t
@@ -875,6 +879,62 @@ program test_fast_driver
       call check(maxval(abs(t_leaf(1,:) - t_leaf(2,:))) < 1.0e-6_wp .and. maxval(abs(t_wood(1,:) - t_wood(2,:))) < 1.0e-6_wp, &
                  'leaves at round-off: they reach the temperature of leaves 1e8 times their area')
       cfg%pft%allom(3)%wai_b1 = wai_b1_3
+   end block
+
+   !---~---
+   !   12. A moss carpet under a tree: PFT 3 made a moss, 4 cm tall with leaf area 2.5e-4 m2 per
+   ! shoot (LAI 1.25 at 5000 shoots per m2), a floor conductance of 0.05 mol/m2/s, a film share
+   ! of 0.3, a capillary store of 20 kg of water per kgC held at a few hundredths of a MPa, and a
+   ! 2 cm contact path.
+   !---~---
+   block
+      type(ed_config_t) :: cfg_tree
+      type(ed_time_t), parameter :: WINDOWS(2) = [DAY, NOON]
+      integer(ik) :: i, imoss, iwin, nfail
+      cfg_tree = cfg
+      cfg%pft%allom(3)%growth_form       = GROWTH_MOSS
+      cfg%pft%allom(3)%hgt_max           = 0.04_wp
+      cfg%pft%allom(3)%lai_b1            = 2.5e-4_wp / 0.04_wp
+      cfg%pft%allom(3)%lai_b2            = 1.0_wp
+      cfg%pft%allom(3)%crown_base_fraction = 0.0_wp
+      cfg%pft%root_to_leaf_ratio(3)      = 0.0_wp
+      cfg%pft%stomatal_g0(3)             = 0.05_wp
+      cfg%pft%water_film_co2_share(3)    = 0.3_wp
+      cfg%pft%leaf_surf_water_max(3)     = 0.5_wp
+      cfg%pft%hydro(3)%wood_curve%pi0         = -0.05_wp
+      cfg%pft%hydro(3)%wood_curve%elastic_mod = 0.2_wp
+      cfg%pft%hydro(3)%wood_curve%apoplast_frac = 0.0_wp
+      cfg%pft%hydro(3)%wood_curve%water_sat   = 20.0_wp
+      cfg%pft%hydro(3)%contact_length    = 0.02_wp
+      call derive_parameters(cfg)                                ! the leaf and water tables take them
+      call init_bare_ground(poly, cfg, 1_ik)
+      call use_test_column(poly)
+      call add_cohort(poly, cfg, 1_ik, 1_ik, 0.3_wp, 16.0_wp)        ! the tree
+      call add_cohort(poly, cfg, 1_ik, 3_ik, 5000.0_wp, 0.0_wp)      ! the moss
+      call finalize_init(poly)
+      imoss = 0_ik
+      do i = 1_ik, poly%cohort%n
+         if (poly%cohort%pft(i) == 3_ik) imoss = i
+      end do
+      call init_fast_state(poly, cfg)
+      call check(poly%cohort%fineroot_carbon(imoss) == 0.0_wp .and. poly%cohort%wood_water_mass(imoss) > 0.0_wp, &
+                 'moss carpet: no roots, and its shoots hold its store')
+      do iwin = 1_ik, size(WINDOWS, kind=ik)
+         call site_cursor(cur)
+         call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=WINDOWS(iwin), worst_energy=we,       &
+                            worst_water=ww, n_budget_fail=nfail)
+         write(*,'(a,i0,3(a,f9.4),a,es10.3,a)') '   (moss carpet, window ', iwin, ': leaf ',                    &
+               poly%cohort%leaf_temp(imoss), ' K, canopy air ', poly%patch%cas(1)%can_temp, ' K, store ',      &
+               poly%cohort%wood_water_mass(imoss) * poly%cohort%nplant(imoss), ' kg/m2, GPP ',                 &
+               poly%cohort%gpp_accum(imoss), ' kgC/plant)'
+         call check(nfail == 0_ik .and. we < 1.0e-3_wp .and. ww < 1.0e-8_wp, 'moss carpet: a window closes every budget')
+      end do
+      call check(poly%cohort%gpp_accum(imoss) > 0.0_wp, 'moss carpet: it assimilates')
+      call check(poly%cohort%wood_water_mass(imoss) > 0.0_wp .and. poly%cohort%leaf_water_mass(imoss) > 0.0_wp, &
+                 'moss carpet: its shoots and cells hold water')
+      call check(poly%cohort%leaf_temp(imoss) > 250.0_wp .and. poly%cohort%leaf_temp(imoss) < 340.0_wp,          &
+                 'moss carpet: its leaves stay at a physical temperature')
+      cfg = cfg_tree
    end block
 
    call met_close(src)

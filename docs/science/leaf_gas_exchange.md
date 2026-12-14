@@ -272,6 +272,18 @@ fall below the cuticular floor $g_0$, the solver solves again with $g_s$ pinned 
 Parameters: `katul_lambda25` ($\lambda_{25}$) and the water-stress terms below. Code:
 `residual_optimality`, `katul_lambda`.
 
+### 3.4 A leaf without stomata: a moss
+
+A moss has no stomata (`[pft].growth_form = "moss"`, [plant_carbon_allocation](plant_carbon_allocation.md) §2). Its leaf exchanges through the floor $g_0$ alone, whatever `stomatal_model`: the solve pins $g_s = g_0$ from the start, the pass §5 takes when Katul's optimum falls below the floor. Setting $g_1 = 0$ would not do it, since Medlyn's eq. (6) keeps its $1.6\,A/C_s$ term at $g_1 = 0$. For a moss, $g_0$ is its whole conductance, the thin leaves' and cell walls', far above a vascular leaf's cuticular floor; it is a trait to fit.
+
+**The water film.** Water on a moss's shoots covers its cells, and CO₂ diffuses through liquid water about ten thousand times more slowly than through air. A moss wetter than its optimum therefore takes up less CO₂, while its conductance to water vapour stays nearly constant: Sphagnum's and Pleurozium's net uptake peaks at a fresh-to-dry mass ratio of 6–7, and their vapour conductance holds above a ratio of about 9 (Williams & Flanagan 1996). The film slows the CO₂ path alone:
+
+```math
+g_{s,\mathrm{CO_2}}=\frac{g_0}{1.6}\,\bigl[1-(1-\phi)\,\sigma_w\bigr] \qquad(8a)
+```
+
+with $\phi$ = `water_film_co2_share`, the share a whole film leaves, and $\sigma_w$ the leaf's wetted fraction, its surface water over its capacity to the 2/3 ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), "The canopy's surface water"). $C_i$ follows from $A$ on the diffusion line through that conductance, by day and at night. The vapour conductance stays $g_0$, and the wetted share evaporates its surface water through the boundary layer as any leaf's does, so a wet moss evaporates freely. With the fast capacity control (§4.1) on the moss's drying, eq. (8a) gives a moss its optimum water content: too dry, its capacity falls; too wet, its film slows its CO₂. A leaf with stomata takes $\phi = 1$, no film, exactly. Code: the solve's `prob%film` and `gs_rule`, from `leaf_photo_pft_t%stomata` and `%film_co2_share`; the wetted fraction reaches the solve as `leaf_env_t%wet_fraction`.
+
 ---
 
 ## 4. Water stress — a fast and a slow control
@@ -457,7 +469,8 @@ selectors are in `[leaf_physiology]`.
 | $\theta_J$ | `[pft]` `theta_j` | curvature of the electron-transport hyperbola only |
 | $T_{\mathrm{low}}$, $s_{\mathrm{low}}$ | `[pft]` `capacity_low_temp`, `capacity_low_temp_slope` | the low-temperature limit, eq. (3b) [K], [K⁻¹] (optional: 277.86 K, 0.4 K⁻¹) |
 | co-limitation curvatures | `[pft]` `theta_cj_c3`, `theta_ip_c3`, `theta_cj_c4`, `theta_ic_c4` | the two transitions of each pathway (§2) |
-| $g_0$ | `[pft]` `stomatal_g0` | cuticular (minimum) conductance |
+| $g_0$ | `[pft]` `stomatal_g0` | cuticular (minimum) conductance; a moss's whole conductance (§3.4) |
+| $\phi$ | `[pft]` `water_film_co2_share` | the share of a moss's CO₂ conductance a whole water film leaves, eq. (8a) (optional, a moss's only: 1, no film) |
 | $g_1$ | `[pft]` `stomatal_g1` | stomatal slope (Leuning dimensionless, Medlyn kPa⁰·⁵) |
 | $D_0$ | `[pft]` `stomatal_d0` | Leuning humidity sensitivity [Pa] |
 | $\lambda_{25}$ | `[pft]` `katul_lambda25` | Katul marginal water-use efficiency (well-watered) |
@@ -482,6 +495,7 @@ selectors are in `[leaf_physiology]`.
 | electron transport $J$ | `electron_transport_j` |
 | temperature responses and acclimation, eq. (4) | `ed_therm_lib`: `temp_response`, `kattge_knorr_entropy`, `kattge_knorr_jv_ratio`; `ed_plant_traits`: `acclimate_leaf_photo_table` |
 | Leuning, Medlyn, Katul $\lambda$, eqs. (5)–(7) | `stomata_gs_leuning`, `stomata_gs_medlyn`, `katul_lambda` |
+| a leaf without stomata and its water film, eq. (8a) | `solve_leaf_gas_exchange` (`gs_rule`, `prob%film`); `ed_pft_derive`: `leaf_photo_for_pft` |
 | the two water-stress controls, eqs. (9)–(10) | `capacity_stress_factor` ($`\beta_{ns}`$), `stomatal_stress_factor` ($`\beta_s`$); `ed_pft_derive`: `pft_wstress_psi_open`, `pft_wstress_psi_close`, `pft_stomata_psi_onset` |
 | coupled solve | `solve_leaf_gas_exchange`; over n leaves, `leaf_gas_exchange_batch` |
 | a leaf's table entry with the cohort's capacities | `leaf_params_at_capacity` |
@@ -506,3 +520,4 @@ selectors are in `[leaf_physiology]`.
 - Sabot et al. (2022). *JAMES* 14(4):e2021MS002761: two-limb ($\beta_{stomata}$ and $\beta_{nonstomata}$).
 - Zhou et al. (2013). *Agric. For. Meteorol.* 182–183:204–214: combined stomatal and non-stomatal.
 - Xu et al. (2016). *New Phytol.* 212:80–95: the ED2 plant-hydraulics and Katul implementation.
+- Williams & Flanagan (1996). *Oecologia* 108:38–46, doi:10.1007/BF00333212: a moss's photosynthesis and conductance against its water content (§3.4).

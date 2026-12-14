@@ -81,7 +81,7 @@ module ed_pft_params
       !---~---
       !   A leaf without stomata, a moss's, exchanges through its floor conductance g0 alone, and
       ! a water film on it leaves its CO2 conductance the share film_co2_share
-      ! (docs/science/leaf_gas_exchange.md §3.1).
+      ! (docs/science/leaf_gas_exchange.md §3.4).
       !---~---
       logical  :: stomata        = .true.
       real(wp) :: film_co2_share = 1.0_wp   ! [-]   the CO2 conductance's share under a full film
@@ -279,7 +279,7 @@ module ed_pft_params
       real(wp), allocatable :: wood_surf_water_max(:)   ! [kg/m2 wood]
       !---~---
       !   The share of a moss's CO2 conductance a full water film leaves it: water on its shoots
-      ! slows the CO2 that reaches its cells (docs/science/leaf_gas_exchange.md §3.1). 1, the
+      ! slows the CO2 that reaches its cells (docs/science/leaf_gas_exchange.md §3.4). 1, the
       ! default, is no film effect, and only a moss may set less.
       !---~---
       real(wp), allocatable :: water_film_co2_share(:)  ! [-] in (0, 1]

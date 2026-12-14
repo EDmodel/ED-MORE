@@ -362,6 +362,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   litter's on the ground, and `mean_decomp_xi_soil_py`, the soil's, each the day's mean before the
   lignin brake (docs/science/soil_carbon.md §8). `calibrate_fast`'s registry has the litter's area per
   mass, `litter_area_per_mass`, as an optional site key. (#107)
+- A third growth form, the moss: `[pft].growth_form = "moss"`, a grass with no roots and no stomata.
+  It holds its water along its shoots, its wood curve on its leaf carbon, and draws on the top soil
+  layer by contact through the new `[hydraulics].contact_length` [m]. It exchanges through
+  `stomatal_g0` alone, and the new `[pft].water_film_co2_share` (default 1) slows its CO2 when it is
+  wet. It needs a frozen stand. Every other PFT is bit for bit (docs/science/plant_hydraulics.md
+  §1, §4; docs/science/leaf_gas_exchange.md §3.4). (#108)
 
 ### Changed
 

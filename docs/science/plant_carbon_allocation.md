@@ -130,11 +130,16 @@ height, for a tree; 0, the root collar, for a shrub), $H$ the height [m] and $\r
   leaves (the phenology) and its density. A plant is one tiller or culm, and `nplant` counts them per
   m² (a tree's several stems, by contrast, are one plant). Its pools are leaves, fine roots and storage; the
   stem's `[allometry]` keys take a value for it that it does not use.
+- **A moss** (`[pft].growth_form = "moss"`) is a grass with no roots: stemless, sized as a grass, a plant
+  one shoot, its pools leaves and storage (`root_to_leaf_ratio` = 0). Its live part is its green shoots,
+  a few centimetres at `hgt_max`; the dead moss below them is litter. It holds its water along its shoots
+  and draws it from the top soil layer by contact ([plant_hydraulics](plant_hydraulics.md) §1, §4), and it
+  has no stomata ([leaf_gas_exchange](leaf_gas_exchange.md) §3.4).
 
 ### Sink limitation of wood growth
 
-A grass builds no wood: its limit is zero, so the carbon its leaves, roots, storage and seed leave over
-is all root exudate.
+A grass or a moss builds no wood: its limit is zero, so the carbon its leaves, roots, storage and seed
+leave over is all root exudate.
 
 Carbon supply is not the only limit on growth: cambial cell division and expansion run at a bounded
 rate however much carbon the leaves fix (sink limitation; Körner 2015). Wood growth is therefore capped
