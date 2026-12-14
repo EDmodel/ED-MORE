@@ -252,7 +252,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   clumping Ω (`[ground_surface_layer.litter].area_per_mass`, `clumping`), and the bare soil takes its
   radiation and exchanges heat and vapour over the share the litter and the water layer leave
   (docs/science/ground_surface_layers.md, "The ground's radiation"). The litter has its own albedo
-  (CLM5's dead tree material) and emissivity, and the bare soil's albedo brightens as it dries. (#107)
+  (CLM5's dead tree material) and emissivity, and the bare soil's albedo brightens as it dries. Example
+  04's first year at its default parameters, beta against this release with gfortran: Tonzi net
+  radiation 87.2 to 86.6, H 45.2 to 44.9 and LE 46.2 to 45.8 W/m² (GPP +0.8 %); Harvard H 31.3 to 31.6
+  and LE 59.3 to 58.7 W/m²; BCI within 0.3 W/m². Examples 02, 04, 05 and 07 are refit and rerun on
+  this release; their READMEs give the results. (#107)
 
 ### Added
 
