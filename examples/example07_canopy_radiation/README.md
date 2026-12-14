@@ -46,6 +46,7 @@ given by `--token-file`. It downloads:
 | Wood angle | the default 75° ± 20°: the woody surface's inclination in unpublished TLS data |
 | Optics | leaf clumping 0.96, mean leaf angle 34°, wood clumping 1.0, calibrated to the sensors below the crowns in 2019 ([`calibrated_optics.json`](calibrated_optics.json)); every other key the default |
 | A sensor's light | the downwelling PAR at the top of the tallest cohort layer at or below the sensor (`cohort_incid_vis`), the patches' area mean |
+| Ground | the forest floor's litter: the configuration's litter albedo (0.16 visible, 0.39 near infrared, CLM5's dead tree material) |
 
 The 20 m patches already hold the gaps between crowns, so the clumping within a layer comes out near 1.
 The sensors at 16 and 24 m are left out of the calibration: they sit in the crowns, where the layers'

@@ -44,7 +44,7 @@ Every step but the calibration takes about 5 minutes with the dev build; with `-
   among them the oaks' sapwood area (Miller 2009) and their leaf water potentials in the dry summers of
   2007–2008 (Osuna et al. 2015; Miller et al. 2010).
 - **Leaf area and phenology:** the BADM's clip LAI and phenology dates, PhenoCam's `tonzi_GR_1000` greenness
-  (example 02, part 3), and MODIS MCD15A3H (doi:10.5067/MODIS/MCD15A3H.061). The ground's albedo is set from
+  (example 02, part 3), and MODIS MCD15A3H (doi:10.5067/MODIS/MCD15A3H.061). The litter's albedo is set from
   MODIS MCD43A over the tower.
 
 ## 1. The model
@@ -77,8 +77,9 @@ Every step but the calibration takes about 5 minutes with the dev build; with `-
 - **The soil** is 1 m of loam over weathered rock to the water table at 9 m, which the oaks' roots reach,
   as the real oaks draw on the groundwater 7–12 m down (Miller 2009). The rock holds a fifth of the loam's
   water, a texture per layer (`[soil]`).
-- **The ground's albedo** (0.08 in the visible, 0.25 in the near infrared) gives the stand MODIS's midday
-  albedo, 0.15–0.16. The landscape's roughness is floored at Vaira's aerodynamic canopy height, 0.65 m.
+- **The litter's albedo** (0.08 in the visible, 0.25 in the near infrared), the dry season's ground under the
+  dead grass, gives the stand MODIS's midday albedo, 0.15–0.16. The bare soil between takes CLM5's colour
+  class at the site, 14. The landscape's roughness is floored at Vaira's aerodynamic canopy height, 0.65 m.
 
 ## 2. The calibration
 

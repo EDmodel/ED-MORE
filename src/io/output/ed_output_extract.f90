@@ -46,7 +46,7 @@ module ed_output_extract
              FLD_P_WATER_LAYER_ICE
    public :: FLD_P_SOILC_FAST_GRND, FLD_P_SOILC_FAST_SOIL, FLD_P_SOILC_STRUCT_GRND
    public :: FLD_P_SOILC_STRUCT_SOIL, FLD_P_SOILC_MICROBIAL, FLD_P_SOILC_SLOW
-   public :: FLD_P_SOILC_PASSIVE, FLD_P_SOILC_TOTAL, FLD_P_RHET
+   public :: FLD_P_SOILC_PASSIVE, FLD_P_SOILC_TOTAL, FLD_P_RHET, FLD_P_DECOMP_XI_GRND, FLD_P_DECOMP_XI_SOIL
    !--- Soil layer fields (3000-3999).
    public :: FLD_L_SOIL_TEMP, FLD_L_SOIL_WATER, FLD_L_SOIL_PSI, FLD_L_SOIL_WETNESS, FLD_L_SOIL_FLIQ
    !--- The polygon's own scalars (4000-4999).
@@ -161,6 +161,8 @@ module ed_output_extract
    integer(ik), parameter :: FLD_P_SOILC_PASSIVE     = 2026_ik
    integer(ik), parameter :: FLD_P_SOILC_TOTAL       = 2027_ik
    integer(ik), parameter :: FLD_P_RHET                = 2028_ik
+   integer(ik), parameter :: FLD_P_DECOMP_XI_GRND      = 2029_ik   ! the day's integral of the ground's scalar
+   integer(ik), parameter :: FLD_P_DECOMP_XI_SOIL      = 2030_ik   ! and of the soil's
 
    !---~---
    !   Soil layer fields (SRCK_LAYER): per (layer, patch); reduced to each site's column
@@ -446,6 +448,14 @@ contains
       case (FLD_P_RHET)
          do ip = 1_ik, n
             x(ip) = poly%patch%decomp_xi(ip)%rh_fast
+         end do
+      case (FLD_P_DECOMP_XI_GRND)
+         do ip = 1_ik, n
+            x(ip) = poly%patch%decomp_xi(ip)%xi_days(IP_FAST_GRND)
+         end do
+      case (FLD_P_DECOMP_XI_SOIL)
+         do ip = 1_ik, n
+            x(ip) = poly%patch%decomp_xi(ip)%xi_days(IP_FAST_SOIL)
          end do
       case default
          if (src > FLD_P_DIAG0 .and. src <= FLD_P_DIAG0 + N_PA_ROWS) then

@@ -1051,7 +1051,7 @@ def test_the_registry():
     assert ps["theta_j"].state == "fixed" and ps["phi_psii"].state == "fixed" and ps["ea_vcmax"].state == "optional"
     assert ps["leaf_clumping"].state == "fixed" and ps["ds_jmax"].state == "fixed"
     assert all(ps[k].state == "optional" for k in ("leaf_width", "dsl_dmax", "d_ratio", "leaf_transmit_nir",
-                                                   "leaf_reflect_vis", "leaf_transmit_vis"))
+                                                   "leaf_reflect_vis", "leaf_transmit_vis", "litter_area_per_mass"))
     assert ps["kappa"].state == "fit" and ps["kappa"].file == "obs"
     assert {n for n, p in ps.items() if p.shape} == {"theta_j", "jmax_vcmax_ratio", "phi_psii", "ds_vcmax", "ds_jmax",
                                                       "ea_vcmax", "ea_jmax"}

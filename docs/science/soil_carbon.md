@@ -282,7 +282,10 @@ climate and litter input, a moving attractor rather than a fixed point. $`X_p`$ 
 potential**, the remaining sink (negative means a source). $`\tau_E`$ is the ecosystem **residence
 time** in years, stock over throughput. The transient relaxes toward $`X_c`$ at a rate set by
 $`A\,\xi K`$, so the three together explain why two runs store different carbon. The model does not
-report them; they follow from the pools, the litter input and the scalars.
+report them; they follow from the pools, the litter input and the scalars. It reports the scalars,
+off by default: `mean_decomp_xi_grnd_py`, the litter's on the ground (pools 1 and 3), and
+`mean_decomp_xi_soil_py`, the soil's (the others), each the day's mean before the lignin brake.
+Their means over a run are the $`\bar\xi`$ of a steady state in the run's climate.
 
 ## 9. Audits, and the difference between conservation and plausibility
 

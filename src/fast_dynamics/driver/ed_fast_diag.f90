@@ -26,7 +26,7 @@ module ed_fast_diag
                                        PA_SHED_WATER, PA_VEG_SURFACE_OVERFLOW, PA_WATER_STORE_GAIN,              &
                                        PA_VEG_SURFACE_WATER, PA_SOIL_WATER_TOTAL, PA_PLANT_WATER,                &
                                        PA_SW_UP, PA_SKIN_TEMP, PA_SOIL_TEMP_TOP, PA_CAS_VPD, PA_FREE_WATER,       &
-                                       PA_GROUND_TOP_TEMP, PA_LITTER_WATER, PA_WATER_LAYER_COVER,                 &
+                                       PA_GROUND_TOP_TEMP, PA_LITTER_WATER, PA_WATER_LAYER_COVER, PA_LITTER_COVER, &
                                        PA_RESID_ENERGY, PA_RESID_WATER, PA_WIND_CAS_TOP, PA_TAIR_CAS_TOP,        &
                                        PA_BUDGET_CAS_CAP_ENERGY, PA_BUDGET_CAS_CAP_WATER, PA_BUDGET_CAS_CAP_CO2, &
                                        PA_Z_CAS_TOP, PY_SW_IN, PY_PRECIP, PY_TAIR, PY_QAIR, PY_PSURF, PY_WIND,   &
@@ -176,13 +176,15 @@ contains
                              forcing%press, out%report%exports, leaf_resp, stem_resp, root_resp,        &
                              forcing%rainfall + forcing%snowfall, forcing%apar)
          !---~---
-         !   The ground's surface layers: the temperature of its top (the litter's, the soil top's
-         ! without it), the litter's water, and the share the water layer covered.
+         !   The ground's surface layers: the temperature of its top (the litter and the top soil
+         ! node by their exposed shares), the litter's water, and the shares the water layer and
+         ! the litter covered.
          !---~---
          prow(PA_GROUND_TOP_TEMP)   = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil%temp(1),           &
                                                              out%report%exports%porous_layer_cover)
          prow(PA_LITTER_WATER)      = dynamic%ground_surface%water(LITTER_LAYER)
          prow(PA_WATER_LAYER_COVER) = out%report%exports%water_layer_cover
+         prow(PA_LITTER_COVER)      = out%report%exports%porous_layer_cover(LITTER_LAYER)
       end if
       !--- FAST-tier staging in the patch's and its cohorts' own slots.
       if (do_fast) then

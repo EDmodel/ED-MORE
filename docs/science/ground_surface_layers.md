@@ -229,6 +229,7 @@ with $H$ the height, $b$ = `snow_bending` and $c$ = `crown_base_fraction`. A pon
 | `mean_water_layer_cover_py` | its cover, eq. (5) |
 | `mean_free_water_py`, `_pa` | the pond the water network ends the step with |
 | `mean_litter_water_py`, `_pa` | the litter's water |
+| `mean_litter_cover_py` | the litter's cover, $`c_L`$ |
 | `mean_ground_top_temp_py`, `_pa` | the ground top's temperature: the litter's and the top soil node's by their exposed shares |
 | `mean_ice_melt_py` | the water layer's net ice to liquid |
 | `mean_water_layer_evap_py` | the water layer's vapour: sublimation and the pond's evaporation, deposition negative |
@@ -243,7 +244,8 @@ with $H$ the height, $b$ = `snow_bending` and $c$ = `crown_base_fraction`. A pon
 - **The litter's hydraulics.** The litter is a continuum porous layer on the retention and conductivity curves the config gives (by default Letts et al. 2000's surface moss, as CLASS takes it), so a thin litter over a wet layer below draws water up and evaporates near the rate the air allows. Forest-floor measurements support continuum flow through the forest floor as a whole (Kosugi et al. 2001). Models of the litter layer itself instead exclude capillary rise into it (Napoly et al. 2017), and the evidence is mixed (Matthews 2014).
 - **No moss.** A tundra's moss is not a layer: how a moss returns, as a layer or as a plant, is open.
 - **The litter's optics are fixed**: CLM5's dead tree material for its albedos, opaque, with no change as it wets or decays, and CLM5's soil emissivity, since no measured emissivity of litter is used.
-- **What reads the ground's temperature** (the stability, decomposition, a buried cohort's phenology) reads the litter's or the soil's, never the water layer's.
+- **What reads the ground's temperature** (the stability, decomposition, a buried cohort's phenology) reads the litter's and the soil's, never the water layer's.
+- **The litter's decomposition moisture.** The litter pools read the litter's saturation through the soil's water response, whose optimum lies at 0.89 of saturation. A litter layer rarely comes near it, so at the examples' sites the litter's water factor stays near 0.02, and the litter accumulates through a run (`mean_decomp_xi_grnd_py`, [soil_carbon](soil_carbon.md) §8).
 - **Held rates.** The litter's and the soil's evaporation are the water network's, held over the march at the step's start humidity; the next step's network restores the response. Burial holds over each slow step's fast loop.
 
 ## Parameters
@@ -277,7 +279,7 @@ The `[ground_surface_layer]` block, every key optional ([configuration](../confi
 | `theta_sat`, `theta_res` | 0.98, 0.01 | water at saturation and residual [m³ m⁻³] | Wu et al. (2016) Table 1, surface moss (0–10 cm) |
 | `curve_par_a`, `curve_par_n` | −0.0103 m, 2.3 | Campbell's air-entry head and $b$ (van Genuchten's α and $n$ for `van_genuchten`) | the same |
 | `ksat` | 1.83×10⁻³ m s⁻¹ | saturated conductivity | the same |
-| `area_per_mass` | 10 m² kg⁻¹ | $`A_m`$, the pieces' one-sided area per dry mass, which with the matter makes the litter's area index | fallen broadleaf leaves, a leaf mass per area of 100 g m⁻² |
+| `area_per_mass` | 10 m² kg⁻¹ | $`A_m`$, the pieces' one-sided area per dry mass, which with the matter makes the litter's area index | fallen broadleaf leaves, a leaf mass per area of 100 g m⁻²: a site sets its own litter's, and `calibrate_fast` can fit it (an optional key of its registry) |
 | `clumping` | 1 | $\Omega$, the pieces' clumping index: 1 at random, below 1 clumped | Gregory (1982)'s random cover of residue |
 | `albedo_vis`, `albedo_nir` | 0.16, 0.39 | the litter's albedo per band, the pieces opaque | CLM5's dead tree material (Lawrence et al. 2018, Table 2.3.1, after Dorman & Sellers 1989) |
 | `emissivity` | 0.96 | the litter's thermal emissivity | CLM5's soil's (Lawrence et al. 2018) |
