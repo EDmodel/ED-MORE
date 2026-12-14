@@ -130,7 +130,7 @@ cohort's leaves and wood. **Canopy interception** is a top-to-bottom cascade
 (`intercept_canopy_layer`, in `ed_canopy_water`): a
 capacity-limited bucket with a Beer interception fraction
 $`f = \alpha\,(1-e^{-k\,\mathrm{PAI}})`$ (`[fast].intercept_alpha`, `[fast].intercept_k`) and a wetted fraction
-$`\sigma_w = (W/W_{max})^{2/3}`$, each
+$`\sigma_w = (W/W_{max})^{p}`$, with $p$ = `[fast].surf_water_cover_exponent` (2/3, Deardorff 1978's), each
 cohort's throughfall feeding the next, so the net throughfall reaching the soil top is what the
 infiltration boundary sees. Surface water left above its capacity, when a cohort sheds leaf area
 while full, drips the excess to the layer below, so the water stays in the column. A cohort holds its
@@ -428,4 +428,5 @@ and its share keeps its heat and its share of the water's.
 | canopy interception | `ed_canopy_water`: `intercept_canopy_layer`, swept over the cohorts by `canopy_interception`; `limit_surface_evaporation`, `clamp_surface_water` |
 
 ## References
+- Deardorff, J. W. (1978). Efficient prediction of ground surface temperature and moisture, with inclusion of a layer of vegetation. *Journal of Geophysical Research*, 83(C4), 1889–1903. doi:10.1029/JC083iC04p01889 — the wetted fraction's 2/3 power.
 - ED2 `../ED2/ED/src/dynamics/rk4_derivs.f90` — the leaf/wood energy budget in the reference model.

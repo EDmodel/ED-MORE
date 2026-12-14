@@ -40,7 +40,7 @@ module ed_config_io
    use ed_demography_params,     only : demography_params_t
    use ed_toml,       only : toml_table_t, toml_parse_file, toml_has, toml_has_section,    &
                               toml_int, toml_real, toml_table_count,                        &
-                               toml_logical, toml_string, toml_real_array, toml_record_reset,  &
+                               toml_logical, toml_string, toml_real_array, toml_real_list, toml_record_reset,  &
                                toml_is_array, toml_string_array
    use ed_config_check,   only : key_report_t, check_config_keys, check_key_use, validate_config,     &
                                  MAIN_KEYS, PFT_KEYS, SITE_GROUND_KEYS
@@ -292,6 +292,7 @@ contains
       cfg%canopy_water_on     = toml_logical(tm, 'fast.canopy_water_on', .false.)
       cfg%intercept_alpha     = toml_real(tm, 'fast.intercept_alpha', cfg%intercept_alpha)
       cfg%intercept_k         = toml_real(tm, 'fast.intercept_k',     cfg%intercept_k)
+      cfg%surf_water_cover_exponent = toml_real(tm, 'fast.surf_water_cover_exponent', cfg%surf_water_cover_exponent)
       !---~---
       !   The fast-loop time integrator: ESDIRK2 when absent
       ! (docs/science/numerical_scheme.md §3).
@@ -503,6 +504,7 @@ contains
       associate (w => g%water)
          w%fresh_density = toml_real(tm, 'ground_surface_layer.water.fresh_density', w%fresh_density)
          w%conductivity_at_fresh = toml_real(tm, 'ground_surface_layer.water.conductivity_at_fresh', w%conductivity_at_fresh)
+         call toml_real_list(tm, 'ground_surface_layer.water.conductivity_coeffs', w%conductivity_coeffs)
          w%albedo_vis_fresh = toml_real(tm, 'ground_surface_layer.water.albedo_vis_fresh', w%albedo_vis_fresh)
          w%albedo_nir_fresh = toml_real(tm, 'ground_surface_layer.water.albedo_nir_fresh', w%albedo_nir_fresh)
          w%albedo_vis_aged = toml_real(tm, 'ground_surface_layer.water.albedo_vis_aged', w%albedo_vis_aged)
@@ -515,6 +517,7 @@ contains
          w%liquid_holding_frac = toml_real(tm, 'ground_surface_layer.water.liquid_holding_frac', w%liquid_holding_frac)
          w%cover_scale_factor = toml_real(tm, 'ground_surface_layer.water.cover_scale_factor', w%cover_scale_factor)
          w%cover_density_exponent = toml_real(tm, 'ground_surface_layer.water.cover_density_exponent', w%cover_density_exponent)
+         w%cover_density_ref = toml_real(tm, 'ground_surface_layer.water.cover_density_ref', w%cover_density_ref)
          w%pond_capacity = toml_real(tm, 'ground_surface_layer.water.pond_capacity', w%pond_capacity)
          w%initial_mass = toml_real(tm, 'ground_surface_layer.water.initial_mass', w%initial_mass)
          w%initial_temp = toml_real(tm, 'ground_surface_layer.water.initial_temp', w%initial_temp)

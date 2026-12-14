@@ -61,13 +61,14 @@ contains
    ! cohort's throughfall the next one's rain_above, so it is not elemental.
    !---~---
    pure subroutine intercept_canopy_layer(leaf_water, rain_above, lai, sai, dt, leaf_max, wood_max, k_int,     &
-                                          alpha_pi, throughfall, drip, sigma_w)
+                                          alpha_pi, cover_exponent, throughfall, drip, sigma_w)
       real(wp), intent(inout) :: leaf_water             ! [kg/m2 ground] the surface water, leaf and wood together
       real(wp), intent(in)    :: rain_above             ! [kg/m2/s] precipitation reaching the cohort
       real(wp), intent(in)    :: lai, sai               ! [m2/m2] leaf and stem area index
       real(wp), intent(in)    :: dt                     ! [s]
       real(wp), intent(in)    :: leaf_max, wood_max     ! [kg/m2 leaf], [kg/m2 wood] surface-water capacities
       real(wp), intent(in)    :: k_int, alpha_pi        ! [-] the interception fraction's extinction and scale
+      real(wp), intent(in)    :: cover_exponent         ! [-] the wetted fraction's power of the fill
       real(wp), intent(out)   :: throughfall, drip      ! [kg/m2/s] all that reaches the layer below; the drip in it
       real(wp), intent(out)   :: sigma_w                ! [-] the wetted fraction
       real(wp) :: pai, f_pi, w_max, q_grab, room, q_intr, w_new, over
@@ -87,7 +88,7 @@ contains
       drip        = max(0.0_wp, q_grab - q_intr) + over / dt
       throughfall = (rain_above - q_grab) + drip                 ! gap-throughfall + drip -> below
       if (w_max > tiny_num) then
-         sigma_w = min(1.0_wp, (leaf_water / w_max) ** (2.0_wp / 3.0_wp))
+         sigma_w = min(1.0_wp, (leaf_water / w_max) ** cover_exponent)
       else
          sigma_w = 0.0_wp
       end if
@@ -104,14 +105,14 @@ contains
    ! the layer below. Returns what reaches the ground.
    !---~---
    pure subroutine canopy_interception(n, rain, leaf_water, wood_water, lai, wai, leaf_max, wood_max, k_int,     &
-                                       alpha_pi, dt, intercept_leaf, intercept_wood, transfer_lw, f_wet,       &
-                                       throughfall)
+                                       alpha_pi, cover_exponent, dt, intercept_leaf, intercept_wood,          &
+                                       transfer_lw, f_wet, throughfall)
       integer(ik), intent(in)    :: n                                ! [-] number of cohorts, tallest first
       real(wp),    intent(in)    :: rain                             ! [kg/m2/s] rain above the canopy
       real(wp),    intent(in)    :: leaf_water(:), wood_water(:)     ! [kg/m2 ground] the surface water at the start
       real(wp),    intent(in)    :: lai(:), wai(:)                   ! [m2/m2] leaf and wood area index
       real(wp),    intent(in)    :: leaf_max(:), wood_max(:)         ! [kg/m2 leaf], [kg/m2 wood] capacities
-      real(wp),    intent(in)    :: k_int, alpha_pi                  ! [-] intercept_canopy_layer's
+      real(wp),    intent(in)    :: k_int, alpha_pi, cover_exponent  ! [-] intercept_canopy_layer's
       real(wp),    intent(in)    :: dt                               ! [s]
       real(wp),    intent(inout) :: intercept_leaf(:), intercept_wood(:)   ! [kg/m2 ground/s] each surface's change
       real(wp),    intent(inout) :: transfer_lw(:)                   ! [kg/m2 ground/s] leaf to wood within a cohort
@@ -125,7 +126,7 @@ contains
          leaf_cap_i = leaf_max(i) * lai(i)
          wood_cap_i = wood_max(i) * wai(i)
          call intercept_canopy_layer(combined_w, rain_above, lai(i), wai(i), dt, leaf_max(i), wood_max(i), k_int,  &
-                                     alpha_pi, throughfall_i, drip_i, f_wet(i))
+                                     alpha_pi, cover_exponent, throughfall_i, drip_i, f_wet(i))
          if (leaf_cap_i + wood_cap_i > tiny_num) then
             intercept_leaf(i) = (combined_w*leaf_cap_i/(leaf_cap_i + wood_cap_i) - leaf_water(i)) / dt
             intercept_wood(i) = (combined_w*wood_cap_i/(leaf_cap_i + wood_cap_i) - wood_water(i)) / dt

@@ -412,6 +412,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `patch%soil`. A patch mix reads the temperatures, liquid fractions and depths off its mixed amounts
   once (`settle_patch_stores`), and the fast loop reads them as stored. Bit for bit. The kernels lint
   lists the new type and mix in place of the old. (#105)
+- Three values the code held are keys: the snow-cover law's reference density,
+  `[ground_surface_layer.water].cover_density_ref` (100 kg m⁻³); the snow conductivity law's
+  coefficients, `conductivity_coeffs`, a quadratic in density (Calonne et al. 2011's); and the canopy
+  wetted fraction's power, `[fast].surf_water_cover_exponent` (2/3, Deardorff 1978). A config reads a
+  fixed-length list with `toml_real_list`. Bit for bit with gfortran; with ifx the snow sites move at
+  round-off, a constant now read at run time. (#110)
 
 ### Fixed
 

@@ -15,6 +15,7 @@ module ed_toml
 
    public :: toml_table_t, toml_parse_file
    public :: toml_has, toml_has_section, toml_int, toml_real, toml_logical, toml_string, toml_real_array
+   public :: toml_real_list
    public :: toml_is_array, toml_string_array
    public :: toml_table_count
    public :: toml_write_record, toml_record_reset
@@ -368,6 +369,29 @@ contains
          end do
       end block
    end subroutine toml_real_array
+
+   !---~---
+   !   A list of exactly size(values) reals, such as a law's coefficients: read when the key is
+   ! present, where any other count stops the run; values keep their defaults when it is
+   ! absent; recorded either way.
+   !---~---
+   subroutine toml_real_list(t, key, values)
+      type(toml_table_t), intent(in)    :: t
+      character(len=*),   intent(in)    :: key
+      real(wp),           intent(inout) :: values(:)
+      real(wp)    :: read_values(size(values))
+      integer(ik) :: nread, k
+      if (find_key(t, key) == 0_ik) then
+         do k = 1_ik, size(values, kind=ik)
+            call record_value(t, key, k, .false., real_text(values(k)))
+         end do
+         return
+      end if
+      call toml_real_array(t, key, read_values, nread)
+      if (nread /= size(values, kind=ik)) call toml_parse_error(key, t%val(find_key(t, key)),            &
+                                                                'real list (wrong number of entries)')
+      values = read_values
+   end subroutine toml_real_list
 
    !--- The parameter record (see the module-level note).
    subroutine record_value(t, key, index, present, text)

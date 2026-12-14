@@ -33,13 +33,15 @@ module ed_ground_surface_params
    !---~---
    !   [ground_surface_layer.water]: the water layer, snow, ice and the liquid they hold, one
    ! layer. Its ice matrix conducts at conductivity_at_fresh at the fresh density, scaled to its own
-   ! density by Calonne et al. (2011)'s law; its albedo blends snow's, solid ice's and standing
-   ! water's (CLM5's lake ice and open water). Its free water beyond what its ice holds is the
-   ! pond, which runs off above pond_capacity.
+   ! density by a quadratic law in density (conductivity_coeffs, Calonne et al. 2011's); its albedo
+   ! blends snow's, solid ice's and standing water's (CLM5's lake ice and open water). Its free
+   ! water beyond what its ice holds is the pond, which runs off above pond_capacity.
    !---~---
    type :: water_material_t
       real(wp) :: fresh_density          = 250.0_wp    ! [kg/m3] the bulk density snowfall adds depth at
       real(wp) :: conductivity_at_fresh  = 0.15_wp     ! [W/m/K] the matrix's thermal conductivity at fresh_density
+      !--- k = c(1) + c(2) rho + c(3) rho^2 [W/m/K], rho [kg/m3]: the conductivity law's shape.
+      real(wp) :: conductivity_coeffs(3) = [0.024_wp, -1.23e-4_wp, 2.5e-6_wp]
       real(wp) :: albedo_vis_fresh       = 0.95_wp     ! [-] fresh snow, visible (BATS)
       real(wp) :: albedo_nir_fresh       = 0.65_wp     ! [-] fresh snow, near infrared
       real(wp) :: albedo_vis_aged        = 0.518_wp    ! [-] wet (aged) snow, visible
@@ -52,6 +54,7 @@ module ed_ground_surface_params
       real(wp) :: liquid_holding_frac    = 0.10_wp     ! [-] the layer's mass share its ice holds as liquid
       real(wp) :: cover_scale_factor     = 2.5_wp      ! [-] Niu & Yang (2007)'s cover scale over the roughness
       real(wp) :: cover_density_exponent = 1.0_wp      ! [-] its growth with the layer's density
+      real(wp) :: cover_density_ref      = 100.0_wp    ! [kg/m3] the density the scale is referenced to
       real(wp) :: pond_capacity          = 5.0_wp      ! [kg/m2] the free water above which it runs off
       real(wp) :: initial_mass           = 0.0_wp      ! [kg/m2] the layer at a fresh start
       real(wp) :: initial_temp           = 270.0_wp    ! [K]     its temperature
