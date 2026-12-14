@@ -139,6 +139,12 @@ theta_res    = 0.01       # [m3/m3] (the same)
 curve_par_a  = -0.0103    # [m]     Campbell air-entry head (the same)
 curve_par_n  = 2.3        # [-]     Campbell b (the same)
 ksat         = 1.83e-3    # [m/s]   saturated conductivity (the same)
+# Its cover of the ground, 1 - exp(-clumping x area_per_mass x matter): flat pieces' gap fraction.
+area_per_mass = 10.0      # [m2/kg] the pieces' one-sided area per dry mass (fallen broadleaf leaves)
+clumping     = 1.0        # [-]     the pieces' clumping index: 1 at random (Gregory 1982), < 1 clumped
+albedo_vis   = 0.16       # [-]     visible albedo (CLM5's dead tree material, Dorman & Sellers 1989)
+albedo_nir   = 0.39       # [-]     near-infrared albedo (the same)
+emissivity   = 0.96       # [-]     thermal emissivity (CLM5's soil's)
 
 [aerodynamics]
 # Canopy aerodynamics (docs/science/canopy_aerodynamics.md, whose equations are cited). Every key

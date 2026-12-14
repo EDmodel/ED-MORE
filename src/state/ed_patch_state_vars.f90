@@ -22,7 +22,8 @@ module ed_patch_state_vars
    use ed_numerics,           only : within_roundoff
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, soil_head_to_theta
    use ed_ground_surface_lib, only : porous_layer_depth, porous_layer_capacity, porous_layer_temp,              &
-                                     porous_layer_energy, porous_layer_matter, matrix_depth_update
+                                     porous_layer_energy, porous_layer_matter, matrix_depth_update,           &
+                                     exposed_shares
    use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, LITTER_LAYER, &
                                         WATER_LAYER, N_SURFACE_LAYER_MAX, MASS_FROM_METABOLIC_LITTER
    use ed_diag_vars,          only : patch_diag_block, expand_patch_diag, reorder_patch_diag
@@ -500,14 +501,24 @@ contains
    end function surface_layer_totals
 
    !---~---
-   !   [K] The temperature of the ground's top, which the canopy air and the radiation see: the
-   ! litter's where there is one, else the top soil node's.
+   !   [K] The temperature of the ground's top beneath the water layer, which the canopy air's
+   ! stability and the buried tissue read: the porous layers' and the top soil node's, each
+   ! weighted by its exposed share in the water layer's gaps (exposed_shares), the porous layers
+   ! top down by their covers (porous_layer_cover). A whole sheet of litter is the litter's; no
+   ! litter is the soil's.
    !---~---
-   pure real(wp) function surface_layer_top_temp(gs, soil_temp_top) result(t)
+   pure real(wp) function surface_layer_top_temp(gs, soil_temp_top, cover) result(t)
       type(ground_surface_state_t), intent(in) :: gs
-      real(wp),                     intent(in) :: soil_temp_top   ! [K]
-      t = soil_temp_top
-      if (gs%dry_mass(LITTER_LAYER) > 0.0_wp) t = gs%temp(LITTER_LAYER)
+      real(wp),                     intent(in) :: soil_temp_top    ! [K]
+      real(wp),                     intent(in) :: cover(N_POROUS)  ! [-] each porous layer's
+      real(wp)    :: top_down(N_POROUS), share(N_POROUS), share_soil
+      integer(ik) :: k
+      top_down = cover(N_POROUS:1:-1)
+      call exposed_shares(N_POROUS, top_down, share, share_soil)
+      t = share_soil * soil_temp_top
+      do k = 1_ik, N_POROUS
+         if (share(k) > 0.0_wp) t = t + share(k) * gs%temp(N_POROUS + 1_ik - k)
+      end do
    end function surface_layer_top_temp
 
    !---~---

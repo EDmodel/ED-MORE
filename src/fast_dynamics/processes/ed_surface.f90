@@ -97,6 +97,7 @@ module ed_surface
       real(wp) :: resistance = 0.0_wp                   ! [m2 K/W]
       real(wp) :: vapour     = 0.0_wp                   ! [kg/m2/s]
       real(wp) :: down       = 0.0_wp                   ! [kg/m2/s]
+      real(wp) :: emiss      = 1.0_wp                   ! [-] its material's thermal emissivity
    end type porous_node_env_t
 
    !---~---
@@ -124,13 +125,12 @@ module ed_surface
       real(wp) :: r_soil_top = 0.0_wp                   ! [m2 K/W]
       real(wp) :: soil_evap  = 0.0_wp                   ! [kg/m2/s] the soil's evaporation, already area-weighted
       !---~---
-      !   The porous layers above the soil, each a node of the stack; each one's cover of what lies
-      ! beneath it, one less its gap fraction (ground_exposed_shares), a whole sheet unless the
-      ! ground's stage sets it; and their emissivity, the ground's.
+      !   The porous layers above the soil, each a node of the stack, and each one's cover of what
+      ! lies beneath it, one less its gap fraction (porous_layer_cover), a whole sheet unless the
+      ! ground's stage sets it.
       !---~---
       type(porous_node_env_t) :: porous(N_POROUS)
       real(wp) :: porous_cover(N_POROUS) = 1.0_wp       ! [-]
-      real(wp) :: ground_emiss   = 0.96_wp              ! [-]
       !---~---
       !   The water layer's free water over the step: the water network's net flow from it into
       ! the ground below (< 0: up into it), its runoff, its temperature at the stage, and what it
@@ -330,7 +330,7 @@ contains
          node(n)%temp        = env%porous(k)%temp
          node(n)%fliq        = env%porous(k)%fliq
          node(n)%area        = share(k)
-         node(n)%emiss       = env%ground_emiss
+         node(n)%emiss       = env%porous(k)%emiss
          node(n)%rad         = env%sw_surface(k)
          node(n)%vapour_held = .true.
          node(n)%vapour_rate = env%porous(k)%vapour

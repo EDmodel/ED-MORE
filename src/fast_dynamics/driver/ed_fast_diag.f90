@@ -179,7 +179,8 @@ contains
          !   The ground's surface layers: the temperature of its top (the litter's, the soil top's
          ! without it), the litter's water, and the share the water layer covered.
          !---~---
-         prow(PA_GROUND_TOP_TEMP)   = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil%temp(1))
+         prow(PA_GROUND_TOP_TEMP)   = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil%temp(1),           &
+                                                             out%report%exports%porous_layer_cover)
          prow(PA_LITTER_WATER)      = dynamic%ground_surface%water(LITTER_LAYER)
          prow(PA_WATER_LAYER_COVER) = out%report%exports%water_layer_cover
       end if

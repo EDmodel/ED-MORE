@@ -491,6 +491,11 @@ contains
       if (.not. (m%theta_res >= 0.0_wp .and. m%theta_res < m%theta_sat))                              &
          error stop pre//'theta_res must lie in [0, theta_sat) m3/m3'
       if (.not. (m%ksat > 0.0_wp)) error stop pre//'ksat must be > 0 [m/s]'
+      if (.not. (m%area_per_mass > 0.0_wp)) error stop pre//'area_per_mass must be > 0 [m2/kg]'
+      if (.not. (m%clumping > 0.0_wp .and. m%clumping <= 1.0_wp)) error stop pre//'clumping must lie in (0, 1]'
+      if (.not. (m%albedo_vis >= 0.0_wp .and. m%albedo_vis < 1.0_wp .and. m%albedo_nir >= 0.0_wp               &
+                 .and. m%albedo_nir < 1.0_wp)) error stop pre//'albedo_vis and albedo_nir must lie in [0, 1)'
+      if (.not. (m%emissivity > 0.0_wp .and. m%emissivity <= 1.0_wp)) error stop pre//'emissivity must lie in (0, 1]'
       if (m%retention == SOIL_RETENTION_VG) then
          if (.not. (m%curve_par_a > 0.0_wp)) error stop pre//'curve_par_a (van Genuchten alpha, 1/m) must be > 0'
          if (.not. (m%curve_par_n > 1.0_wp)) error stop pre//'curve_par_n must exceed 1 for van Genuchten'

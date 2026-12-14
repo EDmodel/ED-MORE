@@ -20,6 +20,7 @@ module ed_ground_surface_lib
                                latent_heat_fusion
    use ed_therm_lib,     only : internal_energy_liquid
    use ed_soil_hydr_lib, only : soil_layer_curve_t, soil_liquid_capacity, soil_head_to_theta, PSI_AIR_DRY
+   use ed_numerics,      only : exp_minus_one
    implicit none
    private
 
@@ -35,7 +36,7 @@ module ed_ground_surface_lib
    public :: water_layer_cover, water_layer_albedo, water_layer_optics_shares, water_layer_resistance
    public :: snow_matrix_conductivity
    !--- The layers together.
-   public :: exposed_shares
+   public :: exposed_shares, porous_layer_cover
 
    !---~---
    !   The inversion of a porous medium's energy on its freezing curve: the most Newton steps,
@@ -436,6 +437,22 @@ contains
       real(wp), intent(in) :: depth, matrix_depth, k_matrix   ! [m], [m], [W/m/K]
       resistance = max(matrix_depth, tiny_num) / max(k_matrix, tiny_num) + max(0.0_wp, depth - matrix_depth) / k_water
    end function water_layer_resistance
+
+   !---~---
+   !   [-] The cover of a porous layer of dry matter [kg/m2] made of flat pieces of one-sided
+   ! area_per_mass [m2/kg], one less its gap fraction seen from above: the pieces' area index
+   ! L = area_per_mass matter, clumped by its clumping index (one where the pieces lie at random,
+   ! Gregory 1982's residue cover), gives the gap fraction exp(-G clumping L / mu) of a canopy
+   ! layer (docs/science/canopy_radiation_transfer.md §2), and flat pieces project G / mu = 1
+   ! whatever the direction, so the cover is the same for the sun's beam and the sky's diffuse
+   ! light. It vanishes with the layer's matter, at slope clumping area_per_mass.
+   !---~---
+   elemental real(wp) function porous_layer_cover(matter, area_per_mass, clumping) result(cover)
+      real(wp), intent(in) :: matter          ! [kg/m2] dry
+      real(wp), intent(in) :: area_per_mass   ! [m2/kg]
+      real(wp), intent(in) :: clumping        ! [-]
+      cover = -exp_minus_one(-clumping * area_per_mass * matter)
+   end function porous_layer_cover
 
    !---~---
    !   Each layer's exposed share of the ground [-], top down, and the bare soil's: the share on

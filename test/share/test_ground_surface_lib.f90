@@ -19,10 +19,14 @@
 !   5. A FILM ON A POROUS LAYER (film_on_porous_layer): the two at one temperature, their energy
 !      shared exactly: below t_3ple the film is ice and the layer on its freezing curve, above it
 !      both liquid, between them both at t_3ple, the film melting first.
+!   6. COVERS AND EXPOSED SHARES (porous_layer_cover, exposed_shares): a porous layer's cover is
+!      one less the gap fraction of its pieces' area index, none without matter, rising at the
+!      slope clumping x area_per_mass, less where clumped; the exposed shares are the random
+!      overlap's first contacts and, with the bare soil's, sum to the gap above them.
 !---~---
 program test_ground_surface_lib
    use ed_test_assert,        only : check_true, check_close, test_report
-   use ed_kinds,              only : wp
+   use ed_kinds,              only : wp, ik
    use ed_constants,          only : rho_h2o, rho_ice, t_3ple, cp_liq, cp_ice, tsupercool_liq, k_water
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, SOIL_RETENTION_VG,            &
                                      soil_liquid_capacity
@@ -32,7 +36,8 @@ program test_ground_surface_lib
                                      water_layer_free_water, surface_layer_total_depth, matrix_depth_update,             &
                                      water_layer_cover, water_layer_albedo, water_layer_optics_shares,           &
                                      snow_matrix_conductivity,                                                   &
-                                     water_layer_resistance, film_on_porous_layer
+                                     water_layer_resistance, film_on_porous_layer, porous_layer_cover,           &
+                                     exposed_shares
    use ed_therm_lib,          only : internal_energy_liquid
    implicit none
 
@@ -41,6 +46,7 @@ program test_ground_surface_lib
    call test_water_layer_mass()
    call test_water_layer_surface()
    call test_film_on_porous_layer()
+   call test_covers()
 
    call test_report('test_ground_surface_lib')
 
@@ -216,5 +222,26 @@ contains
       call check_close('film on a porous layer: at the triple point', t, t_3ple, 0.0_wp)
       call check_close('film on a porous layer: half of it melted', fl, 0.5_wp, 1.0e-9_wp)
    end subroutine test_film_on_porous_layer
+
+   !--- 6. Covers and exposed shares: fallen leaves of 10 m2/kg, at random and clumped at 0.5.
+   subroutine test_covers()
+      real(wp), parameter :: AREA_PER_MASS = 10.0_wp, THIN = 1.0e-7_wp   ! [m2/kg], [kg/m2]
+      real(wp) :: share(3), share_bare
+      call check_close('no matter, no cover', porous_layer_cover(0.0_wp, AREA_PER_MASS, 1.0_wp), 0.0_wp, 0.0_wp)
+      call check_close('a thin layer covers at the slope clumping x area_per_mass',                                  &
+                       porous_layer_cover(THIN, AREA_PER_MASS, 0.5_wp) / THIN, 0.5_wp * AREA_PER_MASS,               &
+                       1.0e-5_wp)
+      call check_close('200 g/m2 at random: one less exp(-2)', porous_layer_cover(0.2_wp, AREA_PER_MASS, 1.0_wp),    &
+                       1.0_wp - exp(-2.0_wp), 1.0e-15_wp)
+      call check_true('clumped pieces cover less', porous_layer_cover(0.2_wp, AREA_PER_MASS, 0.5_wp)                 &
+                      < porous_layer_cover(0.2_wp, AREA_PER_MASS, 1.0_wp))
+      call exposed_shares(3_ik, [0.5_wp, 0.6_wp, 1.0_wp], share, share_bare)
+      call check_close('the top layer over its cover', share(1), 0.5_wp, 1.0e-15_wp)
+      call check_close('the next over its cover in the gaps above', share(2), 0.3_wp, 1.0e-15_wp)
+      call check_close('a whole sheet takes what is left', share(3), 0.2_wp, 1.0e-15_wp)
+      call check_close('and leaves no bare soil', share_bare, 0.0_wp, 0.0_wp)
+      call exposed_shares(2_ik, [0.5_wp, 0.6_wp], share(1:2), share_bare, gap_above=0.8_wp)
+      call check_close('under a gap of 0.8 the shares sum to it', sum(share(1:2)) + share_bare, 0.8_wp, 1.0e-15_wp)
+   end subroutine test_covers
 
 end program test_ground_surface_lib

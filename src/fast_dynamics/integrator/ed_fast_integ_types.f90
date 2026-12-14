@@ -382,6 +382,7 @@ module ed_fast_integ_types
    type :: step_exports_t
       real(wp)       :: gpp_last = 0.0_wp, nee_last = 0.0_wp   ! [umol/m2/s] this step's patch GPP and NEE
       real(wp)       :: water_layer_cover = 0.0_wp             ! [-] the share of the ground the water layer covered
+      real(wp)       :: porous_layer_cover(N_POROUS) = 0.0_wp  ! [-] each porous layer's cover of what lies beneath it
       !--- Net CAS -> atmosphere export over the step, b-weighted like the ledgers: the reported H, LE.
       real(wp)       :: atm_heat_export = 0.0_wp   ! [J/m2]  sensible heat over this dt_fast
       real(wp)       :: atm_vap_export  = 0.0_wp   ! [kg/m2] evapotranspiration over this dt_fast

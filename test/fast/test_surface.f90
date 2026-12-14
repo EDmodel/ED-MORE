@@ -64,6 +64,9 @@
 !  15. A LAYER'S EXCHANGE (commit_surface_layer_exchange): a layer takes the step's energy and
 !      gives its vapour, deposition adds to it, and asked a round-off more than it holds it is
 !      left with none.
+!  16. PARTIAL LITTER (porous_layer_cover, ground_exposed_shares): over half a litter cover the
+!      litter and the bare soil exchange over their shares and the ground's energy closes; a trace
+!      of litter at its cover by mass leaves the ground's exchange the bare soil's.
 ! The energy datum the pack is held in is test_therm_lib's.
 !---~---
 program test_surface
@@ -78,7 +81,7 @@ program test_surface
                                      spill_surface_layer_water, surface_layer_of, put_surface_layer,               &
                                      surface_layer_energy_at
    use ed_ground_surface_lib, only : water_layer_bulk_density, porous_layer_capacity, porous_layer_resistance,  &
-                                     porous_layer_temp
+                                     porous_layer_temp, porous_layer_cover
    use ed_ground_surface_params, only : ground_surface_layer_params_t, water_material_t, LITTER_LAYER, WATER_LAYER, &
                                         N_POROUS
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, soil_head_to_theta
@@ -110,6 +113,7 @@ program test_surface
    call test_freezing_onset()
    call test_whole_sublimation()
    call test_layer_exchange()
+   call test_partial_litter()
 
    call test_report('test_surface')
 
@@ -762,6 +766,7 @@ contains
       layer%depth    = matter / o%porous(k)%bulk_density
       layer%water    = water
       pe%dry_cap = cp_organic * matter
+      pe%emiss   = o%porous(k)%emissivity
       pe%water   = water
       pe%energy  = surface_layer_energy_at(layer, o%porous(k), temp)
       depth = matter / o%porous(k)%bulk_density
@@ -800,7 +805,6 @@ contains
       env%t_soil_top   = 285.0_wp
       env%ggnet        = 0.05_wp
       env%rnet_soil    = 0.0_wp
-      env%ground_emiss = 0.95_wp
       env%porous(LITTER_LAYER) = porous_env(o, LITTER_LAYER, 0.03_wp * o%porous(LITTER_LAYER)%bulk_density,      &
                                              1.0_wp, 280.0_wp)   ! litter alone: 1.35 kg/m2, 2.6 kJ/m2/K dry
       !--- Held at a given rate of either sign: the layer gives that rate, its energy closes, it takes its root.
@@ -930,7 +934,7 @@ contains
       node%temp    = env%porous(LITTER_LAYER)%temp
       node%fliq    = env%porous(LITTER_LAYER)%fliq
       node%area        = open_share
-      node%emiss       = env%ground_emiss
+      node%emiss       = env%porous(LITTER_LAYER)%emiss
       node%rad         = env%sw_surface(LITTER_LAYER) + node%emiss * (env%lw_down - stefan_boltzmann * node%temp ** 4)
       node%vapour_held = .true.
       node%vapour_rate = env%porous(LITTER_LAYER)%vapour
@@ -1043,7 +1047,6 @@ contains
       env%t_soil_top   = 274.0_wp
       env%ggnet        = 0.02_wp
       env%sw_surface(LITTER_LAYER)    = 80.0_wp
-      env%ground_emiss = 0.95_wp
       env%porous(LITTER_LAYER) = porous_env(o, LITTER_LAYER, 0.0135_wp, 0.13_wp, 278.0_wp)
       env%free_temp = T_FREE
       env%free_down = 2.0_wp / DT                      ! into the litter
@@ -1085,7 +1088,7 @@ contains
       node(1)%energy      = env%porous(LITTER_LAYER)%energy
       node(1)%temp        = env%porous(LITTER_LAYER)%temp
       node(1)%fliq        = env%porous(LITTER_LAYER)%fliq
-      node(1)%emiss       = env%ground_emiss
+      node(1)%emiss       = env%porous(LITTER_LAYER)%emiss
       node(1)%rad         = env%sw_surface(LITTER_LAYER)                                                     &
                             + node(1)%emiss * (env%lw_down - stefan_boltzmann * node(1)%temp ** 4)
       node(1)%vapour_held = .true.
@@ -1119,7 +1122,6 @@ contains
       env%can_shv     = 4.04e-3_wp
       env%t_soil_top  = 276.53_wp
       env%r_soil_top  = 0.042_wp
-      env%ground_emiss = 0.95_wp
       env%pack%water        = 1.05_wp
       env%pack%energy       = temp_to_internal_energy(0.0_wp, 1.05_wp, t_3ple, 0.1_wp)
       env%pack%depth = 3.9e-3_wp
@@ -1181,5 +1183,49 @@ contains
       call commit_surface_layer_exchange(layer, 0.0_wp, layer%water * (1.0_wp + 4.0_wp * epsilon(1.0_wp)))
       call check('layer exchange: a round-off more than it holds leaves none', layer%water, 0.0_wp, 0.0_wp)
    end subroutine test_layer_exchange
+
+   !---~---
+   !   The litter's partial cover (porous_layer_cover): over half a cover the litter and the bare
+   ! soil each exchange over their exposed shares and the ground's energy closes; a litter whose
+   ! matter goes to nothing leaves the ground's exchange as bare soil's, so the layer comes and
+   ! goes continuously.
+   !---~---
+   subroutine test_partial_litter()
+      real(wp), parameter :: THIN = 1.0e-6_wp   ! [kg/m2] a trace of litter
+      type(ground_surface_layer_params_t) :: o
+      type(surface_env_t)    :: env, bare
+      real(wp) :: h_ground, le_ground, g_top, ground_rad, h_b, le_b, g_b, rad_b
+      type(store_exchange_t) :: stores
+      integer(ik) :: it_stack, fb_stack
+      print '(a)', 'test_partial_litter:'
+      call cold_env(env)
+      env%dt         = 900.0_wp
+      env%can_temp   = 290.0_wp
+      env%t_soil_top = 295.0_wp
+      env%ggnet      = 0.03_wp
+      env%cp_cas     = 1008.0_wp
+      env%rnet_soil  = 150.0_wp
+      env%sw_surface(LITTER_LAYER) = 200.0_wp
+      env%lw_down    = stefan_boltzmann * 285.0_wp ** 4
+      env%snowfac    = 0.0_wp
+      bare = env
+      call ground_surface_exchange(bare, h_b, le_b, g_b, rad_b, stores, it_stack, fb_stack)
+      !--- Half a cover of 200 g/m2 of litter: the ground's energy closes over the two shares.
+      env%porous(LITTER_LAYER) = porous_env(o, LITTER_LAYER, 0.2_wp, 0.1_wp, 293.0_wp)
+      env%porous_cover(LITTER_LAYER) = 0.5_wp
+      call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
+      call check('half a litter cover: the ground''s energy closes', ground_rad - h_ground - le_ground - g_top,      &
+                 sum(stores%energy_in(1:N_SURFACE_STORE)), 1.0e-9_wp)
+      call check_true('half a litter cover: the bare half still takes the soil''s radiation',                       &
+                      ground_rad > 0.5_wp * env%rnet_soil, ground_rad)
+      !--- A trace of litter, at its cover by the law: the ground is the bare soil's.
+      env%porous(LITTER_LAYER) = porous_env(o, LITTER_LAYER, THIN, 0.0_wp, env%t_soil_top)
+      env%porous_cover(LITTER_LAYER) = porous_layer_cover(THIN, o%porous(LITTER_LAYER)%area_per_mass,               &
+                                                          o%porous(LITTER_LAYER)%clumping)
+      call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
+      call check('a trace of litter: the bare soil''s radiation', ground_rad, rad_b, 1.0e-2_wp)
+      call check('a trace of litter: the bare soil''s sensible heat', h_ground, h_b, 1.0e-2_wp)
+      call check('a trace of litter: the bare soil''s heat into the soil', g_top, g_b, 1.0e-2_wp)
+   end subroutine test_partial_litter
 
 end program test_surface

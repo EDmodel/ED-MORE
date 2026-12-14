@@ -59,7 +59,7 @@ contains
       soil_albedo   = [cfg%soil%ground_albedo_vis, cfg%soil%ground_albedo_nir, 0.0_wp]
       !---~---
       !   The ground's surfaces, top down, each with its exposed share, its own optics and the
-      ! temperature it emits at: the water layer, then each porous layer at the soil's optics,
+      ! temperature it emits at: the water layer, then each porous layer at its material's optics,
       ! then the bare soil at the top soil node's temperature.
       !---~---
       call ground_exposed_shares(cover, dynamic%ground_surface%dry_mass(1:N_POROUS) > 0.0_wp, porous_cover,   &
@@ -71,9 +71,9 @@ contains
       do k = N_POROUS, 1_ik, -1_ik
          i = 2_ik + N_POROUS - k
          g_share(i) = share(k)
-         g_vis(i)   = soil_albedo(RAD_VIS)
-         g_nir(i)   = soil_albedo(RAD_NIR)
-         g_emiss(i) = cfg%soil%ground_emissivity
+         g_vis(i)   = cfg%ground_surface%porous(k)%albedo_vis
+         g_nir(i)   = cfg%ground_surface%porous(k)%albedo_nir
+         g_emiss(i) = cfg%ground_surface%porous(k)%emissivity
          g_temp(i)  = dynamic%ground_surface%temp(k)
       end do
       g_share(BARE) = share_soil

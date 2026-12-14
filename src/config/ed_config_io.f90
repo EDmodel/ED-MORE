@@ -526,6 +526,11 @@ contains
          m%curve_par_a = toml_real(tm, 'ground_surface_layer.litter.curve_par_a', m%curve_par_a)
          m%curve_par_n = toml_real(tm, 'ground_surface_layer.litter.curve_par_n', m%curve_par_n)
          m%ksat = toml_real(tm, 'ground_surface_layer.litter.ksat', m%ksat)
+         m%area_per_mass = toml_real(tm, 'ground_surface_layer.litter.area_per_mass', m%area_per_mass)
+         m%clumping = toml_real(tm, 'ground_surface_layer.litter.clumping', m%clumping)
+         m%albedo_vis = toml_real(tm, 'ground_surface_layer.litter.albedo_vis', m%albedo_vis)
+         m%albedo_nir = toml_real(tm, 'ground_surface_layer.litter.albedo_nir', m%albedo_nir)
+         m%emissivity = toml_real(tm, 'ground_surface_layer.litter.emissivity', m%emissivity)
       end associate
    end subroutine load_ground_surface_params
 
