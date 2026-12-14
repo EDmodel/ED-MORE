@@ -23,9 +23,9 @@ module ed_patch_state_vars
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, soil_head_to_theta
    use ed_ground_surface_lib, only : porous_layer_depth, porous_layer_capacity, porous_layer_temp,              &
                                      porous_layer_energy, porous_layer_matter, matrix_depth_update,           &
-                                     exposed_shares
+                                     exposed_shares, surface_layer_total_depth
    use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, LITTER_LAYER, &
-                                        WATER_LAYER, N_SURFACE_LAYER_MAX, MASS_FROM_METABOLIC_LITTER
+                                        WATER_LAYER, N_WATER_MAX, N_SURFACE_LAYER_MAX, MASS_FROM_METABOLIC_LITTER
    use ed_diag_vars,          only : patch_diag_block, expand_patch_diag, reorder_patch_diag
    use ed_state_defaults,     only : UNSET_POSITIVE, CAN_CO2_UNSEEDED, CAN_DEPTH_UNSET
    use ed_soil_derive,        only : top_soil_psi
@@ -40,6 +40,8 @@ module ed_patch_state_vars
    public :: ground_store_present, surface_layer_totals, surface_layer_top_temp, store_move
    public :: surface_layer_curve, surface_layer_energy_at
    public :: set_water_layer_temp, water_layer_ice, set_surface_layer_temps, set_surface_layer_depth
+   public :: water_layer_count, pack_water, pack_ice, pack_layer_ices, pack_matrix_depth
+   public :: pack_total_depth
    public :: set_litter_layer_from_carbon, set_surface_layer_water, spill_surface_layer_water
    public :: decomp_xi_t, litter_input_t
    public :: blend_cas, cas_set_depth, cas_capacities, cas_capacity_change
@@ -95,8 +97,10 @@ module ed_patch_state_vars
 
    !---~---
    !   A patch's surface layers, one field per array, a slot per layer counted up from the soil
-   ! (ed_ground_surface_params): the porous layers (LITTER_LAYER), then the water layer, which holds
-   ! snow, ice and ponded water, its liquid beyond what its ice holds its free water, the pond.
+   ! (ed_ground_surface_params): the porous layers (LITTER_LAYER), then the water layer's layers,
+   ! the pack, bottom first from WATER_LAYER, which hold snow, ice and ponded water, the bottom
+   ! one's liquid beyond what its ice holds its free water, the pond. The pack's layers fill its
+   ! slots from the bottom; the slots above its top hold nothing (water_layer_count).
    !---~---
    type :: ground_surface_state_t
       real(wp) :: dry_mass(N_SURFACE_LAYER_MAX) = 0.0_wp   ! [kg/m2] (the slow step's)
@@ -486,7 +490,7 @@ contains
 
    !---~---
    !   The ground's surface layers' water [kg/m2] and energy [J/m2] together, the stores the fast,
-   ! slow and restart ledgers read: the water layer's, then the porous layers'.
+   ! slow and restart ledgers read: the pack's layers', then the porous layers'.
    !---~---
    pure function surface_layer_totals(gs) result(store)
       type(ground_surface_state_t), intent(in) :: gs
@@ -494,6 +498,10 @@ contains
       integer(ik) :: k
       store%water  = gs%water(WATER_LAYER)
       store%energy = gs%energy(WATER_LAYER)
+      do k = WATER_LAYER + 1_ik, N_SURFACE_LAYER_MAX
+         store%water  = store%water  + gs%water(k)
+         store%energy = store%energy + gs%energy(k)
+      end do
       do k = 1_ik, N_POROUS
          store%water  = store%water  + gs%water(k)
          store%energy = store%energy + gs%energy(k)
@@ -571,6 +579,65 @@ contains
       ice = (1.0_wp - layer%fliq) * layer%water
    end function water_layer_ice
 
+   !--- How many layers the pack holds: its slots from the bottom up that hold anything (ground_store_present).
+   pure integer(ik) function water_layer_count(gs) result(n)
+      type(ground_surface_state_t), intent(in) :: gs
+      n = 0_ik
+      do while (n < N_WATER_MAX)
+         if (.not. ground_store_present(surface_layer_of(gs, WATER_LAYER + n))) exit
+         n = n + 1_ik
+      end do
+   end function water_layer_count
+
+   !--- [kg/m2] The pack's water, liquid and ice, over its layers.
+   pure real(wp) function pack_water(gs) result(w)
+      type(ground_surface_state_t), intent(in) :: gs
+      integer(ik) :: k
+      w = 0.0_wp
+      do k = WATER_LAYER, N_SURFACE_LAYER_MAX
+         w = w + gs%water(k)
+      end do
+   end function pack_water
+
+   !--- [kg/m2] Each of the pack's slots' ice, bottom first.
+   pure function pack_layer_ices(gs) result(ice)
+      type(ground_surface_state_t), intent(in) :: gs
+      real(wp) :: ice(N_WATER_MAX)
+      ice = (1.0_wp - gs%fliq(WATER_LAYER:N_SURFACE_LAYER_MAX)) * gs%water(WATER_LAYER:N_SURFACE_LAYER_MAX)
+   end function pack_layer_ices
+
+   !--- [kg/m2] The pack's ice over its layers.
+   pure real(wp) function pack_ice(gs) result(ice)
+      type(ground_surface_state_t), intent(in) :: gs
+      real(wp)    :: each(N_WATER_MAX)
+      integer(ik) :: j
+      each = pack_layer_ices(gs)
+      ice  = 0.0_wp
+      do j = 1_ik, N_WATER_MAX
+         ice = ice + each(j)
+      end do
+   end function pack_ice
+
+   !--- [m] The depth of the pack's ice matrix over its layers.
+   pure real(wp) function pack_matrix_depth(gs) result(d)
+      type(ground_surface_state_t), intent(in) :: gs
+      integer(ik) :: k
+      d = 0.0_wp
+      do k = WATER_LAYER, N_SURFACE_LAYER_MAX
+         d = d + gs%depth(k)
+      end do
+   end function pack_matrix_depth
+
+   !--- [m] The pack's whole depth over its layers, each one's matrix or its water, whichever is deeper (surface_layer_total_depth).
+   pure real(wp) function pack_total_depth(gs) result(d)
+      type(ground_surface_state_t), intent(in) :: gs
+      integer(ik) :: k
+      d = 0.0_wp
+      do k = WATER_LAYER, N_SURFACE_LAYER_MAX
+         d = d + surface_layer_total_depth(gs%depth(k), (1.0_wp - gs%fliq(k)) * gs%water(k), gs%fliq(k) * gs%water(k))
+      end do
+   end function pack_total_depth
+
    !--- Each surface layer's temperature and liquid fraction from its energy, by its kind's law.
    pure subroutine set_surface_layer_temps(gs, params)
       type(ground_surface_state_t),        intent(inout) :: gs
@@ -582,9 +649,11 @@ contains
          call set_porous_layer_temp(layer, params%porous(k))
          call put_surface_layer(gs, k, layer)
       end do
-      layer = surface_layer_of(gs, WATER_LAYER)
-      call set_water_layer_temp(layer)
-      call put_surface_layer(gs, WATER_LAYER, layer)
+      do k = WATER_LAYER, N_SURFACE_LAYER_MAX
+         layer = surface_layer_of(gs, k)
+         call set_water_layer_temp(layer)
+         call put_surface_layer(gs, k, layer)
+      end do
    end subroutine set_surface_layer_temps
 
    !--- Each porous layer's depth from its dry matter, over its material's bulk density (porous_layer_depth).
@@ -712,19 +781,19 @@ contains
    end function surface_layer_energy_at
 
    !---~---
-   !   The water each porous layer holds beyond its saturation passes to the water layer, its free
-   ! water (store_move): its pores cannot hold it. It takes the energy that leaves the layer at its
+   !   The water each porous layer holds beyond its saturation passes to the pack's bottom layer,
+   ! its free water (store_move): its pores cannot hold it. It takes the energy that leaves the layer at its
    ! temperature on its freezing curve (surface_layer_energy_at), so the layer keeps its
    ! temperature. A slot with no matter holds nothing: all it holds, water and energy, a
    ! round-off's included, passes. The water network keeps a layer within its pores but for a
-   ! sub-step it took although unconverged, and the slow step changes a layer's matter. The
-   ! water layer's frame then follows its ice, as it does wherever the water layer gains or
-   ! loses ice (matrix_depth_update; docs/science/ground_surface_layers.md eq. (3)).
+   ! sub-step it took although unconverged, and the slow step changes a layer's matter. That
+   ! layer's frame then follows its ice, as it does wherever a water layer gains or loses ice
+   ! (matrix_depth_update; docs/science/ground_surface_layers.md eq. (3)).
    !---~---
    pure subroutine spill_surface_layer_water(gs, params)
       type(ground_surface_state_t),        intent(inout) :: gs
       type(ground_surface_layer_params_t), intent(in)    :: params
-      type(surface_layer_t) :: layer, kept, receiver   ! a porous layer, what it keeps, the water layer
+      type(surface_layer_t) :: layer, kept, receiver   ! a porous layer, what it keeps, the pack's bottom layer
       real(wp)    :: excess, ice_before
       integer(ik) :: k
       call set_surface_layer_temps(gs, params)
@@ -1009,7 +1078,7 @@ contains
    !   2. Each soil layer's temperature and liquid fraction, from its energy and water.
    !   3. Each porous surface layer's depth, from its dry matter; each surface layer's
    !      temperature and liquid fraction, from its energy.
-   !   4. The water layer's frame. Mixing two water layers mixes their ice, ice_mixed (the
+   !   4. Each of the pack's layers' frame. Mixing two layers mixes their ice, ice_mixed (the
    !      blend's weights on each one's ice); where the mixed energy then melts or freezes some
    !      of it, the frame follows its ice by the law the fast step advances it with
    !      (matrix_depth_update; docs/science/ground_surface_layers.md eq. (3)).
@@ -1019,8 +1088,9 @@ contains
       integer(ik),                         intent(in)    :: ip
       type(site_surface_t),                intent(in)    :: surf       ! the patch's site's surface
       type(ground_surface_layer_params_t), intent(in)    :: params
-      real(wp),                            intent(in)    :: ice_mixed  ! [kg/m2] the water layer's ice as mixed
-      integer(ik) :: n
+      real(wp),                 intent(in)    :: ice_mixed(N_WATER_MAX)   ! [kg/m2] each pack slot's ice as mixed
+      real(wp)    :: ice_now(N_WATER_MAX)
+      integer(ik) :: n, j
       !--- 1. The canopy air.
       patch%cas(ip)%can_temp = cas_enthalpy_to_temp(patch%cas(ip)%can_enthalpy, patch%cas(ip)%can_shv)
       !--- 2. The soil.
@@ -1031,11 +1101,13 @@ contains
       !--- 3. The surface layers.
       call set_surface_layer_depth(patch%ground_surface(ip), params)
       call set_surface_layer_temps(patch%ground_surface(ip), params)
-      !--- 4. The water layer's frame.
+      !--- 4. The pack's layers' frames.
       associate (gs => patch%ground_surface(ip))
-         gs%depth(WATER_LAYER) = matrix_depth_update(gs%depth(WATER_LAYER), ice_mixed,                        &
-                                                     water_layer_ice(surface_layer_of(gs, WATER_LAYER)),       &
-                                                     0.0_wp, params%water%fresh_density)
+         ice_now = pack_layer_ices(gs)
+         do j = 1_ik, N_WATER_MAX
+            gs%depth(WATER_LAYER + j - 1_ik) = matrix_depth_update(gs%depth(WATER_LAYER + j - 1_ik), ice_mixed(j), &
+                                                                   ice_now(j), 0.0_wp, params%water%fresh_density)
+         end do
       end associate
    end subroutine settle_patch_stores
 

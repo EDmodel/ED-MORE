@@ -26,8 +26,7 @@ module ed_fast_state
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
                                         set_cohort_tissue_temps, hold_cohort_tissue_temps
    use ed_met_types,             only : met_forcing_t
-   use ed_patch_state_vars,      only : decomp_xi_t
-   use ed_ground_surface_params, only : WATER_LAYER
+   use ed_patch_state_vars,      only : decomp_xi_t, pack_matrix_depth
    use ed_polygon_state_vars,    only : polygon_t
    use ed_state_defaults,        only : DMAX_PSI_LEAF_ACCUM_RESET
    use ed_canopy_aerodynamics,   only : canopy_roughness, open_canopy_fraction, canopy_burial_fraction
@@ -106,6 +105,7 @@ contains
       type(fast_static_state_t),  intent(inout) :: static    ! sized to the largest patch (ensure_static_capacity)
       type(fast_dynamic_state_t), intent(inout) :: dynamic   ! sized to the largest patch (ensure_dynamic_capacity)
       real(wp)    :: sum_lai, sum_wai, t_leaf_e, t_wood_e, bend
+      real(wp)    :: pack_depth   ! [m] the pack's matrix depth
       integer(ik) :: i0, ncoh, i, j
 
       ncoh = poly%patch%cohort_count(ip)
@@ -113,12 +113,14 @@ contains
       call gather_cohorts(static, poly%cohort, i0, ncoh)
       !---~---
       !   The pack at the window's start buries each cohort's crown below its depth: the leaves and
-      ! wood under it leave the canopy (docs/science/canopy_aerodynamics.md, "Snow on the canopy").
+      ! wood under it leave the canopy (docs/science/canopy_aerodynamics.md, "Snow on the canopy"):
+      ! its matrix's depth over its layers.
       !---~---
+      pack_depth = pack_matrix_depth(poly%patch%ground_surface(ip))
       do j = 1_ik, ncoh
          associate (allom => poly%cohort%pft_table%allom(static%pft(j)))
-            static%exposed(j) = crown_exposed_fraction(static%height(j), poly%patch%ground_surface(ip)%depth(WATER_LAYER), &
-                                                       allom%crown_base_fraction, allom%snow_bending)
+            static%exposed(j) = crown_exposed_fraction(static%height(j), pack_depth, allom%crown_base_fraction,       &
+                                                       allom%snow_bending)
          end associate
          static%lai(j) = static%lai(j) * static%exposed(j)
          static%wai(j) = static%wai(j) * static%exposed(j)
@@ -143,13 +145,11 @@ contains
       static%geom%veg_height = cfg%aero%soil_rough / cfg%aero%z0m_ratio
       do j = 1_ik, ncoh
          bend = 0.0_wp
-         if (poly%patch%ground_surface(ip)%depth(WATER_LAYER) > 0.0_wp)                                         &
-            bend = poly%cohort%pft_table%allom(static%pft(j))%snow_bending
+         if (pack_depth > 0.0_wp) bend = poly%cohort%pft_table%allom(static%pft(j))%snow_bending
          static%geom%veg_height = max(static%geom%veg_height, static%height(j) * (1.0_wp - bend))
       end do
       static%geom%opencan_frac = open_canopy_fraction(sum_lai, sum_wai)
-      static%geom%snowfac      = canopy_burial_fraction(poly%patch%ground_surface(ip)%depth(WATER_LAYER),           &
-                                                       static%geom%veg_height)
+      static%geom%snowfac      = canopy_burial_fraction(pack_depth, static%geom%veg_height)
       !---~---
       !   The canopy-air top and roughness, fixed for the day. Each forcing sample is moved to
       ! that top along the patch's log profile (docs/science/forcing.md §8).

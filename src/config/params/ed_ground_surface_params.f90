@@ -12,17 +12,22 @@ module ed_ground_surface_params
    private
 
    public :: water_material_t, porous_material_t, ground_surface_layer_params_t
-   public :: LITTER_LAYER, WATER_LAYER, N_POROUS, N_SURFACE_LAYER_MAX, SURFACE_LAYER_KINDS
-   public :: MASS_FROM_NONE, MASS_FROM_METABOLIC_LITTER
+   public :: LITTER_LAYER, WATER_LAYER, N_POROUS, N_WATER_MAX, N_SURFACE, N_SURFACE_LAYER_MAX
+   public :: SURFACE_LAYER_KINDS, MASS_FROM_NONE, MASS_FROM_METABOLIC_LITTER
 
    !---~---
    !   The surface layers' slots, counted up from the soil: the porous layers (1 to N_POROUS), the
-   ! litter alone for now, and over them the water layer.
+   ! litter alone for now, and over them the water layer's layers, the pack, bottom first from
+   ! WATER_LAYER, at most N_WATER_MAX of them (a storage bound; the config sets how many a run
+   ! holds). The ground's surfaces, each exposed over its share of the ground, are the porous
+   ! layers and the pack, whose surface is its top layer's: N_SURFACE of them, the pack's at
+   ! WATER_LAYER.
    !---~---
-   integer(ik), parameter :: LITTER_LAYER = 1_ik, N_POROUS = 1_ik
-   integer(ik), parameter :: WATER_LAYER = N_POROUS + 1_ik, N_SURFACE_LAYER_MAX = WATER_LAYER
+   integer(ik), parameter :: LITTER_LAYER = 1_ik, N_POROUS = 1_ik, N_WATER_MAX = 8_ik
+   integer(ik), parameter :: WATER_LAYER = N_POROUS + 1_ik, N_SURFACE = WATER_LAYER
+   integer(ik), parameter :: N_SURFACE_LAYER_MAX = N_POROUS + N_WATER_MAX
    !--- Each slot's kind in slot order, which the state file records and checks (ed_init_restart).
-   character(len=*), parameter :: SURFACE_LAYER_KINDS = 'litter water'
+   character(len=*), parameter :: SURFACE_LAYER_KINDS = 'litter' // repeat(' water', N_WATER_MAX)
 
    !---~---
    !   Where a porous layer's dry matter comes from (its mass_source): nowhere (no layer), or the
