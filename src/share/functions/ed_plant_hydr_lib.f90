@@ -26,7 +26,7 @@ module ed_plant_hydr_lib
    !--- Vulnerability curve; the sapwood's, the leaves' and the roots' conductances.
    public :: conductance_retained_fraction, KEXP_TOL
    public :: xylem_max_conductance, leaf_max_conductance, plant_max_conductance
-   public :: root_fraction_profile, rhizosphere_conductance, root_soil_contact
+   public :: root_fraction_profile, rhizosphere_conductance, contact_conductance, root_soil_contact
 
    !---~---
    !   One tissue's pressure-volume curve: the four traits every tissue-water routine
@@ -368,6 +368,20 @@ contains
       g_rhizo = nplant * 2.0_wp * pi * root_length * rho_h2o                                      &
                / (grav_head * log(max(half_spacing / root_radius, MIN_SPACING_RATIO)))
    end function rhizosphere_conductance
+
+   !---~---
+   !   A moss's contact conductance with the ground node it sits on, per unit of that node's
+   ! conductivity [kg/s/MPa per m2 of ground, per m/s]: Darcy flow through the node's material
+   ! over the capillary path contact_length into a cross-section of the moss's leaf area, made a
+   ! potential gradient by rho/grav_head (docs/science/plant_hydraulics.md eq. (16)).
+   !---~---
+   elemental function contact_conductance(nplant, leaf_area, contact_length) result(g_contact)
+      real(wp), intent(in) :: nplant          ! [plants/m2]
+      real(wp), intent(in) :: leaf_area       ! [m2 per plant]
+      real(wp), intent(in) :: contact_length  ! [m] the capillary path from the node to the shoots (> 0)
+      real(wp) :: g_contact
+      g_contact = nplant * leaf_area * rho_h2o / (grav_head * contact_length)
+   end function contact_conductance
 
    !---~---
    !   The share of a layer's rhizosphere conductance its roots keep at its temperature [-]: one

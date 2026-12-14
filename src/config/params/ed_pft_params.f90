@@ -98,7 +98,7 @@ module ed_pft_params
    !---~---
    !   One PFT's hydraulic traits, from its PFT file's [hydraulics] block
    ! (docs/science/plant_hydraulics.md, Parameters). The traits have no defaults: a
-   ! PFT file gives every one, for every PFT.
+   ! PFT file gives every one, for every PFT, but a moss's contact_length.
    !---~---
    type :: plant_hydraulics_t
       type(water_curve_t) :: leaf_curve, wood_curve      ! the tissues' pressure-volume curves
@@ -111,6 +111,12 @@ module ed_pft_params
       real(wp) :: root_depth_b2        = 0.0_wp  ! [-]
       real(wp) :: specific_root_length = 0.0_wp  ! [m/kgC] fine-root length per unit fine-root carbon
       real(wp) :: fine_root_radius     = 0.0_wp  ! [m] fine-root radius
+      !---~---
+      !   A moss's capillary path from the ground node it draws on to its shoots, per unit of its
+      ! leaf area (docs/science/plant_hydraulics.md §4, eq. (16)). A moss's alone, and so the one
+      ! optional trait: 0, its default, is a plant with roots.
+      !---~---
+      real(wp) :: contact_length       = 0.0_wp  ! [m]
    end type plant_hydraulics_t
 
    !---~---

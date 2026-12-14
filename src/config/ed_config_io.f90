@@ -1454,6 +1454,7 @@ contains
          call req_pa_bcast(tp, 'hydraulics.root_depth_b2',        hydro%root_depth_b2,            npft, miss)
          call req_pa_bcast(tp, 'hydraulics.specific_root_length', hydro%specific_root_length,     npft, miss)
          call req_pa_bcast(tp, 'hydraulics.fine_root_radius',     hydro%fine_root_radius,         npft, miss)
+         call opt_pa_bcast(tp, 'hydraulics.contact_length',       hydro%contact_length,           npft, miss)
       end associate
 
       !--- Each PFT's allometry: every key one value for all PFTs, or one per PFT.

@@ -154,6 +154,7 @@ module ed_fast_integ_types
       real(wp),    allocatable :: leaf_width(:), branch_diam(:)
       real(wp),    allocatable :: aboveground_frac(:)          ! [--] gathered per-PFT (stem respiration)
       logical,     allocatable :: is_woody(:)                   ! gathered per-PFT (stem respiration off for grass)
+      logical,     allocatable :: is_moss(:)                    ! gathered per-PFT: no roots, its water by contact
       real(wp),    allocatable :: stem_resp_factor25(:)         ! [umol CO2/m2 stem/s @25C] gathered per-PFT
       real(wp),    allocatable :: stem_resp_sapwood25(:)        ! [umol CO2/m3 sapwood/s @25C] gathered per-PFT
       real(wp),    allocatable :: sap_volume(:)                 ! [m3/plant] sapwood volume (stem respiration)
@@ -898,7 +899,7 @@ contains
       allocate(static%pft(n), static%order(n), static%lai(n), static%wai(n), static%height(n), static%exposed(n), &
                static%wai_whole(n),                                                                           &
                static%leaf_width(n), static%branch_diam(n), static%aboveground_frac(n),                   &
-               static%is_woody(n), static%stem_resp_factor25(n), static%root_resp_factor25(n),            &
+               static%is_woody(n), static%is_moss(n), static%stem_resp_factor25(n), static%root_resp_factor25(n), &
                static%stem_resp_sapwood25(n), static%sap_volume(n),                                         &
                static%leaf_emissivity(n), static%wood_emissivity(n),                                         &
                static%leaf_area(n), static%nplant(n),                                                          &
@@ -917,6 +918,7 @@ contains
       static%branch_diam = 0.02_wp
       static%aboveground_frac = 0.7_wp
       static%is_woody = .true.
+      static%is_moss = .false.
       static%stem_resp_factor25 = 0.0_wp
       static%root_resp_factor25 = 0.0_wp
       static%stem_resp_sapwood25 = 0.0_wp

@@ -964,6 +964,10 @@ contains
          end do
          if (.not. all(hydro%wood_psi50 < 0.0_wp)) error stop TAG//'hydraulics.wood_psi50 must be < 0'
          if (.not. all(hydro%wood_kexp > 0.0_wp))  error stop TAG//'hydraulics.wood_kexp must be > 0'
+         !--- A moss draws its water by contact, along its contact_length; a plant with roots has none.
+         if (any((cfg%pft%allom(1:cfg%pft%n)%growth_form == GROWTH_MOSS) .neqv.                         &
+                 (hydro%contact_length > 0.0_wp)) .or. any(hydro%contact_length < 0.0_wp))               &
+            error stop TAG//'hydraulics.contact_length must be > 0 for a moss PFT and unset (0) for any other'
       end associate
    end subroutine check_hydraulics
 
