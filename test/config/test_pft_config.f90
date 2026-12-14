@@ -43,7 +43,7 @@ program test_pft_config
                                    tissue_psi_to_water
    use ed_polygon_state_vars, only : polygon_t
    use ed_patch_state_vars, only : patch_physical_state, surface_layer_of
-   use ed_ground_surface_params, only : WATER_LAYER
+   use ed_ground_surface_params, only : WATER_LAYER, N_POROUS
    use ed_soil_params,    only : soil_profile_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_slow_state, only : shed_excess_tissue_water
@@ -110,7 +110,8 @@ program test_pft_config
       call ensure_forcing_capacity(forcing, 0_ik)
       dyn%soil%temp(1) = 290.0_wp
       call patch_forcing(cfg, bare, met, .false., forcing)
-      call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.0_wp, forcing)
+      call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.0_wp,         &
+                                   spread(1.0_wp, 1, N_POROUS), forcing)
       call check_close(forcing%sw_up_vis, 0.11_wp * forcing%sw_in_vis, 1.0e-12_wp,                            &
                        'soil.ground_albedo_vis did not reach the radiation solver')
       call check_close(forcing%sw_up_nir, 0.22_wp * forcing%sw_in_nir, 1.0e-12_wp,                            &
@@ -126,7 +127,8 @@ program test_pft_config
       dyn%ground_surface%temp(WATER_LAYER)   = 263.0_wp
       dyn%ground_surface%fliq(WATER_LAYER)   = 0.0_wp
       dyn%ground_surface%depth(WATER_LAYER)  = 0.04_wp
-      call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.3_wp, forcing)
+      call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.3_wp,         &
+                                   spread(1.0_wp, 1, N_POROUS), forcing)
       call check_close(forcing%sw_up_vis,                                                                       &
                        (0.7_wp * 0.11_wp + 0.3_wp * cfg%ground_surface%water%albedo_vis_fresh) * forcing%sw_in_vis,   &
                        1.0e-12_wp, 'the two-stream''s ground takes the pack''s cover from the stage')

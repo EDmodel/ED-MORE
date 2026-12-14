@@ -1,16 +1,17 @@
 ! SPDX-License-Identifier: Apache-2.0
 !---~---
-!   ed_surface -- the ground's surface: the bare-ground skin and the water layer (snow, ice
-! and ponded water, one store), blended by the water layer's cover, each giving the soil-top
-! boundary and the canopy-air fluxes (docs/science/ground_surface_layers.md):
-!   * ground_surface_exchange -- the blend at one canopy-air and soil-top state;
+!   ed_surface -- the ground's surface: the water layer (snow, ice and ponded water, one store),
+! the porous layers and the bare soil, each exposed over its share of the ground, together giving
+! the soil-top boundary and the canopy-air fluxes (docs/science/ground_surface_layers.md):
+!   * ground_surface_exchange -- the surfaces at one canopy-air and soil-top state;
 !   * ground_surface_fluxes -- the bare ground's sensible and latent fluxes;
 !   * water_layer_stage -- the water layer before a step: the water that reaches it, its
 !     free water out to the water network, and a film's temperature; water_layer_cover;
 !   * water_layer_commit -- the water layer after a step: its exchange, its free water back
 !     and the condensate, and its ice matrix;
-!   * snow_blend_ground_optics / ground_tile_radiation -- the ground's optics under the
-!     layer, and the radiation each tile absorbs at its own;
+!   * ground_exposed_shares -- each surface's exposed share, from the layers' covers;
+!   * ground_optics_mix / surface_shortwave -- the ground's optics, its surfaces' mixed by their
+!     exposed shares, and the shortwave each surface absorbs at its own;
 !   * surface_stack_balance -- the stack's nodes, the water layer and the litter,
 !     relaxed over the step together, with the heat the water the water network moves through
 !     them carries; surface_node_balance -- one node's, its neighbours held.
@@ -24,22 +25,21 @@ module ed_surface
                                        internal_energy_liquid, precip_enthalpy
    use ed_patch_state_vars,     only : ground_store_t, surface_layer_t, ground_store_present, store_move,      &
                                        set_water_layer_temp, water_layer_ice
-   use ed_ground_surface_params, only : water_material_t, N_POROUS
+   use ed_ground_surface_params, only : water_material_t, N_POROUS, WATER_LAYER, N_SURFACE_LAYER_MAX
    use ed_linear_algebra,       only : thomas_solve
    use ed_numerics,             only : root_bracket_t, regula_falsi_point, illinois_narrow, within_roundoff
    use ed_soil_hydr_lib,        only : soil_layer_curve_t
    use ed_ground_surface_lib,   only : water_layer_cover, water_layer_albedo, surface_layer_total_depth,      &
                                        water_layer_free_water, water_layer_resistance, water_layer_bulk_density, &
                                        matrix_depth_update, porous_energy_state, film_on_porous_layer,          &
-                                       water_layer_optics_shares, snow_matrix_conductivity
+                                       water_layer_optics_shares, snow_matrix_conductivity, exposed_shares
    implicit none
    private
 
    public :: ground_surface_exchange, ground_surface_fluxes
    public :: water_layer_stage, water_layer_commit, commit_surface_layer_exchange, water_layer_cover_of
    public :: water_layer_ice, water_layer_exposed
-   public :: snow_blend_ground_optics
-   public :: ground_tile_radiation
+   public :: ground_exposed_shares, ground_optics_mix, surface_shortwave, snow_albedos
    public :: surface_env_t, porous_node_env_t, water_stage_out_t, surface_node_t, node_flux_t, store_exchange_t
    public :: STORE_WATER, N_SURFACE_STORE
    public :: surface_node_balance, surface_stack_balance, conductance_in_series
@@ -100,15 +100,17 @@ module ed_surface
    end type porous_node_env_t
 
    !---~---
-   !   The ground surface's surroundings, read by the stack's balance and the bare ground alike:
-   ! the radiation each tile absorbs and its conductance to the canopy air, the canopy air's
-   ! and the soil top's state, the thermal resistance below the surface stores, the bare
-   ! ground's evaporation, and the pack it exchanges with, the pack's cover and parameters, and
-   ! the step its balance relaxes over (the ground's stage sets the water layer and its cover).
+   !   The ground surface's surroundings, read by the stack's balance and the bare soil alike:
+   ! the radiation each surface absorbs per unit of its exposed share and its conductance to the
+   ! canopy air, the canopy air's and the soil top's state, the thermal resistance below the
+   ! surface stores, the bare soil's evaporation, the pack it exchanges with, the layers' covers
+   ! (the ground's stage sets them) and the pack's parameters, and the step its balance relaxes
+   ! over.
    !---~---
    type :: surface_env_t
-      real(wp) :: rnet_soil = 0.0_wp                    ! [W/m2] the bare soil's net all-wave radiation per unit of its area
-      real(wp) :: sw_snow   = 0.0_wp                    ! [W/m2] the shortwave the snow absorbs per unit of its area
+      real(wp) :: rnet_soil = 0.0_wp                    ! [W/m2] the bare soil's net all-wave radiation per unit of its share
+      !--- [W/m2] the shortwave each layer absorbs per unit of its exposed share (surface_shortwave)
+      real(wp) :: sw_surface(N_SURFACE_LAYER_MAX) = 0.0_wp
       real(wp) :: lw_down   = 0.0_wp                    ! [W/m2] the longwave reaching the ground
       real(wp) :: can_temp = 273.16_wp, can_shv = 0.0_wp ! [K],[kg/kg] the canopy air's temperature and specific humidity
       real(wp) :: ggnet    = 0.0_wp                     ! [m/s] ground to canopy-air conductance, heat and vapour alike
@@ -117,18 +119,17 @@ module ed_surface
       real(wp) :: t_soil_top = 273.16_wp                ! [K] top soil node's temperature
       !---~---
       !   The thermal resistance from the ground's surface down to the top soil node, its depth
-      ! over the top layer's conductivity, set with the step's record (build_frozen); and the
-      ! shortwave the ground the water layer leaves absorbs per unit of its area, the porous
-      ! layers' or the bare soil's, whose node forms its longwave at its own temperature.
+      ! over the top layer's conductivity, set with the step's record (build_frozen).
       !---~---
       real(wp) :: r_soil_top = 0.0_wp                   ! [m2 K/W]
-      real(wp) :: sw_ground  = 0.0_wp                   ! [W/m2]
-      real(wp) :: soil_evap  = 0.0_wp                   ! [kg/m2/s] the bare ground's evaporation, already area-weighted
+      real(wp) :: soil_evap  = 0.0_wp                   ! [kg/m2/s] the soil's evaporation, already area-weighted
       !---~---
-      !   The porous layers above the soil, top down, each a node of the stack,
-      ! and their emissivity, the ground's.
+      !   The porous layers above the soil, each a node of the stack; each one's cover of what lies
+      ! beneath it, one less its gap fraction (ground_exposed_shares), a whole sheet unless the
+      ! ground's stage sets it; and their emissivity, the ground's.
       !---~---
       type(porous_node_env_t) :: porous(N_POROUS)
+      real(wp) :: porous_cover(N_POROUS) = 1.0_wp       ! [-]
       real(wp) :: ground_emiss   = 0.96_wp              ! [-]
       !---~---
       !   The water layer's free water over the step: the water network's net flow from it into
@@ -253,12 +254,12 @@ contains
 
    !---~---
    !   ground_surface_exchange -- the ground surface at one canopy-air and soil-top state
-   ! (docs/science/ground_surface_layers.md §3): its layers top down, the water layer over its
-   ! cover and the litter, each a thermal node, relaxed over the step together
-   ! (surface_stack_balance) over the soil top; and the bare soil over what the water layer leaves
-   ! where no porous layer lies. The top porous
-   ! layer exchanges over what the water layer leaves, the one beneath it with its neighbours
-   ! only. A node's temperature is its top face's, the one it emits and exchanges at, so the heat
+   ! (docs/science/ground_surface_layers.md §3): its layers top down, the water layer and the
+   ! litter, each a thermal node over the whole patch, relaxed over the step together
+   ! (surface_stack_balance) over the soil top, and the bare soil. Each surface, a layer or the
+   ! bare soil, takes its radiation and exchanges with the canopy air over its exposed share of the
+   ! ground (ground_exposed_shares), the share no layer above it covers; heat passes from node to
+   ! node down the stack. A node's temperature is its top face's, the one it emits and exchanges at, so the heat
    ! it passes down crosses its whole depth to the next node's top face, and the bottom node's the
    ! top soil node's upper part (r_soil_top) too; the water layer passes it over its cover only.
    ! Each node forms its longwave at its own temperature. The water the water network moved
@@ -281,11 +282,13 @@ contains
       type(surface_node_t) :: node(STACK_NODES_MAX)
       type(node_flux_t)    :: flux(STACK_NODES_MAX)
       real(wp)    :: resistance(STACK_NODES_MAX), contact(STACK_NODES_MAX), cover, h_bare, le_soil
+      real(wp)    :: share(N_SURFACE_LAYER_MAX), share_soil   ! [-] each layer's exposed share, the bare soil's
       integer(ik) :: store(STACK_NODES_MAX), n, i, k, top_porous
       logical     :: water_node   ! the water layer is the stack's top node
       type(surface_layer_t) :: exposed
       stores = store_exchange_t()
       cover  = max(0.0_wp, min(1.0_wp, env%snowfac))
+      call ground_exposed_shares(cover, env%porous%dry_cap > 0.0_wp, env%porous_cover, share, share_soil)
       n = 0_ik
       water_node = .false.
       if (env%pack%water + env%free_start%water > 0.0_wp .and. cover > 0.0_wp) then
@@ -305,9 +308,9 @@ contains
          node(n)%dry_cap   = env%buried_cap
          node(n)%temp      = exposed%temp
          node(n)%fliq      = exposed%fliq
-         node(n)%area      = cover
+         node(n)%area      = share(WATER_LAYER)
          node(n)%emiss     = env%params%emissivity
-         node(n)%rad       = env%sw_snow
+         node(n)%rad       = env%sw_surface(WATER_LAYER)
          resistance(n)     = water_layer_resistance(surface_layer_total_depth(exposed%depth, water_layer_ice(exposed), &
                                                      exposed%fliq * exposed%water), exposed%depth,                  &
                                                      matrix_conductivity(exposed, env%params))
@@ -326,9 +329,9 @@ contains
          node(n)%energy      = env%porous(k)%energy
          node(n)%temp        = env%porous(k)%temp
          node(n)%fliq        = env%porous(k)%fliq
-         if (n == top_porous) node(n)%area = 1.0_wp - cover
+         node(n)%area        = share(k)
          node(n)%emiss       = env%ground_emiss
-         node(n)%rad         = env%sw_ground
+         node(n)%rad         = env%sw_surface(k)
          node(n)%vapour_held = .true.
          node(n)%vapour_rate = env%porous(k)%vapour
          resistance(n)       = env%porous(k)%resistance
@@ -360,11 +363,10 @@ contains
          stores%vapour_out(store(i)) = flux(i)%w_flux
       end do
       if (n > 0_ik) g_top = g_top + flux(n)%g_below
-      if (top_porous > n) then
-         h_ground   = h_ground   + (1.0_wp - cover) * h_bare
-         ground_rad = ground_rad + (1.0_wp - cover) * env%rnet_soil
-         g_top      = g_top      + (1.0_wp - cover) * (env%rnet_soil - h_bare)
-      end if
+      !--- The bare soil, over its exposed share, at the top soil node: its net radiation less its sensible heat goes into the soil.
+      h_ground   = h_ground   + share_soil * h_bare
+      ground_rad = ground_rad + share_soil * env%rnet_soil
+      g_top      = g_top      + share_soil * (env%rnet_soil - h_bare)
       call advected_heat(env, water_node, top_porous, n, flux, g_top, stores%energy_in(STORE_WATER))
       !--- The buried tissue's share of the water layer's node's heat, a matched pair with the layer.
       if (water_node .and. env%buried_cap > 0.0_wp) then
@@ -493,33 +495,74 @@ contains
    end function conductance_in_series
 
    !---~---
-   !   The ground's optics under a pack, for the two-stream: its albedo and emissivity blended
-   ! toward the pack's by its cover, the one the pack's balance exchanges over, so a partial pack
-   ! is continuous, and the temperature at which the blended emissivity emits what the soil and
-   ! the pack emit at their own (docs/science/ground_surface_layers.md, "The ground's radiation").
-   ! Unchanged without cover.
+   !   ground_exposed_shares -- each surface's exposed share of the ground [-] (exposed_shares),
+   ! its layers top down: the water layer, of cover water_cover, over the porous layers present,
+   ! each of its own cover (one less its gap fraction), and the bare soil the gaps leave. A layer
+   ! not present has no cover and no share.
    !---~---
-   pure subroutine snow_blend_ground_optics(snow, fc, params, albedo_vis, albedo_nir, emiss, temp)
-      type(surface_layer_t),     intent(in) :: snow
-      real(wp),            intent(in)    :: fc           ! [-] the water layer's cover (water_layer_cover_of)
-      type(water_material_t), intent(in)    :: params
-      real(wp),            intent(inout) :: albedo_vis   ! [-] VIS albedo: the bare soil's on entry
-      real(wp),            intent(inout) :: albedo_nir   ! [-] NIR albedo: the bare soil's on entry
-      real(wp),            intent(inout) :: emiss        ! [-] thermal emissivity: the bare soil's on entry
-      real(wp),            intent(inout) :: temp         ! [K] emission temperature: the top soil node's on entry
-      real(wp) :: snow_vis, snow_nir, emit_soil, emit_snow
-      if (.not. (fc > 0.0_wp)) return
-      call snow_albedos(snow, params, snow_vis, snow_nir)
-      emit_soil  = emiss * temp ** 4                                ! [K4] emission over sigma
-      emit_snow  = params%emissivity * snow%temp ** 4
-      albedo_vis = (1.0_wp - fc) * albedo_vis + fc * snow_vis
-      albedo_nir = (1.0_wp - fc) * albedo_nir + fc * snow_nir
-      emiss      = (1.0_wp - fc) * emiss + fc * params%emissivity
-      temp       = (((1.0_wp - fc) * emit_soil + fc * emit_snow) / emiss) ** 0.25_wp
-   end subroutine snow_blend_ground_optics
+   pure subroutine ground_exposed_shares(water_cover, present, porous_cover, share, share_soil)
+      real(wp), intent(in)  :: water_cover                  ! [-] the water layer's cover (water_layer_cover_of)
+      logical,  intent(in)  :: present(N_POROUS)            ! each porous layer holds matter
+      real(wp), intent(in)  :: porous_cover(N_POROUS)       ! [-] each one's cover where present
+      real(wp), intent(out) :: share(N_SURFACE_LAYER_MAX)   ! [-] each layer's, by its slot
+      real(wp), intent(out) :: share_soil                   ! [-] the bare soil's
+      real(wp)    :: cover(N_SURFACE_LAYER_MAX), top_down(N_SURFACE_LAYER_MAX)
+      integer(ik) :: k
+      cover(1) = water_cover
+      do k = N_POROUS, 1_ik, -1_ik
+         cover(2_ik + N_POROUS - k) = merge(porous_cover(k), 0.0_wp, present(k))
+      end do
+      call exposed_shares(N_SURFACE_LAYER_MAX, cover, top_down, share_soil)
+      share(WATER_LAYER) = top_down(1)
+      do k = N_POROUS, 1_ik, -1_ik
+         share(k) = top_down(2_ik + N_POROUS - k)
+      end do
+   end subroutine ground_exposed_shares
 
    !---~---
-   !   The water layer's own shortwave albedos (water_layer_albedo): the water standing above its
+   !   ground_optics_mix -- the ground's optics as the two-stream's lower boundary sees them, from
+   ! its n surfaces' (docs/science/ground_surface_layers.md, "The ground's radiation"). The ground's
+   ! layers lie on one another with no space between, so the light a lower surface reflects in a
+   ! layer's gap leaves through that same gap: the ground's albedo in a band is its surfaces'
+   ! albedos weighted by their exposed shares, with no light passing back and forth between them
+   ! (the canopy's layers, which stand apart, take the two-stream's adding instead). Its emissivity
+   ! is the same mean, and it emits at the temperature at which that emissivity emits what the
+   ! surfaces emit at their own, eq. (10). A surface with no exposed share takes no part, and a
+   ! single exposed surface is the ground's optics exactly.
+   !---~---
+   pure subroutine ground_optics_mix(n, share, albedo_vis, albedo_nir, emiss, temp, mix_vis, mix_nir, mix_emiss, mix_temp)
+      integer(ik), intent(in)  :: n
+      real(wp),    intent(in)  :: share(n)                              ! [-] each surface's exposed share
+      real(wp),    intent(in)  :: albedo_vis(n), albedo_nir(n), emiss(n)   ! [-] each one's own
+      real(wp),    intent(in)  :: temp(n)                               ! [K] each one's emission temperature
+      real(wp),    intent(out) :: mix_vis, mix_nir, mix_emiss           ! [-]
+      real(wp),    intent(out) :: mix_temp                              ! [K]
+      real(wp)    :: emit                                               ! [K4] emission over sigma
+      integer(ik) :: k
+      if (count(share > 0.0_wp) == 1_ik) then
+         k = findloc(share > 0.0_wp, .true., dim=1)
+         mix_vis   = albedo_vis(k)
+         mix_nir   = albedo_nir(k)
+         mix_emiss = emiss(k)
+         mix_temp  = temp(k)
+         return
+      end if
+      mix_vis   = 0.0_wp
+      mix_nir   = 0.0_wp
+      mix_emiss = 0.0_wp
+      emit      = 0.0_wp
+      do k = 1_ik, n
+         if (.not. (share(k) > 0.0_wp)) cycle
+         mix_vis   = mix_vis   + share(k) * albedo_vis(k)
+         mix_nir   = mix_nir   + share(k) * albedo_nir(k)
+         mix_emiss = mix_emiss + share(k) * emiss(k)
+         emit      = emit      + share(k) * (emiss(k) * temp(k) ** 4)
+      end do
+      mix_temp = (emit / max(mix_emiss, tiny_num)) ** 0.25_wp
+   end subroutine ground_optics_mix
+
+   !---~---
+   !   snow_albedos -- the water layer's own shortwave albedos (water_layer_albedo): the water standing above its
    ! ice matrix at standing water's, the matrix at snow's, fresh to aged by the layer's liquid
    ! fraction, as far as its density lies from solid ice's, else at ice's
    ! (water_layer_optics_shares). A layer this step's snowfall has yet to make is fresh snow.
@@ -558,29 +601,17 @@ contains
    end function matrix_conductivity
 
    !---~---
-   !   The radiation each tile of the ground absorbs per unit of its own area, from what
-   ! reaches the ground in each band (docs/science/ground_surface_layers.md, "The ground's
-   ! radiation"): the bare soil's net all-wave radiation at its albedo and emissivity and the
-   ! top soil node's temperature, and the shortwave the snow absorbs at its own albedo. The
-   ! snow's longwave is formed in its balance, at its own temperature. Weighted by the cover,
-   ! the two give the ground absorption of the two-stream, whose optics
-   ! snow_blend_ground_optics blends.
+   !   surface_shortwave -- [W/m2] the shortwave a surface absorbs per unit of its exposed share,
+   ! from what reaches the ground in each band, at its own albedo. What reaches the ground is
+   ! shared by albedo, not only by area: on half-covered ground the snow's half absorbs far less
+   ! than the uncovered half. Weighted by their shares, the surfaces absorb what the two-stream
+   ! gives the ground at the mixed albedo (ground_optics_mix).
    !---~---
-   pure subroutine ground_tile_radiation(dn_vis, dn_nir, dn_lw, soil_albedo_vis, soil_albedo_nir, soil_emiss,  &
-                                         soil_temp, snow, params, rnet_soil, sw_snow, sw_ground)
-      real(wp),            intent(in)  :: dn_vis, dn_nir, dn_lw   ! [W/m2] each band reaching the ground
-      real(wp),            intent(in)  :: soil_albedo_vis, soil_albedo_nir, soil_emiss   ! [-] the bare soil's optics
-      real(wp),            intent(in)  :: soil_temp               ! [K] the top soil node's temperature
-      type(surface_layer_t),     intent(in) :: snow
-      type(water_material_t), intent(in)  :: params
-      real(wp),            intent(out) :: rnet_soil, sw_snow      ! [W/m2]
-      real(wp),            intent(out) :: sw_ground               ! [W/m2] the bare ground's shortwave alone
-      real(wp) :: snow_vis, snow_nir
-      sw_ground = dn_vis * (1.0_wp - soil_albedo_vis) + dn_nir * (1.0_wp - soil_albedo_nir)
-      rnet_soil = sw_ground + soil_emiss * (dn_lw - stefan_boltzmann * soil_temp ** 4)
-      call snow_albedos(snow, params, snow_vis, snow_nir)
-      sw_snow = dn_vis * (1.0_wp - snow_vis) + dn_nir * (1.0_wp - snow_nir)
-   end subroutine ground_tile_radiation
+   elemental real(wp) function surface_shortwave(dn_vis, dn_nir, albedo_vis, albedo_nir) result(sw)
+      real(wp), intent(in) :: dn_vis, dn_nir           ! [W/m2] each band reaching the ground
+      real(wp), intent(in) :: albedo_vis, albedo_nir   ! [-] the surface's own
+      sw = dn_vis * (1.0_wp - albedo_vis) + dn_nir * (1.0_wp - albedo_nir)
+   end function surface_shortwave
 
    !---~---
    !   surface_node_balance -- one node's exchange over dt, per unit ground area, its neighbours held,

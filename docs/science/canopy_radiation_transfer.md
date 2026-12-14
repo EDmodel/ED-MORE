@@ -276,13 +276,13 @@ This section gives the lower boundary of the two-stream and the fluxes `canopy_r
 `ground_optics` closes the two-stream at the bottom. For a shortwave band the ground reflectance is the
 per-band soil albedo and its emission is zero. For the thermal band the reflectance is
 $1-\varepsilon_{soil}$ and the emission is $`\varepsilon_{soil}\,\sigma\,T_{soil}^4`$. Its input
-(`ground_optics_env_t`) is **the uncovered ground plus the water layer**: the per-band albedo and the
-emissivity of the uncovered ground (bare soil, or litter, which takes the soil's optics), which
-the driver blends toward the water layer's (snow, ice or standing water) by that layer's cover, so a
-partial cover changes the ground continuously. The blended ground emits at the temperature at which the
-blended emissivity emits what the uncovered ground emits at its top's temperature (the top porous
-layer's, else the top soil node's) and the water layer at its own. What reaches the ground in each band
-is then shared between the uncovered ground and the water layer at their own optics, and in their
+(`ground_optics_env_t`) is **the ground's surfaces mixed**: the water layer (snow, ice or standing
+water), the litter and the bare soil, each exposed over its share of the ground, its cover times the
+gaps of the layers above it (the ground's analogue of a sunlit fraction). The driver weights their
+per-band albedos and emissivities by those shares, as flat layers lying on one another share their
+gaps, so a layer that comes or goes changes the ground continuously. The mixed ground emits at the
+temperature at which its emissivity emits what the surfaces emit at their own temperatures. What
+reaches the ground in each band is then shared among the surfaces at their own optics, and in their
 balances each layer forms its longwave at its own temperature
 ([ground_surface_layers](ground_surface_layers.md), "The ground's radiation"). Litter and soil moisture do
 not change the albedo; standing water does, through the water layer's optics.
@@ -400,7 +400,7 @@ vegetation indices are built on. A snow-covered ground raises both.
 | cohorts of one height are one layer (as in the wind and the overtopping LAI) | `ed_numerics`: `equal_height_layers` |
 | types | `ed_pft_params`: `rad_pft_optics_t` and the bands `RAD_VIS`, `RAD_NIR`, `RAD_LW`; `ed_canopy_radiation`: `rad_env_t`, `rad_out_t`, `ground_optics_env_t` |
 | fast-loop join (PAR conversion, cohorts bottom to top, top-of-canopy fluxes) | `ed_fast_forcing`: `apply_rt_forcing` |
-| the ground's optics under snow, and each tile's radiation | `ed_surface`: `snow_blend_ground_optics`, `ground_tile_radiation` |
+| the ground's surfaces' exposed shares, their mixed optics, and each one's radiation | `ed_surface`: `ground_exposed_shares`, `ground_optics_mix`, `surface_shortwave`; `ed_ground_surface_lib`: `exposed_shares` |
 
 ## References
 

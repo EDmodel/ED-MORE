@@ -66,8 +66,8 @@ module ed_soil_water
       real(wp) :: r_aero   = 100.0_wp                     ! [s/m] the ground's aerodynamic resistance to the canopy air
                                                           ! (1/ggnet), not inflated for snow: the one leg the
                                                           ! ground's stores share (ground_vapour)
-      real(wp) :: snow_free_frac = 1.0_wp                 ! [-] snow-free area fraction (1-snowfac) that evaporates,
-                                                          ! an area-weighted tile flux (ground_surface_layers.md)
+      real(wp) :: snow_free_frac = 1.0_wp                 ! [-] the share of the ground the water layer leaves open, the
+                                                          ! gaps the ground's stores evaporate through (ground_surface_layers.md)
       !---~---
       !   The porous layers above the store: their depth as an equivalent path in free air, each
       ! layer's depth over its Millington-Quirk tortuosity (0 without one).
@@ -80,6 +80,7 @@ module ed_soil_water
       real(wp) :: theta_span      = 0.0_wp   ! [m3/m3] theta_init less the water content at which it is whole
       real(wp) :: dsl_diffusivity = 0.0_wp   ! [m2/s] vapour diffusivity through the dry surface layer
       real(wp) :: r_cover         = 0.0_wp   ! [s/m]  the vapour's resistance through the porous layers
+      real(wp) :: air_diffusivity = 0.0_wp   ! [m2/s] vapour's diffusivity in free air at the store's temperature
    end type ground_evap_env_t
 
    !---~---
@@ -174,7 +175,8 @@ contains
       theta_air = soil_head_to_theta(profile%retention, PSI_AIR_DRY, profile%theta_sat(1), profile%theta_res(1),  &
                                      profile%curve_par_a(1), profile%curve_par_n(1))
       call dry_layer_setup(soil%dsl_theta_init * profile%theta_sat(1), theta_air, profile%theta_sat(1), forcing)
-      forcing%r_cover = forcing%cover_path / vapour_diffusivity(forcing%t_ground)
+      forcing%air_diffusivity = vapour_diffusivity(forcing%t_ground)
+      forcing%r_cover = forcing%cover_path / forcing%air_diffusivity
    end subroutine ground_evaporation_setup
 
    !---~---
@@ -197,7 +199,8 @@ contains
       env%rv_t       = r_wv * t_layer
       env%q_sat      = sat_specific_humidity(t_layer, ground%press)
       env%cover_path = cover_path
-      env%r_cover    = cover_path / vapour_diffusivity(t_layer)
+      env%air_diffusivity = vapour_diffusivity(t_layer)
+      env%r_cover    = cover_path / env%air_diffusivity
       call dry_layer_setup(porosity, 0.0_wp, porosity, env)
    end function slot_evaporation_setup
 
@@ -261,12 +264,13 @@ contains
    end subroutine dry_layer_resistance
 
    !---~---
-   !   ground_vapour -- the evaporation [kg/m2/s] of the ground's stores on the snow-free share,
-   ! the porous layers' and the top soil layer's, and its slopes (docs/science/soil_biophysics.md,
-   ! "The soil water column"). Each store's vapour crosses its own path, its dried top and the
-   ! open pores of the porous layers above it, up to the ground's surface node; the paths meet
-   ! there in parallel, and the node passes their sum to the canopy air through the one
-   ! aerodynamic leg the ground's sensible heat takes, r_aero = 1/g_a. The node's humidity q_s
+   !   ground_vapour -- the evaporation [kg/m2/s] of the ground's stores in one column of the
+   ! ground, the share area of it whose top is one surface (a porous layer's exposed share, or the
+   ! bare soil's), and its slopes (docs/science/soil_biophysics.md, "The soil water column"). Each
+   ! store's vapour crosses its own path, its dried top and the open pores of the porous layers
+   ! above it in the column, up to the column's surface node; the paths meet there in parallel,
+   ! and the node passes their sum to the canopy air through the one aerodynamic leg the ground's
+   ! sensible heat takes, r_aero = 1/g_a. The node's humidity q_s
    ! holds the balance in closed form,
    !     g_a (q_s - q_air) = sum_i g_i (q_i - q_s)
    ! over the stores more humid than the node: a store drier than it takes nothing, so there is
@@ -277,11 +281,12 @@ contains
    ! open (g_i unbounded, q_s = q_i). de(i, k) is store i's slope in store k's unknown, through
    ! store k's humidity and its path's conductance (vapour_path_t).
    !---~---
-   pure subroutine ground_vapour(n, path, forcing, e, de)
+   pure subroutine ground_vapour(n, path, forcing, area, e, de)
       integer(ik),             intent(in)  :: n
       type(vapour_path_t),     intent(in)  :: path(n)
-      type(ground_evap_env_t), intent(in)  :: forcing   ! the leg: r_aero, q_air, rho_air, snow_free_frac
-      real(wp),                intent(out) :: e(n)      ! [kg/m2/s]
+      type(ground_evap_env_t), intent(in)  :: forcing   ! the leg: r_aero, q_air, rho_air
+      real(wp),                intent(in)  :: area      ! [-] the column's share of the ground
+      real(wp),                intent(out) :: e(n)      ! [kg/m2/s] per unit of the whole ground
       real(wp),                intent(out) :: de(n, n)  ! [kg/m2/s per unit of the unknown]
       real(wp)    :: g_a, big_g, sum_gq, area_rho, b(n), rest(n)
       integer(ik) :: i, k, next
@@ -319,7 +324,7 @@ contains
             rest(i) = rest(i) + path(k)%g
          end do
       end do
-      area_rho = forcing%snow_free_frac * forcing%rho_air
+      area_rho = area * forcing%rho_air
       do i = 1_ik, n
          if (.not. on(i)) cycle
          e(i)     = area_rho * path(i)%g / big_g * b(i)
@@ -336,17 +341,19 @@ contains
    ! (ground_vapour): the store depth deep, holding water w [kg/m2] at potential psi, with their
    ! slopes in its unknown. Its pore air holds Philip's humidity alpha(psi) q_sat at the store's
    ! temperature (alpha = exp(psi g / R_v T)); its path crosses its dry surface layer r_dry
-   ! (dry_layer_resistance, whose slope in the water content is dr_dry) and the porous layers
-   ! above it (r_cover), its conductance the share of its demand its water can supply
-   ! (evaporation_supply, its water above residual, ice included) over their sum.
+   ! (dry_layer_resistance, whose slope in the water content is dr_dry) and the porous layers it
+   ! crosses above it in its column (r_cover), its conductance the share of its demand its water
+   ! can supply (evaporation_supply, its water above residual, ice included) over their sum.
    !---~---
-   pure function store_vapour_path(forcing, psi, dpsi, w, dw, depth, theta_res, theta_sat, r_dry, dr_dry) result(path)
+   pure function store_vapour_path(forcing, psi, dpsi, w, dw, depth, theta_res, theta_sat, r_dry, dr_dry, r_cover) &
+      result(path)
       type(ground_evap_env_t), intent(in) :: forcing          ! the store's boundary
       real(wp),                intent(in) :: psi, dpsi        ! [MPa] its potential and its slope
       real(wp),                intent(in) :: w, dw            ! [kg/m2] its water and its slope
       real(wp),                intent(in) :: depth            ! [m]
       real(wp),                intent(in) :: theta_res, theta_sat   ! [m3/m3] its curve's ends
       real(wp),                intent(in) :: r_dry, dr_dry    ! [s/m], [s/m per m3/m3] its dry surface layer
+      real(wp),                intent(in) :: r_cover          ! [s/m] through the porous layers it crosses
       type(vapour_path_t) :: path
       real(wp) :: theta, dtheta, span, supply, dsupply, resist
       path%q  = safe_exp(psi / grav_head * grav / forcing%rv_t) * forcing%q_sat
@@ -355,15 +362,16 @@ contains
       dtheta = dw / (rho_h2o * depth)
       span   = theta_sat - theta_res
       call evaporation_supply((theta - theta_res) / span, supply, dsupply)
-      resist  = max(r_dry + forcing%r_cover, tiny_num)
+      resist  = max(r_dry + r_cover, tiny_num)
       path%g  = supply / resist
       path%dg = (dsupply / span - supply * dr_dry / resist) / resist * dtheta
    end function store_vapour_path
 
    !---~---
    !   ground_evaporation_rate -- the top soil layer's evaporation [kg/m2/s] alone through the
-   ! leg (ground_vapour with that one store, its whole supply), and its slopes in the layer's water
-   ! content and its potential.
+   ! leg over the share the water layer leaves open (ground_vapour with that one store, its whole
+   ! supply, under all the porous layers), and its slopes in the layer's water content and its
+   ! potential.
    !---~---
    pure subroutine ground_evaporation_rate(theta1, psi1, forcing, soil, e_soil, de_dtheta, de_dpsi)
       real(wp),                intent(in)  :: theta1      ! [m3/m3] top-layer water content
@@ -380,12 +388,12 @@ contains
       path(1)%q  = safe_exp(psi1 / grav_head * grav / forcing%rv_t) * forcing%q_sat
       path(1)%g  = 1.0_wp / resist
       path(1)%dq = path(1)%q * grav / (forcing%rv_t * grav_head)      ! per MPa
-      call ground_vapour(1_ik, path, forcing, e, de)
+      call ground_vapour(1_ik, path, forcing, forcing%snow_free_frac, e, de)
       e_soil  = e(1)
       de_dpsi = de(1, 1)
       path(1)%dq = 0.0_wp
       path(1)%dg = -dr_dry / resist ** 2                                ! per m3/m3
-      call ground_vapour(1_ik, path, forcing, e, de)
+      call ground_vapour(1_ik, path, forcing, forcing%snow_free_frac, e, de)
       de_dtheta = de(1, 1)
    end subroutine ground_evaporation_rate
 

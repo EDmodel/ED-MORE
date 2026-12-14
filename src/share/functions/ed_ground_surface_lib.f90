@@ -9,7 +9,8 @@
 !     its thermal resistance as it dries from its top;
 !   * the water layer (snow, ice and ponded water): the liquid its ice holds and the free water
 !     beyond, its depth over its ice matrix, its matrix's depth as snow falls, water freezes and
-!     ice leaves, its cover of the ground, its albedo, and its thermal resistance.
+!     ice leaves, its cover of the ground, its albedo, and its thermal resistance;
+!   * the layers together: the share of the ground each one is exposed over, from their covers.
 ! Laws only: every routine takes its parameters as numbers, so the configuration, the state,
 ! the fast loop and the slow operators can all call them.
 !---~---
@@ -33,6 +34,8 @@ module ed_ground_surface_lib
    public :: water_layer_bulk_density
    public :: water_layer_cover, water_layer_albedo, water_layer_optics_shares, water_layer_resistance
    public :: snow_matrix_conductivity
+   !--- The layers together.
+   public :: exposed_shares
 
    !---~---
    !   The inversion of a porous medium's energy on its freezing curve: the most Newton steps,
@@ -358,7 +361,11 @@ contains
    !   [-] The share of the ground a water layer of a depth [m] and bulk density [kg/m3] covers,
    ! tanh(depth / scale) (Niu & Yang 2007): the scale is the ground's roughness [m], the
    ! micro-relief a thin layer has to fill, times scale_factor, and grows with the density by its
-   ! exponent, so a dense layer covers less of the ground at the same depth.
+   ! exponent, so a dense layer covers less of the ground at the same depth. In the terms of the
+   ! canopy's radiation (exposed_shares) the cover is one less the layer's gap fraction seen from
+   ! above: thin snow lies in patches, a strongly clumped layer whose gaps close as it deepens,
+   ! and the law gives that gap fraction from the depth directly rather than from an area index
+   ! and a clumping index.
    !---~---
    elemental real(wp) function water_layer_cover(depth, bulk_density, scale_factor, density_exponent, ground_rough) &
       result(cover)
@@ -429,5 +436,33 @@ contains
       real(wp), intent(in) :: depth, matrix_depth, k_matrix   ! [m], [m], [W/m/K]
       resistance = max(matrix_depth, tiny_num) / max(k_matrix, tiny_num) + max(0.0_wp, depth - matrix_depth) / k_water
    end function water_layer_resistance
+
+   !---~---
+   !   Each layer's exposed share of the ground [-], top down, and the bare soil's: the share on
+   ! which a ray looking straight down first meets that layer, the layers' gaps lying at random
+   ! over one another, so their gap fractions multiply as a turbid canopy's layers' do
+   ! (docs/science/canopy_radiation_transfer.md §1). A layer k of cover c_k (one less its gap
+   ! fraction) under gap_above is exposed over
+   !     e_k = c_k gap_above prod_{j above k} (1 - c_j),
+   ! and the bare soil over what the gaps leave, gap_above prod_j (1 - c_j); with gap_above one,
+   ! the shares sum to one. A layer's exposed share is the share of it that the sky and the canopy
+   ! air reach, as a canopy's sunlit fraction is the share of its leaves the beam reaches first.
+   !---~---
+   pure subroutine exposed_shares(n, cover, share, share_bare, gap_above)
+      integer(ik),        intent(in)  :: n
+      real(wp),           intent(in)  :: cover(n)     ! [-] each layer's cover of what lies beneath it, top down
+      real(wp),           intent(out) :: share(n)     ! [-] each layer's exposed share
+      real(wp),           intent(out) :: share_bare   ! [-] the bare soil's
+      real(wp), optional, intent(in)  :: gap_above    ! [-] the gap fraction above the first layer (1)
+      real(wp)    :: gap
+      integer(ik) :: k
+      gap = 1.0_wp
+      if (present(gap_above)) gap = gap_above
+      do k = 1_ik, n
+         share(k) = cover(k) * gap
+         gap      = gap * (1.0_wp - cover(k))
+      end do
+      share_bare = gap
+   end subroutine exposed_shares
 
 end module ed_ground_surface_lib

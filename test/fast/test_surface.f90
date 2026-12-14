@@ -20,9 +20,10 @@
 !   6. STIFF COUPLING: a thin pack under an open patch's bare-ground conductance relaxes
 !      toward its balance without overshooting it, over a step and a day of steps; both
 !      ledgers close.
-!   7. TILE RADIATION (ground_tile_radiation, snow_blend_ground_optics): on half-covered
-!      ground the snow and the soil each absorb at their own optics, and weighted by the
-!      cover they sum to what the blended ground absorbs.
+!   7. GROUND SURFACES (ground_exposed_shares, ground_optics_mix, surface_shortwave): a patchy
+!      pack over partial litter over the soil, each exposed over its random-overlap share; each
+!      absorbs at its own optics, and weighted by their shares they sum to what the mixed ground
+!      absorbs; a single exposed surface is the ground exactly.
 !   8. BARE GROUND (ground_surface_fluxes): no sensible flux without a temperature
 !      difference and no latent flux without evaporation; warm ground heats the canopy
 !      air, in proportion to the difference and at the canopy air's specific heat; the
@@ -86,8 +87,8 @@ program test_surface
                                      water_layer_commit, commit_surface_layer_exchange,                         &
                                      water_layer_cover_of, water_layer_ice, ground_surface_exchange, water_layer_exposed, &
                                      store_exchange_t, STORE_WATER, N_SURFACE_STORE,                            &
-                                     snow_blend_ground_optics, ground_tile_radiation, ground_surface_fluxes,    &
-                                     conductance_in_series
+                                     ground_exposed_shares, ground_optics_mix, surface_shortwave, snow_albedos,   &
+                                     ground_surface_fluxes, conductance_in_series
    implicit none
 
    real(wp), parameter :: MIN_DEPTH = 1.0e-4_wp   ! [m] the shipped [ground_surface_layer].min_depth
@@ -117,7 +118,7 @@ contains
    !--- Cold-night forcing (accumulation): no SW, net LW loss, cold dry CAS, warmer soil below.
    subroutine cold_env(env)
       type(surface_env_t), intent(out) :: env
-      env%sw_snow     = 0.0_wp
+      env%sw_surface(WATER_LAYER)     = 0.0_wp
       env%lw_down     = stefan_boltzmann * 265.0_wp ** 4 - 40.0_wp
       env%can_temp    = 265.0_wp
       env%can_shv     = 1.0e-3_wp
@@ -254,7 +255,7 @@ contains
       snow = cold_pack(20.0_wp, 270.0_wp, p)                 ! a 20 kg/m2 cold pack, all ice at 270 K
       swe0 = snow%water
       !--- Strong warm radiative and canopy-air forcing to drive melt.
-      env%sw_snow    = 400.0_wp
+      env%sw_surface(WATER_LAYER)    = 400.0_wp
       env%lw_down    = stefan_boltzmann * 270.0_wp ** 4 + 20.0_wp
       env%can_temp   = 280.0_wp
       env%can_shv    = 5.0e-3_wp
@@ -303,7 +304,7 @@ contains
       integer(ik) :: k
       print '(a)', 'test_isothermal:'
       snow = cold_pack(15.0_wp, 268.0_wp, p)
-      env%sw_snow     = 0.0_wp
+      env%sw_surface(WATER_LAYER)     = 0.0_wp
       env%lw_down     = stefan_boltzmann * 268.0_wp ** 4      ! the sky emits what the pack does
       env%can_temp    = 268.0_wp
       env%ggnet       = 0.01_wp
@@ -345,7 +346,7 @@ contains
       real(wp) :: gain, vapour, g_top, g_deep, g_expect
       real(wp), parameter :: T_PACK = 255.0_wp, T_SOIL = 270.0_wp, SWE = 100.0_wp   ! [K], [K], [kg/m2]
       print '(a)', 'test_insulation:'
-      env%sw_snow     = 0.0_wp
+      env%sw_surface(WATER_LAYER)     = 0.0_wp
       env%lw_down     = stefan_boltzmann * T_PACK ** 4
       env%can_temp    = T_PACK
       env%ggnet       = 0.01_wp
@@ -410,7 +411,7 @@ contains
 
       !--- (a) A cold pack (243 K) under warm, moist canopy air: it warms toward the air, not past it.
       snow = cold_pack(SWE, 243.0_wp, p)
-      env%sw_snow  = 0.0_wp
+      env%sw_surface(WATER_LAYER)  = 0.0_wp
       env%lw_down  = stefan_boltzmann * 243.0_wp ** 4 + 20.0_wp
       env%can_temp = 268.8_wp
       env%can_shv  = 1.79e-3_wp
@@ -455,30 +456,50 @@ contains
       call check('ENERGY closure', snow%energy, e_in - e_out, 1.0e-6_wp * abs(e0))
    end subroutine test_stiff_coupling
 
-   !--- 7. Each tile's radiation at its own optics; the cover-weighted sum is the blended ground's.
+   !---~---
+   !   7. The ground's surfaces: a patchy pack over a litter of cover 0.6 over the soil. Their
+   ! exposed shares are the random-overlap first contacts and sum to one; each surface's radiation
+   ! at its own optics, weighted by its share, sums to the mixed ground's (ground_optics_mix), the
+   ! lower boundary the two-stream sees; and a single exposed surface is the ground exactly.
+   !---~---
    subroutine test_tile_radiation()
       type(surface_layer_t)  :: snow
       type(water_material_t) :: p
       real(wp), parameter :: DN_VIS = 150.0_wp, DN_NIR = 150.0_wp, DN_LW = 280.0_wp   ! [W/m2] reaching the ground
       real(wp), parameter :: SOIL_VIS = 0.10_wp, SOIL_NIR = 0.20_wp, SOIL_EMISS = 0.95_wp, T_SOIL = 275.0_wp
-      real(wp) :: fc, a_vis, a_nir, emiss, temp, rnet_soil, sw_snow, sw_ground, rnet_snow, blended
+      real(wp), parameter :: LITTER_COVER = 0.6_wp, T_LITTER = 271.0_wp
+      real(wp) :: fc, share(1 + N_POROUS), share_soil, g_share(3), g_vis(3), g_nir(3), g_emiss(3), g_temp(3)
+      real(wp) :: a_vis, a_nir, emiss, temp, surfaces, blended
+      integer(ik) :: k
       print '(a)', 'test_tile_radiation:'
       snow = cold_pack(8.0_wp, 263.0_wp, p)                  ! 3.2 cm deep: cover ~0.47
       call internal_energy_to_temp(snow%energy, snow%water, 0.0_wp, snow%temp, snow%fliq)
       fc = water_layer_cover_of(snow, .true., p, 0.01_wp)
       call check_true('a patchy pack', fc > 0.05_wp .and. fc < 0.95_wp, fc)
-      call ground_tile_radiation(DN_VIS, DN_NIR, DN_LW, SOIL_VIS, SOIL_NIR, SOIL_EMISS, T_SOIL, snow, p,          &
-                                 rnet_soil, sw_snow, sw_ground)
-      rnet_snow = sw_snow + p%emissivity * (DN_LW - stefan_boltzmann * snow%temp ** 4)
-      a_vis = SOIL_VIS
-      a_nir = SOIL_NIR
-      emiss = SOIL_EMISS
-      temp  = T_SOIL
-      call snow_blend_ground_optics(snow, fc, p, a_vis, a_nir, emiss, temp)
-      blended = DN_VIS * (1.0_wp - a_vis) + DN_NIR * (1.0_wp - a_nir) + emiss * DN_LW                        &
-                - emiss * stefan_boltzmann * temp ** 4
-      call check('the tiles sum to the blended ground', fc * rnet_snow + (1.0_wp - fc) * rnet_soil, blended,   &
-                 1.0e-9_wp)
+      call ground_exposed_shares(fc, [(.true., k = 1, N_POROUS)], [(LITTER_COVER, k = 1, N_POROUS)], share, share_soil)
+      call check('the pack is exposed over its cover', share(WATER_LAYER), fc, 1.0e-15_wp)
+      call check('the litter over its cover in the pack''s gaps', share(LITTER_LAYER), LITTER_COVER * (1.0_wp - fc),  &
+                 1.0e-15_wp)
+      call check('the shares sum to one', share(WATER_LAYER) + share(LITTER_LAYER) + share_soil, 1.0_wp, 1.0e-15_wp)
+      !--- The pack at its own albedos, the litter and the soil at the soil's.
+      g_share = [share(WATER_LAYER), share(LITTER_LAYER), share_soil]
+      call snow_albedos(snow, p, g_vis(1), g_nir(1))
+      g_vis(2:3)  = SOIL_VIS
+      g_nir(2:3)  = SOIL_NIR
+      g_emiss     = [p%emissivity, SOIL_EMISS, SOIL_EMISS]
+      g_temp      = [snow%temp, T_LITTER, T_SOIL]
+      call ground_optics_mix(3_ik, g_share, g_vis, g_nir, g_emiss, g_temp, a_vis, a_nir, emiss, temp)
+      surfaces = 0.0_wp
+      do k = 1_ik, 3_ik
+         surfaces = surfaces + g_share(k) * (surface_shortwave(DN_VIS, DN_NIR, g_vis(k), g_nir(k))                      &
+                                             + g_emiss(k) * (DN_LW - stefan_boltzmann * g_temp(k) ** 4))
+      end do
+      blended = surface_shortwave(DN_VIS, DN_NIR, a_vis, a_nir) + emiss * DN_LW - emiss * stefan_boltzmann * temp ** 4
+      call check('the surfaces sum to the mixed ground', surfaces, blended, 1.0e-9_wp)
+      !--- The litter alone exposed: the ground is the litter, its temperature exactly.
+      call ground_optics_mix(3_ik, [0.0_wp, 1.0_wp, 0.0_wp], g_vis, g_nir, g_emiss, g_temp, a_vis, a_nir, emiss, temp)
+      call check('one exposed surface: its temperature', temp, T_LITTER, 0.0_wp)
+      call check('one exposed surface: its albedo', a_vis, SOIL_VIS, 0.0_wp)
    end subroutine test_tile_radiation
 
    !---~---
@@ -910,7 +931,7 @@ contains
       node%fliq    = env%porous(LITTER_LAYER)%fliq
       node%area        = open_share
       node%emiss       = env%ground_emiss
-      node%rad         = env%sw_ground + node%emiss * (env%lw_down - stefan_boltzmann * node%temp ** 4)
+      node%rad         = env%sw_surface(LITTER_LAYER) + node%emiss * (env%lw_down - stefan_boltzmann * node%temp ** 4)
       node%vapour_held = .true.
       node%vapour_rate = env%porous(LITTER_LAYER)%vapour
       node%g_below     = conductance_in_series(env%porous(LITTER_LAYER)%resistance, env%r_soil_top)
@@ -1021,7 +1042,7 @@ contains
       env%can_shv      = 4.0e-3_wp
       env%t_soil_top   = 274.0_wp
       env%ggnet        = 0.02_wp
-      env%sw_ground    = 80.0_wp
+      env%sw_surface(LITTER_LAYER)    = 80.0_wp
       env%ground_emiss = 0.95_wp
       env%porous(LITTER_LAYER) = porous_env(o, LITTER_LAYER, 0.0135_wp, 0.13_wp, 278.0_wp)
       env%free_temp = T_FREE
@@ -1065,7 +1086,8 @@ contains
       node(1)%temp        = env%porous(LITTER_LAYER)%temp
       node(1)%fliq        = env%porous(LITTER_LAYER)%fliq
       node(1)%emiss       = env%ground_emiss
-      node(1)%rad         = env%sw_ground + node(1)%emiss * (env%lw_down - stefan_boltzmann * node(1)%temp ** 4)
+      node(1)%rad         = env%sw_surface(LITTER_LAYER)                                                     &
+                            + node(1)%emiss * (env%lw_down - stefan_boltzmann * node(1)%temp ** 4)
       node(1)%vapour_held = .true.
       node(1)%area        = 1.0_wp
       node(1)%g_below     = conductance_in_series(env%porous(LITTER_LAYER)%resistance, env%r_soil_top)

@@ -114,7 +114,7 @@ contains
       !---~---
       call ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
       if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground%exposed,           &
-                                                         frozen%ground%snowfac, forcing)
+                                                         frozen%ground%snowfac, frozen%ground%porous_cover, forcing)
 
       !---~---
       !   The processes' rates at the start state. The ground's surface is the litter
@@ -257,6 +257,8 @@ contains
       frozen%ground%exposed = water_layer_exposed(frozen%ground%pack, frozen%stage%free)
       frozen%ground%snowfac = water_layer_cover_of(frozen%ground%exposed, frozen%stage%is_layer,                  &
                                                    cfg%ground_surface%water, cfg%aero%soil_rough)
+      !--- Each porous layer covers what lies beneath it as a whole sheet.
+      frozen%ground%porous_cover = 1.0_wp
       !---~---
       !   The free water reaches the water network's pond over the step at a steady rate, so the
       ! pond starts from empty at the head the ground below gives it. The network moves its water;
@@ -768,9 +770,8 @@ contains
       cas%rho   = rho
       cas%cp    = cp_cas
       cas%press = press
-      ground%rnet_soil = forcing%rnet_soil
-      ground%sw_snow   = forcing%sw_snow
-      ground%sw_ground = forcing%sw_ground
+      ground%rnet_soil  = forcing%rnet_soil
+      ground%sw_surface = forcing%sw_surface
       ground%lw_down   = forcing%lw_down_ground
       ground%ggnet     = aero%ggnet
    end subroutine canopy_air_boundary
@@ -872,6 +873,7 @@ contains
             o%water(o%n)   = layer%water
             o%curve(o%n)   = surface_layer_curve(m, layer)
             o%kirchhoff(o%n) = params%porous_kirchhoff(k)
+            o%cover(o%n)     = frozen%ground%porous_cover(k)
             theta = layer%water / (rho_h2o * depth)
             o%air(o%n)     = slot_evaporation_setup(frozen%water_drive%ground, layer%temp, path, m%theta_sat)
             path  = path + porous_cover_path(depth, theta, m%theta_sat)
