@@ -23,7 +23,7 @@ module ed_ground_surface_params
    ! layers and the pack, whose surface is its top layer's: N_SURFACE of them, the pack's at
    ! WATER_LAYER.
    !---~---
-   integer(ik), parameter :: LITTER_LAYER = 1_ik, N_POROUS = 1_ik, N_WATER_MAX = 8_ik
+   integer(ik), parameter :: LITTER_LAYER = 1_ik, N_POROUS = 1_ik, N_WATER_MAX = 12_ik
    integer(ik), parameter :: WATER_LAYER = N_POROUS + 1_ik, N_SURFACE = WATER_LAYER
    integer(ik), parameter :: N_SURFACE_LAYER_MAX = N_POROUS + N_WATER_MAX
    !--- Each slot's kind in slot order, which the state file records and checks (ed_init_restart).
@@ -43,6 +43,25 @@ module ed_ground_surface_params
    ! water beyond what its ice holds is the pond, which runs off above pond_capacity.
    !---~---
    type :: water_material_t
+      !---~---
+      !   The pack's layers (docs/science/ground_surface_layers.md §2): each one's target bottom
+      ! below the pack's top [m], n_layer_bottoms of them, the pack holding one layer more than the
+      ! list, the deepest bounded by none; a layer thicker than split_ratio times its target splits
+      ! in place, one thinner than merge_ratio times the target of the layer above merges with a
+      ! neighbour (the top one from below min_depth). CLM5's bounds by default.
+      !---~---
+      integer(ik) :: n_layer_bottoms = 4_ik
+      real(wp)    :: layer_bottoms(N_WATER_MAX - 1) = reshape([0.02_wp, 0.07_wp, 0.18_wp, 0.41_wp],         &
+                                                              [N_WATER_MAX - 1], pad=[0.0_wp])
+      real(wp)    :: split_ratio = 1.5_wp                   ! [-]
+      real(wp)    :: merge_ratio = 0.5_wp                   ! [-]
+      !---~---
+      !   The new snow's grain radius: new_snow_radius_cold below new_snow_radius_temp_cold, rising
+      ! in the air temperature to new_snow_radius_warm at the freezing point (CLM5's ramp).
+      !---~---
+      real(wp) :: new_snow_radius_cold      = 54.526e-6_wp    ! [m]
+      real(wp) :: new_snow_radius_warm      = 204.526e-6_wp   ! [m]
+      real(wp) :: new_snow_radius_temp_cold = 243.15_wp       ! [K]
       real(wp) :: fresh_density          = 250.0_wp    ! [kg/m3] the bulk density snowfall adds depth at
       real(wp) :: conductivity_at_fresh  = 0.15_wp     ! [W/m/K] the matrix's thermal conductivity at fresh_density
       !--- k = c(1) + c(2) rho + c(3) rho^2 [W/m/K], rho [kg/m3]: the conductivity law's shape.

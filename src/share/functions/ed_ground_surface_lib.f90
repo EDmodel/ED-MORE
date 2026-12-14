@@ -9,7 +9,8 @@
 !     its thermal resistance as it dries from its top;
 !   * the water layer (snow, ice and ponded water): the liquid its ice holds and the free water
 !     beyond, its depth over its ice matrix, its matrix's depth as snow falls, water freezes and
-!     ice leaves, its cover of the ground, its albedo, and its thermal resistance;
+!     ice leaves, its cover of the ground, its albedo, and its thermal resistance; its ice
+!     grains' radius as snow falls and as layers mix;
 !   * the layers together: the share of the ground each one is exposed over, from their covers;
 !   * the bare soil: its albedo, by its colour and its top layer's water.
 ! Laws only: every routine takes its parameters as numbers, so the configuration, the state,
@@ -35,7 +36,7 @@ module ed_ground_surface_lib
    public :: water_layer_free_water, surface_layer_total_depth, matrix_depth_update
    public :: water_layer_bulk_density
    public :: water_layer_cover, water_layer_albedo, water_layer_optics_shares, water_layer_resistance
-   public :: snow_matrix_conductivity
+   public :: snow_matrix_conductivity, new_snow_radius, grain_radius_mix
    !--- The layers together.
    public :: exposed_shares, porous_layer_cover
    !--- The bare soil.
@@ -324,23 +325,18 @@ contains
    end function surface_layer_total_depth
 
    !---~---
-   !   [m] The ice matrix's depth after a step in which snowfall [kg/m2] fell at its fresh density
-   ! [kg/m3] and the layer's ice went from ice_old to ice_new [kg/m2] besides that snowfall. Snow
-   ! adds its own volume. Ice that forms fills the matrix's pores first, so the matrix grows only
-   ! once they are full; ice lost to melt or vapour leaves at the matrix's density, so the matrix
-   ! shrinks in proportion.
+   !   [m] A water layer's ice matrix's depth once its ice went from ice_old to ice_new [kg/m2]
+   ! (snow that falls is a layer of its own). Ice that forms fills the matrix's pores first, so
+   ! the matrix grows only once they are full; ice lost to melt or vapour leaves at the matrix's
+   ! density, so the matrix shrinks in proportion.
    !---~---
-   elemental real(wp) function matrix_depth_update(matrix_depth, ice_old, ice_new, snowfall, fresh_density) &
-      result(depth)
+   elemental real(wp) function matrix_depth_update(matrix_depth, ice_old, ice_new) result(depth)
       real(wp), intent(in) :: matrix_depth, ice_old, ice_new   ! [m], [kg/m2], [kg/m2]
-      real(wp), intent(in) :: snowfall, fresh_density         ! [kg/m2], [kg/m3]
-      real(wp) :: ice_before
-      depth      = matrix_depth + snowfall / fresh_density
-      ice_before = ice_old + snowfall
-      if (ice_new >= ice_before) then
+      depth = matrix_depth
+      if (ice_new >= ice_old) then
          depth = max(depth, ice_new / rho_ice)
-      else if (ice_before > 0.0_wp) then
-         depth = depth * (ice_new / ice_before)
+      else if (ice_old > 0.0_wp) then
+         depth = depth * (ice_new / ice_old)
       end if
    end function matrix_depth_update
 
@@ -404,6 +400,42 @@ contains
       rho_matrix   = ice / matrix_depth
       porous_share = min(1.0_wp, max(0.0_wp, (rho_ice - rho_matrix) / (rho_ice - fresh_density)))
    end subroutine water_layer_optics_shares
+
+   !---~---
+   !   [m] The radius of new snow's grains at the air temperature t_air [K] it falls through: r_cold
+   ! at and below t_cold, rising linearly to r_warm at the freezing point and above (van
+   ! Kampenhout et al. 2017's ramp, CLM5's).
+   !---~---
+   elemental real(wp) function new_snow_radius(t_air, r_cold, r_warm, t_cold) result(r)
+      real(wp), intent(in) :: t_air, r_cold, r_warm, t_cold   ! [K], [m], [m], [K]
+      real(wp) :: x
+      x = min(1.0_wp, max(0.0_wp, (t_air - t_cold) / (t_3ple - t_cold)))
+      r = r_cold + (r_warm - r_cold) * x
+   end function new_snow_radius
+
+   !---~---
+   !   [m] The grain radius of two water layers' ice mixed, ice_a [kg/m2] of radius r_a and ice_b of
+   ! r_b [m]: the mix keeps both one's surface, so its specific surface area, 3 / (rho_ice r), is
+   ! their mean by ice mass, and its radius their ice mass over their summed ice-over-radius. Ice
+   ! without grains (radius 0) and grains without ice take no part; with no part at all the
+   ! radius is the larger one.
+   !---~---
+   elemental real(wp) function grain_radius_mix(ice_a, r_a, ice_b, r_b) result(r)
+      real(wp), intent(in) :: ice_a, r_a, ice_b, r_b
+      real(wp) :: mass, surface   ! [kg/m2], [kg/m2/m]: the ice and its surface over 3/rho_ice
+      mass    = 0.0_wp
+      surface = 0.0_wp
+      if (ice_a > 0.0_wp .and. r_a > 0.0_wp) then
+         mass    = mass + ice_a
+         surface = surface + ice_a / r_a
+      end if
+      if (ice_b > 0.0_wp .and. r_b > 0.0_wp) then
+         mass    = mass + ice_b
+         surface = surface + ice_b / r_b
+      end if
+      r = max(r_a, r_b)
+      if (surface > 0.0_wp) r = mass / surface
+   end function grain_radius_mix
 
    !---~---
    !   [W/m/K] The thermal conductivity of a water layer's ice matrix at its density [kg/m3]: a

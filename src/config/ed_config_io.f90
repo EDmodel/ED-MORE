@@ -40,7 +40,8 @@ module ed_config_io
    use ed_demography_params,     only : demography_params_t
    use ed_toml,       only : toml_table_t, toml_parse_file, toml_has, toml_has_section,    &
                               toml_int, toml_real, toml_table_count,                        &
-                               toml_logical, toml_string, toml_real_array, toml_real_list, toml_record_reset,  &
+                               toml_logical, toml_string, toml_real_array, toml_real_list, toml_real_list_var, &
+                               toml_record_reset,                                                             &
                                toml_is_array, toml_string_array
    use ed_config_check,   only : key_report_t, check_config_keys, check_key_use, validate_config,     &
                                  MAIN_KEYS, PFT_KEYS, SITE_GROUND_KEYS
@@ -502,6 +503,13 @@ contains
       integer(ik),             parameter :: RETENTION_CODE(2) = [SOIL_RETENTION_VG, SOIL_RETENTION_CAMPBELL]
       g%min_depth = toml_real(tm, 'ground_surface_layer.min_depth', g%min_depth)
       associate (w => g%water)
+         call toml_real_list_var(tm, 'ground_surface_layer.water.layer_bottoms', w%layer_bottoms, w%n_layer_bottoms)
+         w%split_ratio = toml_real(tm, 'ground_surface_layer.water.split_ratio', w%split_ratio)
+         w%merge_ratio = toml_real(tm, 'ground_surface_layer.water.merge_ratio', w%merge_ratio)
+         w%new_snow_radius_cold = toml_real(tm, 'ground_surface_layer.water.new_snow_radius_cold', w%new_snow_radius_cold)
+         w%new_snow_radius_warm = toml_real(tm, 'ground_surface_layer.water.new_snow_radius_warm', w%new_snow_radius_warm)
+         w%new_snow_radius_temp_cold = toml_real(tm, 'ground_surface_layer.water.new_snow_radius_temp_cold',          &
+                                                 w%new_snow_radius_temp_cold)
          w%fresh_density = toml_real(tm, 'ground_surface_layer.water.fresh_density', w%fresh_density)
          w%conductivity_at_fresh = toml_real(tm, 'ground_surface_layer.water.conductivity_at_fresh', w%conductivity_at_fresh)
          call toml_real_list(tm, 'ground_surface_layer.water.conductivity_coeffs', w%conductivity_coeffs)

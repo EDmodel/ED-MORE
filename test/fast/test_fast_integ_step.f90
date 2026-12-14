@@ -255,9 +255,9 @@ contains
                          .and. dy%leaf_water_mass(1) > 0.0_wp .and. dy%wood_water_mass(1) > 0.0_wp               &
                          .and. psi < 0.5_wp .and. psi > -12.0_wp
             if (ground_store_present(surface_layer_of(dy%ground_surface, WATER_LAYER))) then
-               d%snow_physical = d%snow_physical .and. dy%ground_surface%water(WATER_LAYER) >= 0.0_wp              &
-                                 .and. dy%ground_surface%temp(WATER_LAYER) > 200.0_wp                              &
-                                 .and. dy%ground_surface%temp(WATER_LAYER) < 290.0_wp                              &
+               d%snow_physical = d%snow_physical .and. all(dy%ground_surface%water(WATER_LAYER:) >= 0.0_wp)       &
+                                 .and. all(dy%ground_surface%temp(WATER_LAYER:) > 200.0_wp)                       &
+                                 .and. all(dy%ground_surface%temp(WATER_LAYER:) < 290.0_wp)                       &
                                  .and. all(dy%soil%temp(1:NSL) > 230.0_wp)                              &
                                  .and. all(dy%soil%temp(1:NSL) < 340.0_wp)
             end if
@@ -281,16 +281,16 @@ contains
       end do
    end subroutine march_day
 
-   !--- The column's water at the day's end: the soil layers and the water layer [kg/m2].
+   !--- The column's water at the day's end: the soil layers and the pack's layers [kg/m2].
    real(wp) function column_water() result(w)
-      w = col%dynamic%ground_surface%water(WATER_LAYER)                                                                &
+      w = sum(col%dynamic%ground_surface%water(WATER_LAYER:))                                                                &
           + sum(col%dynamic%soil%theta(1:NSL) * col%site%soil_profile%dz(1:NSL)) * rho_h2o
    end function column_water
 
-   !--- The soil's and the water layer's energy [J/m2].
+   !--- The soil's and the pack's layers' energy [J/m2].
    real(wp) function ground_energy() result(e)
       e = sum(col%dynamic%soil%energy(1:NSL) * col%site%soil_profile%dz(1:NSL))                    &
-          + col%dynamic%ground_surface%energy(WATER_LAYER)
+          + sum(col%dynamic%ground_surface%energy(WATER_LAYER:))
    end function ground_energy
 
    !---~---
@@ -812,7 +812,7 @@ contains
          nm = scheme_name(SCHEMES(is))
          d = day_t(snow_seed = 60.0_wp, snowfall = 2.0e-5_wp)
          call march_day(d)
-         swe = col%dynamic%ground_surface%water(WATER_LAYER)
+         swe = sum(col%dynamic%ground_surface%water(WATER_LAYER:))
          print '(3a,f7.3,a,es10.3)', '   ', trim(nm), ' swe = ', swe,                                                  &
                ' kg/m2; worst water residual ', col%out%report%ledgers%whole_water%worst
          call check_true(trim(nm)//' snow: the pack and the soil stay physical', d%snow_physical,                   &
@@ -851,7 +851,8 @@ contains
          d = day_t(snow_seed = 60.0_wp, shed = 2.0e-8_wp)
          call march_day(d)
          print '(3a,es10.3,a,f7.3,a)', '   ', trim(nm), ' worst energy residual ',                                   &
-               col%out%report%ledgers%whole_energy%worst, ' J/m2; swe ', col%dynamic%ground_surface%water(WATER_LAYER), ' kg/m2'
+               col%out%report%ledgers%whole_energy%worst, ' J/m2; swe ', sum(col%dynamic%ground_surface%water(WATER_LAYER:)), &
+               ' kg/m2'
          call check_true(trim(nm)//' shed under a pack: whole-column water closes',                                &
                          col%out%report%ledgers%whole_water%n_fail == 0_ik, real(col%out%report%ledgers%whole_water%n_fail, wp))
          call check_true(trim(nm)//' shed under a pack: whole-column energy closes to round-off',                  &
@@ -878,12 +879,12 @@ contains
          call march_day(d)
          call check_true(trim(nm)//' pond under a pack: all seven ledgers close', all_ledgers_closed(col%out%report))
          call check_true(trim(nm)//' pond under a pack: the pack froze what its cold could',                      &
-                         col%dynamic%ground_surface%water(WATER_LAYER) > 61.0_wp                                        &
-                         .and. col%dynamic%ground_surface%water(WATER_LAYER) < 62.1_wp,                                 &
-                         col%dynamic%ground_surface%water(WATER_LAYER))
+                         sum(col%dynamic%ground_surface%water(WATER_LAYER:)) > 61.0_wp                                        &
+                         .and. sum(col%dynamic%ground_surface%water(WATER_LAYER:)) < 62.1_wp,                                 &
+                         sum(col%dynamic%ground_surface%water(WATER_LAYER:)))
          call check_true(trim(nm)//' pond under a pack: its water is ice, deeper than the snow alone',             &
-                         water_layer_bulk_density(col%dynamic%ground_surface%water(WATER_LAYER),                         &
-                                                  col%dynamic%ground_surface%depth(WATER_LAYER)) > 250.0_wp)
+                         water_layer_bulk_density(sum(col%dynamic%ground_surface%water(WATER_LAYER:)),                         &
+                                                  sum(col%dynamic%ground_surface%depth(WATER_LAYER:))) > 250.0_wp)
       end do
       call use_scheme(INTEG_ESDIRK2)
    end subroutine test_pond_under_pack
@@ -963,8 +964,8 @@ contains
             call check_true(tag//'all seven ledgers close', all_ledgers_closed(col%out%report))
             call check_true(tag//'the pack and the soil stay physical', d%snow_physical,                         &
                             col%dynamic%ground_surface%temp(WATER_LAYER))
-            call check_true(tag//'the pack lasts the day', col%dynamic%ground_surface%water(WATER_LAYER) > 0.0_wp,        &
-                            col%dynamic%ground_surface%water(WATER_LAYER))
+            call check_true(tag//'the pack lasts the day', sum(col%dynamic%ground_surface%water(WATER_LAYER:)) > 0.0_wp,        &
+                            sum(col%dynamic%ground_surface%water(WATER_LAYER:)))
             associate (gs => col%dynamic%ground_surface, o => col%cfg%ground_surface)
                do k = 1_ik, N_POROUS
                   depth = gs%dry_mass(k) / o%porous(k)%bulk_density
@@ -1049,8 +1050,8 @@ contains
       call march_day(d)
       e_snow = ground_energy()
       call check_true('light snowfall: on warm ground it melts and drains, the last step''s frost all it keeps',  &
-                      col%dynamic%ground_surface%water(WATER_LAYER) < col%out%report%exports%cond_export + 1.0e-3_wp,       &
-                      col%dynamic%ground_surface%water(WATER_LAYER))
+                      sum(col%dynamic%ground_surface%water(WATER_LAYER:)) < col%out%report%exports%cond_export + 1.0e-3_wp,       &
+                      sum(col%dynamic%ground_surface%water(WATER_LAYER:)))
       call check_true('light snowfall: whole-column energy closes to round-off',                                   &
                       col%out%report%ledgers%whole_energy%worst < 1.0e-3_wp, col%out%report%ledgers%whole_energy%worst)
       d = day_t(cold_air = .true., rain_all_day = SNOWFALL)

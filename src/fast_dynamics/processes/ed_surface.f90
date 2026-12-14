@@ -35,7 +35,8 @@ module ed_surface
    use ed_ground_surface_lib,   only : water_layer_cover, water_layer_albedo, surface_layer_total_depth,      &
                                        water_layer_free_water, water_layer_resistance, water_layer_bulk_density, &
                                        matrix_depth_update, porous_energy_state, film_on_porous_layer,          &
-                                       water_layer_optics_shares, snow_matrix_conductivity, exposed_shares
+                                       water_layer_optics_shares, snow_matrix_conductivity, exposed_shares,  &
+                                       new_snow_radius, grain_radius_mix
    implicit none
    private
 
@@ -1048,20 +1049,19 @@ contains
 
    !---~---
    !   The pack as the fast step works on it: its layers top down, n of them, the slots from the
-   ! bottom up that hold anything (ground_store_present), at least one, which may hold nothing
-   ! (the slot a pack starts in).
+   ! bottom up to the highest that holds anything (ground_store_present), at least one, which may
+   ! hold nothing (the slot a pack starts in); a slot below that holds nothing is a layer the
+   ! stage's settling fuses away.
    !---~---
    pure subroutine pack_of(gs, pack, n)
       type(ground_surface_state_t), intent(in)  :: gs
       type(surface_layer_t),        intent(out) :: pack(N_WATER_MAX)
       integer(ik),                  intent(out) :: n
       integer(ik) :: j
-      n = 0_ik
-      do while (n < N_WATER_MAX)
-         if (.not. ground_store_present(surface_layer_of(gs, WATER_LAYER + n))) exit
-         n = n + 1_ik
+      n = 1_ik
+      do j = 1_ik, N_WATER_MAX
+         if (ground_store_present(surface_layer_of(gs, WATER_LAYER + j - 1_ik))) n = j
       end do
-      n = max(1_ik, n)
       do j = 1_ik, n
          pack(j) = surface_layer_of(gs, WATER_LAYER + n - j)
       end do
@@ -1084,22 +1084,24 @@ contains
 
    !---~---
    !   water_layer_stage -- the pack before a step (docs/science/ground_surface_layers.md §2), its
-   ! n layers top down: the throughfall's rain and snow and the water the tissues shed join its
-   ! top layer with their enthalpy, the snow adding its depth at the fresh density, and the matrix
-   ! follows the ice the layer then holds (matrix_depth_update: rain that freezes in cold snow
-   ! fills its pores). Each layer's liquid beyond what its ice holds passes down to the layer below
-   ! (pack_percolate). From min_depth deep the pack is a layer, its free water the liquid beyond
-   ! what its bottom layer's ice holds; thinner it is one film, whose liquid is all free and which
-   ! comes to the temperature of the node it lies on by a matched heat move (film_heat, from that
-   ! node): the top porous layer (below, with its dry heat capacity, depth and freezing curve) and
-   ! the film reach one temperature together (film_on_porous_layer), since a thin litter holds
-   ! too little heat to melt a dusting alone; the top soil layer, whose heat capacity a film is
-   ! far below, gives it its temperature and phase (t_below, fliq_below). The free water is set
-   ! apart with its energy at the bottom layer's temperature (free, free_temp): it is what the
-   ! water network moves over the step. The rest is held. A bottom layer all liquid sets all it
-   ! holds apart, as does one the water network left a round-off short of empty. A layer
-   ! (is_layer), the two together, a pond's water as a snowpack's, exchange with the canopy air
-   ! over the pack's cover (ground_surface_exchange); a film does not.
+   ! n layers top down. The step's snowfall is a new top layer, its grains new snow's
+   ! (new_snow_radius) and its depth at the fresh density; the throughfall's rain and the water
+   ! the tissues shed join the top layer with their enthalpy, and its matrix follows the ice it
+   ! then holds (matrix_depth_update: rain that freezes in cold snow fills its pores). The layers
+   ! settle into their layering (pack_settle), and each one's liquid beyond what its ice holds
+   ! passes down to the layer below (pack_percolate). From min_depth deep the pack is a layer, its
+   ! free water the liquid beyond what its bottom layer's ice holds; thinner it is one film, whose
+   ! liquid is all free and which comes to the temperature of the node it lies on by a matched
+   ! heat move (film_heat, from that node): the top porous layer (below, with its dry heat
+   ! capacity, depth and freezing curve) and the film reach one temperature together
+   ! (film_on_porous_layer), since a thin litter holds too little heat to melt a dusting alone;
+   ! the top soil layer, whose heat capacity a film is far below, gives it its temperature and
+   ! phase (t_below, fliq_below). The free water is set apart with its energy at the bottom
+   ! layer's temperature (free, free_temp): it is what the water network moves over the step. The
+   ! rest is held. A bottom layer all liquid sets all it holds apart, as does one the water
+   ! network left a round-off short of empty. A layer (is_layer), the two together, a pond's
+   ! water as a snowpack's, exchange with the canopy air over the pack's cover
+   ! (ground_surface_exchange); a film does not.
    !---~---
    pure subroutine water_layer_stage(rainfall, snowfall, t_air, shed, shed_enth, dt, params, min_depth, t_below,   &
                                      fliq_below, pack, n, st, below, below_dry_cap, below_depth, below_curve)
@@ -1117,34 +1119,50 @@ contains
       real(wp),             optional, intent(in) :: below_dry_cap      ! [J/m2/K] that layer's dry heat capacity
       real(wp),             optional, intent(in) :: below_depth        ! [m] its depth
       type(soil_layer_curve_t), optional, intent(in) :: below_curve    ! its freezing curve
-      real(wp)    :: ice, ice_top, fl, t_film, e_film, holding, free, depth
+      type(surface_layer_t) :: work(N_WATER_MAX + 2_ik)   ! the pack, room for a new layer and a split before its cap
+      real(wp)    :: ice, ice_top, fl, t_film, e_film, holding, free, depth, snow_enth, rain_enth
       integer(ik) :: j
       st = water_stage_out_t()
-      call set_water_layer_temp(pack(1:n))
+      work(1:n) = pack(1:n)
+      call set_water_layer_temp(work(1:n))
       do j = 1_ik, n
-         st%ice_start = st%ice_start + water_layer_ice(pack(j))
+         st%ice_start = st%ice_start + water_layer_ice(work(j))
       end do
-      ice_top        = water_layer_ice(pack(1))
       st%snowfall    = max(0.0_wp, snowfall) * dt
-      st%inflow_enth = (precip_enthalpy(max(0.0_wp, rainfall), max(0.0_wp, snowfall), t_air) + shed_enth) * dt
-      pack(1)%water  = pack(1)%water + (max(0.0_wp, rainfall) + max(0.0_wp, snowfall) + shed) * dt
-      pack(1)%energy = pack(1)%energy + st%inflow_enth
-      call set_water_layer_temp(pack(1))
-      ice = water_layer_ice(pack(1))
-      pack(1)%depth = matrix_depth_update(pack(1)%depth, ice_top, ice, st%snowfall, params%fresh_density)
-      call pack_percolate(pack, n, params)
+      snow_enth      = precip_enthalpy(0.0_wp, max(0.0_wp, snowfall), t_air) * dt
+      rain_enth      = (precip_enthalpy(max(0.0_wp, rainfall), 0.0_wp, t_air) + shed_enth) * dt
+      st%inflow_enth = snow_enth + rain_enth
+      !--- The snowfall: a new top layer.
+      if (st%snowfall > 0.0_wp) then
+         work(2:n + 1_ik) = work(1:n)
+         n = n + 1_ik
+         work(1) = surface_layer_t(water=st%snowfall, energy=snow_enth, depth=st%snowfall / params%fresh_density, &
+                                   grain=new_snow_radius(t_air, params%new_snow_radius_cold,                    &
+                                                         params%new_snow_radius_warm, params%new_snow_radius_temp_cold))
+         call set_water_layer_temp(work(1))
+      end if
+      !--- The rain and the shed water: into the top layer.
+      ice_top        = water_layer_ice(work(1))
+      work(1)%water  = work(1)%water + (max(0.0_wp, rainfall) + shed) * dt
+      work(1)%energy = work(1)%energy + rain_enth
+      call set_water_layer_temp(work(1))
+      work(1)%depth = matrix_depth_update(work(1)%depth, ice_top, water_layer_ice(work(1)))
+      call pack_settle(work, n, params, min_depth)
+      call pack_percolate(work, n, params, min_depth)
       depth = 0.0_wp
       do j = 1_ik, n
-         depth = depth + surface_layer_total_depth(pack(j)%depth, water_layer_ice(pack(j)), pack(j)%fliq * pack(j)%water)
+         depth = depth + surface_layer_total_depth(work(j)%depth, water_layer_ice(work(j)), work(j)%fliq * work(j)%water)
       end do
       st%is_layer = depth >= min_depth
       holding = params%liquid_holding_frac
       if (.not. st%is_layer) then
-         call pack_fuse_all(pack, n, params)
-         ice = water_layer_ice(pack(1))
+         do while (n > 1_ik)
+            call pack_fuse_pair(work, n, 1_ik)
+         end do
+         ice = water_layer_ice(work(1))
          if (present(below)) then
             !--- A film on a porous layer: the two at one temperature, the layer on its freezing curve.
-            call film_on_porous_layer(below%energy + pack(1)%energy, pack(1)%water, below%water, below_dry_cap,     &
+            call film_on_porous_layer(below%energy + work(1)%energy, work(1)%water, below%water, below_dry_cap,     &
                                       below_depth, below_curve, t_film, fl, e_film)
          else
             !--- A film on the soil: its temperature, and its phase there; at the triple point, its share of liquid.
@@ -1152,15 +1170,14 @@ contains
             fl = merge(1.0_wp, 0.0_wp, t_below > t_3ple)
             if (t_below == t_3ple) fl = fliq_below
          end if
-         if (.not. present(below)) e_film = pack(1)%water * water_specific_energy(t_film, fl)
-         st%film_heat   = e_film - pack(1)%energy
-         pack(1)%energy = e_film
-         call set_water_layer_temp(pack(1))
-         pack(1)%depth = matrix_depth_update(pack(1)%depth, ice, water_layer_ice(pack(1)), 0.0_wp,          &
-                                             params%fresh_density)
+         if (.not. present(below)) e_film = work(1)%water * water_specific_energy(t_film, fl)
+         st%film_heat   = e_film - work(1)%energy
+         work(1)%energy = e_film
+         call set_water_layer_temp(work(1))
+         work(1)%depth = matrix_depth_update(work(1)%depth, ice, water_layer_ice(work(1)))
          holding = 0.0_wp
       end if
-      associate (bottom => pack(n))
+      associate (bottom => work(n))
          st%free_temp = bottom%temp
          if (bottom%fliq >= 1.0_wp .or. bottom%water <= 0.0_wp) then
             call store_move(bottom, st%free, bottom%water, bottom%energy)
@@ -1170,59 +1187,191 @@ contains
          end if
       end associate
       !--- What each layer holds over the step: read off it once the free water has left.
-      call set_water_layer_temp(pack(1:n))
-      st%ice_held(1:n) = water_layer_ice(pack(1:n))
+      call set_water_layer_temp(work(1:n))
+      st%ice_held(1:n) = water_layer_ice(work(1:n))
+      pack(1:n) = work(1:n)
+      pack(n + 1_ik:) = surface_layer_t(temp=t_3ple, fliq=0.0_wp)
    end subroutine water_layer_stage
+
+   !---~---
+   !   pack_settle -- the pack's n layers, top down, settle into their layering
+   ! (docs/science/ground_surface_layers.md §2): each layer k but the deepest has a target
+   ! thickness, the difference between its bottom in layer_bottoms and the one above (the top
+   ! layer's its bottom), and the pack holds at most one layer more than layer_bottoms lists. Each
+   ! round applies three rules in turn:
+   !   1. the top layer thicker than split_ratio times its target splits in place: it keeps its
+   !      target, and the rest, alike in all but amount, becomes a layer below it;
+   !   2. a pack of more layers than it may hold fuses the adjacent pair whose grains are nearest
+   !      in radius (the topmost of equals), among the pairs whose sum is within the upper one's
+   !      split point: the deepest pair always is, the deepest layer bounded by none;
+   !   3. where neither of those applied, the top layer thinner than its least fuses with its
+   !      neighbour of nearer grain radius (the one above of equals): the top layer's least is
+   !      min_depth, a lower one's merge_ratio times the target of the layer above.
+   ! Snow that falls as a layer of its own thus stays the pack's top, its own grains, until it is
+   ! too thin or the pack too full, and a step's snowfall on a storm's joins it, their grains
+   ! alike. The rounds end when no rule applies: in a few (no more than 6 in 300 simulated
+   ! winters), SETTLE_ROUNDS_MAX bounding a cycle the rules are not known to have.
+   !---~---
+   pure subroutine pack_settle(pack, n, params, min_depth)
+      type(surface_layer_t),  intent(inout) :: pack(:)     ! at least one more than the layers it may hold
+      integer(ik),            intent(inout) :: n
+      type(water_material_t), intent(in)    :: params
+      real(wp),               intent(in)    :: min_depth   ! [m]
+      integer(ik), parameter :: SETTLE_ROUNDS_MAX = 4_ik * N_WATER_MAX
+      real(wp)    :: thick(size(pack)), best
+      integer(ik) :: round, j, k, n_max
+      logical     :: changed
+      n_max = params%n_layer_bottoms + 1_ik
+      do round = 1_ik, SETTLE_ROUNDS_MAX
+         changed = .false.
+         thick(1:n) = layer_thickness(pack(1:n))
+         !--- 1. The top layer over its split point splits in place.
+         do j = 1_ik, min(n, params%n_layer_bottoms)
+            if (thick(j) > params%split_ratio * target_thickness(params, j)) then
+               call pack_split(pack, n, j, target_thickness(params, j) / thick(j))
+               changed = .true.
+               exit
+            end if
+         end do
+         !--- 2. Too many layers: the pair nearest in grain radius that fits fuses.
+         do while (n > n_max)
+            thick(1:n) = layer_thickness(pack(1:n))
+            k = 0_ik
+            best = huge(1.0_wp)
+            do j = 1_ik, n - 1_ik
+               if (j <= params%n_layer_bottoms) then
+                  if (thick(j) + thick(j + 1_ik) > params%split_ratio * target_thickness(params, j)) cycle
+               end if
+               if (abs(pack(j)%grain - pack(j + 1_ik)%grain) < best) then
+                  best = abs(pack(j)%grain - pack(j + 1_ik)%grain)
+                  k = j
+               end if
+            end do
+            call pack_fuse_pair(pack, n, k)
+            changed = .true.
+         end do
+         !--- 3. Else the top layer thinner than its least fuses with its nearer neighbour.
+         if (.not. changed) then
+            thick(1:n) = layer_thickness(pack(1:n))
+            do j = 1_ik, n
+               if (n == 1_ik) exit
+               if (.not. (thick(j) < least_thickness(params, j, min_depth))) cycle
+               k = j - 1_ik
+               if (j == 1_ik) then
+                  k = 1_ik
+               else if (j < n) then
+                  if (abs(pack(j + 1_ik)%grain - pack(j)%grain) < abs(pack(j - 1_ik)%grain - pack(j)%grain)) k = j
+               end if
+               call pack_fuse_pair(pack, n, k)
+               changed = .true.
+               exit
+            end do
+         end if
+         if (.not. changed) exit
+      end do
+   end subroutine pack_settle
+
+   !--- [m] A water layer's thickness: its matrix's, or its water's volume where that is more (surface_layer_total_depth).
+   elemental real(wp) function layer_thickness(layer) result(thick)
+      type(surface_layer_t), intent(in) :: layer
+      thick = surface_layer_total_depth(layer%depth, water_layer_ice(layer), layer%fliq * layer%water)
+   end function layer_thickness
+
+   !--- [m] Layer j's target thickness from the top (pack_settle): its bottom less the one above.
+   pure real(wp) function target_thickness(params, j) result(t)
+      type(water_material_t), intent(in) :: params
+      integer(ik),            intent(in) :: j   ! at most n_layer_bottoms
+      t = params%layer_bottoms(j)
+      if (j > 1_ik) t = t - params%layer_bottoms(j - 1_ik)
+   end function target_thickness
+
+   !--- [m] The least thickness of layer j from the top (pack_settle): min_depth for the top, else merge_ratio of the target above.
+   pure real(wp) function least_thickness(params, j, min_depth) result(t)
+      type(water_material_t), intent(in) :: params
+      integer(ik),            intent(in) :: j
+      real(wp),               intent(in) :: min_depth
+      t = min_depth
+      if (j > 1_ik) t = params%merge_ratio * target_thickness(params, min(j - 1_ik, params%n_layer_bottoms))
+   end function least_thickness
+
+   !---~---
+   !   Layer j of the pack's n splits in place: it keeps the share keep of each amount it holds,
+   ! its water, energy and matrix depth, and the rest, at its temperature, phase and grains,
+   ! becomes a layer just below it.
+   !---~---
+   pure subroutine pack_split(pack, n, j, keep)
+      type(surface_layer_t), intent(inout) :: pack(:)
+      integer(ik),           intent(inout) :: n
+      integer(ik),           intent(in)    :: j
+      real(wp),              intent(in)    :: keep   ! [-] in (0, 1)
+      type(surface_layer_t) :: rest
+      rest        = pack(j)
+      rest%water  = (1.0_wp - keep) * pack(j)%water
+      rest%energy = (1.0_wp - keep) * pack(j)%energy
+      rest%depth  = (1.0_wp - keep) * pack(j)%depth
+      pack(j)%water  = pack(j)%water  - rest%water
+      pack(j)%energy = pack(j)%energy - rest%energy
+      pack(j)%depth  = pack(j)%depth  - rest%depth
+      pack(j + 2_ik:n + 1_ik) = pack(j + 1_ik:n)
+      pack(j + 1_ik) = rest
+      n = n + 1_ik
+   end subroutine pack_split
+
+   !---~---
+   !   Layers k and k + 1 of the pack's n fuse into layer k (store_move): their water and energy
+   ! together, their matrix depths added and their grains mixed by their ice (grain_radius_mix);
+   ! where the mix melts or freezes some of their ice, its matrix follows (matrix_depth_update).
+   !---~---
+   pure subroutine pack_fuse_pair(pack, n, k)
+      type(surface_layer_t), intent(inout) :: pack(:)
+      integer(ik),           intent(inout) :: n
+      integer(ik),           intent(in)    :: k
+      real(wp) :: ice_upper, ice_lower
+      ice_upper = water_layer_ice(pack(k))
+      ice_lower = water_layer_ice(pack(k + 1_ik))
+      pack(k)%grain = grain_radius_mix(ice_upper, pack(k)%grain, ice_lower, pack(k + 1_ik)%grain)
+      call store_move(pack(k + 1_ik), pack(k), pack(k + 1_ik)%water, pack(k + 1_ik)%energy)
+      pack(k)%depth = pack(k)%depth + pack(k + 1_ik)%depth
+      pack(k + 1_ik:n - 1_ik) = pack(k + 2_ik:n)
+      pack(n) = surface_layer_t(temp=t_3ple, fliq=0.0_wp)
+      n = n - 1_ik
+      call set_water_layer_temp(pack(k))
+      pack(k)%depth = matrix_depth_update(pack(k)%depth, ice_upper + ice_lower, water_layer_ice(pack(k)))
+   end subroutine pack_fuse_pair
 
    !---~---
    !   Each of the pack's layers, top down, passes the liquid beyond what its ice holds
    ! (liquid_holding_frac) to the layer below, at its own temperature (store_move): in a colder
    ! layer it freezes, warming it, and that layer's matrix takes the ice it gains
-   ! (matrix_depth_update). The bottom layer's liquid beyond what its ice holds is the free water
-   ! (water_layer_stage).
+   ! (matrix_depth_update). A layer its liquid leaves thinner than its least (pack_settle; a top
+   ! of rain or melt, all or nearly all liquid) is no longer a layer: what is left of it joins the
+   ! layer its liquid went to (pack_fuse_pair). The bottom layer's liquid beyond what its ice
+   ! holds is the free water (water_layer_stage).
    !---~---
-   pure subroutine pack_percolate(pack, n, params)
-      type(surface_layer_t),  intent(inout) :: pack(N_WATER_MAX)
-      integer(ik),            intent(in)    :: n
-      type(water_material_t), intent(in)    :: params
-      real(wp)    :: free, ice_below
-      integer(ik) :: j
-      do j = 1_ik, n - 1_ik
-         free = water_layer_free_water(pack(j)%water, pack(j)%fliq, params%liquid_holding_frac)
-         if (.not. (free > 0.0_wp)) cycle
-         ice_below = water_layer_ice(pack(j + 1_ik))
-         call store_move(pack(j), pack(j + 1_ik), free, free * internal_energy_liquid(pack(j)%temp))
-         call set_water_layer_temp(pack(j))
-         call set_water_layer_temp(pack(j + 1_ik))
-         pack(j + 1_ik)%depth = matrix_depth_update(pack(j + 1_ik)%depth, ice_below, water_layer_ice(pack(j + 1_ik)), &
-                                                    0.0_wp, params%fresh_density)
-      end do
-   end subroutine pack_percolate
-
-   !---~---
-   !   The pack's layers made one (a film): their water and energy together, each one's matrix
-   ! depth added, the matrix then following the ice the mix holds where it melts or freezes some
-   ! (matrix_depth_update).
-   !---~---
-   pure subroutine pack_fuse_all(pack, n, params)
-      type(surface_layer_t),  intent(inout) :: pack(N_WATER_MAX)
+   pure subroutine pack_percolate(pack, n, params, min_depth)
+      type(surface_layer_t),  intent(inout) :: pack(:)
       integer(ik),            intent(inout) :: n
       type(water_material_t), intent(in)    :: params
-      real(wp)    :: ice_mixed
+      real(wp),               intent(in)    :: min_depth   ! [m]
+      real(wp)    :: free, ice_below
       integer(ik) :: j
-      if (n == 1_ik) return
-      ice_mixed = water_layer_ice(pack(1))
-      do j = 2_ik, n
-         ice_mixed = ice_mixed + water_layer_ice(pack(j))
-         call store_move(pack(j), pack(1), pack(j)%water, pack(j)%energy)
-         pack(1)%depth = pack(1)%depth + pack(j)%depth
-         pack(j) = surface_layer_t(temp=t_3ple, fliq=0.0_wp)
+      j = 1_ik
+      do while (j < n)
+         free = water_layer_free_water(pack(j)%water, pack(j)%fliq, params%liquid_holding_frac)
+         if (free > 0.0_wp) then
+            ice_below = water_layer_ice(pack(j + 1_ik))
+            call store_move(pack(j), pack(j + 1_ik), free, free * internal_energy_liquid(pack(j)%temp))
+            call set_water_layer_temp(pack(j))
+            call set_water_layer_temp(pack(j + 1_ik))
+            pack(j + 1_ik)%depth = matrix_depth_update(pack(j + 1_ik)%depth, ice_below, water_layer_ice(pack(j + 1_ik)))
+            if (layer_thickness(pack(j)) < least_thickness(params, j, min_depth)) then
+               call pack_fuse_pair(pack, n, j)   ! layer j is now the one below, which passes its own on
+               cycle
+            end if
+         end if
+         j = j + 1_ik
       end do
-      n = 1_ik
-      call set_water_layer_temp(pack(1))
-      pack(1)%depth = matrix_depth_update(pack(1)%depth, ice_mixed, water_layer_ice(pack(1)), 0.0_wp,            &
-                                          params%fresh_density)
-   end subroutine pack_fuse_all
+   end subroutine pack_percolate
 
    !---~---
    !   The water layer as it lies exposed at the stage: what it holds over the step and its free
@@ -1309,8 +1458,7 @@ contains
       giver = condensate
       call store_move(giver, layer, giver%water, giver%energy)
       call set_water_layer_temp(layer)
-      layer%depth = matrix_depth_update(layer%depth, ice_held, water_layer_ice(layer), 0.0_wp,        &
-                                               params%fresh_density)
+      layer%depth = matrix_depth_update(layer%depth, ice_held, water_layer_ice(layer))
    end subroutine water_layer_commit
 
    !---~---

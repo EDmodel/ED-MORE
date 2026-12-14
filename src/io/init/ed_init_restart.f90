@@ -16,7 +16,7 @@ module ed_init_restart
    use ed_constants,        only : n_soil_layer_max
    use ed_therm_lib,        only : internal_energy_to_temp
    use ed_ground_surface_params, only : WATER_LAYER, N_WATER_MAX, N_SURFACE_LAYER_MAX, SURFACE_LAYER_KINDS
-   use ed_ground_surface_lib,    only : matrix_depth_update
+   use ed_ground_surface_lib,    only : matrix_depth_update, new_snow_radius
    use ed_state_defaults,   only : is_unset_positive
    use ed_config,           only : ed_config_t, growth_window_steps
    use ed_time,             only : ed_time_t, time_to_stamp, time_to_decimal_year
@@ -497,7 +497,7 @@ contains
       character(len=:), allocatable, intent(out) :: why
       type(ed_config_t), intent(in), optional :: site_cfg(:)
       character(len=16)  :: pending
-      character(len=64)  :: kinds
+      character(len=2 * len(SURFACE_LAYER_KINDS)) :: kinds   ! room for a longer list, which does not fit
       character(len=160) :: msg
       integer(ik) :: meta_i(N_META_INT), ns, is
 
@@ -806,6 +806,8 @@ contains
                    'each surface layer''s temperature [K] (diagnosed twin)')
       call def_var(d, 'surface_layer_fliq_pa',     NC_DOUBLE, [d%patch, d%surface_layer],                       &
                    'each surface layer''s liquid fraction [-] (diagnosed twin)')
+      call def_var(d, 'surface_layer_grain_pa',    NC_DOUBLE, [d%patch, d%surface_layer],                       &
+                   'each water layer''s ice grains'' radius [m], 0 for a porous layer (prognostic)')
       call def_var(d, 'soil_theta_layer_pa',  NC_DOUBLE, [d%patch, d%soil_layer], 'soil volumetric moisture [m3/m3] (prognostic)')
       call def_var(d, 'soil_energy_layer_pa', NC_DOUBLE, [d%patch, d%soil_layer],                                   &
                    'soil volumetric internal energy [J/m3] (prognostic)')
@@ -878,6 +880,8 @@ contains
             call put_dbl(r, 'surface_layer_temp_pa',     sbuf, item=ip)
             sbuf = p%ground_surface(ip)%fliq
             call put_dbl(r, 'surface_layer_fliq_pa',     sbuf, item=ip)
+            sbuf = p%ground_surface(ip)%grain
+            call put_dbl(r, 'surface_layer_grain_pa',    sbuf, item=ip)
          end do
          !--- 6. Soil water and heat.
          do ip = 1_ik, npat
@@ -965,6 +969,10 @@ contains
                p%ground_surface(ip)%temp(1:ns) = sbuf(1:ns)
                call get_dbl(r, 'surface_layer_fliq_pa',     sbuf(1:ns), item=ip)
                p%ground_surface(ip)%fliq(1:ns) = sbuf(1:ns)
+               if (has_var(r%ncid, 'surface_layer_grain_pa')) then
+                  call get_dbl(r, 'surface_layer_grain_pa', sbuf(1:ns), item=ip)
+                  p%ground_surface(ip)%grain(1:ns) = sbuf(1:ns)
+               end if
             end do
          else
             call read_snow_pack(r, p, npat)
@@ -995,10 +1003,21 @@ contains
                      call internal_energy_to_temp(gs%energy(WATER_LAYER), gs%water(WATER_LAYER), 0.0_wp,        &
                                                   gs%temp(WATER_LAYER), gs%fliq(WATER_LAYER))
                   gs%depth(WATER_LAYER) = matrix_depth_update(gs%depth(WATER_LAYER), ice_before(ip),            &
-                                                              water_layer_ice(surface_layer_of(gs, WATER_LAYER)), &
-                                                              0.0_wp, cfg%ground_surface%water%fresh_density)
+                                                              water_layer_ice(surface_layer_of(gs, WATER_LAYER)))
                end associate
             end do
+         end if
+         !--- A file from before the grains were written: each water layer's are new snow's at its temperature.
+         if (.not. has_var(r%ncid, 'surface_layer_grain_pa')) then
+            associate (w => cfg%ground_surface%water)
+               do ip = 1_ik, npat
+                  associate (gs => p%ground_surface(ip))
+                     where (gs%water(WATER_LAYER:) > 0.0_wp)                                                        &
+                        gs%grain(WATER_LAYER:) = new_snow_radius(gs%temp(WATER_LAYER:), w%new_snow_radius_cold,    &
+                                                                 w%new_snow_radius_warm, w%new_snow_radius_temp_cold)
+                  end associate
+               end do
+            end associate
          end if
          !--- 7. Soil carbon: each pool by its name, then the structural pools' lignin.
          do kp = 1_ik, N_SOIL_POOL

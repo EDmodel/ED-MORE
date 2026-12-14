@@ -12,7 +12,7 @@
 module ed_config_check
    use ed_kinds,              only : wp, ik
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-   use ed_constants,            only : n_soil_layer_max, day_sec, breast_height, rho_ice
+   use ed_constants,            only : n_soil_layer_max, day_sec, breast_height, rho_ice, t_3ple
    use ed_ground_surface_params, only : water_material_t, porous_material_t, LITTER_LAYER
    use ed_output_params,        only : STATE_DAYS, FC_DAY, FC_MONTH, TIER_MONTHLY, TIER_ANNUAL
    use ed_time,                 only : time_lt, time_valid, time_to_string, whole_years_between
@@ -461,13 +461,33 @@ contains
    end subroutine check_ground_surface_layer
 
    !---~---
-   !   The water layer's material: densities, conductivity and holding share positive, the
-   ! albedos and the emissivity fractions, the thresholds ordered, and a start of no mass or
-   ! at a temperature.
+   !   The water layer's material: its layers' bottoms rising and the split and merge ratios such
+   ! that what a split leaves below a layer is not thin enough to merge back; densities,
+   ! conductivity, grain radii and holding share positive, the albedos and the emissivity
+   ! fractions, the thresholds ordered, and a start of no mass or at a temperature.
    !---~---
    subroutine check_water_material(w)
       type(water_material_t), intent(in) :: w
       character(len=*), parameter :: PRE = TAG//'ground_surface_layer.water.'
+      associate (b => w%layer_bottoms(1:w%n_layer_bottoms))
+         if (w%n_layer_bottoms > 0_ik) then
+            if (.not. (b(1) > 0.0_wp .and. all(b(2:) > b(:w%n_layer_bottoms - 1_ik))))                       &
+               error stop PRE//'layer_bottoms must be positive and rising [m]'
+         end if
+         if (w%n_layer_bottoms > 1_ik) then
+            associate (t => b(2:) - b(:w%n_layer_bottoms - 1_ik))   ! the targets below the top one
+               if (.not. (t(1) >= w%merge_ratio * b(1) .and. all(t(2:) >= w%merge_ratio * t(:w%n_layer_bottoms - 2_ik)))) &
+                  error stop PRE//'each layer''s target (bottoms'' step) must be at least merge_ratio times the one above'
+            end associate
+         end if
+      end associate
+      if (.not. (w%merge_ratio > 0.0_wp)) error stop PRE//'merge_ratio must be > 0'
+      if (.not. (w%split_ratio - 1.0_wp >= w%merge_ratio))                                                  &
+         error stop PRE//'split_ratio must be at least 1 + merge_ratio, so a split''s remainder does not merge back'
+      if (.not. (w%new_snow_radius_cold > 0.0_wp .and. w%new_snow_radius_warm >= w%new_snow_radius_cold))   &
+         error stop PRE//'new_snow_radius_cold must be > 0 and new_snow_radius_warm no smaller [m]'
+      if (.not. (w%new_snow_radius_temp_cold < t_3ple))                                                       &
+         error stop PRE//'new_snow_radius_temp_cold must be below the freezing point [K]'
       if (.not. (w%fresh_density > 0.0_wp)) error stop PRE//'fresh_density must be > 0 [kg/m3]'
       if (.not. (w%conductivity_at_fresh > 0.0_wp)) error stop PRE//'conductivity_at_fresh must be > 0 [W/m/K]'
       if (.not. quadratic_positive(w%conductivity_coeffs, rho_ice))                                         &

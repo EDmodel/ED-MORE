@@ -27,8 +27,10 @@ program test_containers
    use ed_slow_state,  only : kill_report_t
    use ed_patch_state_vars, only : ground_surface_state_t, ground_store_t, blend_ground_surface,                &
                                    surface_layer_totals, ground_store_present, store_move,                        &
-                                   surface_layer_of
-   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER
+                                   surface_layer_of, water_layer_count, pack_water, pack_matrix_depth,           &
+                                   water_layer_ice, set_surface_layer_temps
+   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER, ground_surface_layer_params_t
+   use ed_therm_lib,         only : temp_to_internal_energy
    implicit none
    type(kill_report_t)  :: kills   ! what the cull and the treefall killed
    real(wp)            :: shed_water   ! an operator's shed water, unread here
@@ -121,6 +123,7 @@ program test_containers
 
    call test_diag_lockstep()
    call test_ground_surface_blend()
+   call test_pack_blend()
    call test_store_moves()
 
    write(*,'(a)') '   PASS'
@@ -243,6 +246,54 @@ contains
       call check_close(sc%water, W1 * sa%water + W2 * sb%water, 1.0e-12_wp, 'the layers'' water is kept')
       call check_close(sc%energy, W1 * sa%energy + W2 * sb%energy, 1.0e-6_wp, 'and their energy')
    end subroutine test_ground_surface_blend
+
+   !---~---
+   !   3b. Two packs blend layer by layer as their depths' shares meet: three cold layers over one.
+   ! The blend keeps the three, each pack's water, energy and matrix depth, and the ice's surface
+   ! (each layer's ice over its grain radius); the top takes the other pack's top snow.
+   !---~---
+   subroutine test_pack_blend()
+      type(ground_surface_state_t)        :: a, b, c
+      type(ground_surface_layer_params_t) :: params   ! the shipped defaults
+      real(wp), parameter :: W1 = 0.3_wp, W2 = 0.7_wp
+      real(wp), parameter :: WA(3) = [30.0_wp, 10.0_wp, 4.0_wp], DA(3) = [0.12_wp, 0.05_wp, 0.02_wp]   ! bottom first
+      real(wp), parameter :: RA(3) = [500.0e-6_wp, 300.0e-6_wp, 100.0e-6_wp]
+      integer(ik) :: k
+      call banner('two packs blend layer by layer')
+      do k = 1_ik, 3_ik
+         a%water(WATER_LAYER + k - 1_ik)  = WA(k)
+         a%energy(WATER_LAYER + k - 1_ik) = temp_to_internal_energy(0.0_wp, WA(k), 260.0_wp, 0.0_wp)
+         a%depth(WATER_LAYER + k - 1_ik)  = DA(k)
+         a%grain(WATER_LAYER + k - 1_ik)  = RA(k)
+      end do
+      b%water(WATER_LAYER)  = 20.0_wp
+      b%energy(WATER_LAYER) = temp_to_internal_energy(0.0_wp, 20.0_wp, 265.0_wp, 0.0_wp)
+      b%depth(WATER_LAYER)  = 0.08_wp
+      b%grain(WATER_LAYER)  = 200.0e-6_wp
+      call set_surface_layer_temps(a, params)
+      call set_surface_layer_temps(b, params)
+      c = blend_ground_surface(W1, a, W2, b)
+      call check(water_layer_count(c) == 3_ik, 'the blend keeps the three layers')
+      call check_close(pack_water(c), W1 * pack_water(a) + W2 * pack_water(b), 1.0e-12_wp, 'the packs'' water is kept')
+      call check_close(sum(c%energy(WATER_LAYER:)), W1 * sum(a%energy(WATER_LAYER:)) + W2 * sum(b%energy(WATER_LAYER:)), &
+                       1.0e-6_wp, 'and their energy')
+      call check_close(pack_matrix_depth(c), W1 * pack_matrix_depth(a) + W2 * pack_matrix_depth(b), 1.0e-12_wp,     &
+                       'and their matrix depth, no ice melting')
+      call check_close(ice_surface(c), W1 * ice_surface(a) + W2 * ice_surface(b), 1.0e-9_wp * ice_surface(c),        &
+                       'and their ice''s surface')
+      call check(c%grain(WATER_LAYER + 2_ik) > RA(3) .and. c%grain(WATER_LAYER + 2_ik) < 200.0e-6_wp,               &
+                 'the top takes the other pack''s top snow')
+   end subroutine test_pack_blend
+
+   !--- [kg/m2/m] A pack's ice over its grain radius, summed over its slots: its surface over 3 / rho_ice.
+   real(wp) function ice_surface(gs) result(sfc)
+      type(ground_surface_state_t), intent(in) :: gs
+      integer(ik) :: j
+      sfc = 0.0_wp
+      do j = WATER_LAYER, size(gs%water)
+         if (gs%grain(j) > 0.0_wp) sfc = sfc + water_layer_ice(surface_layer_of(gs, j)) / gs%grain(j)
+      end do
+   end function ice_surface
 
    !--- 4. A pond and a pack: moves are matched pairs, and no store gives more than it holds.
    subroutine test_store_moves()

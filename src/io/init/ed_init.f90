@@ -28,6 +28,7 @@ module ed_init
    use ed_patch_state_vars,      only : soil_carbon_state_t, surface_layer_t, put_surface_layer,      &
                                         set_litter_layer_from_carbon, set_surface_layer_water
    use ed_ground_surface_params, only : N_POROUS, WATER_LAYER
+   use ed_ground_surface_lib,    only : new_snow_radius
    use ed_slow_state,            only : advance_plant_traits, reacclimate_plant_traits
    use ed_init_bare_ground,      only : init_bare_ground, init_bare_sites, seed_bare_ground, seed_patch_stores, &
                                          N_PATCH_INIT
@@ -247,7 +248,11 @@ contains
       if (cfg%ground_surface%water%initial_mass > 0.0_wp) call seed_snow(poly, cfg)
    end subroutine init_fast_state
 
-   !--- The initial snowpack, [ground_surface_layer.water].initial_mass at its initial_temp, one layer per patch.
+   !---~---
+   !   The initial snowpack, [ground_surface_layer.water].initial_mass at its initial_temp, one
+   ! layer per patch of new snow's grains at that temperature, which the first step's settling
+   ! splits into the pack's layering.
+   !---~---
    subroutine seed_snow(poly, cfg)
       type(polygon_t),      intent(inout) :: poly
       type(ed_config_t),  intent(in)      :: cfg
@@ -260,6 +265,8 @@ contains
             gs%depth(WATER_LAYER)  = w%initial_mass / w%fresh_density
             call internal_energy_to_temp(gs%energy(WATER_LAYER), w%initial_mass, 0.0_wp, gs%temp(WATER_LAYER),      &
                                          gs%fliq(WATER_LAYER))
+            gs%grain(WATER_LAYER)  = new_snow_radius(w%initial_temp, w%new_snow_radius_cold, w%new_snow_radius_warm, &
+                                                     w%new_snow_radius_temp_cold)
          end associate
       end do
       end associate

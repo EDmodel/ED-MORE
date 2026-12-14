@@ -444,6 +444,7 @@ contains
                gs%depth(WATER_LAYER)     = 0.02_wp + x
                gs%temp(WATER_LAYER)      = 270.0_wp + x
                gs%fliq(WATER_LAYER)      = 0.05_wp + x
+               gs%grain(WATER_LAYER)     = 1.5e-4_wp * (1.0_wp + x)
                !--- The litter's depth its matter gives, as the reader derives it.
                call set_surface_layer_depth(gs, cfg%ground_surface)
             end associate

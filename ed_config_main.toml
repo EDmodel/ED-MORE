@@ -104,8 +104,25 @@ min_depth = 1.0e-4               # [m] the depth from which matter is a layer: a
                                  #     above the depths whose heat capacity no balance carries
 
 [ground_surface_layer.water]
-# The water layer: snow, ice and ponded water, one bulk layer; snowfall adds its depth at
-# fresh_density, rain fills its pores.
+# The water layer: snow, ice and ponded water, a pack of layers; each step's snowfall is a new top
+# layer at fresh_density, rain fills the top layer's pores, and the layers settle into the layering.
+layer_bottoms          = [0.02, 0.07, 0.18, 0.41]
+                                 # [m]     the layers' target bottoms below the pack's top, the pack
+                                 #         holding one layer more, the deepest unbounded: CLM5's (CTSM's
+                                 #         dzmax_u summed; Lawrence et al. 2018, snow layer subdivision)
+split_ratio            = 1.5     # [-]     a layer thicker than this times its target splits in place:
+                                 #         CLM5's bottom layer splits at dzmax_l, 1.5 times its dzmax_u
+merge_ratio            = 0.5     # [-]     a layer thinner than this times the target above merges with a
+                                 #         neighbour (the top one below [ground_surface_layer].min_depth):
+                                 #         CLM5's dzmin, half dzmax_u of the layer above
+new_snow_radius_cold   = 54.526e-6
+                                 # [m]     new snow's grain radius, cold: CLM5's snw_rds_min (its params
+                                 #         file), below new_snow_radius_temp_cold
+new_snow_radius_warm   = 204.526e-6
+                                 # [m]     new snow's grain radius at the freezing point, the ramp's end:
+                                 #         CLM5's fresh_snw_rds_max (van Kampenhout et al. 2017)
+new_snow_radius_temp_cold = 243.15
+                                 # [K]     the ramp's start, -30 C: CLM5's (van Kampenhout et al. 2017)
 fresh_density          = 250.0   # [kg/m3] the bulk density snowfall adds depth at (its depth = its mass /
                                  #         density): the layer does not compact, so a settled pack's, CLM's bulk
                                  #         density of snow, its initial estimate of a pack's (Lawrence et al. 2018,
