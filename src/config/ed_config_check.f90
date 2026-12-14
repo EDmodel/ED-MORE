@@ -17,7 +17,7 @@ module ed_config_check
    use ed_output_params,        only : STATE_DAYS, FC_DAY, FC_MONTH, TIER_MONTHLY, TIER_ANNUAL
    use ed_time,                 only : time_lt, time_valid, time_to_string, whole_years_between
    use ed_toml,                 only : toml_table_t, toml_has, toml_has_section
-   use ed_allometry_lib,        only : HEIGHT_CHAVE, GROWTH_GRASS
+   use ed_allometry_lib,        only : HEIGHT_CHAVE, GROWTH_GRASS, GROWTH_MOSS, is_stemless
    use ed_therm_lib,            only : TEMP_RESPONSE_PEAKED
    use ed_soil_hydr_lib,        only : SOIL_RETENTION_VG
    use ed_pft_params,           only : PATH_C3, PATH_C4
@@ -855,23 +855,26 @@ contains
          if (any(p%photosynthetic_pathway == PATH_C4 .and.                                               &
                  (p%theta_ic_c4 <= 0.0_wp .or. p%theta_ic_c4 >= 1.0_wp)))                                &
             error stop TAG//'C4 theta_ic_c4 must be in (0,1)'
-         if (any(p%allom(1:p%n)%growth_form == GROWTH_GRASS .and. p%allom(1:p%n)%hgt_max <= 0.0_wp))      &
-            error stop TAG//'a grass PFT needs allometry.hgt_max > 0, its height'
-         if (any(p%allom(1:p%n)%growth_form == GROWTH_GRASS .and. p%allom(1:p%n)%lai_b1 <= 0.0_wp))       &
-            error stop TAG//'a grass PFT needs allometry.lai_b1 > 0, its leaf area at its height'
+         if (any(is_stemless(p%allom(1:p%n)) .and. p%allom(1:p%n)%hgt_max <= 0.0_wp))                     &
+            error stop TAG//'a grass or moss PFT needs allometry.hgt_max > 0, its height'
+         if (any(is_stemless(p%allom(1:p%n)) .and. p%allom(1:p%n)%lai_b1 <= 0.0_wp))                      &
+            error stop TAG//'a grass or moss PFT needs allometry.lai_b1 > 0, its leaf area at its height'
          if (any(p%allom(1:p%n)%growth_form == GROWTH_GRASS .and. p%root_to_leaf_ratio(1:p%n) <= 0.0_wp)) &
             error stop TAG//'a grass PFT needs pft.root_to_leaf_ratio > 0: its fine roots hold its water'
-         if (any(p%allom(1:p%n)%growth_form == GROWTH_GRASS) .and. cfg%demography%demography_on)          &
-            error stop TAG//'a PFT with growth_form = "grass" needs [demography].demography_on = false'
+         if (any(p%allom(1:p%n)%growth_form == GROWTH_MOSS .and. p%root_to_leaf_ratio(1:p%n) /= 0.0_wp))  &
+            error stop TAG//'a moss PFT needs pft.root_to_leaf_ratio = 0: a moss has no roots'
+         if (any(is_stemless(p%allom(1:p%n))) .and. cfg%demography%demography_on)                         &
+            error stop TAG//'a PFT with growth_form = "grass" or "moss" needs [demography].demography_on = false'
          !---~---
          !   A tree's diameter is measured at diameter_height, below its height cap, and its recruits are
-         ! born below the cap too. A grass has no diameter and is born at its height, so neither applies.
+         ! born below the cap too. A grass or a moss has no diameter and is born at its height, so
+         ! neither applies.
          !---~---
-         if (any(p%allom(1:p%n)%growth_form /= GROWTH_GRASS .and.                                        &
+         if (any(.not. is_stemless(p%allom(1:p%n)) .and.                                                &
                  (p%allom(1:p%n)%diameter_height < 0.0_wp .or.                                           &
                   p%allom(1:p%n)%diameter_height >= p%allom(1:p%n)%hgt_max)))                            &
             error stop TAG//'allometry.diameter_height must be in [0, hgt_max) for a tree'
-         if (any(p%allom(1:p%n)%growth_form /= GROWTH_GRASS .and.                                        &
+         if (any(.not. is_stemless(p%allom(1:p%n)) .and.                                                &
                  (p%min_recruit_height(1:p%n) <= 0.0_wp .or.                                             &
                   p%min_recruit_height(1:p%n) >= p%allom(1:p%n)%hgt_max)))                               &
             error stop TAG//'pft.min_recruit_height must be in (0, hgt_max) for a tree'

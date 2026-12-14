@@ -11,9 +11,9 @@
 ! polygon holds its own copy, whose chave_e is its cell's (docs/configuration.md §Regional
 ! runs). Biomass and leaf area are in carbon.
 !
-!   A grass (growth_form GROWTH_GRASS) has no stem: its height is the PFT's hgt_max, its
-! diameter, AGB, wood carbon, wood area and sapwood are zero, and its leaf area follows its
-! height alone (docs/science/plant_carbon_allocation.md §2).
+!   A grass or a moss (growth_form GROWTH_GRASS or GROWTH_MOSS) has no stem: its height is the
+! PFT's hgt_max, its diameter, AGB, wood carbon, wood area and sapwood are zero, and its leaf
+! area follows its height alone (docs/science/plant_carbon_allocation.md §2).
 !---~---
 module ed_allometry_lib
    use ed_kinds,       only : wp, ik
@@ -21,7 +21,7 @@ module ed_allometry_lib
    implicit none
    private
 
-   public :: allometry_t, HEIGHT_POWER, HEIGHT_CHAVE, GROWTH_TREE, GROWTH_GRASS
+   public :: allometry_t, HEIGHT_POWER, HEIGHT_CHAVE, GROWTH_TREE, GROWTH_GRASS, GROWTH_MOSS, is_stemless
    public :: diameter_to_height, height_to_diameter
    public :: diameter_to_agb, agb_to_diameter, recruit_agb
    public :: diameter_to_leaf_area, diameter_to_wai, sapwood_fraction
@@ -35,10 +35,12 @@ module ed_allometry_lib
    integer(ik), parameter :: HEIGHT_POWER = 1_ik, HEIGHT_CHAVE = 2_ik
 
    !---~---
-   !   Growth forms: a tree, whose wood carbon sets its diameter and so its height, or a grass,
-   ! which has no wood and stands at its PFT's height.
+   !   Growth forms: a tree, whose wood carbon sets its diameter and so its height; a grass,
+   ! which has no wood and stands at its PFT's height; and a moss, a grass with no roots, whose
+   ! shoots take their water from the ground they sit on
+   ! (docs/science/plant_hydraulics.md §4).
    !---~---
-   integer(ik), parameter :: GROWTH_TREE = 1_ik, GROWTH_GRASS = 2_ik
+   integer(ik), parameter :: GROWTH_TREE = 1_ik, GROWTH_GRASS = 2_ik, GROWTH_MOSS = 3_ik
 
    !---~---
    !   One PFT's allometry, from the PFT file's [allometry] block. The defaults are the
@@ -46,10 +48,10 @@ module ed_allometry_lib
    ! Python call) is usable.
    !---~---
    type :: allometry_t
-      integer(ik) :: growth_form = GROWTH_TREE    ! GROWTH_TREE | GROWTH_GRASS ([pft].growth_form)
+      integer(ik) :: growth_form = GROWTH_TREE    ! GROWTH_TREE | GROWTH_GRASS | GROWTH_MOSS ([pft].growth_form)
       !--- The diameter every curve takes: a stem's, measured at this height.
       real(wp)    :: diameter_height = breast_height ! [m] 1.3 m (breast height) for a tree, 0 (the root collar)
-                                                  !     for a shrub; a grass has no diameter
+                                                  !     for a shrub; a grass or a moss has no diameter
       !---~---
       !   The crown under a snow pack: its base as a share of the height (canopy bottom over top:
       ! CLM4.5's needleleaf trees 8.5 m under 17 m, Oleson et al. 2013, Table 2.2; CLM5's shrubs
@@ -83,14 +85,20 @@ module ed_allometry_lib
 
 contains
 
+   !--- A grass or a moss: no stem, so no diameter, wood or sapwood, and a height fixed at hgt_max.
+   elemental pure logical function is_stemless(allom)
+      type(allometry_t), intent(in) :: allom
+      is_stemless = allom%growth_form /= GROWTH_TREE
+   end function is_stemless
+
    !--- Height: the PFT's curve, capped at hgt_max, and its inverse.
 
-   !--- Diameter [cm] -> height [m] on the PFT's curve, capped at hgt_max; a grass's is hgt_max.
+   !--- Diameter [cm] -> height [m] on the PFT's curve, capped at hgt_max; a stemless plant's is hgt_max.
    elemental pure function diameter_to_height(allom, diameter) result(h)
       type(allometry_t), intent(in) :: allom
       real(wp),          intent(in) :: diameter
       real(wp)                      :: h, x
-      if (allom%growth_form == GROWTH_GRASS) then
+      if (is_stemless(allom)) then
          h = allom%hgt_max
          return
       end if
@@ -104,12 +112,12 @@ contains
       h = min(h, allom%hgt_max)
    end function diameter_to_height
 
-   !--- Height [m] -> diameter [cm], the inverse of the uncapped curve; a grass has none.
+   !--- Height [m] -> diameter [cm], the inverse of the uncapped curve; a stemless plant has none.
    elemental pure function height_to_diameter(allom, h) result(diameter)
       type(allometry_t), intent(in) :: allom
       real(wp),          intent(in) :: h
       real(wp)                      :: diameter
-      if (allom%growth_form == GROWTH_GRASS) then
+      if (is_stemless(allom)) then
          diameter = 0.0_wp
          return
       end if
@@ -143,12 +151,12 @@ contains
 
    !--- Aboveground biomass (Chave et al. 2014 eq. 4, in carbon) and its inverse.
 
-   !--- Aboveground biomass [kgC/plant], Chave et al. (2014) eq. 4 in carbon; a grass's wood has none.
+   !--- Aboveground biomass [kgC/plant], Chave et al. (2014) eq. 4 in carbon; a stemless plant has none.
    elemental pure function diameter_to_agb(allom, diameter, h, rho) result(agb)
       type(allometry_t), intent(in) :: allom
       real(wp),          intent(in) :: diameter, h, rho
       real(wp)                      :: agb
-      if (allom%growth_form == GROWTH_GRASS) then
+      if (is_stemless(allom)) then
          agb = 0.0_wp
          return
       end if
@@ -164,7 +172,7 @@ contains
       type(allometry_t), intent(in) :: allom
       real(wp),          intent(in) :: agb, rho
       real(wp)                      :: diameter, k_un, p_un, k_cap, p_cap, h
-      if (allom%growth_form == GROWTH_GRASS) then
+      if (is_stemless(allom)) then
          diameter = 0.0_wp
          return
       end if
@@ -214,13 +222,13 @@ contains
 
    !---~---
    !   One-sided leaf area of one stem [m2]; the cohort's LAI is nplant times it. A tree's
-   ! follows diameter^2 h, a grass's its height alone.
+   ! follows diameter^2 h, a stemless plant's its height alone.
    !---~---
    elemental pure function diameter_to_leaf_area(allom, diameter, h) result(leaf_area)
       type(allometry_t), intent(in) :: allom
       real(wp),          intent(in) :: diameter, h
       real(wp)                      :: leaf_area
-      if (allom%growth_form == GROWTH_GRASS) then
+      if (is_stemless(allom)) then
          leaf_area = allom%lai_b1 * max(h, 0.0_wp) ** allom%lai_b2
          return
       end if
@@ -237,7 +245,7 @@ contains
       real(wp),          intent(in) :: diameter      ! [cm]    stem diameter
       real(wp),          intent(in) :: nplant   ! [pl/m2] plant density
       real(wp)                      :: wai      ! [m2/m2] wood area index
-      if (allom%growth_form == GROWTH_GRASS) then
+      if (is_stemless(allom)) then
          wai = 0.0_wp
          return
       end if
@@ -252,9 +260,9 @@ contains
    elemental pure function sapwood_fraction(allom, diameter) result(f_sap)
       type(allometry_t), intent(in) :: allom
       real(wp),          intent(in) :: diameter      ! [cm] stem diameter
-      real(wp)                      :: f_sap    ! [--] sapwood area / basal area, in (0,1]; 0 for a grass
+      real(wp)                      :: f_sap    ! [--] sapwood area / basal area, in (0,1]; 0 for a stemless plant
       real(wp) :: d, sapw_area, basal_area
-      if (allom%growth_form == GROWTH_GRASS) then
+      if (is_stemless(allom)) then
          f_sap = 0.0_wp
          return
       end if

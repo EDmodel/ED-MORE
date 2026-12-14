@@ -10,7 +10,7 @@
 module ed_config_io
    use ed_kinds,      only : wp, ik
    use ed_constants,  only : n_soil_layer_max
-   use ed_allometry_lib, only : HEIGHT_POWER, HEIGHT_CHAVE, GROWTH_TREE, GROWTH_GRASS
+   use ed_allometry_lib, only : HEIGHT_POWER, HEIGHT_CHAVE, GROWTH_TREE, GROWTH_GRASS, GROWTH_MOSS
    use ed_config,       only : ed_config_t, init_params_t, derive_parameters, alloc_pft_table,       &
                                INIT_CENSUS, INIT_RESTART
    use ed_pft_derive,   only : pft_stomata_psi_onset, pft_wstress_psi_open, pft_wstress_psi_close
@@ -709,7 +709,7 @@ contains
 
 
    !---~---
-   !   [pft].growth_form, one name for every PFT or one per PFT: "tree" or "grass"
+   !   [pft].growth_form, one name for every PFT or one per PFT: "tree", "grass" or "moss"
    ! (docs/configuration.md, "The PFT file").
    !---~---
    subroutine req_growth_form(t, cfg, npft, m)
@@ -717,6 +717,8 @@ contains
       type(ed_config_t), intent(inout) :: cfg
       integer(ik), intent(in) :: npft
       type(keymiss_t), intent(inout) :: m
+      character(len=16), parameter :: FORM_NAMES(3) = [character(len=16) :: 'tree', 'grass', 'moss']
+      integer(ik),       parameter :: FORM_CODES(3) = [GROWTH_TREE, GROWTH_GRASS, GROWTH_MOSS]
       character(len=16) :: forms(MAXPFT)
       integer(ik) :: nform, pf, k
       call toml_string_array(t, 'pft.growth_form', forms, nform)
@@ -726,12 +728,12 @@ contains
          return
       end if
       do pf = 1_ik, npft
-         k = int(findloc([character(len=16) :: 'tree', 'grass'], forms(pf), dim=1), ik)
+         k = int(findloc(FORM_NAMES, forms(pf), dim=1), ik)
          if (k == 0_ik) then
-            call note_missing(m, 'pft.growth_form = "'//trim(forms(pf))//'" is not one of tree | grass')
+            call note_missing(m, 'pft.growth_form = "'//trim(forms(pf))//'" is not one of tree | grass | moss')
             return
          end if
-         cfg%pft%allom(pf)%growth_form = merge(GROWTH_TREE, GROWTH_GRASS, k == 1_ik)
+         cfg%pft%allom(pf)%growth_form = FORM_CODES(k)
       end do
    end subroutine req_growth_form
 
