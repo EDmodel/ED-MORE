@@ -27,6 +27,9 @@
 !      the energies, so the next step starts where this one ended; surface water far heavier
 !      than its tissue that evaporates within the step leaves the tissue at the step's
 !      temperature, its heat capacity over the step being the tissue's own.
+!   7. A LEAF'S HUMIDITY (canopy_tissue_energy, leaf_humidity): a leaf held at the canopy air's
+!      temperature transpires rho g (h qsat - q_cas), saturation's at h = 1, none at the air's
+!      humidity, and takes vapour up from air more humid than its sites.
 !---~---
 program test_plant_energy
    use ed_test_assert,    only : check, check_true, test_report
@@ -58,6 +61,7 @@ program test_plant_energy
    call test_tissue_longwave()
    call test_commit()
    call test_commit_buried()
+   call test_leaf_humidity()
    call test_commit_heavy_surface_water()
 
    call test_report('test_plant_energy')
@@ -729,6 +733,7 @@ contains
                env%h_coeff_w(n), env%abs_sw_wood(n), env%abs_lw_wood(n), env%wai(n), env%leaf_hcap_per_dt(n),  &
                env%wood_hcap_per_dt(n), env%t_leaf0(n), env%t_wood0(n), env%qwflux_wl(n), env%q_wood_net(n),   &
                env%transp_net(n), env%leaf_emiss(n), env%wood_emiss(n), env%buried(n), source=0.0_wp)
+      allocate(env%leaf_humidity(n), source=1.0_wp)
       env%t_leaf0 = T_CAS
       env%t_wood0 = T_CAS
       env%leaf_emiss = 0.97_wp
@@ -739,6 +744,33 @@ contains
                veg_surface%intercept_wood(n), veg_surface%transfer_lw(n), source=0.0_wp)
       veg_surface%rain_liquid_enthalpy = internal_energy_liquid(T_CAS)
    end subroutine canopy_inputs
+
+   !---~---
+   !   7. One dry leaf of area index 1 and conductance 4 mm/s, held at the canopy air's
+   ! temperature by a vast heat capacity, its sites at humidity h: saturation (1), the air's own
+   ! (q_cas/qsat) and half that.
+   !---~---
+   subroutine test_leaf_humidity()
+      type(plant_energy_env_t) :: env
+      type(canopy_water_out_t) :: veg_surface
+      real(wp) :: tl(1), tw(1), tr(1), fl(1), fw(1), h, qw, transp, fe, rnet, qsat, h_air, scale, hs(3)
+      integer(ik) :: k
+      print '(a)', 'test_leaf_humidity:'
+      qsat  = sat_specific_humidity(T_CAS, P_AIR)
+      h_air = Q_CAS / qsat
+      scale = RHO_AIR * 0.004_wp * qsat
+      hs    = [1.0_wp, h_air, 0.5_wp * h_air]
+      do k = 1_ik, 3_ik
+         call canopy_inputs(1_ik, env, veg_surface)
+         env%lai              = 1.0_wp
+         env%g_transp_leaf    = 0.004_wp
+         env%leaf_hcap_per_dt = 1.0e12_wp
+         env%leaf_humidity    = hs(k)
+         call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
+         call check('a leaf at the air''s temperature transpires rho g (h qsat - q_cas)', tr(1),               &
+                    RHO_AIR * 0.004_wp * (env%leaf_humidity(1) * qsat - Q_CAS), 1.0e-9_wp * scale)
+      end do
+   end subroutine test_leaf_humidity
 
    !--- canopy_tissue_energy under the test canopy air.
    subroutine run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)

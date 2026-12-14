@@ -701,9 +701,9 @@ contains
             end if
          end if
          !---~---
-         !   A sub-step whose start already balanced took no iteration: it ends where it began, its
-         ! inflows unchanged, so its error is zero, and it has no factorisation of its own to
-         ! filter with.
+         !   A sub-step whose start already balanced, or balanced once a group was detached, took no
+         ! iteration: it ends where it began, so its error is zero, and it has no factorisation of its
+         ! own to filter with.
          !---~---
          if (.not. converged) then
             err = huge(1.0_wp)
@@ -929,7 +929,6 @@ contains
       if (merit /= merit) return
       do it = 1_ik, NEWTON_MAX
          if (worst <= 1.0_wp) exit
-         iters = it
          !--- A group the solve has lost sight of is detached; one whose links have returned rejoins.
          call inert_groups(water%ev(i_sol), h, tol, scale_soil, cut .and. .not. held_out, held_out, cut_new)
          cut_new = cut_new .or. held_out
@@ -942,6 +941,11 @@ contains
             if (merit /= merit) return
             if (worst <= 1.0_wp) exit
          end if
+         !---~---
+         !   An iteration counts from its factorisation: one that ends above, its start balanced once a
+         ! group is detached, took no step, and the sub-step has no factorisation to filter with.
+         !---~---
+         iters = it
          call detach_rows(water%sys, cut, h, scale_soil)
          call water_newton_factor(water%sys, h, water%ev(i_sol), ok)
          if (.not. ok) return
@@ -1154,7 +1158,9 @@ contains
    ! cohort's balance is solved to a share of the water its whole plant holds (water_scales), so the
    ! water such leaves take from their flows is not resolved and can leave their curve, even past
    ! empty. A fast leaf takes its water from its curve at the commit, the sapflow closing its
-   ! balance; a slower one keeps the water its flows give it, as any store does.
+   ! balance and its wood absorbing the slack; a slower one keeps the water its flows give it, as
+   ! any store does. Leaves whose wood holds no water to store (a moss's) are their plant's only
+   ! store, with nothing to absorb their slack, so they are never fast.
    !---~---
    pure subroutine classify_fast_leaves(sys, ev, h, atol, scale_coh, was_fast, fast)
       type(arrowhead_system_t), intent(in)  :: sys
@@ -1170,7 +1176,7 @@ contains
          t_relax = abs(ev%dwater_coh(LEAF, i)) / max(big_l, tiny_num)
          if (ev%dwater_coh(LEAF, i) == 0.0_wp .or. -h * ev%inflow_coh(LEAF, i) > ev%water_coh(LEAF, i)        &
              .or. ev%water_coh(LEAF, i) < atol * scale_coh(LEAF, i) * hysteresis(was_fast(i))) t_relax = 0.0_wp
-         fast(i) = t_relax < FAST_SHARE * h * hysteresis(was_fast(i))
+         fast(i) = t_relax < FAST_SHARE * h * hysteresis(was_fast(i)) .and. ev%dwater_coh(WOOD, i) /= 0.0_wp
       end do
    end subroutine classify_fast_leaves
 
@@ -1854,7 +1860,9 @@ contains
    ! (classify_fast_leaves) -- takes its water from its own curve, and the faces from the block to
    ! its neighbour across its stronger link (the wood, for the leaves) carry the flows that close
    ! each member's balance; the neighbour absorbs the block's slack (docs/science/soil_plant_water.md
-   ! §3, "Conservation"). Water only: the heat it carries is the energy solves'.
+   ! §3, "Conservation"). A wood that holds no water to store (a moss's) is closed the same way
+   ! across its sapflow, its leaves absorbing the slack. Water only: the heat it carries is the
+   ! energy solves'.
    !---~---
    subroutine water_commit_substep(drive, h, tau_soil, tau_coh, ev, state, flows, fast, cut, fast_leaf, spilled)
       type(water_drive_t), intent(in)    :: drive
@@ -1941,10 +1949,17 @@ contains
          c1 = c2 + 1_ik
       end do
       if (fast(POND) .and. .not. snap(POND)) call drain_only_what_is_held()
-      !--- The flow that closes each fast leaf's balance at its curve's water; a slower leaf's is its sapflow's.
+      !---~---
+      !   The flow that closes each fast leaf's balance at its curve's water, or else an empty wood's
+      ! (its uptake less its curve's water gained); a slower leaf's is its sapflow's.
+      !---~---
       do i = 1_ik, size(tau_coh, 2, kind=ik)
          sap(i) = ev%sapflow(i)
-         if (fast_leaf(i)) sap(i) = (ev%water_coh(LEAF, i) - state%water_coh(LEAF, i)) / h + ev%transp(i)
+         if (fast_leaf(i)) then
+            sap(i) = (ev%water_coh(LEAF, i) - state%water_coh(LEAF, i)) / h + ev%transp(i)
+         else if (ev%dwater_coh(WOOD, i) == 0.0_wp) then
+            sap(i) = ev%inflow_coh(WOOD, i) + ev%sapflow(i) - (ev%water_coh(WOOD, i) - state%water_coh(WOOD, i)) / h
+         end if
       end do
 
       !---~---
@@ -1957,9 +1972,13 @@ contains
          if (snap(c)) state%water_soil(c) = ev%water_soil(c)
       end do
       do i = 1_ik, size(tau_coh, 2, kind=ik)
-         if (.not. fast_leaf(i)) cycle
-         state%water_coh(LEAF, i) = ev%water_coh(LEAF, i)
-         state%water_coh(WOOD, i) = state%water_coh(WOOD, i) - h * (sap(i) - ev%sapflow(i))
+         if (fast_leaf(i)) then
+            state%water_coh(LEAF, i) = ev%water_coh(LEAF, i)
+            state%water_coh(WOOD, i) = state%water_coh(WOOD, i) - h * (sap(i) - ev%sapflow(i))
+         else if (ev%dwater_coh(WOOD, i) == 0.0_wp) then
+            state%water_coh(WOOD, i) = ev%water_coh(WOOD, i)
+            state%water_coh(LEAF, i) = state%water_coh(LEAF, i) + h * (sap(i) - ev%sapflow(i))
+         end if
       end do
       state%tau_soil = tau_soil
       state%tau_coh = tau_coh

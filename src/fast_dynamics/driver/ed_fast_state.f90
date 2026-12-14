@@ -18,7 +18,7 @@ module ed_fast_state
    use ed_numerics,              only : ascending_order
    use ed_config,                only : ed_config_t
    use ed_pft_params,            only : pft_table_t, hydraulics_table_t
-   use ed_allometry_lib,         only : GROWTH_TREE, crown_exposed_fraction
+   use ed_allometry_lib,         only : GROWTH_TREE, GROWTH_MOSS, crown_exposed_fraction
    use ed_soil_params,           only : soil_profile_t
    use ed_plant_hydraulics,      only : cohort_root_profile, crown_gravity_head
    use ed_plant_hydr_lib,        only : plant_max_conductance, rhizosphere_conductance
@@ -348,6 +348,7 @@ contains
          static%branch_diam(j)         = pft%branch_diameter(pf)
          static%aboveground_frac(j)    = pft%allom(pf)%aboveground_frac
          static%is_woody(j)            = pft%allom(pf)%growth_form == GROWTH_TREE
+         static%is_moss(j)             = pft%allom(pf)%growth_form == GROWTH_MOSS
          static%stem_resp_factor25(j)  = pft%stem_resp_factor25(pf)
          static%stem_resp_sapwood25(j) = pft%stem_resp_sapwood25(pf)
          !---~---
@@ -371,8 +372,9 @@ contains
    ! the intact wood-to-leaf path from the sapwood and the leaves in series, a grass's from its
    ! leaves alone (docs/science/plant_hydraulics.md eq. (10)), the head to the crown, each layer's rhizosphere from
    ! the roots' length there, half the distance between the roots of every cohort in it
-   ! (docs/science/plant_hydraulics.md eq. (14)), and the carbon of the wood store (sapwood
-   ! and fine roots); and the dry heat capacity of the leaves and of all the wood
+   ! (docs/science/plant_hydraulics.md eq. (14)), none for a moss, which has no roots, and the
+   ! carbon of the wood store (sapwood and fine roots, none for a moss); and the dry heat
+   ! capacity of the leaves and of all the wood
    ! (docs/science/vegetation_energy_dynamics.md eq. (8)).
    !---~---
    subroutine derive_cohort_terms(static, hyd, profile)

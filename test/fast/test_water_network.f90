@@ -35,6 +35,11 @@
 !                        stem between: its path is its leaves' conductance alone; two days of
 !                        transpiration and a shower, and an autumn storm on dry soil that
 !                        refills its roots within the hour, close with no sub-step forced.
+!  13c. MOSS           : a tree over a moss carpet, which has no roots and so no wood store, its
+!                        cells its only store: a day of evaporation and a shower on the soil
+!                        closes with no sub-step forced, the empty wood holding no water and
+!                        resting at its leaves' potential, the carpet drawing on no layer, its
+!                        cells drying on their curve and not refilled by the wetted soil.
 ! The soil column alone, on a 2 m loam (docs/science/soil_biophysics.md §The soil water column
 ! and §Boundary conditions):
 !  14. DRAINAGE        : a wet column drains freely, and through a leaky base about f of that;
@@ -197,6 +202,7 @@ program test_water_network
    call test_campbell()
    call test_frozen_roots()
    call test_grass_sward()
+   call test_moss_carpet()
    call test_column_scenarios()
    call test_zero_storage()
    call test_frozen_group()
@@ -228,12 +234,12 @@ contains
 
    !---~---
    !   One PFT with the shipped [hydraulics] values and a tropical wood conductivity; the
-   ! stomata shut at twice the leaf's turgor-loss potential.
+   ! stomata shut at twice the leaf's turgor-loss potential. PFT 2 is a moss: its cells' curve.
    !---~---
    subroutine make_pft(h)
       type(hydraulics_table_t),   intent(out) :: h
-      h%n_pft = 1_ik
-      allocate(h%pft(1))
+      h%n_pft = 2_ik
+      allocate(h%pft(2))
       h%pft(1)%leaf_curve = water_curve_t(pi0=-1.5_wp, elastic_mod=12.0_wp, apoplast_frac=0.30_wp, water_sat=2.0_wp)
       h%pft(1)%wood_curve = water_curve_t(pi0=-1.0_wp, elastic_mod=8.0_wp,  apoplast_frac=0.20_wp, water_sat=1.0_wp)
       h%pft(1)%wood_psi50  = -2.0_wp
@@ -249,6 +255,8 @@ contains
                                              h%pft(1)%leaf_curve%elastic_mod), h%pft(1)%leaf_curve%pi0,           &
                                              h%pft(1)%leaf_curve%elastic_mod)
       call build_kirchhoff_table(h%pft(1)%vuln_table, h%pft(1)%wood_kexp)
+      h%pft(2) = h%pft(1)
+      h%pft(2)%leaf_curve = water_curve_t(pi0=-1.8_wp, elastic_mod=5.0_wp, apoplast_frac=0.10_wp, water_sat=3.0_wp)
    end subroutine make_pft
 
    !--- BCI's clay (example 04), on a grid whose top layer is 2.6 cm.
@@ -267,13 +275,14 @@ contains
    ! with the roots and water paths the gather derives for them, each cohort's demand its
    ! share of e_total by leaf, and the network started from the given water. With grass, the
    ! last cohort is a 0.3 m grass sward of 2000 tillers per m2 at LAI 3.2: no stem, its fine
-   ! roots its only store.
+   ! roots its only store. With moss, it is a 4 cm moss carpet of 5000 shoots per m2 at LAI 2
+   ! (PFT 2): no stem and no roots, so no wood store, its cells its only store.
    !---~---
-   subroutine make_stand(st, n, theta, w_pond, leaf_rwc, wood_rwc, e_total, leafless, grass, org)
+   subroutine make_stand(st, n, theta, w_pond, leaf_rwc, wood_rwc, e_total, leafless, grass, org, moss)
       type(stand_t),     intent(out) :: st
       integer(ik),       intent(in)  :: n
       real(wp),          intent(in)  :: theta(:), w_pond, leaf_rwc, wood_rwc, e_total
-      logical, optional, intent(in)  :: leafless, grass
+      logical, optional, intent(in)  :: leafless, grass, moss
       type(water_porous_t), optional, intent(in) :: org   ! thin layers between the pond and the soil
       real(wp)    :: leaf_w(n), wood_w(n), lai_share(n)
       integer(ik) :: i
@@ -301,13 +310,30 @@ contains
             st%static%sap_area(n) = 0.0_wp
          end if
       end if
+      if (present(moss)) then
+         if (moss) then
+            st%static%pft(n)      = 2_ik
+            st%static%is_woody(n) = .false.
+            st%static%is_moss(n)  = .true.
+            st%static%height(n)   = 0.04_wp
+            st%static%nplant(n)   = 5000.0_wp
+            st%static%bleaf(n)    = 2.5e-5_wp
+            st%static%broot(n)    = 0.0_wp
+            st%static%bsap(n)     = 0.0_wp
+            st%static%sap_area(n) = 0.0_wp
+         end if
+      end if
       !--- Each cohort's leaf area at 16 m2/kgC, which the leaves' conductance scales with.
       st%static%leaf_area(1:n) = 16.0_wp * st%static%bleaf(1:n)
       call derive_cohort_terms(st%static, hyd, soil)
-      associate (s => st%static, lc => hyd%pft(1)%leaf_curve, wc => hyd%pft(1)%wood_curve)
+      associate (s => st%static)
          lai_share = s%nplant * s%bleaf / max(sum(s%nplant * s%bleaf), tiny_num)
-         leaf_w = s%bleaf * lc%water_sat * ((1.0_wp - lc%apoplast_frac) * leaf_rwc + lc%apoplast_frac)
-         wood_w = s%bwood_water * wc%water_sat * ((1.0_wp - wc%apoplast_frac) * wood_rwc + wc%apoplast_frac)
+         do i = 1_ik, n
+            associate (lc => hyd%pft(s%pft(i))%leaf_curve, wc => hyd%pft(s%pft(i))%wood_curve)
+               leaf_w(i) = s%bleaf(i) * lc%water_sat * ((1.0_wp - lc%apoplast_frac) * leaf_rwc + lc%apoplast_frac)
+               wood_w(i) = s%bwood_water(i) * wc%water_sat * ((1.0_wp - wc%apoplast_frac) * wood_rwc + wc%apoplast_frac)
+            end associate
+         end do
       end associate
       allocate(st%drive%e_demand(n))
       st%drive%e_demand = e_total * lai_share
@@ -1009,6 +1035,66 @@ contains
       call check_true('grass storm: the roots refill from the wetted soil', st%water%state%psi_coh(WOOD, 2) > -0.1_wp, &
                       st%water%state%psi_coh(WOOD, 2))
    end subroutine test_grass_sward
+
+   !---~---
+   !   A tree over a moss carpet (PFT 2): no stem and no roots, so no wood store, its cells its only
+   ! store, which take the water on its leaves (absorb_surface_water, outside the network). Its
+   ! path: no rhizosphere in any layer, its leaves' conductance alone. A day of evaporation from the
+   ! carpet and a shower on the soil at noon: no sub-step forced, the water conserved, the empty
+   ! wood holding none and resting at the leaves' potential across the head to the crown, the
+   ! carpet drawing on no layer, its cells drying on their curve, and the wetted soil not refilling
+   ! them.
+   !---~---
+   subroutine test_moss_carpet()
+      type(stand_t) :: st
+      real(wp) :: theta(soil%n_active), w0, flows, hour, k_leaf, psi_min, drawn, psi_before_rain, psi0, wood_max, &
+                  gap_max
+      integer(ik) :: step, nfail, nsl
+      nsl = soil%n_active
+      theta = 0.30_wp
+      call make_stand(st, 2_ik, theta, 0.0_wp, 0.95_wp, 0.99_wp, 0.0_wp, moss=.true.)
+      associate (s => st%static)
+         call check_true('moss: no rhizosphere in any layer', all(s%g_rhizo(1:nsl, 2) == 0.0_wp), maxval(s%g_rhizo(1:nsl, 2)))
+         call check_close('moss: no wood store', s%bwood_water(2), 0.0_wp, 0.0_wp)
+         k_leaf = hyd%pft(2)%leaf_kmax * 1.0e-3_wp * mmh2o * s%leaf_area(2)
+         call check_close('moss: its water path is its leaves'' conductance alone', s%k_plant(2),                &
+                          s%nplant(2) * k_leaf, 1.0e-12_wp * s%k_plant(2))
+      end associate
+      w0 = total_water(st)
+      flows = 0.0_wp
+      nfail = 0_ik
+      psi0            = st%water%state%psi_coh(LEAF, 2)
+      psi_min         = 0.0_wp
+      psi_before_rain = 0.0_wp
+      drawn           = 0.0_wp
+      wood_max        = abs(st%water%state%water_coh(WOOD, 2))
+      gap_max         = 0.0_wp
+      do step = 1_ik, 96_ik
+         hour = mod(real(step, wp) * 900.0_wp / 3600.0_wp, 24.0_wp)
+         st%drive%e_demand = 5.0e-5_wp * max(0.0_wp, sin(pi * (hour - 6.0_wp) / 12.0_wp))                     &
+                             * st%static%nplant * st%static%bleaf / sum(st%static%nplant * st%static%bleaf)
+         st%drive%rain = merge(2.0e-3_wp, 0.0_wp, step >= 48 .and. step < 52)
+         call advance(st, sopts, 900.0_wp)
+         flows = flows + boundary_water(st, 900.0_wp)
+         nfail = nfail + st%work(WORK_WATER_NFAIL)
+         psi_min  = min(psi_min, st%water%state%psi_coh(LEAF, 2))
+         wood_max = max(wood_max, abs(st%water%state%water_coh(WOOD, 2)))
+         gap_max  = max(gap_max, abs(st%water%state%psi_coh(WOOD, 2) - st%water%state%psi_coh(LEAF, 2)          &
+                                     - st%static%crown_head(2)))
+         if (step == 47_ik) psi_before_rain = st%water%state%psi_coh(LEAF, 2)
+         drawn = drawn + sum(abs(st%water%flows%uptake(1:nsl, 2)))
+      end do
+      call check_int('moss: no sub-step forced through', nfail, 0_ik)
+      call check_close('moss: water conserved', total_water(st) - w0, flows, 1.0e-10_wp * w0)
+      call check_true('moss: its empty wood holds no water', wood_max == 0.0_wp, wood_max)
+      call check_true('moss: and rests at its leaves'' potential across the head', gap_max < 1.0e-3_wp, gap_max)
+      call check_true('moss: it drew on no layer', drawn == 0.0_wp, drawn)
+      call check_true('moss: its cells dried', psi_min < psi0, psi_min - psi0)
+      write(*,'(a,3f10.4,a)') '   (moss cell potential: driest, before the shower, at midnight ', psi_min,     &
+            psi_before_rain, st%water%state%psi_coh(LEAF, 2), ' MPa)'
+      call check_true('moss: the wetted soil does not refill its cells', st%water%state%psi_coh(LEAF, 2)          &
+                      <= psi_before_rain, st%water%state%psi_coh(LEAF, 2) - psi_before_rain)
+   end subroutine test_moss_carpet
 
    subroutine test_vanishing_stores()
       type(stand_t) :: st

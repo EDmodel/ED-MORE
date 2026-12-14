@@ -16,7 +16,7 @@
 !---~---
 module ed_plant_carbon_allocation
    use ed_kinds,             only : wp, ik
-   use ed_allometry_lib,     only : allometry_t, size_to_wood_carbon, diameter_to_height, GROWTH_GRASS
+   use ed_allometry_lib,     only : allometry_t, size_to_wood_carbon, diameter_to_height, is_stemless
    use ed_constants,         only : yr_day
    use ed_plant_phenology,   only : leaf_turnover_step, turnover_gate
    implicit none
@@ -119,7 +119,7 @@ contains
       real(wp)             :: growth_max                ! [kgC/plant] the most wood the step can build
       real(wp) :: dt, diameter_room, diameter_max, wood_now, wood_max
 
-      if (allom%growth_form == GROWTH_GRASS) then
+      if (is_stemless(allom)) then
          growth_max = 0.0_wp
          return
       end if

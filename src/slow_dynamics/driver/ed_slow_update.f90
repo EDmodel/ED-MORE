@@ -33,7 +33,7 @@ module ed_slow_update
                                        set_litter_layer_from_carbon
    use ed_polygon_state_vars,   only : polygon_t, rebuild_cohort_map, assign_cohort_id,                  &
                                        patch_polygon_area, rebuild_patch_map, assign_patch_id
-   use ed_allometry_lib,        only : height_to_diameter, carbon_to_structure, GROWTH_GRASS
+   use ed_allometry_lib,        only : height_to_diameter, carbon_to_structure, is_stemless
    use ed_config,               only : ed_config_t, growth_window_steps
    use ed_diag_vars,            only : fuse_cohort_diag, PA_MORT_C_CULL, blend_patch_diag,               &
                                        inherit_patch_diag, PA_DISTURB_AREA, PA_MORT_C_DISTURB,           &
@@ -753,8 +753,8 @@ contains
    !   Cohort fusion in passes, the tolerance growing geometrically from
    ! cohort_size_tol_min, until no patch holds more than max_cohort cohorts
    ! (demography.md §3). The LAI cap keeps one cohort's leaves from spanning much of the
-   ! light profile; a grass's leaves stand at one height, so two grass cohorts of one PFT
-   ! fuse whatever their LAI.
+   ! light profile; a grass's or a moss's leaves stand at one height, so two such cohorts of
+   ! one PFT fuse whatever their LAI.
    !---~---
    subroutine fuse_cohorts(poly, cfg)
       type(polygon_t),  intent(inout) :: poly
@@ -801,7 +801,7 @@ contains
                   if (.not. alive(donc)) cycle
                   if (cohort%pft(donc) /= cohort%pft(recc)) cycle
                   lai_comb = cohort%nplant(recc) * cohort%leaf_area(recc) + cohort%nplant(donc) * cohort%leaf_area(donc)
-                  if (lai_comb >= cfg%demography%cohort_lai_cap .and. .not. is_grass(recc)) cycle
+                  if (lai_comb >= cfg%demography%cohort_lai_cap .and. .not. stemless(recc)) cycle
                   diff_height = abs(cohort%height(donc) - cohort%height(recc))
                   if (diff_height < h_top * tol) then
                      call fuse_2_cohorts(poly, recc, donc, cfg%demography%conservation_tol)
@@ -818,11 +818,11 @@ contains
          call sort_cohorts(poly)
       end if
    contains
-      !--- Cohort i is a grass.
-      logical function is_grass(i)
+      !--- Cohort i is a grass or a moss.
+      logical function stemless(i)
          integer(ik), intent(in) :: i
-         is_grass = poly%cohort%pft_table%allom(poly%cohort%pft(i))%growth_form == GROWTH_GRASS
-      end function is_grass
+         stemless = is_stemless(poly%cohort%pft_table%allom(poly%cohort%pft(i)))
+      end function stemless
    end subroutine fuse_pass
 
    !---~---
@@ -921,8 +921,8 @@ contains
 
    !---~---
    !   Split every cohort whose LAI exceeds cohort_lai_cap into two of half the density,
-   ! repeating until none does (demography.md §3). A grass is not split: its halves would
-   ! stand at one height, in one layer of the light profile (fuse_cohorts).
+   ! repeating until none does (demography.md §3). A grass or a moss is not split: its halves
+   ! would stand at one height, in one layer of the light profile (fuse_cohorts).
    !---~---
    subroutine split_cohorts(poly, cfg)
       type(polygon_t),  intent(inout) :: poly
@@ -981,11 +981,11 @@ contains
          call sort_cohorts(poly)
       end do
    contains
-      !--- A cohort above the LAI cap, other than a grass.
+      !--- A cohort above the LAI cap, other than a grass or a moss.
       logical function too_leafy(i)
          integer(ik), intent(in) :: i
          too_leafy = poly%cohort%nplant(i) * poly%cohort%leaf_area(i) > cfg%demography%cohort_lai_cap   &
-                     .and. poly%cohort%pft_table%allom(poly%cohort%pft(i))%growth_form /= GROWTH_GRASS
+                     .and. .not. is_stemless(poly%cohort%pft_table%allom(poly%cohort%pft(i)))
       end function too_leafy
    end subroutine split_cohorts
 

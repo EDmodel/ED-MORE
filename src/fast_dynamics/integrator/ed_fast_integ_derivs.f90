@@ -387,9 +387,11 @@ contains
    !   unknowns_from_water -- each store's unknown read from the water it holds, the inverse of its
    ! curve: a porous or soil layer's with its ice held, and below its residual at its curve's dry
    ! end, the water it lacks carried as the offset (soil_ice_t), each cohort's tissues from their water per
-   ! plant. A leafless cohort's leaves hold none, so their unknown is the wood's potential less the
-   ! head to the crown, where an empty leaf comes to rest. The pond's is its water's head, zero when
-   ! it is empty; the step puts an empty pond at its slack (pond_slack_head, water_step).
+   ! plant. A store that can hold no water -- a leafless cohort's leaves, a moss's wood, which has no
+   ! sapwood or roots -- comes to rest at the other store's potential across the head to the crown, so
+   ! that is its unknown, and its water is nil; with neither able to hold any, the wood starts at its
+   ! curve's dry end. The pond's is its water's head, zero when it is empty; the step puts an empty
+   ! pond at its slack (pond_slack_head, water_step).
    !---~---
    subroutine unknowns_from_water(static, profile, hyd, ice, porous, st)
       type(fast_static_state_t), intent(in)    :: static
@@ -400,6 +402,7 @@ contains
       type(water_state_t),       intent(inout) :: st
       integer(ik) :: k, i, j, soff
       real(wp)    :: psi, dpsi, w, dw
+      logical     :: leaf_holds, wood_holds   ! the cohort's leaves, its wood, can hold water
       soff = 1_ik + porous%n
       do j = 1_ik, porous%n
          st%tau_soil(1_ik + j) = soil_theta_to_unknown(porous%curve(j), porous%ice(j),                               &
@@ -412,10 +415,16 @@ contains
       st%tau_soil(POND) = pond_water_to_head(st%water_soil(POND))
       do i = 1_ik, static%n
          associate (hp => hyd%pft(static%pft(i)))
-            st%tau_coh(WOOD, i) = tissue_rwc_to_unknown(tissue_water_to_rwc(hp%wood_curve, static%bwood_water(i),   &
-                                                                            st%water_coh(WOOD, i)                    &
-                                                                            / max(static%nplant(i), tiny_num)))
-            if (hp%leaf_curve%water_sat * static%bleaf(i) > tiny_num) then
+            leaf_holds = hp%leaf_curve%water_sat * static%bleaf(i) > tiny_num
+            wood_holds = hp%wood_curve%water_sat * static%bwood_water(i) > tiny_num
+            if (wood_holds) then
+               st%tau_coh(WOOD, i) = tissue_rwc_to_unknown(tissue_water_to_rwc(hp%wood_curve, static%bwood_water(i),   &
+                                                                               st%water_coh(WOOD, i)                    &
+                                                                               / max(static%nplant(i), tiny_num)))
+            else
+               st%tau_coh(WOOD, i) = tissue_rwc_to_unknown(0.0_wp)
+            end if
+            if (leaf_holds) then
                st%tau_coh(LEAF, i) = tissue_rwc_to_unknown(tissue_water_to_rwc(hp%leaf_curve, static%bleaf(i),      &
                                                                                st%water_coh(LEAF, i)                 &
                                                                                / max(static%nplant(i), tiny_num)))
@@ -425,6 +434,13 @@ contains
                st%tau_coh(LEAF, i)   = tissue_rwc_to_unknown(tissue_psi_to_rwc(psi - static%crown_head(i),         &
                                                              hp%leaf_curve%pi0, hp%leaf_curve%elastic_mod))
                st%water_coh(LEAF, i) = 0.0_wp
+            end if
+            if (leaf_holds .and. .not. wood_holds) then
+               call tissue_water_relations(hp%leaf_curve, static%bleaf(i), static%nplant(i),                      &
+                                           st%tau_coh(LEAF, i), psi, dpsi, w, dw)
+               st%tau_coh(WOOD, i)   = tissue_rwc_to_unknown(tissue_psi_to_rwc(psi + static%crown_head(i),         &
+                                                             hp%wood_curve%pi0, hp%wood_curve%elastic_mod))
+               st%water_coh(WOOD, i) = 0.0_wp
             end if
          end associate
       end do

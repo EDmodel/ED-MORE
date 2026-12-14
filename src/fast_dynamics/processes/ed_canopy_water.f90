@@ -5,9 +5,10 @@
 ! cohort's capacity-limited bucket with a Beer interception fraction
 ! (intercept_canopy_layer); the step's capture, swept down the height-sorted cohorts
 ! (canopy_interception); the evaporation of each tissue's surface water held to what it
-! holds (limit_surface_evaporation); and the surface water kept within its capacities at
-! the step's end (clamp_surface_water). Surface water is part of its tissue's energy, and
-! its evaporation is the tissue energy balance's wet pathway (ed_plant_energy).
+! holds (limit_surface_evaporation); the surface water kept within its capacities at
+! the step's end (clamp_surface_water); and a moss's cells' uptake of the water on its shoots
+! (absorb_surface_water). Surface water is part of its tissue's energy, and its evaporation
+! is the tissue energy balance's wet pathway (ed_plant_energy).
 !---~---
 module ed_canopy_water
    use ed_kinds,       only : wp, ik
@@ -18,6 +19,7 @@ module ed_canopy_water
 
    public :: canopy_water_out_t
    public :: intercept_canopy_layer, canopy_interception, limit_surface_evaporation, clamp_surface_water
+   public :: absorb_surface_water
 
    !---~---
    !   The canopy's surface water over one step, per cohort and per m2 of ground: the wetted
@@ -196,5 +198,31 @@ contains
          wood_water(i) = min(max(wood_water(i), 0.0_wp), wood_cap_i)
       end do
    end subroutine clamp_surface_water
+
+   !---~---
+   !   absorb_surface_water -- a moss's water is the rain and dew its shoots catch, held on them as
+   ! surface water: its cells take that water in, up to their saturation, and what they cannot
+   ! hold stays on the shoots, to evaporate or drip as any canopy's surface water
+   ! (docs/science/plant_hydraulics.md §1, "A moss"). Plants with roots draw from the soil and
+   ! take none. Both waters are the leaf's, at its temperature, so the leaf's energy and
+   ! temperature are unchanged.
+   !---~---
+   pure subroutine absorb_surface_water(n, absorbs, nplant, cells_sat, leaf_water_mass, leaf_surf_water)
+      integer(ik), intent(in)    :: n                    ! [-] number of cohorts
+      logical,     intent(in)    :: absorbs(:)           ! the cohort takes up its surface water (a moss)
+      real(wp),    intent(in)    :: nplant(:)            ! [plant/m2]
+      real(wp),    intent(in)    :: cells_sat(:)         ! [kg/plant] the leaf cells' water at saturation
+      real(wp),    intent(inout) :: leaf_water_mass(:)   ! [kg/plant] the leaf cells' water
+      real(wp),    intent(inout) :: leaf_surf_water(:)   ! [kg/m2 ground] the water on the leaves
+      real(wp)    :: taken
+      integer(ik) :: i
+      do i = 1_ik, n
+         if (.not. absorbs(i) .or. nplant(i) <= 0.0_wp) cycle
+         taken = min(leaf_surf_water(i), max(cells_sat(i) - leaf_water_mass(i), 0.0_wp) * nplant(i))
+         if (taken <= 0.0_wp) cycle
+         leaf_surf_water(i) = leaf_surf_water(i) - taken
+         leaf_water_mass(i) = leaf_water_mass(i) + taken / nplant(i)
+      end do
+   end subroutine absorb_surface_water
 
 end module ed_canopy_water

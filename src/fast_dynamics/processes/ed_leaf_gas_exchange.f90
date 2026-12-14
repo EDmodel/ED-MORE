@@ -439,11 +439,12 @@ contains
       !---~---
       lo0 = gstar_ppm + LO_EPS_PPM
       hi0 = ca_ppm
-      if (do_boundary_layer .and. sm == SM_KATUL) then
+      if (do_boundary_layer .and. sm == SM_KATUL .and. p%stomata) then
          prob%gs_rule = GS_OPEN
          call root_ci(prob, lo0, ca_ppm, hi0, converged)
       end if
-      prob%gs_rule = GS_FROM_MODEL
+      !--- A leaf without stomata exchanges through g0 alone: its one pass is the g0-pinned one.
+      prob%gs_rule = merge(GS_FROM_MODEL, GS_CUTICULAR, p%stomata)
       do                                                 ! at most two passes: model, then g0-pinned
          call root_ci(prob, lo0, hi0, ci_sol, converged)
          !--- No sign change -> retry with the cuticular floor g0.
@@ -474,7 +475,9 @@ contains
       !   Back-compute gs from the diffusion identity, at least g0. If the boundary layer
       ! pushed Cs to or below Ci, gs is g0 and Ci is set to Cs.
       !---~---
-      if (cs_sol - ci_sol > tiny_num) then
+      if (.not. p%stomata) then
+         gs_sol = p%g0                                   ! no stomata: Ci is the g0-pinned solve's
+      else if (cs_sol - ci_sol > tiny_num) then
          gs_sol = max(gsw_2_gsc * An / (cs_sol - ci_sol), p%g0)
       else
          gs_sol = p%g0

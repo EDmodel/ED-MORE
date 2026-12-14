@@ -20,7 +20,7 @@
 module ed_fast_integ_frozen
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : tiny_num, rho_h2o, pi, r_gas, cp_organic,                            &
-                                     kgcday_2_umols
+                                     kgcday_2_umols, grav, grav_head, r_wv, safe_exp
    use ed_diag_vars,          only : CO_ANET, CO_AGROSS, CO_GSW, CO_GBW, CO_CI, CO_CS, CO_RD, CO_BETA_STOM,     &
                                      CO_BETA_NONSTOM, CO_LEAF_TEMP, CO_WOOD_TEMP, CO_LEAF_VPD, CO_PSI_LEAF,      &
                                      CO_ABS_PAR, CO_ABS_SW, CO_ABS_LW, CO_WIND, CO_LEAF_WATER, CO_WOOD_WATER,    &
@@ -301,6 +301,7 @@ contains
       call fit(frozen%tissue%leaf_dry_hcap, n)
       call fit(frozen%tissue%leaf_wmass, n)
       call fit(frozen%tissue%buried, n)
+      call fit(frozen%tissue%leaf_humidity, n)
       call fit(frozen%tissue%leaf_hcap_per_dt, n)
       call fit(frozen%tissue%wood_hcap_per_dt, n)
       call fit(frozen%tissue%t_leaf0, n)
@@ -350,6 +351,7 @@ contains
       call move_alloc(from%tissue%leaf_dry_hcap, to%tissue%leaf_dry_hcap)
       call move_alloc(from%tissue%leaf_wmass, to%tissue%leaf_wmass)
       call move_alloc(from%tissue%buried, to%tissue%buried)
+      call move_alloc(from%tissue%leaf_humidity, to%tissue%leaf_humidity)
       call move_alloc(from%tissue%leaf_hcap_per_dt, to%tissue%leaf_hcap_per_dt)
       call move_alloc(from%tissue%wood_hcap_per_dt, to%tissue%wood_hcap_per_dt)
       call move_alloc(from%tissue%t_leaf0, to%tissue%t_leaf0)
@@ -730,6 +732,18 @@ contains
          tissue%wood_hcap_per_dt(i) = static%exposed(i)                                                        &
                                       * tissue_hcap_per_dt(tissue%wood_dry_hcap(i), tissue%wood_wmass(i), dt_fast)
          tissue%t_leaf0(i) = dynamic%leaf_temp(i)
+         !---~---
+         !   The humidity at the leaf's evaporating sites: saturation behind stomata; a leaf without
+         ! them, a moss's, holds the air in equilibrium with its water at the step's start, as the soil
+         ! holds its pores' (Philip's humidity, ed_soil_water), so it stops drying at the air's humidity.
+         !---~---
+         tissue%leaf_humidity(i) = 1.0_wp
+         if (.not. static%leaf_photo%pft(static%pft(i))%stomata)                                                &
+            tissue%leaf_humidity(i) = safe_exp(leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),        &
+                                                             dynamic%wood_water_mass(i), static%bwood_water(i),   &
+                                                             static%height(i),                                   &
+                                                             cfg%pft%hydraulics%pft(static%pft(i)))              &
+                                               / grav_head * grav / (r_wv * dynamic%leaf_temp(i)))
          tissue%t_wood0(i) = dynamic%wood_temp(i)
          tissue%leaf_emiss(i) = static%leaf_emissivity(i)
          tissue%wood_emiss(i) = static%wood_emissivity(i)

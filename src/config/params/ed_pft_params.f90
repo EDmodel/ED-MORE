@@ -78,6 +78,8 @@ module ed_pft_params
       !---~---
       real(wp) :: low_temp       = 0.0_wp   ! [K]   the leaf temperature at which the capacities are halved
       real(wp) :: low_temp_slope = 0.4_wp   ! [1/K] how sharply they fall below it
+      !--- A leaf without stomata, a moss's, exchanges through its floor conductance g0 alone (leaf_gas_exchange.md §3.4).
+      logical  :: stomata        = .true.
    end type leaf_photo_pft_t
 
    !---~---

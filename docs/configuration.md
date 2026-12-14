@@ -233,7 +233,7 @@ whatever the mode.
 | Mode | Start from | Needs |
 |---|---|---|
 | `0` | near-bare ground | nothing; `[pft].nbg_init_density` seeds it (below) |
-| `1` | a cohort census | `[init].census_file`, a CSV with one row per cohort. Columns are matched by name from its header: `patch_id`, `diameter` [cm], `pft` and `nplant` [plants m⁻² of the patch] are required; `patch_area`, `site_id`, `cohort_id` and `height` are optional. `diameter` drives the allometry. A grass's row has `diameter` 0: its size is its PFT's height |
+| `1` | a cohort census | `[init].census_file`, a CSV with one row per cohort. Columns are matched by name from its header: `patch_id`, `diameter` [cm], `pft` and `nplant` [plants m⁻² of the patch] are required; `patch_area`, `site_id`, `cohort_id` and `height` are optional. `diameter` drives the allometry. A grass's or a moss's row has `diameter` 0: its size is its PFT's height |
 | `2` | a state file | `[init].restart_file`, a `<prefix>-S-*.nc` written by a previous run. It continues the exact instantaneous state: a run split at a restart ends where the unsplit run ends, bit for bit |
 
 A bare-ground start lays out six identical patches per site. In a census, each distinct `patch_id` (per
@@ -399,13 +399,19 @@ carbon (seed set, germination and seedling survival together) becomes recruits a
 `min_recruit_height` [m] (one value for every PFT, or one per PFT), a share that falls as exp(−`recruit_shade_decay` × patch LAI).
 `include_pft = 0` keeps a PFT from recruiting.
 
-**Growth form.** `[pft].growth_form` is `"tree"` or `"grass"`, one name for every PFT or one per PFT
+**Growth form.** `[pft].growth_form` is `"tree"`, `"grass"` or `"moss"`, one name for every PFT or one per PFT
 (`["tree", "grass"]`). A tree's wood carbon sets its diameter, and the diameter its height. A grass has
 no stem: no diameter, wood, stem respiration or xylem. It stands at its PFT's `[allometry].hgt_max`,
 one plant (a tiller) has the leaf area `lai_b1 · hgt_max^lai_b2`, and its fine roots are its only water
 store ([`science/plant_carbon_allocation.md`](science/plant_carbon_allocation.md) §2). A PFT file with a
 grass needs `[demography].demography_on = false`, a positive `hgt_max` and `lai_b1`, and a positive
-`[pft].root_to_leaf_ratio`; the stem's keys take a value for it that it does not use.
+`[pft].root_to_leaf_ratio`; the stem's keys take a value for it that it does not use. A moss is a grass
+with no roots and no stomata. Its PFT needs `root_to_leaf_ratio = 0`, and the run needs
+`[fast].canopy_water_on = true`: its water is the rain and dew its shoots catch, held on its leaves up
+to `leaf_surf_water_max`, several kg per m² of leaf, which its cells take in. It has no wood store, so
+the wood curve's keys take values it does not use
+([`science/plant_hydraulics.md`](science/plant_hydraulics.md) §1). It exchanges through `stomatal_g0`
+alone, whatever the stomatal model ([`science/leaf_gas_exchange.md`](science/leaf_gas_exchange.md) §3.4).
 
 **The diameter.** Every curve takes a plant's diameter $`D`$ [cm], measured at the PFT's
 `[allometry].diameter_height` [m]: 1.3 m (breast height, the default) for a tree, the root collar (0)

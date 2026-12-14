@@ -780,7 +780,7 @@ module test_slow_step_ledger_paths
                                        slow_fast_carbon_handover, slow_tissue_energy, SLOW_PHASE_GROW, &
                                        SLOW_PHASE_ALLOCATE, SLOW_PHASE_RECRUIT, SLOW_PHASE_TISSUE_WATER, &
                                        litter_carbon_total, slow_ledger_failures
-   use ed_allometry_lib,        only : GROWTH_GRASS
+   use ed_allometry_lib,        only : GROWTH_GRASS, GROWTH_MOSS
    use ed_plant_hydr_lib,       only : water_curve_t, tissue_water_to_psi
    use ed_constants,            only : grav_head, n_soil_layer_max, umol_2_kgc
    use ed_test_support, only : banner, build_test_config, check, check_close
@@ -845,6 +845,7 @@ contains
       call check_recruit_pool()
       call check_frozen_stand()
       call check_frozen_grass()
+      call check_frozen_moss()
       call check_cue_rows()
    end subroutine run_ledger_paths
 
@@ -1304,6 +1305,58 @@ contains
       call check(slow_ledger_failures(lg, SLOW_PHASE_ALLOCATE) == 0_ik                                      &
                  .and. slow_ledger_failures(lg, SLOW_PHASE_GROW) == 0_ik, 'frozen grass: the step closes')
    end subroutine check_frozen_grass
+
+   !---~---
+   !   A moss in a frozen stand: a grass with no roots. It is born at its PFT's height with no wood
+   ! and no fine roots, so no wood store, its recruit carbon its leaves and storage, and its cells
+   ! filled. Its leaves turn over by a tenth a step: the step sheds that share of its leaf water,
+   ! its wood still holds none, and the step closes its carbon and its tissue water.
+   !---~---
+   subroutine check_frozen_moss()
+      real(wp), parameter :: HMOSS = 0.04_wp, NSHOOT = 5000.0_wp
+      type(ed_config_t)   :: c
+      type(polygon_t)     :: st
+      type(slow_ledger_t) :: lg
+      c = build_test_config()
+      c%fast_biophysics_on = .true.
+      c%demography%demography_on      = .false.
+      c%pft%seed_rain_recruits(:)     = 0.0_wp
+      c%pft%leaf_turnover_rate_toc(:) = 0.1_wp
+      c%pft%allom(2)%growth_form      = GROWTH_MOSS
+      c%pft%allom(2)%hgt_max          = HMOSS
+      c%pft%root_to_leaf_ratio(2)     = 0.0_wp
+      call init_bare_ground(st, c, 1_ik)
+      call add_cohort(st, c, 1_ik, 2_ik, NSHOOT, 0.0_wp)
+      call finalize_init(st)
+      associate (co => st%cohort)
+         call check(co%diameter(1) == 0.0_wp .and. co%wood_carbon(1) == 0.0_wp .and. co%fineroot_carbon(1) == 0.0_wp, &
+                    'frozen moss: born with no wood and no roots')
+         call check(co%height(1) == HMOSS .and. co%leaf_carbon(1) > 0.0_wp .and. co%nonstructural_carbon(1) > 0.0_wp, &
+                    'frozen moss: born at its height, with leaves and storage')
+         call check_close(co%pft_table%recruit_carbon(2), co%leaf_carbon(1) + co%nonstructural_carbon(1), 1.0e-12_wp, &
+                          'frozen moss: a recruit''s carbon is its leaves and storage')
+         call check(co%wood_water_mass(1) == 0.0_wp .and. co%leaf_water_mass(1) > 0.0_wp,                       &
+                    'frozen moss: its wood holds no water, its cells do')
+      end associate
+      call alloc_cohort_diag(st%cohort%sdiag, st%cohort%n, .true., slow_rows=.true.)
+      st%cohort%gpp_accum(1:st%cohort%n)       = 0.0_wp
+      st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
+      st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
+      st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
+      lg%active = .true.
+      call slow_ledger_open(lg, st, c)
+      call vegetation_dynamics(st, c, lg)
+      associate (co => st%cohort)
+         call check(co%diameter(1) == 0.0_wp .and. co%fineroot_carbon(1) == 0.0_wp .and. co%height(1) == HMOSS  &
+                    .and. co%nplant(1) == NSHOOT, 'frozen moss: no wood, no roots, its height, nobody dies')
+         call check(co%wood_water_mass(1) == 0.0_wp .and. co%leaf_water_mass(1) > 0.0_wp,                       &
+                    'frozen moss: its wood still holds no water, its cells do')
+      end associate
+      call check(slow_ledger_failures(lg, SLOW_PHASE_ALLOCATE) == 0_ik                                      &
+                 .and. slow_ledger_failures(lg, SLOW_PHASE_GROW) == 0_ik                                     &
+                 .and. slow_ledger_failures(lg, SLOW_PHASE_TISSUE_WATER) == 0_ik,                            &
+                 'frozen moss: the step closes its carbon and its tissue water')
+   end subroutine check_frozen_moss
 
    !---~---
    !   The cue rows: a vegetation step's phenology writes each cohort's cues (its canopy-air

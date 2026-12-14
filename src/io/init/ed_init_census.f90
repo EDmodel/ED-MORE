@@ -9,7 +9,7 @@
 module ed_init_census
    use ed_kinds,        only : wp, ik
    use ed_config,       only : ed_config_t
-   use ed_allometry_lib, only : GROWTH_GRASS
+   use ed_allometry_lib, only : is_stemless
    use ed_polygon_state_vars,   only : polygon_t
    use ed_init_bare_ground,     only : init_bare_ground, init_bare_sites, add_cohort, finalize_init
    use ed_slow_state,    only : kill_report_t, kill_litter
@@ -206,8 +206,8 @@ contains
             if (present(why)) why = 'has a pft index out of range'
             return
          end if
-         if ((cfg%pft%allom(table%pft(r))%growth_form == GROWTH_GRASS) .neqv. (table%diameter(r) == 0.0_wp)) then
-            if (present(why)) why = 'has a tree row with diameter 0, or a grass row with a diameter other than 0'
+         if (is_stemless(cfg%pft%allom(table%pft(r))) .neqv. (table%diameter(r) == 0.0_wp)) then
+            if (present(why)) why = 'has a tree row with diameter 0, or a grass or moss row with a diameter other than 0'
             return
          end if
          call add_cohort(poly, cfg, slot_of(ip), table%pft(r), table%nplant(r), table%diameter(r))

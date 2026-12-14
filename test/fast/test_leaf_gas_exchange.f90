@@ -25,6 +25,8 @@
 !      or C4, sees the pressure only through P - e.
 !  10. A COHORT'S LEAF PAR (cohort_leaf_par): its absorbed PAR per unit of its own leaf
 !      area, the same for a thin cohort as a thick one, none for a leafless one.
+!  11. A LEAF WITHOUT STOMATA (§3.4), a moss's: its conductance is g0 under every stomatal
+!      model, by day and at night, and its CO2 lies on the diffusion line through g0.
 ! The temperature responses are test_therm_lib's.
 !---~---
 program test_leaf_gas_exchange
@@ -560,6 +562,39 @@ program test_leaf_gas_exchange
    call check_close(cohort_leaf_par(5.0_wp, 0.05_wp, 4.6_wp), cohort_leaf_par(50.0_wp, 0.5_wp, 4.6_wp), 1.0e-12_wp, &
                     'the leaf PAR does not depend on the cohort''s thickness')
    call check(cohort_leaf_par(0.0_wp, 0.0_wp, 4.6_wp) == 0.0_wp, 'a leafless cohort absorbs nothing and sees no PAR')
+
+   !---~---
+   !   11. A leaf without stomata, a moss's: PFT 1's leaf with stomata = .false. and a floor g0 of
+   ! 0.05 mol/m2/s, at the midday environment and at night.
+   !---~---
+   block
+      type(leaf_photo_pft_t) :: moss
+      type(leaf_out_t)       :: dry, dark, by_model(3)
+      type(leaf_env_t)       :: e
+      real(wp), parameter    :: G0_MOSS = 0.05_wp
+      moss = cfg%pft%leaf_photo%pft(1)
+      moss%stomata        = .false.
+      moss%g0             = G0_MOSS
+      e = std_env()
+      do j = 1_ik, 3_ik
+         call solve_leaf_gas_exchange(e, moss, sms(j), cfg%pft%leaf_photo%temp_response_form,                     &
+                                      cfg%pft%leaf_photo%colimitation, .false., by_model(j))
+      end do
+      call check(all(by_model%converged) .and. all(by_model%gs == G0_MOSS),                                  &
+                 'no stomata: the conductance is g0 under Leuning, Medlyn and Katul')
+      call check(all(by_model%A_net == by_model(1)%A_net), 'no stomata: the stomatal model does not reach the leaf')
+      dry = by_model(2)
+      call check(dry%A_net > 0.0_wp, 'no stomata: a lit moss leaf assimilates')
+      call check_close(dry%ci, dry%cs - 1.6_wp * dry%A_net / G0_MOSS, 1.0e-4_wp,                             &
+                       'no stomata: Ci lies on the diffusion line through g0')
+      !--- At night, the respired CO2 leaves through the same path.
+      e%par = 0.0_wp
+      call solve_leaf_gas_exchange(e, moss, SM_MEDLYN, cfg%pft%leaf_photo%temp_response_form,                  &
+                                   cfg%pft%leaf_photo%colimitation, .false., dark)
+      call check(dark%A_net < 0.0_wp .and. dark%gs == G0_MOSS, 'a moss at night respires through g0')
+      call check_close(dark%ci, dark%cs - 1.6_wp * dark%A_net / G0_MOSS, 1.0e-9_wp,                          &
+                       'at night its CO2 lies on the same diffusion line')
+   end block
 
    write(*,'(a)') '   PASS'
 

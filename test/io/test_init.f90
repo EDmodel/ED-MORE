@@ -43,7 +43,7 @@ program test_init
    use ed_init,                 only : init_fast_state, init_polygon
    use ed_met_types,            only : met_forcing_t
    use ed_time,                 only : ed_time_t
-   use ed_allometry_lib,        only : GROWTH_GRASS
+   use ed_allometry_lib,        only : GROWTH_GRASS, GROWTH_MOSS
    use ed_test_support,         only : banner, build_test_config, check, check_close
    implicit none
 
@@ -187,6 +187,7 @@ contains
       ! cells of one tree size and one grass row, the grass's LAI about 3, three times the
       ! cohort cap, restructure to one patch holding one tree cohort and ONE grass cohort:
       ! a grass is not split and fuses whatever the cap. A grass row with a diameter is refused.
+      ! A moss row loads as a grass row does, with no roots.
       !---~---
       cfg%demography%demography_on = .false.
       cfg%pft%allom(1)%growth_form = GROWTH_GRASS
@@ -220,8 +221,21 @@ contains
       write(u,'(a)') '1,5.0,1,30.0'
       close(u, status='keep')
       call init_from_census(poly, cfg, 'test_census_grass.csv', found, why=why)
-      call check(.not. found .and. why == 'has a tree row with diameter 0, or a grass row with a diameter other than 0', &
-                 'a grass row with a diameter is refused')
+      call check(.not. found .and. why == 'has a tree row with diameter 0, or a grass or moss row with a diameter '   &
+                 //'other than 0', 'a grass row with a diameter is refused')
+      !--- A moss (PFT 1 made one): its row has diameter 0 too, and it starts with no wood and no roots.
+      cfg%pft%allom(1)%growth_form   = GROWTH_MOSS
+      cfg%pft%allom(1)%hgt_max       = 0.04_wp
+      cfg%pft%root_to_leaf_ratio(1)  = 0.0_wp
+      open(newunit=u, file='test_census_grass.csv', status='replace', action='write')
+      write(u,'(a)') 'patch_id,diameter,pft,nplant'
+      write(u,'(a)') '1,0.0,1,5000.0'
+      close(u, status='keep')
+      call init_from_census(poly, cfg, 'test_census_grass.csv', found)
+      call check(found .and. poly%cohort%n == 1_ik, 'the moss census did not load')
+      call check(poly%cohort%diameter(1) == 0.0_wp .and. poly%cohort%wood_carbon(1) == 0.0_wp                &
+                 .and. poly%cohort%fineroot_carbon(1) == 0.0_wp .and. poly%cohort%height(1) == 0.04_wp,          &
+                 'a moss row starts with no wood and no roots, at its PFT''s height')
       open(newunit=u, file='test_census_grass.csv', status='old', action='read')
       close(u, status='delete')
       cfg = build_test_config()
@@ -292,7 +306,7 @@ contains
       row1(11)  = '1,10.0,99,0.01'                                     ! the fixture has 3 PFTs
       expect(11) = 'has a pft index out of range'
       row1(12)  = '1,0.0,1,0.01'                                      ! the fixture's PFTs are trees
-      expect(12) = 'has a tree row with diameter 0, or a grass row with a diameter other than 0'
+      expect(12) = 'has a tree row with diameter 0, or a grass or moss row with a diameter other than 0'
       header(13) = 'patch_id,dbh,pft,nplant'
       row1(13) = '1,10.0,1,0.01'
       expect(13) = 'has a "dbh" column: the stem diameter [cm] is the "diameter" column'

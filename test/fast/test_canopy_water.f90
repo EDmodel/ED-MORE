@@ -6,14 +6,18 @@
 !      no drip and an exact water balance; a full one drips, holds its capacity and is
 !      wholly wet; surface water above its capacity, as leaves fall from under it, drips the
 !      excess, and throughfall plus the change in storage is still the rain.
+!   2. A MOSS'S UPTAKE (absorb_surface_water): a tree keeps the water on its leaves; a moss whose
+!      cells have room for part of it fills them to saturation and keeps the rest on its leaves,
+!      and one with room for all takes all; each keeps its water.
 !---~---
 program test_canopy_water
    use ed_test_assert,    only : check, check_true, test_report
-   use ed_kinds,          only : wp
-   use ed_canopy_water,   only : intercept_canopy_layer
+   use ed_kinds,          only : wp, ik
+   use ed_canopy_water,   only : intercept_canopy_layer, absorb_surface_water
    implicit none
 
    call test_interception()
+   call test_moss_uptake()
 
    call test_report('test_canopy_water')
 
@@ -55,5 +59,34 @@ contains
       bal = tf + (lw - 0.30_wp) / dt
       call check('over capacity: the excess drips, the water balance holds', bal, rain, 1.0e-12_wp)
    end subroutine test_interception
+
+   !---~---
+   !   2. A tree (0.3 plants per m2) and two mosses (5000 shoots per m2, their cells holding 1e-4 kg
+   ! of water per shoot at saturation). The first moss's cells hold 0.3 kg/m2, 0.2 short of full,
+   ! under 0.5 kg/m2 of surface water; the second's 0.1, 0.4 short, under 0.3.
+   !---~---
+   subroutine test_moss_uptake()
+      integer(ik), parameter :: N = 3_ik
+      logical  :: absorbs(N)
+      real(wp) :: nplant(N), cells_sat(N), cells(N), surf(N), water0(N)
+      integer(ik) :: i
+      print '(a)', 'test_moss_uptake:'
+      absorbs   = [.false., .true., .true.]
+      nplant    = [0.3_wp, 5000.0_wp, 5000.0_wp]
+      cells_sat = [1.0_wp, 1.0e-4_wp, 1.0e-4_wp]
+      cells     = [0.5_wp, 0.6e-4_wp, 0.2e-4_wp]
+      surf      = [0.2_wp, 0.5_wp, 0.3_wp]
+      water0    = cells * nplant + surf
+      call absorb_surface_water(N, absorbs, nplant, cells_sat, cells, surf)
+      call check('tree: it keeps the water on its leaves', surf(1), 0.2_wp, 0.0_wp)
+      call check('tree: and its cells theirs', cells(1), 0.5_wp, 0.0_wp)
+      call check('moss 1: its cells fill to saturation', cells(2), cells_sat(2), 1.0e-18_wp)
+      call check('moss 1: the rest stays on its leaves', surf(2), 0.3_wp, 1.0e-14_wp)
+      call check('moss 2: it takes all the water on its leaves', surf(3), 0.0_wp, 0.0_wp)
+      call check('moss 2: into its cells', cells(3) * nplant(3), 0.4_wp, 1.0e-14_wp)
+      do i = 1_ik, N
+         call check('each keeps its water', cells(i) * nplant(i) + surf(i), water0(i), 1.0e-14_wp)
+      end do
+   end subroutine test_moss_uptake
 
 end program test_canopy_water
