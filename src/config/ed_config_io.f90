@@ -325,8 +325,12 @@ contains
       call load_soil_ground(tm, s)
       s%dsl_dmax          = toml_real(tm, 'soil.dsl_dmax',          s%dsl_dmax)
       s%dsl_theta_init    = toml_real(tm, 'soil.dsl_theta_init',    s%dsl_theta_init)
-      s%ground_albedo_vis = toml_real(tm, 'soil.ground_albedo_vis', s%ground_albedo_vis)
-      s%ground_albedo_nir = toml_real(tm, 'soil.ground_albedo_nir', s%ground_albedo_nir)
+      s%albedo_vis_dry    = toml_real(tm, 'soil.albedo_vis_dry',    s%albedo_vis_dry)
+      s%albedo_nir_dry    = toml_real(tm, 'soil.albedo_nir_dry',    s%albedo_nir_dry)
+      s%albedo_vis_saturated = toml_real(tm, 'soil.albedo_vis_saturated', s%albedo_vis_saturated)
+      s%albedo_nir_saturated = toml_real(tm, 'soil.albedo_nir_saturated', s%albedo_nir_saturated)
+      s%albedo_moisture_offset = toml_real(tm, 'soil.albedo_moisture_offset', s%albedo_moisture_offset)
+      s%albedo_moisture_slope  = toml_real(tm, 'soil.albedo_moisture_slope',  s%albedo_moisture_slope)
       s%ground_emissivity = toml_real(tm, 'soil.ground_emissivity', s%ground_emissivity)
       call opt_choice(tm, 'soil.thermal_bottom_bc', [character(len=NAME_LEN) :: 'geothermal', 'dirichlet'], &
                       [ENERGY_BC_GEOTHERMAL, ENERGY_BC_DIRICHLET], s%thermal_bottom_bc)
@@ -526,6 +530,11 @@ contains
          m%curve_par_a = toml_real(tm, 'ground_surface_layer.litter.curve_par_a', m%curve_par_a)
          m%curve_par_n = toml_real(tm, 'ground_surface_layer.litter.curve_par_n', m%curve_par_n)
          m%ksat = toml_real(tm, 'ground_surface_layer.litter.ksat', m%ksat)
+         m%area_per_mass = toml_real(tm, 'ground_surface_layer.litter.area_per_mass', m%area_per_mass)
+         m%clumping = toml_real(tm, 'ground_surface_layer.litter.clumping', m%clumping)
+         m%albedo_vis = toml_real(tm, 'ground_surface_layer.litter.albedo_vis', m%albedo_vis)
+         m%albedo_nir = toml_real(tm, 'ground_surface_layer.litter.albedo_nir', m%albedo_nir)
+         m%emissivity = toml_real(tm, 'ground_surface_layer.litter.emissivity', m%emissivity)
       end associate
    end subroutine load_ground_surface_params
 

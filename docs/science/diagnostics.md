@@ -314,7 +314,8 @@ per patch (`mean_skin_temp_pa`), and both are written sub-daily as well as daily
   or a satellite land-surface temperature sees, and over a forest it is mostly the canopy.
 - **What it is not.** It is not the soil. ED-MORE has no skin layer of its own: where no layer lies on it, the
   ground surface is the top soil layer, `mean_soil_temp_top_py`, and under litter it is the
-  litter's top, `mean_ground_top_temp_py`. That layer's node sits at its midpoint (2.5 cm
+  litter's and the top soil node's by their exposed shares, `mean_ground_top_temp_py`. The top soil
+  layer's node sits at its midpoint (2.5 cm
   down for the default 5 cm top layer), so its diurnal swing is damped and lagged against the air's.
 - **Why it is formed inside the step.** Because of the fourth root, the skin temperature of the mean
   longwave is not the mean skin temperature.

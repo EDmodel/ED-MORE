@@ -80,21 +80,21 @@ every step takes 59 minutes on one 40-core node.
 
 | key | calibrated (68 % range) | prior centre |
 |---|---|---|
-| `vcmax25` [µmol m⁻² s⁻¹] | 89.5 (85.1–93.8) | 74.0 (from the climate) |
-| `vcmax25_pft2` [µmol m⁻² s⁻¹] | 20.2 (18.0–22.9) | 58 (Kattge et al. 2009, evergreen conifers) |
-| `capacity_low_temp_pft2` [°C] | 2.0 (0.7–4.9) | 4.7 (ED2's) |
-| `stomatal_g1`, `stomatal_g1_pft2` [kPa^0.5] | 3.51 (3.37–3.66), 2.39 (1.91–3.00) | 1.99 (from the climate) |
-| `stomatal_g0`, `stomatal_g0_pft2` [mol m⁻² s⁻¹] | 0.0010, 0.0012 (each within a factor 2.3–2.9) | 0.01 |
-| `leaf_angle_mean` [°] | 21.3 (16.5–28.4) | 33.9 (example 07's fit) |
+| `vcmax25` [µmol m⁻² s⁻¹] | 89.1 (84.8–93.4) | 74.0 (from the climate) |
+| `vcmax25_pft2` [µmol m⁻² s⁻¹] | 20.2 (18.0–23.0) | 58 (Kattge et al. 2009, evergreen conifers) |
+| `capacity_low_temp_pft2` [°C] | 2.1 (0.7–5.1) | 4.7 (ED2's) |
+| `stomatal_g1`, `stomatal_g1_pft2` [kPa^0.5] | 3.52 (3.37–3.67), 2.35 (1.87–2.95) | 1.99 (from the climate) |
+| `stomatal_g0`, `stomatal_g0_pft2` [mol m⁻² s⁻¹] | 0.0011, 0.0012 (each within a factor 2.3–2.9) | 0.01 |
+| `leaf_angle_mean` [°] | 21.2 (16.5–28.4) | 33.9 (example 07's fit) |
 | `z0m_ratio` | 0.058 (0.055–0.062) | 0.13 |
-| κ | 0.934 (0.896–0.973) | 1 |
+| κ | 0.935 (0.897–0.974) | 1 |
 
 The broadleaves' `vcmax25` is the capacity of a leaf at the canopy top. It falls with the leaf area
 above, to about 65 averaged over the canopy, and it rests on the leaf area: the tower sets capacity
 times leaf area. On the validation windows (RMSE in units of each target's error) the calibration
-improves u\* (1.14 → 0.63), GPP (2.75 → 2.06) and LE (2.24 → 1.89), and does worse on H (3.14 → 3.23)
+improves u\* (1.14 → 0.63), GPP (2.75 → 2.06) and LE (2.24 → 1.89), and does worse on H (3.13 → 3.23)
 and the upwelling longwave (1.57 → 1.81). **The validation fails** on the longwave: 15 % worse, where
-the rule allows 10 %. The fit took 683 runs, 40 minutes on one 40-core node. The calibrated configs,
+the rule allows 10 %. The fit took 703 runs, 42 minutes on one 40-core node. The calibrated configs,
 the fit and its report are in [`calibration/`](calibration).
 
 ## 3. Against the tower
@@ -107,20 +107,20 @@ calibration scores it: GPP with κ, and H with the energy-balance gap.
 
 | | tower | target | default | calibrated |
 |---|---|---|---|---|
-| GPP [µmol m⁻² s⁻¹] | 4.56 | 4.68 | 4.81 | 5.08 |
-| LE [W m⁻²] | 41.1 | 41.1 | 52.5 | 44.8 |
-| H [W m⁻²] | 25.2 | 51.3 | 46.0 | 52.0 |
+| GPP [µmol m⁻² s⁻¹] | 4.56 | 4.68 | 4.82 | 5.08 |
+| LE [W m⁻²] | 41.1 | 41.1 | 52.5 | 44.7 |
+| H [W m⁻²] | 25.2 | 51.3 | 45.5 | 51.6 |
 | NEE [µmol m⁻² s⁻¹] | −1.33 | | −2.83 | −2.96 |
-| net radiation [W m⁻²] | 87.3 | | 88.4 | 87.9 |
+| net radiation [W m⁻²] | 87.3 | | 88.0 | 87.4 |
 
 - **Summer (June–August):** the calibration brings LE from 13 W m⁻² above the tower to the tower's, and H
-  to 3 W m⁻² above its target. GPP goes from 0.6 µmol m⁻² s⁻¹ below its target to 0.4 above. The model's sink is the
+  to 3 W m⁻² above its target. GPP goes from 0.5 µmol m⁻² s⁻¹ below its target to 0.4 above. The model's sink is the
   larger (NEE 1.9 µmol m⁻² s⁻¹ more negative), mostly at night: on the measured summer nights its NEE is
-  4.5 against the tower's 5.8.
+  4.4 against the tower's 5.8.
 - **Winter and spring: the conifers.** With the broadleaves bare the tower sees the conifers alone. It
   measures no photosynthesis in January and February, and its NEE stays at +0.87 µmol m⁻² s⁻¹ in
-  December–February (the model's +0.10). In April's sunny hours the calibrated GPP is 2.04 against the
-  tower's 1.60 (default 3.74). November's is 3.11 against 1.50: the broadleaves' last leaves keep their
+  December–February (the model's +0.11). In April's sunny hours the calibrated GPP is 2.02 against the
+  tower's 1.60 (default 3.72). November's is 3.31 against 1.50: the broadleaves' last leaves keep their
   full capacity until they fall. March–May's NEE is −2.2 against the tower's −0.18.
 - **Winter LE is too high on snow days.** With snow on the ground the calibrated LE is 26 W m⁻² against
   the tower's 9; on bare winter days it is 7.9 against 11.9. Nearly all of it is sublimation from the
@@ -149,7 +149,7 @@ calibration scores it: GPP with κ, and H with the energy-balance gap.
   MODIS's 4.5 by construction.
 - **Leaf-out** (halfway to the summer canopy) comes within 5 days of the surveys' in 2021–2024, and 10
   days later in 2020, when the tower measured almost nothing in spring and the forcing is filled.
-  **Leaf fall** comes within 3 days in three of the five years, and 8 and 12 days late in 2024 and
+  **Leaf fall** comes within 3 days in three of the five years, and 8 and 13 days late in 2024 and
   2022; in 2022, the drought year, the surveys' canopy fell early, and the model's phenology has no
   water cue.
 - **The conifers** keep 1.2 in January–March, against the surveys' leaf-off reading of 1.66 (stems
@@ -165,15 +165,15 @@ tower's radiometer and MODIS (MCD43A3).
 
 | winter (Nov–Apr) | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 |
 |---|---|---|---|---|---|---|
-| peak SWE [mm], pillow / model | 85 / 117 | 82 / 59 | 89 / 70 | 69 / 38 | 108 / 91 | 31 / 55 |
+| peak SWE [mm], pillow / model | 85 / 118 | 82 / 59 | 89 / 71 | 69 / 38 | 108 / 91 | 31 / 55 |
 | days with ≥ 5 mm, pillow / model | 88 / 101 | 100 / 102 | 102 / 99 | 83 / 85 | 94 / 97 | 52 / 50 |
 
 - **The pack comes and goes on the right days** but is shallower than the pillow's in 2020–2023: the
   model melts more of it in the mid-winter thaws. On 3–4 April 2024 it made a pack the pillow never saw
   from 46 mm of precipitation near 0 °C.
 - **Albedo:** in leaf, 0.156 against the tower's 0.159 in June–August, but the model's leaves do not age
-  as the tower's do from August. The leafless canopy is too bright (0.131 against 0.125 in
-  December–March), and too dark with snow on the ground (0.152 against 0.165): the model holds no snow
+  as the tower's do from August. The leafless canopy is too bright (0.138 against 0.125 in
+  December–March), and too dark with snow on the ground (0.156 against 0.165): the model holds no snow
   in the crowns.
 - **MODIS** reads lower all year (0.15 in summer, 0.11 in winter): its 500 m pixels take in clearings
   and roads, and its value is modelled from 16 days of retrievals.
@@ -193,7 +193,7 @@ of the site, LAI 6.6) and each PFT's tallest cohort, both 28 m.
   −0.33 each night.
 - **Both trees keep assimilating:** the broadleaf at 12–14 µmol m⁻² s⁻¹ from 10 to 15 h until 3 September,
   the conifer at 4.2. On 28–30 August, 10–15 h, the tower's LE is 200 W m⁻² and its GPP 24 µmol m⁻² s⁻¹;
-  the model's 160 and 25. After the storm the model overshoots (LE 237 against 207 on 8–10 September).
+  the model's 161 and 25. After the storm the model overshoots (LE 236 against 207 on 8–10 September).
 - **Temperatures:** only the air at 38.5 m is forcing. From 10 to 16 h on the bright days (28 August to
   3 September) the broadleaf's leaves run 1.4–1.9 K above it and the conifer's 1.7–2.0 K.
 - **Canopy-air CO₂** rises to 426 µmol mol⁻¹ on the night after the shower and falls to 406 at midday on

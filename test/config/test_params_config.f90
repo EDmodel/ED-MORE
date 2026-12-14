@@ -58,7 +58,7 @@ contains
       open(newunit=u, file=TOMLFILE, status='replace', action='write')
       write(u,'(a)') '[soil]'
       write(u,'(a)') 'water_bottom_bc   = "aquifer"'
-      write(u,'(a)') 'ground_albedo_nir = 0.25'
+      write(u,'(a)') 'albedo_nir_dry    = 0.45'
       write(u,'(a)') 'thermal_bottom_bc = "dirichlet"'
       write(u,'(a)') 'deep_temp         = 283.24'
       write(u,'(a)') ''
@@ -91,8 +91,9 @@ contains
       call check_true('soil.water_bottom_bc "aquifer" -> SOIL_BC_AQUIFER', s%water_bottom_bc == SOIL_BC_AQUIFER,   &
                       real(s%water_bottom_bc, wp))
       call check('fast.water_atol overridden', c%water_atol,     2.5e-5_wp, 1.0e-12_wp)
-      call check('soil.ground_albedo_nir overridden', s%ground_albedo_nir, 0.25_wp, 1.0e-12_wp)
-      call check('soil.ground_albedo_vis absent -> default 0.15', s%ground_albedo_vis, 0.15_wp, 0.0_wp)
+      call check('soil.albedo_nir_dry overridden', s%albedo_nir_dry, 0.45_wp, 1.0e-12_wp)
+      call check('soil.albedo_vis_saturated absent -> default 0.15', s%albedo_vis_saturated, 0.15_wp, 0.0_wp)
+      call check('soil.albedo_moisture_slope absent -> default 0.40', s%albedo_moisture_slope, 0.40_wp, 0.0_wp)
       call check('soil.ground_emissivity absent -> default 0.96', s%ground_emissivity, 0.96_wp, 0.0_wp)
       call check('soil.dsl_dmax absent -> default 0.015', s%dsl_dmax, 0.015_wp, 0.0_wp)
 

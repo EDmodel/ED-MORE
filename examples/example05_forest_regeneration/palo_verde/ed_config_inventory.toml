@@ -168,6 +168,12 @@ ksat        = 3.00e-6          # [m/s]
 solid_conductivity = 5.57      # [W/m/K]
 dry_conductivity   = 0.208     # [W/m/K]
 dry_heat_capacity  = 1.26e6    # [J/m3/K]
+# The bare soil's colour: CLM5's soil colour class 14 at the site's 0.25-degree cell (its colour map,
+# after Lawrence & Chase 2007), whose dry and saturated albedos the top layer's water sets it between.
+albedo_vis_dry       = 0.20
+albedo_nir_dry       = 0.31
+albedo_vis_saturated = 0.10
+albedo_nir_saturated = 0.20
 thermal_bottom_bc = "dirichlet"
 deep_temp  = 300.0               # [K] the map's deep_temp at this cell is 299.99
 deep_depth = 2.68               # [m] bottom node (1.29 m) + 1.973/sqrt(2) (docs/science/soil_biophysics.md eq. (13))

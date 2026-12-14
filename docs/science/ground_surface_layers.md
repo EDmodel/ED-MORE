@@ -109,7 +109,7 @@ Every evaluation of the march solves the layers' energy together (`ground_surfac
 e_i - e_i^0 = \Delta t\left[A_i\left(R_{sw,i} + \varepsilon_i\left(L^{\downarrow} - \sigma T_i^4\right) - H_i - \lambda_i E_i\right) - \Lambda_i + Q_i\right] \qquad(9)
 ```
 
-- $`A_i`$ is the node's open area: the water layer's cover; the litter's uncovered share, $1-f$.
+- $`A_i`$ is the node's exposed share, eq. (10): the water layer's cover; the litter's cover of what the water layer leaves.
 - $`R_{sw,i}`$ is the shortwave it absorbs at its own optics, and its longwave is formed at its own temperature (§3, "The ground's radiation").
 - $`H_i = g_a\rho c_p(T_i - T_{cas})`$ is its sensible heat through the ground's one aerodynamic conductance $`g_a`$, the leg its vapour takes too (§4).
 - $`\lambda_i E_i`$ is the water layer's vapour, live in the march: $`E = g_a\rho\,[q_{sat}(T, f_{liq}) - q_{cas}]`$ over its cover, saturated over its own mixture of ice and liquid, eq. (11), and leaving at the layer's state. A vapour that would take more than the layer holds is held at what empties it, and the balance solved again, so a pack that sublimates whole leaves with all its energy.
@@ -118,19 +118,24 @@ e_i - e_i^0 = \Delta t\left[A_i\left(R_{sw,i} + \varepsilon_i\left(L^{\downarrow
 
 Every term is linearised about the node's start temperature, as each tissue's is. The water layer's energy is on the pure-water plateau (`water_phase`), and a porous node's on its freezing curve, eq. (4) (`porous_energy_state`). **Newton** on the node energies, with the tridiagonal Jacobian of eq. (9), solves the stack (`surface_stack_balance`); should it not converge, Gauss–Seidel sweeps solve each node in turn with its neighbours held (`surface_node_balance`: on a plateau, the ice line or the liquid line in closed form; on a freezing curve by a bracketed Newton, `curve_node_root`). Each balance is implicit in its own temperature, so a node of little heat capacity relaxes towards its balance and cannot overshoot it. A run's log reports the stack's Newton iterations and fallbacks at its end (`surface stack`).
 
-**The soil's top face.** The top soil node receives the bottom node's conduction, the heat of the water crossing into it at the temperature it leaves the stack at, less what rises from it, and less its own evaporation's latent heat. Where no porous layer lies, the bare soil exchanges over the uncovered ground itself: its net radiation at the step's start and its sensible heat.
+**The soil's top face.** The top soil node receives the bottom node's conduction, the heat of the water crossing into it at the temperature it leaves the stack at, less what rises from it, and less its own evaporation's latent heat. The bare soil, the ground no layer covers, exchanges over its exposed share, eq. (10), at the top soil node: its net radiation at the step's start and its sensible heat.
 
 **Commit.** After the march each layer takes the time integral of its exchange (`water_layer_commit`, `commit_surface_layer_exchange`, in `ed_surface`, as a tissue's is `commit_tissue_energy`): its energy and the vapour it lost, the water layer also the free water the network returns and the canopy air's condensate. The layers, the canopy air and the soil close together in the whole-column ledgers.
 
 ### The ground's radiation
 
-The two-stream sees one ground: the uncovered ground (bare soil, or the litter, at the soil's optics, `[soil].ground_albedo_*` and `ground_emissivity`) and the water layer, blended by its cover $f$ (`snow_blend_ground_optics`). Its albedo and emissivity are the cover-weighted means, and it emits at the temperature $`T_{eff}`$ at which the blended emissivity $`\bar\varepsilon`$ emits what the two emit at their own temperatures, the uncovered ground at its top's $`T_g`$ (`surface_layer_top_temp`: the litter's, else the top soil node's):
+Each layer is one node over the whole patch (§1), but the layers below it show through its gaps. A layer's **cover** $`c_k`$ is one less its gap fraction seen from above, as a canopy layer's is $`1 - e^{-k\,\Omega L}`$ with $\Omega$ its clumping index ([canopy_radiation_transfer](canopy_radiation_transfer.md) §2): the water layer's is eq. (5), whose depth law gives a patchy pack's gap fraction directly. The litter is flat pieces, fallen leaves, of one-sided area $`A_m`$ per dry mass, so its matter $M$ is a layer of area index $`A_m M`$, and its cover is that layer's, $`c_L = 1 - e^{-\Omega A_m M}`$ (`porous_layer_cover`), with $\Omega$ the pieces' clumping index, one where they lie at random: Gregory (1982)'s cover of crop residue by its mass. Flat pieces project $`G/\mu = 1`$ whatever the direction, so the cover is the same for the sun's beam and the sky's diffuse light. A thinning litter's cover goes to zero with its matter, at the slope $`\Omega A_m`$, so the litter leaves the radiation and the air as it leaves the ground: from `min_depth` (4.5 g m⁻²) it covers 4 % of the ground at the defaults. The layers' gaps lie at random over one another, so their gap fractions multiply, and a surface's **exposed share** $`a_k`$, the share of the ground on which a ray looking straight down first meets it, is the ground's analogue of a canopy's sunlit fraction (`exposed_shares`, `ground_exposed_shares`). Over the surfaces top down, the water layer, the litter and the bare soil beneath them all,
 
 ```math
-\bar\varepsilon\,\sigma T_{eff}^4 = f\,\varepsilon_w\,\sigma T_w^4 + (1 - f)\,\varepsilon_g\,\sigma T_g^4 \qquad(10)
+a_k = c_k \prod_{j<k} (1 - c_j), \qquad a_{soil} = \prod_j (1 - c_j), \qquad
+\bar\varepsilon\,\sigma T_{eff}^4 = \sum_k a_k\,\varepsilon_k\,\sigma T_k^4 \qquad(10)
 ```
 
-What reaches the ground in each band is then shared at each surface's own optics (`ground_tile_radiation`), so the canopy and the ground agree on the ground's radiation. The shortwave is split by albedo, not by area: on half-covered ground the snow's half absorbs far less than the uncovered half.
+The shares sum to one. Each surface takes its radiation and exchanges with the canopy air over its exposed share (eq. (9)'s $`A_i`$), and passes heat to the node below it over the whole patch.
+
+The two-stream sees one ground. Its layers lie on one another with no space between, so the light a lower surface reflects in a layer's gap leaves through that same gap: the ground's albedo in each band and its emissivity $`\bar\varepsilon`$ are its surfaces' own weighted by their exposed shares, with no light passing back and forth between them. A canopy's layers, which stand apart, take the two-stream's adding instead. The ground emits at the temperature $`T_{eff}`$ at which $`\bar\varepsilon`$ emits what the surfaces emit at their own temperatures, eq. (10) (`ground_optics_mix`); a single exposed surface is the ground exactly. The water layer takes its own optics (eq. (6) and `[ground_surface_layer.water].emissivity`), the litter its material's (`albedo_vis`, `albedo_nir`, `emissivity`, the pieces opaque) at its own temperature, and the bare soil the soil's (`[soil].ground_albedo_*`, `ground_emissivity`) at the top soil node's.
+
+What reaches the ground in each band is then shared at each surface's own optics, per unit of its exposed share (`surface_shortwave`): each layer's shortwave, whose longwave its node forms at its own temperature, and the bare soil's net radiation, at its albedo by its colour and its top layer's water ([canopy_radiation_transfer](canopy_radiation_transfer.md) eq. (14)). Weighted by the shares they sum to what the two-stream gives the ground, so the canopy and the ground agree on the ground's radiation. The shortwave is split by albedo, not by area: on half-covered ground the snow's half absorbs far less than the uncovered half.
 
 ### Vapour saturates over ice
 
@@ -168,13 +173,13 @@ r_{dry,i} = \frac{d_i\,(\theta_{s,i} - \theta_i)/\theta_{s,i}}{D_v\,\theta_{s,i}
 r_{cover,j} = \frac{d_j\,\theta_{s,j}^2}{D_v\,\epsilon_j^{10/3}} \qquad(13)
 ```
 
-with $`r_{cover,j}`$ the open pores $`\epsilon_j = \theta_{s,j} - \theta_j`$ of each porous layer above it: the top soil layer's vapour crosses the litter's open pores, in series with its own dry surface layer. A saturated layer has no open pores and passes no vapour. The paths of every store meet at the ground's surface node in parallel, and the node passes their sum to the canopy air through the ground's one aerodynamic leg $`1/g_a`$, the leg its sensible heat takes (`ground_vapour`). The node's humidity is in closed form, $`q_s = (g_a q_{cas} + \sum_k g_k q_k)/(g_a + \sum_k g_k)`$ over the stores that evaporate into it, and store $i$ evaporates
+with $`r_{cover,j}`$ the open pores $`\epsilon_j = \theta_{s,j} - \theta_j`$ of each porous layer above it that the vapour crosses: the top soil layer's vapour crosses the litter's open pores, in series with its own dry surface layer. A saturated layer has no open pores and passes no vapour. The ground beneath the water layer's gaps is **columns**, one under each surface's exposed share, eq. (10): under the litter's share the litter and the soil beneath it evaporate, the soil's vapour crossing the litter's pores, and under the bare soil's share the soil alone, through no litter. In each column the paths of its stores meet at its surface node in parallel, and the node passes their sum to the canopy air through the ground's one aerodynamic leg $`1/g_a`$, the leg its sensible heat takes (`ground_vapour`, `network_vapour`). The node's humidity is in closed form, $`q_s = (g_a q_{cas} + \sum_k g_k q_k)/(g_a + \sum_k g_k)`$ over the stores that evaporate into it, and store $i$ evaporates
 
 ```math
-E_i = (1 - f)\,\rho\,g_i\,\left[q_i - q_s\right]^+ \qquad(14)
+E_i = a_c\,\rho\,g_i\,\left[q_i - q_s\right]^+ \qquad(14)
 ```
 
-over the uncovered ground, where the water layer leaves it. A store drier than the node takes nothing, from the air or from the other stores: there is no dew into the litter. Its supply limit tapers its path to nothing at residual (`evaporation_supply`). The layer's dried depth is its own, set by its water, so it is implicit in the network. 3 cm of dry litter add about 1,400 s m⁻¹ at 280 K, many times the ground's aerodynamic resistance. A drying litter comes to equilibrium with the canopy air: at 30 % relative humidity near −1.7×10⁴ m and θ ≈ 0.012.
+over its column's share $`a_c`$, summed over the columns it lies in. A store drier than the node takes nothing, from the air or from the other stores: there is no dew into the litter. Its supply limit tapers its path to nothing at residual (`evaporation_supply`). The layer's dried depth is its own, set by its water, so it is implicit in the network. 3 cm of dry litter add about 1,400 s m⁻¹ at 280 K, many times the ground's aerodynamic resistance. A drying litter comes to equilibrium with the canopy air: at 30 % relative humidity near −1.7×10⁴ m and θ ≈ 0.012.
 
 **Condensate.** Vapour the canopy air condenses onto the ground joins the water layer, the ground's top water store.
 
@@ -211,7 +216,7 @@ with $H$ the height, $b$ = `snow_bending` and $c$ = `crown_base_fraction`. A pon
 
 ## 7. What reads the layers
 
-- **The aerodynamics:** the under-canopy stability reads the ground top's temperature, the litter's, else the top soil node's (`surface_layer_top_temp`).
+- **The aerodynamics:** the under-canopy stability reads the ground top's temperature beneath the water layer: the litter's and the top soil node's, weighted by their exposed shares in the water layer's gaps (`surface_layer_top_temp`), so it is the litter's under a whole sheet and moves to the soil's as the litter thins.
 - **Decomposition:** the above-ground litter pools (metabolic and structural, both lying on the ground) take the ground top's temperature and, as their moisture, the litter's saturation above residual, $`(W - W_{res})/(W_{max} - W_{res})`$, as the soil's moisture is read, instead of the top soil layer's ([soil_carbon](soil_carbon.md)).
 - **The ledgers:** the layers' water and energy are stores of the whole-column budgets and of the slow ledger (`surface_layer_totals`). The water they exchange with the soil and each other is a transfer between stores with its enthalpy; their vapour leaves through the canopy air.
 - **The outputs:**
@@ -224,7 +229,8 @@ with $H$ the height, $b$ = `snow_bending` and $c$ = `crown_base_fraction`. A pon
 | `mean_water_layer_cover_py` | its cover, eq. (5) |
 | `mean_free_water_py`, `_pa` | the pond the water network ends the step with |
 | `mean_litter_water_py`, `_pa` | the litter's water |
-| `mean_ground_top_temp_py`, `_pa` | the ground top's temperature: the litter's, else the top soil node's |
+| `mean_litter_cover_py` | the litter's cover, $`c_L`$ |
+| `mean_ground_top_temp_py`, `_pa` | the ground top's temperature: the litter's and the top soil node's by their exposed shares |
 | `mean_ice_melt_py` | the water layer's net ice to liquid |
 | `mean_water_layer_evap_py` | the water layer's vapour: sublimation and the pond's evaporation, deposition negative |
 | `mean_infiltration_py` | the pond's flow into the ground: into the litter where there is one |
@@ -234,11 +240,12 @@ with $H$ the height, $b$ = `snow_bending` and $c$ = `crown_base_fraction`. A pon
 
 - **One bulk water layer.** Snow is a single layer, with no compaction and no ageing of its albedo with time: snowfall adds depth at a settled pack's density, not new snow's. It cannot hold an ice lid over liquid, only their mixture on the plateau, and still water's conductivity understates a convecting pond's heat transport.
 - **The pond's contact area.** The free water infiltrates and runs off over the whole patch, while its energy exchanges and conducts over its cover, eq. (5): a 5 mm pond covers 2 % of the ground.
-- **Litter as a full sheet.** A litter layer covers the whole ground from 0.1 mm (4.5 g m⁻²) and switches on and off at that depth. Real thin litter is patchy; a cover law by mass would follow its area.
+- **One litter material.** The litter's pieces have one area per mass and clumping, and its cover follows its matter alone: a litter of needles or grass, or one that has settled and overlaps, differs only by the parameters a site sets.
 - **The litter's hydraulics.** The litter is a continuum porous layer on the retention and conductivity curves the config gives (by default Letts et al. 2000's surface moss, as CLASS takes it), so a thin litter over a wet layer below draws water up and evaporates near the rate the air allows. Forest-floor measurements support continuum flow through the forest floor as a whole (Kosugi et al. 2001). Models of the litter layer itself instead exclude capillary rise into it (Napoly et al. 2017), and the evidence is mixed (Matthews 2014).
 - **No moss.** A tundra's moss is not a layer: how a moss returns, as a layer or as a plant, is open.
-- **The litter's optics are the soil's**, albedo and emissivity alike; the soil's emissivity is CLM5's 0.96, and no measured emissivity of litter is used.
-- **What reads the ground's temperature** (the stability, decomposition, a buried cohort's phenology) reads the litter's or the soil's, never the water layer's.
+- **The litter's optics are fixed**: CLM5's dead tree material for its albedos, opaque, with no change as it wets or decays, and CLM5's soil emissivity, since no measured emissivity of litter is used.
+- **What reads the ground's temperature** (the stability, decomposition, a buried cohort's phenology) reads the litter's and the soil's, never the water layer's.
+- **The litter's decomposition moisture.** The litter pools read the litter's saturation through the soil's water response, whose optimum lies at 0.89 of saturation. A litter layer rarely comes near it, so at the examples' sites the litter's water factor stays near 0.02, and the litter accumulates through a run (`mean_decomp_xi_grnd_py`, [soil_carbon](soil_carbon.md) §8).
 - **Held rates.** The litter's and the soil's evaporation are the water network's, held over the march at the step's start humidity; the next step's network restores the response. Burial holds over each slow step's fast loop.
 
 ## Parameters
@@ -272,8 +279,12 @@ The `[ground_surface_layer]` block, every key optional ([configuration](../confi
 | `theta_sat`, `theta_res` | 0.98, 0.01 | water at saturation and residual [m³ m⁻³] | Wu et al. (2016) Table 1, surface moss (0–10 cm) |
 | `curve_par_a`, `curve_par_n` | −0.0103 m, 2.3 | Campbell's air-entry head and $b$ (van Genuchten's α and $n$ for `van_genuchten`) | the same |
 | `ksat` | 1.83×10⁻³ m s⁻¹ | saturated conductivity | the same |
+| `area_per_mass` | 10 m² kg⁻¹ | $`A_m`$, the pieces' one-sided area per dry mass, which with the matter makes the litter's area index | fallen broadleaf leaves, a leaf mass per area of 100 g m⁻²: a site sets its own litter's, and `calibrate_fast` can fit it (an optional key of its registry) |
+| `clumping` | 1 | $\Omega$, the pieces' clumping index: 1 at random, below 1 clumped | Gregory (1982)'s random cover of residue |
+| `albedo_vis`, `albedo_nir` | 0.16, 0.39 | the litter's albedo per band, the pieces opaque | CLM5's dead tree material (Lawrence et al. 2018, Table 2.3.1, after Dorman & Sellers 1989) |
+| `emissivity` | 0.96 | the litter's thermal emissivity | CLM5's soil's (Lawrence et al. 2018) |
 
-The checks refuse a non-positive bulk density, conductivity or saturated conductivity, a residual outside $`[0, \theta_s)`$, a saturation outside (0, 1), curve parameters of the wrong sign (van Genuchten's α > 0 and n > 1; Campbell's air-entry head < 0 and b > 0), a `fresh_density` not below solid ice's, an albedo outside [0, 1), an emissivity outside (0, 1], and a `liquid_holding_frac` outside [0, 1). The keys of the `[snow]` block stop a run, naming the key that holds their value.
+The checks refuse a non-positive bulk density, conductivity or saturated conductivity, a residual outside $`[0, \theta_s)`$, a saturation outside (0, 1), a non-positive `area_per_mass`, a `clumping` outside (0, 1], curve parameters of the wrong sign (van Genuchten's α > 0 and n > 1; Campbell's air-entry head < 0 and b > 0), a `fresh_density` not below solid ice's, an albedo outside [0, 1), an emissivity outside (0, 1], and a `liquid_holding_frac` outside [0, 1). The keys of the `[snow]` block stop a run, naming the key that holds their value.
 
 Fixed in the code: $`\rho_{ref}`$ = 100 kg m⁻³ in eq. (5) (Niu & Yang 2007's fresh snow), $`k_w`$ = 0.57 W m⁻¹ K⁻¹ for still water, $`c_{org}`$ = 1926 J kg⁻¹ K⁻¹ (Farouki 1986), and the stack solver's iteration limits and tolerance (`STACK_*` in `ed_surface`), which are numerical.
 
@@ -283,12 +294,12 @@ Fixed in the code: $`\rho_{ref}`$ = 100 kg m⁻³ in eq. (5) (Niu & Yang 2007's 
 |---|---|
 | the `[ground_surface_layer]` block | `ed_ground_surface_params`: `ground_surface_layer_params_t`, `water_material_t`, `porous_material_t`, `LITTER_LAYER`, `WATER_LAYER`, `N_POROUS`, `N_SURFACE_LAYER_MAX`, `SURFACE_LAYER_KINDS`, `MASS_FROM_*`; `ed_config_io`: `load_ground_surface_params`; `ed_config_check`: `check_ground_surface_layer`, `check_water_material`, `check_porous_material`, `MOVED_KEYS` |
 | the state, its helpers and the moves between stores | `ed_patch_state_vars`: `ground_store_t`, `surface_layer_t`, `ground_surface_state_t`, `surface_layer_of`, `put_surface_layer`, `store_move`, `surface_layer_totals`, `surface_layer_top_temp`, `surface_layer_curve`, `surface_layer_energy_at`, `set_surface_layer_temps`, `set_surface_layer_depth`, `set_litter_layer_from_carbon`, `set_surface_layer_water`, `spill_surface_layer_water`, `water_layer_ice`, `blend_ground_surface`, `settle_patch_stores` |
-| the layers' laws: phase, depth, matrix, cover, optics, conduction, the film | `ed_ground_surface_lib`: `porous_layer_temp`, `porous_energy_state`, `porous_energy_at_temp`, `film_on_porous_layer`, `porous_layer_depth`, `porous_layer_capacity`, `porous_layer_fill`, `porous_layer_resistance`, `porous_layer_matter`, `shared_matric_head`, `water_layer_free_water`, `surface_layer_total_depth`, `matrix_depth_update`, `water_layer_cover`, `water_layer_albedo`, `water_layer_optics_shares`, `snow_matrix_conductivity`, `water_layer_resistance` |
-| the stage, and the radiation after it | `ed_fast_integ_frozen`: `ground_stage`, `intercept_rain`; `ed_surface`: `water_layer_stage`, `water_layer_exposed`, `water_layer_cover_of`; `ed_fast_integ_radiation`: `canopy_ground_radiation`; `ed_surface`: `snow_blend_ground_optics`, `ground_tile_radiation` |
+| the layers' laws: phase, depth, matrix, cover, exposed shares, optics, conduction, the film | `ed_ground_surface_lib`: `exposed_shares`, `porous_layer_cover`, `porous_layer_temp`, `porous_energy_state`, `porous_energy_at_temp`, `film_on_porous_layer`, `porous_layer_depth`, `porous_layer_capacity`, `porous_layer_fill`, `porous_layer_resistance`, `porous_layer_matter`, `shared_matric_head`, `water_layer_free_water`, `surface_layer_total_depth`, `matrix_depth_update`, `water_layer_cover`, `water_layer_albedo`, `water_layer_optics_shares`, `snow_matrix_conductivity`, `water_layer_resistance` |
+| the stage, and the radiation after it | `ed_fast_integ_frozen`: `ground_stage`, `intercept_rain`; `ed_surface`: `water_layer_stage`, `water_layer_exposed`, `water_layer_cover_of`; `ed_fast_integ_radiation`: `canopy_ground_radiation`; `ed_surface`: `ground_exposed_shares`, `ground_optics_mix`, `surface_shortwave`, `snow_albedos` |
 | the stack's energy balance and its commit | `ed_surface`: `ground_surface_exchange`, `surface_stack_balance`, `surface_node_balance`, `stack_residual`, `link_heat`, `advect_through`, `curve_node_root`, `water_layer_commit`, `commit_surface_layer_exchange`; `ed_fast_integ_update`: `update_dynamic_state` |
 | saturation vapour pressure, eqs. (11)–(12) | `ed_therm_lib`: `sat_vapor_pressure`, `sat_vapor_pressure_temp_deriv`, `sat_specific_humidity` |
 | the layers in the water network | `ed_fast_integ_frozen`: `porous_network_drive`, `ground_inflow`, `porous_nodes`; the network: [soil_plant_water](soil_plant_water.md) |
-| evaporation through the dried tops and the shared leg | `ed_soil_water`: `ground_vapour`, `store_vapour_path`, `evaporation_supply`, `slot_evaporation_setup`, `dry_layer_resistance`, `porous_cover_path` |
+| evaporation through the dried tops and the shared leg, by column | `ed_fast_integ_derivs`: `network_vapour`; `ed_soil_water`: `ground_vapour`, `store_vapour_path`, `evaporation_supply`, `slot_evaporation_setup`, `dry_layer_resistance`, `porous_cover_path` |
 | the litter follows its pool; its new matter's water; the start; the state file | `ed_slow_update`: `commit_litter_layer`; `ed_slow_state`: `fill_new_litter_water`; `ed_init`: `seed_porous_layers`, `seed_snow`; `ed_init_restart`: `read_snow_pack` |
 | burial | `ed_allometry_lib`: `crown_exposed_fraction`; `ed_fast_state`: `gather_patch`; `ed_fast_integ_frozen`: `buried_tissue_store`; `ed_plant_energy`: `commit_tissue_energy`, `tissue_water_heat` |
 
@@ -298,9 +309,11 @@ Fixed in the code: $`\rho_{ref}`$ = 100 kg m⁻³ in eq. (5) (Niu & Yang 2007's 
 - Calonne, N., Flin, F., Morin, S., Lesaffre, B., Rolland du Roscoat, S., and Geindreau, C. (2011), *Geophys. Res. Lett.* 38:L23501, doi:10.1029/2011GL049234 — snow's effective thermal conductivity against its density.
 - de Vries, D. A. (1963), in *Physics of Plant Environment*, North-Holland — thermal properties of soils.
 - Dickinson, R. E., Henderson-Sellers, A. & Kennedy, P. J. (1993), *Biosphere-Atmosphere Transfer Scheme (BATS) Version 1e as Coupled to the NCAR Community Climate Model*, NCAR/TN-387+STR, doi:10.5065/D67W6959 — new snow's albedo (§2e, eq. 5).
+- Dorman, J. L. & Sellers, P. J. (1989), *J. Appl. Meteorol.* 28:833–855 — the optics of dead plant material in SiB, as CLM5 takes them.
 - Farouki, O. T. (1986), *Thermal Properties of Soils*, Trans Tech — the heat capacity of organic matter.
+- Gregory, J. M. (1982), *Trans. ASAE* 25:1333–1337 — the cover of crop residue by its mass, $`1 - e^{-A_m M}`$.
 - Kosugi, K., Mori, K. & Yasuda, H. (2001), *J. Hydrol.* 246:96–108, doi:10.1016/S0022-1694(01)00366-3 — the hydraulic properties of a forest floor.
-- Lawrence, D. et al. (2018), *Technical Description of version 5.0 of the Community Land Model (CLM)*, NCAR — lake ice, open-water and snow optics.
+- Lawrence, D. et al. (2018), *Technical Description of version 5.0 of the Community Land Model (CLM)*, NCAR — lake ice, open-water, snow and dead-material optics, and the soil's emissivity.
 - Letts, M. G. et al. (2000), *Atmosphere-Ocean* 38:141 — the hydraulic parameters of organic soils.
 - Matthews, S. (2014), *Int. J. Wildland Fire* 23:78–92, doi:10.1071/WF13005 — a review of the water dynamics of litter and fuels.
 - Murphy, D. M. & Koop, T. (2005), *Q. J. R. Meteorol. Soc.* 131:1539 — vapour pressure over ice.

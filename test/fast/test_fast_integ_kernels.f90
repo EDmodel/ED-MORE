@@ -47,6 +47,7 @@ program test_fast_integ_kernels
                                       temp_to_internal_energy, internal_energy_liquid, cas_heat_capacity
    use ed_soil_heat,           only : soil_heat_env_t, soil_energy_time_deriv
    use ed_ground_surface_lib,  only : porous_layer_temp
+   use ed_ground_surface_params, only : WATER_LAYER
    use ed_patch_state_vars,    only : soil_state_t, surface_layer_t, ground_store_t
    use ed_site_state_vars,     only : site_surface_t
    use ed_fast_integ_types,    only : surface_state_t, surface_tend_t, march_state_t, march_tend_t, frozen_t,      &
@@ -1155,7 +1156,7 @@ contains
       associate (g => frozen%ground)
          g%rnet_soil   = 10.0_wp
          g%soil_evap   = 0.0_wp
-         g%sw_snow     = 30.0_wp
+         g%sw_surface(WATER_LAYER) = 30.0_wp
          g%lw_down     = stefan_boltzmann * (T_AIR(b) - 8.0_wp) ** 4
          g%r_soil_top  = 0.05_wp / 1.5_wp
          g%snowfac     = 0.6_wp

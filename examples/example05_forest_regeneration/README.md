@@ -29,31 +29,31 @@ trees of 10 cm and more, against the 50-ha plot's censuses (circles) and the BCI
 
 | year | AGB [MgC ha⁻¹] | early / mid / late | basal area [m² ha⁻¹] | LAI | trees ≥ 10 cm ha⁻¹ | GPP / NPP [MgC ha⁻¹ yr⁻¹] |
 |---|---|---|---|---|---|---|
-| 1650 | 47.5 | 32.9 / 14.0 / 0.6 | 22.5 | 5.8 | 404 | 25.5 / 12.6 |
-| 1700 | 63.8 | 21.7 / 40.2 / 1.9 | 24.0 | 5.7 | 398 | 25.3 / 11.9 |
-| 1800 | 79.0 | 6.8 / 69.4 / 2.8 | 25.4 | 5.8 | 361 | 25.7 / 11.8 |
-| 1900 | 89.4 | 3.7 / 81.8 / 3.8 | 27.0 | 5.9 | 385 | 26.8 / 12.4 |
-| 1950 | 100.3 | 5.3 / 92.0 / 3.1 | 29.2 | 6.1 | 350 | 28.0 / 13.1 |
-| 2010 | 125.8 | 13.0 / 109.6 / 3.2 | 33.8 | 6.4 | 335 | 32.4 / 16.1 |
-| 2020 | 131.0 | 18.2 / 109.7 / 3.0 | 34.7 | 6.4 | 326 | 33.9 / 17.1 |
+| 1650 | 47.8 | 32.6 / 14.4 / 0.8 | 22.6 | 5.8 | 399 | 25.6 / 12.7 |
+| 1700 | 64.1 | 21.6 / 40.6 / 1.9 | 24.1 | 5.8 | 420 | 25.4 / 11.9 |
+| 1800 | 79.3 | 6.2 / 71.1 / 2.0 | 25.5 | 5.8 | 371 | 25.8 / 11.8 |
+| 1900 | 89.5 | 2.8 / 84.1 / 2.6 | 27.0 | 5.9 | 369 | 26.8 / 12.4 |
+| 1950 | 100.1 | 5.6 / 92.5 / 2.1 | 29.1 | 6.1 | 345 | 28.0 / 13.1 |
+| 2010 | 124.7 | 16.0 / 106.4 / 2.3 | 33.8 | 6.4 | 334 | 32.4 / 16.1 |
+| 2020 | 130.1 | 19.8 / 107.9 / 2.4 | 34.7 | 6.4 | 332 | 33.9 / 17.1 |
 | census 2010 | 117.0 | 37.7 / 34.2 / 45.1 | 30.5 | | 416 | 31.5 (tower) |
 
 Yearly values. The census is the 50-ha plot's 2010 census on the model's allometry (example 03's
 [`census_stand.csv`](../example03_demography/census_stand.csv)); the tower's GPP is example 04's,
 2012–2017, corrected for its low bias.
 
-- **The early PFT takes the bare ground, the mid PFT the forest.** The early PFT holds 69 % of the
-  biomass in 1650 and falls to 4–9 MgC ha⁻¹ around 1800; the mid PFT overtakes it in 1676. The late
-  PFT peaks at 4.6 MgC ha⁻¹ near 1870 and holds 2.9–3.9 since, against the census's 45. Time is not what it
+- **The early PFT takes the bare ground, the mid PFT the forest.** The early PFT holds 68 % of the
+  biomass in 1650 and falls to 3–8 MgC ha⁻¹ around 1800; the mid PFT overtakes it in 1675. The late
+  PFT peaks at 2.7 MgC ha⁻¹ near 1890 and holds 2.0–2.7 since, against the census's 45. Time is not what it
   lacks: it stays that small for four centuries. The PFTs are wood-density classes, not the census's
   successional guilds.
 - **Under pre-industrial CO₂ the forest levels off at 79–90 MgC ha⁻¹**, nearly three quarters of today's
-  census; it reaches half the census's biomass by 1681. From 1900 the CO₂ rise lifts GPP from 26.8 to
-  32.4 MgC ha⁻¹ yr⁻¹ and the biomass by 36 MgC ha⁻¹, to 126 in 2010 against the census's 117.
+  census; it reaches half the census's biomass by 1675. From 1900 the CO₂ rise lifts GPP from 26.8 to
+  32.4 MgC ha⁻¹ yr⁻¹ and the biomass by 35 MgC ha⁻¹, to 125 in 2010 against the census's 117.
 - **The model still gains biomass**, 0.6 MgC ha⁻¹ yr⁻¹ over 1985–2010, while the plot lost a
-  little (121.2 to 117.0 on the same allometry). The early PFT returns after 1950, from 5 to 18
+  little (121.2 to 117.0 on the same allometry). The early PFT returns after 1950, from 6 to 20
   MgC ha⁻¹ by 2020.
-- **The stand's structure is steady over the last three centuries**: LAI 5.8–6.4, 330–410 trees
+- **The stand's structure is steady over the last three centuries**: LAI 5.8–6.4, 320–420 trees
   above 10 cm a hectare (the census 416), evapotranspiration 1,360–1,490 mm a year.
   ERA5-Land's hourly drizzle keeps the canopy wet and raises this figure; it is a property of the
   forcing, described in [the canopy's surface water](../../docs/science/vegetation_energy_dynamics.md).
@@ -216,23 +216,23 @@ trees of 10 cm and more.
 
 | | ED-MORE, 150 years | 2009 inventory |
 |---|---|---|
-| AGB [MgC ha⁻¹], all / Ds / D / BD / E | 73 / 28 / 4 / 5 / 36 | 88 / 2 / 16 / 56 / 14 |
-| basal area [m² ha⁻¹] | 24.4 | 21.8 |
-| trees ≥ 10 cm [ha⁻¹] | 422 | 460 |
+| AGB [MgC ha⁻¹], all / Ds / D / BD / E | 71 / 30 / 4 / 4 / 33 | 88 / 2 / 16 / 56 / 14 |
+| basal area [m² ha⁻¹] | 24.5 | 21.8 |
+| trees ≥ 10 cm [ha⁻¹] | 421 | 460 |
 
 - **The soft-wooded deciduous PFT takes the bare ground.** Ds holds 80–96 % of the biomass from the
-  fifth year to the fiftieth, peaking at 38 MgC ha⁻¹ at 81 years, and thins after; E builds up beneath
-  it and passes it at 141 years, while D and BD stay at or below 5 MgC ha⁻¹. Basal area reaches 16 m² ha⁻¹
+  fifth year to the fiftieth, peaking at 39 MgC ha⁻¹ at 81 years, and thins after; E builds up beneath
+  it and passes it at 147 years, while D and BD stay at or below 5 MgC ha⁻¹. Basal area reaches 16 m² ha⁻¹
   within four years and stays between 15 and 18 until year 30, a dense Ds stand of up to 1,180 trees
   ≥ 10 cm ha⁻¹ at 15 years, which thins to 220 by 90 years.
-- **After 150 years the biomass is 83 % of the inventory's, and the mix is not the inventory's.** The
-  evergreen PFT holds 2.6 times the inventory's biomass and Ds 14 times, D a quarter of its and BD under
+- **After 150 years the biomass is 81 % of the inventory's, and the mix is not the inventory's.** The
+  evergreen PFT holds 2.4 times the inventory's biomass and Ds 15 times, D a quarter of its and BD under
   a tenth; the stand still gains 0.4 MgC ha⁻¹ a year.
 - **The first decades are slow:** 24 MgC ha⁻¹ after 20 years, against 71 on Palo Verde's
   chronosequence (143 dry Mg ha⁻¹), the same shortfall as across example 06's region.
 - **The canopy grows more evergreen.** The driest month's leaf area averages 0.6 in the first thirty
-  years and 2.5 in the last ten (the wettest month 5.8); in the 2009 stand it is 1.8 (MODIS 1.5). GPP
-  stays at 26–29 MgC ha⁻¹ yr⁻¹, and evapotranspiration is 978 mm a year in the last ten years.
+  years and 2.3 in the last ten (the wettest month 5.8); in the 2009 stand it is 1.8 (MODIS 1.5). GPP
+  stays at 26–29 MgC ha⁻¹ yr⁻¹, and evapotranspiration is 983 mm a year in the last ten years.
 
 ### Run
 

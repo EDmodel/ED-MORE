@@ -44,7 +44,7 @@ Every step but the calibration takes about 5 minutes with the dev build; with `-
   among them the oaks' sapwood area (Miller 2009) and their leaf water potentials in the dry summers of
   2007–2008 (Osuna et al. 2015; Miller et al. 2010).
 - **Leaf area and phenology:** the BADM's clip LAI and phenology dates, PhenoCam's `tonzi_GR_1000` greenness
-  (example 02, part 3), and MODIS MCD15A3H (doi:10.5067/MODIS/MCD15A3H.061). The ground's albedo is set from
+  (example 02, part 3), and MODIS MCD15A3H (doi:10.5067/MODIS/MCD15A3H.061). The litter's albedo is set from
   MODIS MCD43A over the tower.
 
 ## 1. The model
@@ -68,8 +68,8 @@ Every step but the calibration takes about 5 minutes with the dev build; with `-
 
   | oak leaf water potential [MPa], predawn / midday | measured | ED-MORE |
   |---|---|---|
-  | May | −0.2 to −0.8 / −0.85 to −2.7 | −0.35 / −2.22 |
-  | early July, dry summers | −1.3 to −2.6 / −2.9 to −4.0 | −2.79 / −4.05 |
+  | May | −0.2 to −0.8 / −0.85 to −2.7 | −0.38 / −2.26 |
+  | early July, dry summers | −1.3 to −2.6 / −2.9 to −4.0 | −2.80 / −4.06 |
   | late August, dry summers | −3.7 to −5.2 / −3.2 to −4.8 | −2.88 / −4.15 |
 
   Measured at Tonzi in 2007–2008, read off Osuna et al. (2015) and Miller et al. (2010); ED-MORE's are the
@@ -77,8 +77,9 @@ Every step but the calibration takes about 5 minutes with the dev build; with `-
 - **The soil** is 1 m of loam over weathered rock to the water table at 9 m, which the oaks' roots reach,
   as the real oaks draw on the groundwater 7–12 m down (Miller 2009). The rock holds a fifth of the loam's
   water, a texture per layer (`[soil]`).
-- **The ground's albedo** (0.08 in the visible, 0.25 in the near infrared) gives the stand MODIS's midday
-  albedo, 0.15–0.16. The landscape's roughness is floored at Vaira's aerodynamic canopy height, 0.65 m.
+- **The litter's albedo** (0.08 in the visible, 0.25 in the near infrared), the dry season's ground under the
+  dead grass, gives the stand MODIS's midday albedo, 0.15–0.16. The bare soil between takes CLM5's colour
+  class at the site, 14. The landscape's roughness is floored at Vaira's aerodynamic canopy height, 0.65 m.
 
 ## 2. The calibration
 
@@ -91,9 +92,9 @@ Every step but the calibration takes about 5 minutes with the dev build; with `-
   the least-cost value of the site's year, whose climate includes the grass's winter.
 - **The leaf angles stay at the measured** (the oaks' 63°, 1200 leaves).
 
-It passes its own validation: on the windows it held out the cost falls by 4 % and GPP's error by almost
-a quarter ([`calibration/report.md`](calibration/report.md)). It takes the oaks' Vcmax to 40 and their g1 to
-1.21, far beyond its prior (4.45, Lin et al. 2015; z −3.7), pushed by LE: the model's LE is 1.4–2.0 times
+It passes its own validation: on the windows it held out the cost falls by 2 % and GPP's error by almost
+a fifth ([`calibration/report.md`](calibration/report.md)). It takes the oaks' Vcmax to 33 and their g1 to
+1.35, far beyond its prior (4.45, Lin et al. 2015; z −3.3), pushed by LE: the model's LE is 1.4–2.1 times
 the tower's from 15:00 to 18:00 on the calibration windows, and the low g1 cuts it at every hour. So the
 calibrated summer LE falls short of the tower's while the default's follows it (Against the tower): **the
 default run is the better reference for the oaks' summer.**
@@ -107,22 +108,22 @@ Means over the tower's measured hours, 2011–2019, every hour of the day weight
 
 | | tower | default | calibrated |
 |---|---|---|---|
-| GPP [µmol m⁻² s⁻¹] | 2.85 | 3.47 | 2.67 |
-| LE [W m⁻²] | 31.9 | 39.4 | 26.8 |
-| H [W m⁻²] | 57.8 | 52.7 | 62.5 |
-| net radiation [W m⁻²] | 103.3 | 87.2 | 86.7 |
-| June–August LE / H bias [W m⁻²] | | −1.1 / 0.0 | −6.6 / +6.5 |
+| GPP [µmol m⁻² s⁻¹] | 2.85 | 3.44 | 2.49 |
+| LE [W m⁻²] | 31.9 | 39.0 | 27.1 |
+| H [W m⁻²] | 57.8 | 53.0 | 62.1 |
+| net radiation [W m⁻²] | 103.3 | 87.2 | 86.6 |
+| June–August LE / H bias [W m⁻²] | | −1.1 / 0.0 | −7.2 / +6.3 |
 
 The default run, month by month:
 - **The grass's season is right in timing, its spring too productive.** In December and January GPP and
-  LE are within 0.3 µmol m⁻² s⁻¹ and 5 W m⁻² of the tower's each month; in February and March GPP runs 1.1
+  LE are within 0.4 µmol m⁻² s⁻¹ and 5 W m⁻² of the tower's each month; in February and March GPP runs 1.1
   µmol m⁻² s⁻¹ and LE 10–12 W m⁻² high. In April and May, with the oaks leafing out over the grass at its
-  peak, GPP runs 2.3–3.0 µmol m⁻² s⁻¹ and LE 14–30 W m⁻² high.
+  peak, GPP runs 2.3–3.1 µmol m⁻² s⁻¹ and LE 14–30 W m⁻² high.
 - **The oaks' summer follows the tower:** from June to August GPP is within 0.8 µmol m⁻² s⁻¹ and LE within
   5 W m⁻² each month, though the oaks close too little late in the day: at 17:00 and 18:00 LE is 1.3 and 2.0
-  times the tower's (Limitations). In September and October LE runs 7–10 W m⁻² high.
+  times the tower's (Limitations). In September and October LE runs 6–9 W m⁻² high.
 - **The litter holds the ground's heat near the plates':** at midday (10–15 h) in June–August the model
-  puts 36 W m⁻² into the ground, where Tonzi's plates measure 41 and Vaira's open grassland 53, and its H is
+  puts 37 W m⁻² into the ground, where Tonzi's plates measure 41 and Vaira's open grassland 53, and its H is
   418 against the tower's 358 W m⁻². The model's net radiation is 29 W m⁻² below the tower's in summer, 15
   of them the tower's radiometer reading above its own four components.
 
@@ -135,12 +136,12 @@ Each plant type's daily leaf area in the default run, the mean seasonal cycle ov
 and the understory's clips, each on its day of the year.
 
 - **The grass fills over the winter** after the first big rain and dies in June; its peak ranges from
-  1.17 in 2014 to 1.98 in 2012. In March–April the stand's LAI is 1.81 against MODIS's 1.65.
+  1.25 in 2014 to 1.99 in 2012. In March–April the stand's LAI is 1.82 against MODIS's 1.65.
 - **The spring is about a week late:** the model peaks on 29 April, MODIS on 20 April, and the model's
   stand fades two and a half weeks after MODIS's.
 - **The summer is low against MODIS** by about 0.25: the oaks' 0.65 is the survey's LAI, and a 500 m
   pixel also holds standing dead grass and branches, which the retrieval does not tell from leaves. In
-  December–January the filling grass is 0.1 above MODIS (0.73 against 0.62) and at the clips' 0.71.
+  December–January the filling grass is 0.08 above MODIS (0.70 against 0.62) and at the clips' 0.71.
 
 ## 5. Ten days inside the column
 
@@ -158,7 +159,7 @@ open (60 %, LAI 2.5).
   open grass's and 10 for the shaded grass's.
 - **The leaves' water potential** falls each afternoon and recovers each night: −2.6 MPa for the oak, −1.6
   for the open grass on the drier topsoil, −1.2 for the shaded grass.
-- **The storms wet the top 10 cm** from 0.10–0.16 to 0.26–0.32 m³ m⁻³; deeper down the soil dries through
+- **The storms wet the top 10 cm** from 0.09–0.16 to 0.26–0.32 m³ m⁻³; deeper down the soil dries through
   the ten days, faster in the open.
 
 ## Limitations
@@ -171,8 +172,8 @@ open (60 %, LAI 2.5).
    stands in for it with a lower Vcmax. A capacity that declines with leaf age and drought would serve
    deciduous and evergreen canopies alike.
 3. **The oaks close too little in the late afternoon.** At 17:00 and 18:00 the default's summer LE is 1.3
-   and 2.0 times the tower's, and on the calibration windows the model's is 1.4–2.0 times it from 15:00 to
-   18:00. The calibration compensates with a g1 of 1.21, which cuts LE at every hour and leaves the
+   and 2.0 times the tower's, and on the calibration windows the model's is 1.4–2.1 times it from 15:00 to
+   18:00. The calibration compensates with a g1 of 1.35, which cuts LE at every hour and leaves the
    calibrated summer LE 7 W m⁻² short of the tower's.
 4. **The drought's predawn potential is too wet.** In late summer the model's oaks sit near −3 MPa before
    dawn, against −3.7 to −5.2 MPa measured: their roots meet a water table held at 9 m, where the real

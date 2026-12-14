@@ -3,7 +3,7 @@
 # Every line is the base file's, comments included, except these keys the fit set
 # (calibrated value, the base file's value; EFFECTIVE: its value belongs to this model structure;
 # KATTGE & KNORR: fixed at the growth temperature's value, not fitted):
-#   aerodynamics.z0m_ratio         0.0516948  (0.13)  EFFECTIVE
+#   aerodynamics.z0m_ratio         0.0501787  (0.13)  EFFECTIVE
 #   leaf_physiology.ds_vcmax       641.129  (650)  KATTGE & KNORR
 #   leaf_physiology.ds_jmax        640.592  (640)  KATTGE & KNORR
 # and these settings of the calibration (calibration.toml [overrides], the variant, [calibrated]):
@@ -181,10 +181,16 @@ theta_res   = 0.10               # [m3/m3] the plot's dry branch: 0.24-0.25 at -
 curve_par_a = 2.0                # [1/m]   van Genuchten alpha: the aggregates' large pores drain at small suction
 curve_par_n = 1.23               # [-]     van Genuchten n: little water lost between -0.15 and -1.6 MPa
 ksat        = 1.0e-5             # [m/s]
+# The bare soil's colour: CLM5's soil colour class 16 at the site's 0.25-degree cell (its colour map,
+# after Lawrence & Chase 2007), whose dry and saturated albedos the top layer's water sets it between.
+albedo_vis_dry       = 0.16
+albedo_nir_dry       = 0.27
+albedo_vis_saturated = 0.08
+albedo_nir_saturated = 0.16
 thermal_bottom_bc = "dirichlet"
 deep_temp  = 298.65                # [K] the tower's mean air temperature, 2012-08 to 2017-08
 deep_depth = 3.145                  # [m] the bottom node (1.75 m) + 1.973 / sqrt(2), the default's rule:
                                     #   docs/science/soil_biophysics.md eq. (13)
 
 [aerodynamics]
-z0m_ratio = 0.0516948   # set by calibrate_fast
+z0m_ratio = 0.0501787   # set by calibrate_fast

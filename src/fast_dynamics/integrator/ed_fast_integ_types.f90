@@ -17,7 +17,7 @@
 module ed_fast_integ_types
    use ed_kinds, only : wp, ik
    use ed_constants, only : n_soil_layer_max
-   use ed_ground_surface_params, only : N_POROUS
+   use ed_ground_surface_params, only : N_POROUS, N_SURFACE_LAYER_MAX
    use ed_pft_params, only : leaf_photo_table_t
    use ed_patch_state_vars,   only : cas_state_t, soil_state_t, soil_carbon_state_t,      &
                                      ground_surface_state_t, ground_store_t
@@ -270,10 +270,9 @@ module ed_fast_integ_types
       real(wp)              :: lw_down       = 0.0_wp   ! [W/m2] longwave from the sky
       real(wp)              :: abs_sw_ground = 0.0_wp   ! [W/m2] shortwave the ground absorbs, snow and soil
       real(wp)              :: abs_lw_ground = 0.0_wp   ! [W/m2] net longwave at the ground, snow and soil
-      !--- Each ground tile's radiation per unit of its own area (ground_tile_radiation).
+      !--- Each ground surface's radiation per unit of its exposed share (surface_shortwave).
       real(wp)              :: rnet_soil     = 0.0_wp   ! [W/m2] the bare soil's net all-wave radiation
-      real(wp)              :: sw_snow       = 0.0_wp   ! [W/m2] the shortwave the snow absorbs
-      real(wp)              :: sw_ground     = 0.0_wp   ! [W/m2] the shortwave the ground beneath it absorbs
+      real(wp)              :: sw_surface(N_SURFACE_LAYER_MAX) = 0.0_wp   ! [W/m2] the shortwave each layer absorbs
       real(wp)              :: lw_down_ground = 0.0_wp  ! [W/m2] the longwave reaching the ground
       real(wp)              :: rainfall      = 0.0_wp   ! [kg/m2/s] reference-level rainfall (intercepted downstream)
       real(wp)              :: snowfall      = 0.0_wp   ! [kg/m2/s] snowfall (drives snow accumulation)
@@ -383,6 +382,7 @@ module ed_fast_integ_types
    type :: step_exports_t
       real(wp)       :: gpp_last = 0.0_wp, nee_last = 0.0_wp   ! [umol/m2/s] this step's patch GPP and NEE
       real(wp)       :: water_layer_cover = 0.0_wp             ! [-] the share of the ground the water layer covered
+      real(wp)       :: porous_layer_cover(N_POROUS) = 0.0_wp  ! [-] each porous layer's cover of what lies beneath it
       !--- Net CAS -> atmosphere export over the step, b-weighted like the ledgers: the reported H, LE.
       real(wp)       :: atm_heat_export = 0.0_wp   ! [J/m2]  sensible heat over this dt_fast
       real(wp)       :: atm_vap_export  = 0.0_wp   ! [kg/m2] evapotranspiration over this dt_fast
@@ -643,6 +643,7 @@ module ed_fast_integ_types
       real(wp) :: depth(N_POROUS) = 0.0_wp               ! [m]
       real(wp) :: water(N_POROUS) = 0.0_wp               ! [kg/m2] at the step's start, liquid and ice
       type(ground_evap_env_t) :: air(N_POROUS)           ! node j's evaporation boundary (slot_evaporation_setup)
+      real(wp) :: cover(N_POROUS) = 1.0_wp               ! [-] node j's cover of what lies beneath it (a whole sheet unless set)
    end type water_porous_t
 
    !---~---

@@ -39,8 +39,9 @@ The paths:
 - **Boundaries** — the free water the water layer passes on, into the pond; evaporation from layer 1 and from every porous layer, each by the soil's
   law (Philip's pore humidity, implicit in the store's potential, with its supply limit at residual)
   through its own path, its dried top (the Swenson–Lawrence dry-surface-layer resistance) and the open
-  pores of the porous layers above it, up to one ground-surface node that passes their sum to the canopy air
-  through the ground's one aerodynamic leg (`ground_vapour`; [soil_biophysics](soil_biophysics.md), "The
+  pores of the porous layers above it, up to a ground-surface node, one for each column of the ground under
+  a surface's exposed share, that passes their sum to the canopy air through the ground's one aerodynamic
+  leg (`ground_vapour`; [soil_biophysics](soil_biophysics.md), "The
   soil water column"), each store's flux implicit in every evaporating store's unknown; drainage out of the bottom layer
   (`[soil].water_bottom_bc`: drainage at a factor of free drainage, 1 to 0 for bedrock, or a head-driven
   two-way aquifer); and each cohort's transpiration out of its leaves.

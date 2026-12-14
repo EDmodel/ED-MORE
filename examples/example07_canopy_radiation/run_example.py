@@ -110,9 +110,11 @@ def prepare(data: Path, year: int = YEAR, cell: float = 20.0, radius: float = 40
     stands = {site: hd.stand_around(plants, x0, y0, radius, allom, cell=cell) for site, ((x0, y0), _) in sites.items()}
     for s in list(heights) + list(floor_xy):
         drv[f"obs_{s}"] = obs[s]
+    # The forest floor is litter: the configuration's litter albedos, visible and near infrared.
+    ground_albedo = tuple(float(cfg.get(f"ground_surface_layer.litter.albedo_{band}")) for band in ("vis", "nir"))
     return dict(drv=drv, run=run, vis=vis, vis_beam=vis_beam, vis_diff=vis - vis_beam,
                 cosz=drv["cosz"].to_numpy(), leaf_on=(drv["window"] == "leaf-on").to_numpy(),
-                sites=sites, stands=stands, heights=heights, floor=list(floor_xy))
+                sites=sites, stands=stands, heights=heights, floor=list(floor_xy), ground_albedo=ground_albedo)
 
 
 def simulate(prep: dict, canopy: Canopy, sensors: list[str] | None = None, spread: bool = True) -> dict:
@@ -138,7 +140,7 @@ def simulate(prep: dict, canopy: Canopy, sensors: list[str] | None = None, sprea
                     continue
                 lai = np.where(p["pft"] == 1, p["lai"] * float(season_on), p["lai"]) + 1e-9
                 r = canopy.radiation(cosz[hours], vb[hours], vd[hours], vb[hours], vd[hours],
-                                     p["pft"], p["height"], lai, p["wai"])
+                                     p["pft"], p["height"], lai, p["wai"], ground_albedo=prep["ground_albedo"])
                 for s, z in site_sensors.items():
                     below = np.flatnonzero(p["height"] <= z)
                     if below.size == 0:

@@ -18,7 +18,7 @@ module ed_fast_integ_derivs
    use ed_constants,   only : tiny_num, rho_h2o, grav_head
    use ed_therm_lib,   only : cas_enthalpy_to_temp, sat_specific_humidity, sat_specific_humidity_temp_deriv
    use ed_soil_heat,   only : soil_heat_env_t, soil_energy_time_deriv, set_soil_heat_env
-   use ed_ground_surface_lib, only : porous_layer_temp
+   use ed_ground_surface_lib, only : porous_layer_temp, exposed_shares
    use ed_surface, only : surface_env_t, ground_surface_exchange, N_SURFACE_STORE
    use ed_patch_state_vars,   only : soil_state_t
    use ed_canopy_air_space, only : cas_env_t, cas_box_time_deriv, cas_condensation
@@ -934,13 +934,16 @@ contains
    !---~---
    !   network_vapour -- the vapour of the network's evaporating stores at one state, the porous
    ! layers (nodes 2 .. soff) and the top soil layer (node soff + 1), top down, given each one's
-   ! potential and water with their slopes in its unknown: each store's path to the ground's
-   ! surface node, through its own dry surface layer (dry_layer_resistance), which its own water
-   ! sets, and the open pores of the porous layers above it (store_vapour_path), and their
-   ! evaporation through the one leg to the canopy air (ground_vapour), with its slopes in every
-   ! evaporating store's unknown, de(i, k) store i's in store k's. A store's dry surface layer
-   ! reads its liquid and dsl_theta_init of its ice (a porous layer's dsl_theta_init being one),
-   ! so its onset is dsl_theta_init of the pores the ice leaves (CLM5's effective porosity).
+   ! potential and water with their slopes in its unknown, and their slopes in every evaporating
+   ! store's unknown, de(i, k) store i's in store k's. The ground beneath the water layer's gaps is
+   ! columns, one under each porous layer's exposed share and one under the bare soil's
+   ! (exposed_shares, the shares the ground's radiation and heat take): in each, the stores from
+   ! its top surface down evaporate through one leg to the canopy air (ground_vapour), each
+   ! store's vapour crossing its own dry surface layer (dry_layer_resistance), which its own water
+   ! sets, and the open pores of the porous layers above it in that column (store_vapour_path). A
+   ! store's evaporation is its columns' sum. A store's dry surface layer reads its liquid and
+   ! dsl_theta_init of its ice (a porous layer's dsl_theta_init being one), so its onset is
+   ! dsl_theta_init of the pores the ice leaves (CLM5's effective porosity).
    !---~---
    pure subroutine network_vapour(profile, soil, drive, psi, dpsi, w, dw, e, de)
       type(soil_profile_t), intent(in)  :: profile
@@ -949,20 +952,47 @@ contains
       real(wp),             intent(in)  :: psi(:), dpsi(:), w(:), dw(:)   ! (porous%n + 1) [MPa], [kg/m2] and slopes
       real(wp),             intent(out) :: e(:), de(:,:)                  ! [kg/m2/s], its slopes
       type(vapour_path_t) :: path(N_EVAP_MAX)
-      real(wp)    :: r_dry, dr_dry
-      integer(ik) :: j, m
+      real(wp)    :: r_dry(N_EVAP_MAX), dr_dry(N_EVAP_MAX)   ! each store's dry surface layer
+      real(wp)    :: cover_path(N_EVAP_MAX)                  ! [m] the porous layers' path above each store
+      real(wp)    :: diffusivity(N_EVAP_MAX)                 ! [m2/s] vapour's in free air, at each store's temperature
+      real(wp)    :: share(N_EVAP_MAX)                       ! [-] each column's share of the ground, by its top store
+      real(wp)    :: r_cover(N_EVAP_MAX)                     ! [s/m] through the porous layers each store crosses in a column
+      real(wp)    :: e_col(N_EVAP_MAX), de_col(N_EVAP_MAX, N_EVAP_MAX)
+      integer(ik) :: j, m, c, i
       m = drive%porous%n + 1_ik
       do j = 1_ik, drive%porous%n
          call dry_layer_resistance(w(j) / (rho_h2o * drive%porous%depth(j)), drive%porous%depth(j),                  &
-                                   drive%porous%air(j), r_dry, dr_dry)
-         path(j) = store_vapour_path(drive%porous%air(j), psi(j), dpsi(j), w(j), dw(j), drive%porous%depth(j),        &
-                                     drive%porous%curve(j)%theta_res, drive%porous%curve(j)%theta_sat, r_dry, dr_dry)
+                                   drive%porous%air(j), r_dry(j), dr_dry(j))
+         cover_path(j)  = drive%porous%air(j)%cover_path
+         diffusivity(j) = drive%porous%air(j)%air_diffusivity
       end do
       call dry_layer_resistance(w(m) / (rho_h2o * profile%dz(1)) - (1.0_wp - soil%dsl_theta_init) * drive%ice(1)%theta_ice, &
-                                soil%dsl_dmax, drive%ground, r_dry, dr_dry)
-      path(m) = store_vapour_path(drive%ground, psi(m), dpsi(m), w(m), dw(m), profile%dz(1), profile%theta_res(1),      &
-                                  profile%theta_sat(1), r_dry, dr_dry)
-      call ground_vapour(m, path(1:m), drive%ground, e(1:m), de(1:m, 1:m))
+                                soil%dsl_dmax, drive%ground, r_dry(m), dr_dry(m))
+      cover_path(m)  = drive%ground%cover_path
+      diffusivity(m) = drive%ground%air_diffusivity
+      !--- The columns' shares: each porous layer's exposed share in the water layer's gaps, then the bare soil's.
+      call exposed_shares(drive%porous%n, drive%porous%cover(1:m - 1_ik), share(1:m - 1_ik), share(m),                &
+                          gap_above=drive%ground%snow_free_frac)
+      e(1:m)       = 0.0_wp
+      de(1:m, 1:m) = 0.0_wp
+      do c = 1_ik, m
+         if (.not. (share(c) > 0.0_wp)) cycle
+         !--- Store i's vapour crosses the porous layers between the column's top and it, none for the top's own.
+         r_cover(c:m) = 0.0_wp
+         do i = c + 1_ik, m
+            r_cover(i) = (cover_path(i) - cover_path(c)) / diffusivity(i)
+         end do
+         do i = c, m - 1_ik
+            path(i) = store_vapour_path(drive%porous%air(i), psi(i), dpsi(i), w(i), dw(i), drive%porous%depth(i),    &
+                                        drive%porous%curve(i)%theta_res, drive%porous%curve(i)%theta_sat, r_dry(i),   &
+                                        dr_dry(i), r_cover(i))
+         end do
+         path(m) = store_vapour_path(drive%ground, psi(m), dpsi(m), w(m), dw(m), profile%dz(1), profile%theta_res(1), &
+                                     profile%theta_sat(1), r_dry(m), dr_dry(m), r_cover(m))
+         call ground_vapour(m - c + 1_ik, path(c:m), drive%ground, share(c), e_col(c:m), de_col(c:m, c:m))
+         e(c:m)       = e(c:m)       + e_col(c:m)
+         de(c:m, c:m) = de(c:m, c:m) + de_col(c:m, c:m)
+      end do
    end subroutine network_vapour
 
    !--- Each cohort's wood potential [MPa] at its unknown, which a soil node's uptake reads.

@@ -61,7 +61,11 @@ module ed_ground_surface_params
    !   [ground_surface_layer.litter]: a porous layer's material, its dry mass per volume, its
    ! thermal conductivity dry and saturated, and its water retention and conductivity as a soil
    ! layer's (ed_soil_hydr_lib): the curve's form, the water at saturation and at residual, its two
-   ! parameters and the saturated conductivity; and where its matter comes from.
+   ! parameters and the saturated conductivity; and where its matter comes from. Its cover of the
+   ! ground is that of flat pieces: their one-sided area per dry mass, which with the layer's
+   ! matter makes its area index, and their clumping index, one where they lie at random
+   ! (porous_layer_cover). Its optics are its own: a shortwave albedo per band, the pieces being
+   ! opaque, and a thermal emissivity.
    !---~---
    type :: porous_material_t
       integer(ik) :: mass_source  = MASS_FROM_NONE     ! MASS_FROM_*
@@ -74,13 +78,20 @@ module ed_ground_surface_params
       real(wp)    :: curve_par_a  = 0.0_wp             ! vG alpha [1/m], or Campbell's air-entry head [m, < 0]
       real(wp)    :: curve_par_n  = 0.0_wp             ! vG n [-], or Campbell's b [-]
       real(wp)    :: ksat         = 0.0_wp             ! [m/s] saturated conductivity
+      real(wp)    :: area_per_mass = 0.0_wp            ! [m2/kg] its pieces' one-sided area per dry mass
+      real(wp)    :: clumping     = 1.0_wp             ! [-] their clumping index (1: at random)
+      real(wp)    :: albedo_vis   = 0.0_wp             ! [-] shortwave albedo, visible
+      real(wp)    :: albedo_nir   = 0.0_wp             ! [-] shortwave albedo, near-infrared
+      real(wp)    :: emissivity   = 1.0_wp             ! [-] thermal emissivity
    end type porous_material_t
 
    !---~---
    !   The [ground_surface_layer] block. A layer is a layer of the ground from min_depth: thinner
    ! matter stays where it came from. The litter is the above-ground metabolic litter pool's dry
    ! matter (Napoly et al. 2017's forest-floor values), retaining and conducting water as Letts et
-   ! al. (2000)'s surface moss, the curve CLASS gives its litter and moss (Wu et al. 2016).
+   ! al. (2000)'s surface moss, the curve CLASS gives its litter and moss (Wu et al. 2016). Its
+   ! pieces are fallen leaves at random, of a broadleaf litter's area per mass; its albedos are
+   ! CLM5's for dead tree material (Dorman & Sellers 1989), and its emissivity CLM5's soil's.
    !---~---
    type :: ground_surface_layer_params_t
       real(wp) :: min_depth = 1.0e-4_wp                ! [m]
@@ -88,7 +99,9 @@ module ed_ground_surface_params
       type(porous_material_t) :: porous(N_POROUS) = [                                                      &
          porous_material_t(mass_source=MASS_FROM_METABOLIC_LITTER, bulk_density=45.0_wp, k_dry=0.10_wp,        &
                            k_wet=0.1294_wp, retention=SOIL_RETENTION_CAMPBELL, theta_sat=0.98_wp,              &
-                           theta_res=0.01_wp, curve_par_a=-0.0103_wp, curve_par_n=2.3_wp, ksat=1.83e-3_wp)]
+                           theta_res=0.01_wp, curve_par_a=-0.0103_wp, curve_par_n=2.3_wp, ksat=1.83e-3_wp,      &
+                           area_per_mass=10.0_wp, clumping=1.0_wp, albedo_vis=0.16_wp, albedo_nir=0.39_wp,      &
+                           emissivity=0.96_wp)]
       !--- DERIVED: each porous material's Kirchhoff table, a van Genuchten one's (build_kirchhoff_curve).
       type(kirchhoff_curve_t) :: porous_kirchhoff(N_POROUS)
    end type ground_surface_layer_params_t

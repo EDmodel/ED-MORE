@@ -259,8 +259,7 @@ contains
       type(fast_column_t), intent(inout) :: col
       real(wp), parameter :: PACK_MIN = 1.0e-3_wp   ! [kg/m2]
       col%forcing%rnet_soil      = col%forcing%abs_sw_ground + col%forcing%abs_lw_ground
-      col%forcing%sw_snow        = col%forcing%abs_sw_ground
-      col%forcing%sw_ground      = col%forcing%abs_sw_ground
+      col%forcing%sw_surface     = col%forcing%abs_sw_ground
       if (col%dynamic%ground_surface%water(WATER_LAYER) >= PACK_MIN) then
          col%forcing%lw_down_ground = stefan_boltzmann * col%dynamic%ground_surface%temp(WATER_LAYER) ** 4
       else

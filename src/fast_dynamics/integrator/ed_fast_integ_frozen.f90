@@ -63,7 +63,8 @@ module ed_fast_integ_frozen
                                      cas_enthalpy_to_temp, cas_heat_capacity, air_vpd, air_density,             &
                                      soil_thermal_conductivity, specific_humidity_to_vapor_pressure
    use ed_numerics,           only : weighted_mean
-   use ed_ground_surface_lib, only : porous_layer_fill, porous_layer_capacity, porous_layer_resistance
+   use ed_ground_surface_lib, only : porous_layer_fill, porous_layer_capacity, porous_layer_resistance,    &
+                                     porous_layer_cover
    use ed_fast_integ_radiation, only : canopy_ground_radiation
    implicit none
    private
@@ -100,7 +101,7 @@ contains
       real(wp)    :: can_dmol      ! [mol/m3] the canopy air's dry-air molar density
       !--- The processes' patch totals [umol/m2 ground/s] and the root zone's drivers.
       real(wp)    :: gpp, ra_leaf, ra_stem, ra_root, rh, soil_temp_root, theta_mean
-      real(wp)    :: t_surface        ! [K] the ground's surface: the litter's, else the top soil node's
+      real(wp)    :: t_surface        ! [K] the ground's top beneath the water layer (surface_layer_top_temp)
       real(wp)    :: t_soil_top       ! [K] the top soil node's
       integer(ik) :: n, nsl
 
@@ -114,15 +115,15 @@ contains
       !---~---
       call ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
       if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground%exposed,           &
-                                                         frozen%ground%snowfac, forcing)
+                                                         frozen%ground%snowfac, frozen%ground%porous_cover, forcing)
 
       !---~---
-      !   The processes' rates at the start state. The ground's surface is the litter
-      ! where there is one (docs/science/ground_surface_layers.md §7): the aerodynamics and the
-      ! litter's decomposition read its temperature, the soil's own evaporation the top soil node's.
+      !   The processes' rates at the start state. The ground's top beneath the water layer is the
+      ! litter and the bare soil by their exposed shares (docs/science/ground_surface_layers.md §7):
+      ! the aerodynamics read its temperature, the soil's own evaporation the top soil node's.
       !---~---
       t_soil_top = dynamic%soil%temp(1)
-      t_surface  = surface_layer_top_temp(dynamic%ground_surface, t_soil_top)
+      t_surface  = surface_layer_top_temp(dynamic%ground_surface, t_soil_top, frozen%ground%porous_cover)
       call refresh_canopy_aerodynamics(cfg%aero, frozen%cas%env, static, forcing, dynamic%cas,               &
                                        t_surface, dynamic%leaf_temp, dynamic%wood_temp,                       &
                                        out%aero, tcas, qcas, press, rho, cp_cas, t_ground)
@@ -189,7 +190,6 @@ contains
       call ground_inflow(site%soil_profile, forcing, dynamic, out%aero%ggnet, tcas, qcas, rho, &
                          t_soil_top, nsl, cfg%ground_surface, frozen)
       frozen%water_drive%pond_capacity = cfg%ground_surface%water%pond_capacity
-      frozen%ground%ground_emiss = cfg%soil%ground_emissivity
       call transpiration_demand(dt_fast, cfg%canopy_water_on, n, dynamic, frozen)
       call porous_network_drive(cfg%ground_surface, frozen)
 
@@ -257,6 +257,10 @@ contains
       frozen%ground%exposed = water_layer_exposed(frozen%ground%pack, frozen%stage%free)
       frozen%ground%snowfac = water_layer_cover_of(frozen%ground%exposed, frozen%stage%is_layer,                  &
                                                    cfg%ground_surface%water, cfg%aero%soil_rough)
+      !--- Each porous layer's cover of what lies beneath it, by its matter (none without), which the step does not change.
+      frozen%ground%porous_cover = porous_layer_cover(dynamic%ground_surface%dry_mass(1:N_POROUS),                     &
+                                                      cfg%ground_surface%porous%area_per_mass,                       &
+                                                      cfg%ground_surface%porous%clumping)
       !---~---
       !   The free water reaches the water network's pond over the step at a steady rate, so the
       ! pond starts from empty at the head the ground below gives it. The network moves its water;
@@ -265,7 +269,8 @@ contains
       frozen%water_drive%rain = frozen%stage%free%water / dt_fast
       frozen%ground%free_temp  = frozen%stage%free_temp
       frozen%ground%free_start = frozen%stage%free
-      out%report%exports%water_layer_cover = frozen%ground%snowfac
+      out%report%exports%water_layer_cover  = frozen%ground%snowfac
+      out%report%exports%porous_layer_cover = frozen%ground%porous_cover
    end subroutine ground_stage
 
    !---~---
@@ -768,9 +773,8 @@ contains
       cas%rho   = rho
       cas%cp    = cp_cas
       cas%press = press
-      ground%rnet_soil = forcing%rnet_soil
-      ground%sw_snow   = forcing%sw_snow
-      ground%sw_ground = forcing%sw_ground
+      ground%rnet_soil  = forcing%rnet_soil
+      ground%sw_surface = forcing%sw_surface
       ground%lw_down   = forcing%lw_down_ground
       ground%ggnet     = aero%ggnet
    end subroutine canopy_air_boundary
@@ -872,6 +876,7 @@ contains
             o%water(o%n)   = layer%water
             o%curve(o%n)   = surface_layer_curve(m, layer)
             o%kirchhoff(o%n) = params%porous_kirchhoff(k)
+            o%cover(o%n)     = frozen%ground%porous_cover(k)
             theta = layer%water / (rho_h2o * depth)
             o%air(o%n)     = slot_evaporation_setup(frozen%water_drive%ground, layer%temp, path, m%theta_sat)
             path  = path + porous_cover_path(depth, theta, m%theta_sat)
@@ -1134,6 +1139,7 @@ contains
                                                                                m%theta_sat)), m%k_dry, m%k_wet)
                node%vapour     = fl%porous_evap(j) / dt_fast
                node%down       = fl%face(1_ik + j) / dt_fast
+               node%emiss      = m%emissivity
             end associate
          end do
       end associate

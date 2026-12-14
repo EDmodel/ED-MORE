@@ -100,6 +100,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   v0.4.1 file is read with its snow pack and its pond joined into the water layer, the pack's depth its
   matrix's, and the litter is built at the restart from its pool; such a restart is not bit for bit
   with the run that wrote the file. (#100)
+- `[soil].ground_albedo_vis` and `ground_albedo_nir` are removed and stop the run. The bare soil's
+  albedo follows its colour class and its top layer's water: `albedo_vis_dry`, `albedo_nir_dry`,
+  `albedo_vis_saturated` and `albedo_nir_saturated` (CLM5's class 9 by default; the 20 classes are in
+  docs/science/canopy_radiation_transfer.md §4). For the old constant albedo, set dry and saturated
+  equal to it. A litter's albedo is `[ground_surface_layer.litter].albedo_vis` and `albedo_nir`. (#107)
+- The C API's `ed_canopy_two_stream` takes the ground's albedo, `ground_albedo_vis` and
+  `ground_albedo_nir`, after `wai`, and `edmore.canopy.Canopy.radiation` takes `ground_albedo=(vis,
+  nir)`: the caller's ground, no longer the configuration's bare soil. The daily, monthly and yearly
+  files carry `mean_litter_cover_py` by default. (#107)
 
 ### Answer changes
 
@@ -239,6 +248,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   temperature, wood and its storage at the wood temperature (docs/science/ground_surface_layers.md
   §5). With the mixing rule above, example 04's first year moves its yearly means by 2e-5 relative or
   less; its largest hourly changes are 3e-3 in LE and, in one hour, 2e-2 in NEE, at Tonzi. (#105)
+- The litter covers the ground by its mass, 1 − exp(−Ω A_m M) with the pieces' area per mass A_m and
+  clumping Ω (`[ground_surface_layer.litter].area_per_mass`, `clumping`), and the bare soil takes its
+  radiation and exchanges heat and vapour over the share the litter and the water layer leave
+  (docs/science/ground_surface_layers.md, "The ground's radiation"). The litter has its own albedo
+  (CLM5's dead tree material) and emissivity, and the bare soil's albedo brightens as it dries. Example
+  04's first year at its default parameters, beta against this release with gfortran: Tonzi net
+  radiation 87.2 to 86.6, H 45.2 to 44.9 and LE 46.2 to 45.8 W/m² (GPP +0.8 %); Harvard H 31.3 to 31.6
+  and LE 59.3 to 58.7 W/m²; BCI within 0.3 W/m². Examples 02, 04, 05 and 07 are refit and rerun on
+  this release; their READMEs give the results. (#107)
 
 ### Added
 
@@ -340,6 +358,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `mean_litter_water_py` and `mean_ground_top_temp_py` (the last two with `_pa` twins); and a run's
   log ends with the water solve's forced sub-steps by reason (`forced[water]`) and the ground stack's
   Newton iterations and fallbacks (`surface stack`). (#100)
+- The decomposition's environment scalars as output, off by default: `mean_decomp_xi_grnd_py`, the
+  litter's on the ground, and `mean_decomp_xi_soil_py`, the soil's, each the day's mean before the
+  lignin brake (docs/science/soil_carbon.md §8). `calibrate_fast`'s registry has the litter's area per
+  mass, `litter_area_per_mass`, as an optional site key. (#107)
 
 ### Changed
 

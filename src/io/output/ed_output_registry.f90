@@ -20,7 +20,7 @@ module ed_output_registry
                                    AGG_TMEAN, AGG_RATE, DIM_SCALAR, DIM_COHORT, DIM_PATCH, DIM_SOIL, DIM_PFT,      &
                                    DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE, XTYPE_DOUBLE, XTYPE_INT, ragged_dim
    use ed_output_reduce, only : W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB
-   use ed_constants,         only : cm2_to_m2, kgc_2_umol
+   use ed_constants,         only : cm2_to_m2, kgc_2_umol, day_sec
    use ed_output_extract,     only : src_class, SRCK_FAST, SRC_NONE, FLD_C_NPLANT, FLD_C_DIAMETER, FLD_C_HEIGHT,                 &
                                      FLD_C_BASAL_AREA, FLD_C_AGB, FLD_C_LEAF_AREA, FLD_C_GROWTH_AVG, FLD_C_PFT,   &
                                      FLD_C_OWNER_PATCH, FLD_C_GLOBAL_ID, FLD_C_LAI, FLD_C_WAI,                    &
@@ -36,6 +36,7 @@ module ed_output_registry
                                      FLD_P_SOILC_FAST_GRND, FLD_P_SOILC_FAST_SOIL, FLD_P_SOILC_STRUCT_GRND,       &
                                      FLD_P_SOILC_STRUCT_SOIL, FLD_P_SOILC_MICROBIAL, FLD_P_SOILC_SLOW,            &
                                      FLD_P_SOILC_PASSIVE, FLD_P_SOILC_TOTAL, FLD_P_RHET, FLD_L_SOIL_TEMP,           &
+                                     FLD_P_DECOMP_XI_GRND, FLD_P_DECOMP_XI_SOIL,                                  &
                                      FLD_L_SOIL_WATER, FLD_L_SOIL_PSI, FLD_L_SOIL_WETNESS, FLD_L_SOIL_FLIQ,       &
                                      SRC_PY_N_COHORT, SRC_PY_N_PATCH, SRC_PY_CANOPY_HEIGHT, SRC_PY_ECO_CARBON,     &
                                      SRC_PY_WORK_STEPS, SRC_PY_WORK_REJ, SRC_PY_WORK_WATER_NSUB,                   &
@@ -55,7 +56,7 @@ module ed_output_registry
                                     PA_DISPLACE, PA_GPP, PA_NEE, PA_TRANSP, PA_SOIL_TEMP_TOP, PA_RESID_ENERGY,    &
                                     PA_VEG_SURFACE_EVAP, PA_GROUND_EVAP, PA_DEW,                                  &
                                     PA_CAS_VPD, PA_FREE_WATER, PA_CAS_TEMP, PA_CAS_SHV, PA_CAS_CO2,                &
-                                    PA_GROUND_TOP_TEMP, PA_LITTER_WATER, PA_WATER_LAYER_COVER,    &
+                                    PA_GROUND_TOP_TEMP, PA_LITTER_WATER, PA_WATER_LAYER_COVER, PA_LITTER_COVER, &
                                     PA_WIND_CAS_TOP, PA_TAIR_CAS_TOP, PA_Z_CAS_TOP, PA_RESID_WATER, PA_NPP,       &
                                     PA_BUDGET_CAS_CAP_ENERGY, PA_BUDGET_CAS_CAP_WATER, PA_BUDGET_CAS_CAP_CO2,     &
                                     PA_RECO, PA_SW_UP, PA_SKIN_TEMP, PY_SW_IN, PY_PRECIP, PY_TAIR, PY_QAIR,       &
@@ -433,6 +434,8 @@ contains
                         GRP_WATER, DAY_MON_YR, FLD_P_WATER_LAYER_DEPTH)
       call add_variable(reg, 'mean_water_layer_cover_py', 'the share of the ground the water layer covers', '-',          &
                         DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_WATER_LAYER_COVER)
+      call add_variable(reg, 'mean_litter_cover_py', 'the share of the ground the litter covers', '-',                   &
+                        DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_LITTER_COVER)
       call add_variable(reg, 'mean_free_water_pa', 'patch free water, the pond', 'kg/m2', DIM_PATCH, AGG_TMEAN, GRP_WATER, &
                         MON, FLD_P_DIAG0 + PA_FREE_WATER)
       call add_variable(reg, 'mean_water_layer_mass_pa', 'patch water layer''s water', 'kg/m2', DIM_PATCH, AGG_TMEAN,     &
@@ -441,7 +444,8 @@ contains
                         AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_LITTER_WATER)
       call add_variable(reg, 'mean_litter_water_pa', 'patch litter''s water', 'kg/m2', DIM_PATCH, AGG_TMEAN, GRP_WATER,    &
                         FREQ_NONE, FLD_P_DIAG0 + PA_LITTER_WATER)
-      call add_variable(reg, 'mean_ground_top_temp_py', 'the ground''s top: the litter''s, else the top soil node''s', &
+      call add_variable(reg, 'mean_ground_top_temp_py',                                                              &
+                        'the ground''s top: the litter and the top soil node by their exposed shares',                  &
                         'K', DIM_SCALAR, AGG_TMEAN, GRP_ENERGY, DAY_MON_YR, FLD_P_DIAG0 + PA_GROUND_TOP_TEMP)
       call add_variable(reg, 'mean_ground_top_temp_pa', 'patch ground''s top temperature', 'K', DIM_PATCH, AGG_TMEAN,      &
                         GRP_ENERGY, FREQ_NONE, FLD_P_DIAG0 + PA_GROUND_TOP_TEMP)
@@ -534,6 +538,16 @@ contains
                         GRP_BIOGEOCHEM, MON, FLD_P_SOILC_TOTAL)
       call add_variable(reg, 'mean_rhet_pa', 'patch heterotrophic respiration', 'umol/m2/s', DIM_PATCH, AGG_RATE,            &
                         GRP_BIOGEOCHEM, MON, FLD_P_RHET, scale=kgc_2_umol, fast_source=SRC_F_PA0 + PA_RHET)
+      !---~---
+      !   The decomposition's environment scalars (docs/science/soil_carbon.md §4), before any lignin
+      ! brake: the litter's on the ground (the ground's temperature, the litter's wetness; pools 1 and
+      ! 3) and the soil's (the root zone's; the other pools), each day's integral over the day. Their
+      ! mean over a run is the scalar of a steady state in the run's climate (§8). Off by default.
+      !---~---
+      call add_variable(reg, 'mean_decomp_xi_grnd_py', 'decomposition scalar of the litter on the ground', '-', DIM_SCALAR, &
+                        AGG_RATE, GRP_BIOGEOCHEM, FREQ_NONE, FLD_P_DECOMP_XI_GRND, scale=day_sec)
+      call add_variable(reg, 'mean_decomp_xi_soil_py', 'decomposition scalar of the soil', '-', DIM_SCALAR,                &
+                        AGG_RATE, GRP_BIOGEOCHEM, FREQ_NONE, FLD_P_DECOMP_XI_SOIL, scale=day_sec)
    end subroutine register_biogeochem
 
    !---~---

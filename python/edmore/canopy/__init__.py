@@ -11,7 +11,7 @@ outside the model computes what the fast loop computes:
     a = c.leaf(pft, vc, rd, par=..., leaf_temp=..., vpd=..., ca=..., pressure=...,
                psi_leaf=..., gb=..., psi=...)           # dict of arrays: A_gross, A_net, gs, ci
     r = c.radiation(cosz, vis_beam, vis_diff, nir_beam, nir_diff,
-                    pft, height, lai, wai)              # one patch, many hours
+                    pft, height, lai, wai, ground_albedo=(0.16, 0.39))   # one patch, many hours
 
 The leaf drivers are those the model's leaf solve uses, which it reports per cohort on the fast
 tier: `mean_leaf_par_co`, `mean_leaf_temp_co`, `mean_leaf_vpd_co`, `mean_psi_leaf_co`, `mean_gb_mol_co`
@@ -76,12 +76,15 @@ class Canopy:
         self._open()
         return _ffi.leaf(pft, vcmax25, rd25, par, leaf_temp, vpd, ca, pressure, psi_leaf, gb, psi)
 
-    def radiation(self, cosz, vis_beam, vis_diff, nir_beam, nir_diff, pft, height, lai, wai) -> dict:
+    def radiation(self, cosz, vis_beam, vis_diff, nir_beam, nir_diff, pft, height, lai, wai, *,
+                  ground_albedo) -> dict:
         """The two-stream for one patch's cohorts (any order) over the given hours of shortwave
         [W/m2]: up_vis, up_nir (at the canopy top), leaf_vis, wood_vis (absorbed), ground_vis (down at
         the ground), each per hour; and per cohort (hours x cohorts) cohort_leaf_vis, its leaves'
         absorbed VIS, and cohort_incid_vis, the downwelling VIS (beam plus diffuse) at the top of its
-        layer, what an upward-facing sensor there would read. The ground is the configuration's
-        bare soil."""
+        layer, what an upward-facing sensor there would read. The ground is the caller's:
+        ground_albedo, its (visible, near-infrared) albedo, the bare soil's, the litter's or their mix
+        as the caller's ground is."""
         self._open()
-        return _ffi.radiation(cosz, vis_beam, vis_diff, nir_beam, nir_diff, np.asarray(pft), height, lai, wai)
+        return _ffi.radiation(cosz, vis_beam, vis_diff, nir_beam, nir_diff, np.asarray(pft), height, lai, wai,
+                              ground_albedo)

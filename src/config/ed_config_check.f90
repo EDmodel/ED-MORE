@@ -65,7 +65,7 @@ module ed_config_check
    ! one is told which. The [snow] keys' values are [ground_surface_layer]'s.
    !---~---
    character(len=*), parameter :: GS = 'ground_surface_layer.'
-   character(len=*), parameter :: MOVED_KEYS(2, 15) = reshape([character(len=64) ::                     &
+   character(len=*), parameter :: MOVED_KEYS(2, 17) = reshape([character(len=64) ::                     &
       'snow.rho_snow', GS//'water.fresh_density', 'snow.k_snow', GS//'water.conductivity_at_fresh',            &
       'snow.albedo_vis_fresh', GS//'water.albedo_vis_fresh', 'snow.albedo_nir_fresh', GS//'water.albedo_nir_fresh', &
       'snow.albedo_vis_aged', GS//'water.albedo_vis_aged', 'snow.albedo_nir_aged', GS//'water.albedo_nir_aged',     &
@@ -73,7 +73,9 @@ module ed_config_check
       'snow.min_new_snow_mass', GS//'min_depth', 'snow.tiny_snow_mass', GS//'min_depth',                           &
       'snow.ny07_a', GS//'water.cover_scale_factor', 'snow.ny07_m', GS//'water.cover_density_exponent',            &
       'soil.w_pond_max', GS//'water.pond_capacity', 'fast.snow_init_swe', GS//'water.initial_mass',                &
-      'fast.snow_init_temp', GS//'water.initial_temp'], [2, 15])
+      'fast.snow_init_temp', GS//'water.initial_temp',                                                      &
+      'soil.ground_albedo_vis', 'soil.albedo_vis_dry and soil.albedo_vis_saturated',                         &
+      'soil.ground_albedo_nir', 'soil.albedo_nir_dry and soil.albedo_nir_saturated'], [2, 17])
 
    !--- What the key checks found, one line per key, reported with the missing required keys.
    integer, parameter :: MAX_REPORT = 256
@@ -356,9 +358,16 @@ contains
       type(soil_profile_t)        :: sp
       real(wp)    :: bottoms(n_soil_layer_max)
       integer(ik) :: n
-      if (cfg%soil%ground_albedo_vis < 0.0_wp .or. cfg%soil%ground_albedo_vis >= 1.0_wp .or.          &
-          cfg%soil%ground_albedo_nir < 0.0_wp .or. cfg%soil%ground_albedo_nir >= 1.0_wp)              &
-         error stop TAG//'soil.ground_albedo_vis and ground_albedo_nir must lie in [0, 1)'
+      associate (s => cfg%soil)
+         if (.not. (s%albedo_vis_saturated >= 0.0_wp .and. s%albedo_vis_saturated <= s%albedo_vis_dry           &
+                    .and. s%albedo_vis_dry < 1.0_wp))                                                           &
+            error stop TAG//'soil.albedo_vis_saturated and albedo_vis_dry must lie in [0, 1), the saturated not above the dry'
+         if (.not. (s%albedo_nir_saturated >= 0.0_wp .and. s%albedo_nir_saturated <= s%albedo_nir_dry           &
+                    .and. s%albedo_nir_dry < 1.0_wp))                                                           &
+            error stop TAG//'soil.albedo_nir_saturated and albedo_nir_dry must lie in [0, 1), the saturated not above the dry'
+         if (.not. (s%albedo_moisture_offset >= 0.0_wp .and. s%albedo_moisture_slope >= 0.0_wp))               &
+            error stop TAG//'soil.albedo_moisture_offset and albedo_moisture_slope must be >= 0'
+      end associate
       if (cfg%soil%ground_emissivity <= 0.0_wp .or. cfg%soil%ground_emissivity > 1.0_wp)              &
          error stop TAG//'soil.ground_emissivity must lie in (0, 1]'
       associate (sc => cfg%soil)
@@ -491,6 +500,11 @@ contains
       if (.not. (m%theta_res >= 0.0_wp .and. m%theta_res < m%theta_sat))                              &
          error stop pre//'theta_res must lie in [0, theta_sat) m3/m3'
       if (.not. (m%ksat > 0.0_wp)) error stop pre//'ksat must be > 0 [m/s]'
+      if (.not. (m%area_per_mass > 0.0_wp)) error stop pre//'area_per_mass must be > 0 [m2/kg]'
+      if (.not. (m%clumping > 0.0_wp .and. m%clumping <= 1.0_wp)) error stop pre//'clumping must lie in (0, 1]'
+      if (.not. (m%albedo_vis >= 0.0_wp .and. m%albedo_vis < 1.0_wp .and. m%albedo_nir >= 0.0_wp               &
+                 .and. m%albedo_nir < 1.0_wp)) error stop pre//'albedo_vis and albedo_nir must lie in [0, 1)'
+      if (.not. (m%emissivity > 0.0_wp .and. m%emissivity <= 1.0_wp)) error stop pre//'emissivity must lie in (0, 1]'
       if (m%retention == SOIL_RETENTION_VG) then
          if (.not. (m%curve_par_a > 0.0_wp)) error stop pre//'curve_par_a (van Genuchten alpha, 1/m) must be > 0'
          if (.not. (m%curve_par_n > 1.0_wp)) error stop pre//'curve_par_n must exceed 1 for van Genuchten'
