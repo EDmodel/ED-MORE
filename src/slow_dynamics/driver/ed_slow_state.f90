@@ -19,7 +19,7 @@ module ed_slow_state
                                             tissue_capped_water
    use ed_therm_lib,                 only : internal_energy_liquid
    use ed_allometry_lib,             only : size_to_leaf_carbon, storage_carbon_target
-   use ed_cohort_state_vars,         only : cohort_carbon_supply, cohort_store_carbon, cohort_is_moss,    &
+   use ed_cohort_state_vars,         only : cohort_carbon_supply, cohort_wood_store_carbon,              &
                                             hold_cohort_tissue_temps, cohort_water_enthalpy
    use ed_polygon_state_vars,        only : polygon_t, patch_polygon_area
    use ed_slow_ledger,               only : slow_ledger_t, slow_ledger_declare, slow_ledger_soil_check
@@ -621,8 +621,7 @@ contains
    !---~---
    !   The turnover's tissue water. A net leaf or fine-root loss sheds water in proportion to the
    ! carbon lost, so the tissue left keeps its water per unit carbon; fine roots shed their
-   ! share of the wood store, and a moss's shoots, which hold its wood store, the same share of
-   ! it as of their own water. A net gain moves no water: the store keeps its mass. It runs
+   ! share of the wood store. A net gain moves no water: the store keeps its mass. It runs
    ! before the commit, against the pre-step pools. The water and its enthalpy go to the ground
    ! as patch rates (shed_water_rate, shed_water_enth) the next fast window adds
    ! (docs/science/soil_plant_water.md §2; conservation.md §3).
@@ -650,19 +649,13 @@ contains
                patch_total(ip) = patch_total(ip) + cohort%nplant(j) * shed_amount
                patch_enth(ip)  = patch_enth(ip)  + cohort%nplant(j) * shed_amount                        &
                                                  * internal_energy_liquid(cohort%leaf_temp(j))
-               if (cohort_is_moss(cohort, j)) then
-                  shed_amount = max(cohort%wood_water_mass(j), 0.0_wp) * shed_frac
-                  cohort%wood_water_mass(j) = cohort%wood_water_mass(j) - shed_amount
-                  patch_total(ip) = patch_total(ip) + cohort%nplant(j) * shed_amount
-                  patch_enth(ip)  = patch_enth(ip)  + cohort%nplant(j) * shed_amount                     &
-                                                    * internal_energy_liquid(cohort%wood_temp(j))
-               end if
             end if
             if (step%d_fineroot(j) < 0.0_wp) then
                shed_frac   = min(1.0_wp, -step%d_fineroot(j) / max(cohort%fineroot_carbon(j), tiny_num))
                !--- The fine roots' own share of the store, in proportion to their carbon.
                shed_amount = max(cohort%wood_water_mass(j), 0.0_wp) * cohort%fineroot_carbon(j)   &
-                           / max(cohort_store_carbon(cohort, j), tiny_num) * shed_frac
+                           / max(cohort_wood_store_carbon(cohort%sapwood_carbon(j), cohort%fineroot_carbon(j)), &
+                                 tiny_num) * shed_frac
                cohort%wood_water_mass(j) = cohort%wood_water_mass(j) - shed_amount
                patch_total(ip) = patch_total(ip) + cohort%nplant(j) * shed_amount
                patch_enth(ip)  = patch_enth(ip)  + cohort%nplant(j) * shed_amount                        &
@@ -709,7 +702,8 @@ contains
             leaf_curve = cohort%pft_table%hydro(cohort%pft(i))%leaf_curve
             wood_curve = cohort%pft_table%hydro(cohort%pft(i))%wood_curve
             head     = grav_head * cohort%height(i)          ! the crown above the wood datum [MPa]
-            psi_wood = tissue_water_to_psi(cohort%wood_water_mass(i), wood_curve, cohort_store_carbon(cohort, i))
+            psi_wood = tissue_water_to_psi(cohort%wood_water_mass(i), wood_curve,                           &
+                          cohort_wood_store_carbon(cohort%sapwood_carbon(i), cohort%fineroot_carbon(i)))
             moved    = min(tissue_psi_to_water(psi_wood - head, leaf_curve, grown), cohort%wood_water_mass(i))
             cohort%leaf_water_mass(i) = cohort%leaf_water_mass(i) + moved
             cohort%wood_water_mass(i) = cohort%wood_water_mass(i) - moved
@@ -816,7 +810,8 @@ contains
             leaf_curve = cohort%pft_table%hydro(cohort%pft(i))%leaf_curve
             wood_curve = cohort%pft_table%hydro(cohort%pft(i))%wood_curve
             leaf_kept = tissue_capped_water(cohort%leaf_water_mass(i), leaf_curve, cohort%leaf_carbon(i))
-            wood_kept = tissue_capped_water(cohort%wood_water_mass(i), wood_curve, cohort_store_carbon(cohort, i))
+            wood_kept = tissue_capped_water(cohort%wood_water_mass(i), wood_curve,                &
+                           cohort_wood_store_carbon(cohort%sapwood_carbon(i), cohort%fineroot_carbon(i)))
             excess = (cohort%leaf_water_mass(i) - leaf_kept) + (cohort%wood_water_mass(i) - wood_kept)
             if (excess <= 0.0_wp) cycle
             excess_enth = (cohort%leaf_water_mass(i) - leaf_kept) * internal_energy_liquid(cohort%leaf_temp(i)) &

@@ -24,7 +24,7 @@ module ed_fast_state
    use ed_plant_hydr_lib,        only : plant_max_conductance, rhizosphere_conductance
    use ed_therm_lib,             only : tissue_dry_heat_capacity, cas_temp_to_enthalpy
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
-                                        set_cohort_tissue_temps, hold_cohort_tissue_temps, cohort_wood_store_carbon
+                                        set_cohort_tissue_temps, hold_cohort_tissue_temps
    use ed_met_types,             only : met_forcing_t
    use ed_patch_state_vars,      only : decomp_xi_t
    use ed_ground_surface_params, only : WATER_LAYER
@@ -373,7 +373,7 @@ contains
    ! leaves alone (docs/science/plant_hydraulics.md eq. (10)), the head to the crown, each layer's rhizosphere from
    ! the roots' length there, half the distance between the roots of every cohort in it
    ! (docs/science/plant_hydraulics.md eq. (14)), none for a moss, which has no roots, and the
-   ! carbon of the wood store (sapwood and fine roots, a moss's shoots); and the dry heat
+   ! carbon of the wood store (sapwood and fine roots, none for a moss); and the dry heat
    ! capacity of the leaves and of all the wood
    ! (docs/science/vegetation_energy_dynamics.md eq. (8)).
    !---~---
@@ -400,8 +400,7 @@ contains
                                                                             hp%leaf_kmax, static%leaf_area(i))
             static%crown_head(i) = crown_gravity_head(static%height(i))
          end associate
-         static%bwood_water(i)   = cohort_wood_store_carbon(static%is_moss(i), static%bsap(i), static%broot(i),  &
-                                                            static%bleaf(i))
+         static%bwood_water(i)   = static%bsap(i) + static%broot(i)
          static%leaf_dry_hcap(i) = tissue_dry_heat_capacity(static%nplant(i), static%bleaf(i), tissue_c_leaf)
          static%wood_dry_hcap(i) = tissue_dry_heat_capacity(static%nplant(i), static%bwood(i), tissue_c_wood_dry)
       end do

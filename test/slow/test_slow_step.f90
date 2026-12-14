@@ -1308,17 +1308,15 @@ contains
 
    !---~---
    !   A moss in a frozen stand: a grass with no roots. It is born at its PFT's height with no wood
-   ! and no fine roots, its recruit carbon its leaves and storage, and its wood store, the water
-   ! its shoots hold, filled on the shoots' carbon. Its leaves turn over by a tenth a step: the
-   ! step sheds that share of its leaf water and of its store, and closes its carbon and its
-   ! tissue water.
+   ! and no fine roots, so no wood store, its recruit carbon its leaves and storage, and its cells
+   ! filled. Its leaves turn over by a tenth a step: the step sheds that share of its leaf water,
+   ! its wood still holds none, and the step closes its carbon and its tissue water.
    !---~---
    subroutine check_frozen_moss()
       real(wp), parameter :: HMOSS = 0.04_wp, NSHOOT = 5000.0_wp
       type(ed_config_t)   :: c
       type(polygon_t)     :: st
       type(slow_ledger_t) :: lg
-      real(wp) :: store_full
       c = build_test_config()
       c%fast_biophysics_on = .true.
       c%demography%demography_on      = .false.
@@ -1337,9 +1335,8 @@ contains
                     'frozen moss: born at its height, with leaves and storage')
          call check_close(co%pft_table%recruit_carbon(2), co%leaf_carbon(1) + co%nonstructural_carbon(1), 1.0e-12_wp, &
                           'frozen moss: a recruit''s carbon is its leaves and storage')
-         store_full = c%pft%hydro(2)%wood_curve%water_sat * co%leaf_carbon(1)
-         call check(co%wood_water_mass(1) > 0.0_wp .and. co%wood_water_mass(1) <= store_full,                  &
-                    'frozen moss: its store holds water on its shoots'' carbon')
+         call check(co%wood_water_mass(1) == 0.0_wp .and. co%leaf_water_mass(1) > 0.0_wp,                       &
+                    'frozen moss: its wood holds no water, its cells do')
       end associate
       call alloc_cohort_diag(st%cohort%sdiag, st%cohort%n, .true., slow_rows=.true.)
       st%cohort%gpp_accum(1:st%cohort%n)       = 0.0_wp
@@ -1352,9 +1349,8 @@ contains
       associate (co => st%cohort)
          call check(co%diameter(1) == 0.0_wp .and. co%fineroot_carbon(1) == 0.0_wp .and. co%height(1) == HMOSS  &
                     .and. co%nplant(1) == NSHOOT, 'frozen moss: no wood, no roots, its height, nobody dies')
-         call check(co%wood_water_mass(1) <= c%pft%hydro(2)%wood_curve%water_sat * co%leaf_carbon(1)            &
-                                            * (1.0_wp + 1.0e-12_wp),                                            &
-                    'frozen moss: its store holds no more than its shoots can')
+         call check(co%wood_water_mass(1) == 0.0_wp .and. co%leaf_water_mass(1) > 0.0_wp,                       &
+                    'frozen moss: its wood still holds no water, its cells do')
       end associate
       call check(slow_ledger_failures(lg, SLOW_PHASE_ALLOCATE) == 0_ik                                      &
                  .and. slow_ledger_failures(lg, SLOW_PHASE_GROW) == 0_ik                                     &

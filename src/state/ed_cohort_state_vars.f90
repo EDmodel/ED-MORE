@@ -24,8 +24,7 @@ module ed_cohort_state_vars
    use ed_plant_hydr_lib,    only : water_curve_t, tissue_psi_to_water
    use ed_numerics,          only : pair_mean
    use ed_allometry_lib,     only : diameter_to_height, size_to_leaf_carbon, size_to_wood_carbon,  &
-                                    carbon_to_structure, diameter_to_wai, sapwood_fraction, storage_carbon_target, &
-                                    GROWTH_MOSS
+                                    carbon_to_structure, diameter_to_wai, sapwood_fraction, storage_carbon_target
    use ed_pft_params,        only : pft_table_t
    use ed_diag_vars,         only : cohort_diag_block, expand_cohort_diag, reorder_cohort_diag,              &
                                     copy_cohort_diag, clear_cohort_diag
@@ -39,7 +38,7 @@ module ed_cohort_state_vars
    public :: fuse_cohort_fast_state
    public :: cohort_deriv_block, cohort_deriv_alloc
    public :: cohort_tissue_heat_capacity, cohort_tissue_water, cohort_surface_water, cohort_water_enthalpy
-   public :: cohort_wood_store_carbon, cohort_store_carbon, cohort_is_moss, cohort_carbon_supply
+   public :: cohort_wood_store_carbon, cohort_carbon_supply
    public :: set_cohort_tissue_water, cohort_tissue_temps, set_cohort_tissue_temps, hold_cohort_tissue_temps
    public :: cohort_bad_field, cohort_field_finite, cohort_field_name
 
@@ -647,36 +646,12 @@ contains
 
    !---~---
    !   The carbon whose water a cohort's wood store holds [kgC/plant]: the sapwood ring and the
-   ! fine roots, one store in the plant-water network (docs/science/soil_plant_water.md §1). A
-   ! moss has neither: its store is the water its shoots hold outside their cells, between their
-   ! leaves and along their stems, so its carbon is the shoots', its leaf carbon
-   ! (docs/science/plant_hydraulics.md §1).
+   ! fine roots, one store in the plant-water network (docs/science/soil_plant_water.md §1).
    !---~---
-   elemental pure real(wp) function cohort_wood_store_carbon(is_moss, sapwood_carbon, fineroot_carbon, leaf_carbon) &
-                                    result(c)
-      logical,  intent(in) :: is_moss
-      real(wp), intent(in) :: sapwood_carbon, fineroot_carbon, leaf_carbon   ! [kgC/plant]
-      if (is_moss) then
-         c = leaf_carbon
-      else
-         c = sapwood_carbon + fineroot_carbon
-      end if
+   elemental pure real(wp) function cohort_wood_store_carbon(sapwood_carbon, fineroot_carbon) result(c)
+      real(wp), intent(in) :: sapwood_carbon, fineroot_carbon   ! [kgC/plant]
+      c = sapwood_carbon + fineroot_carbon
    end function cohort_wood_store_carbon
-
-   !--- Cohort i is a moss: its shoots hold its wood store, the rain and dew they catch.
-   pure logical function cohort_is_moss(cohort, i)
-      type(cohort_block), intent(in) :: cohort
-      integer(ik),        intent(in) :: i
-      cohort_is_moss = cohort%pft_table%allom(cohort%pft(i))%growth_form == GROWTH_MOSS
-   end function cohort_is_moss
-
-   !--- The carbon of cohort i's wood store [kgC/plant] (cohort_wood_store_carbon).
-   pure real(wp) function cohort_store_carbon(cohort, i)
-      type(cohort_block), intent(in) :: cohort
-      integer(ik),        intent(in) :: i
-      cohort_store_carbon = cohort_wood_store_carbon(cohort_is_moss(cohort, i), cohort%sapwood_carbon(i),       &
-                                                     cohort%fineroot_carbon(i), cohort%leaf_carbon(i))
-   end function cohort_store_carbon
 
    !---~---
    !   Fill a cohort's leaf and wood stores with the water they hold at potential `psi` on their
@@ -688,7 +663,8 @@ contains
       real(wp),            intent(in)    :: psi                    ! [MPa]
       type(water_curve_t), intent(in)    :: leaf_curve, wood_curve
       cohort%leaf_water_mass(i) = tissue_psi_to_water(psi, leaf_curve, cohort%leaf_carbon(i))
-      cohort%wood_water_mass(i) = tissue_psi_to_water(psi, wood_curve, cohort_store_carbon(cohort, i))
+      cohort%wood_water_mass(i) = tissue_psi_to_water(psi, wood_curve,                                     &
+                                     cohort_wood_store_carbon(cohort%sapwood_carbon(i), cohort%fineroot_carbon(i)))
    end subroutine set_cohort_tissue_water
 
    !---~---

@@ -407,9 +407,9 @@ store ([`science/plant_carbon_allocation.md`](science/plant_carbon_allocation.md
 grass needs `[demography].demography_on = false`, a positive `hgt_max` and `lai_b1`, and a positive
 `[pft].root_to_leaf_ratio`; the stem's keys take a value for it that it does not use. A moss is a grass
 with no roots and no stomata. Its PFT needs `root_to_leaf_ratio = 0`, and the run needs
-`[fast].canopy_water_on = true`: its water is the rain and dew its shoots catch, which they take into
-the store their wood curve (`wood_pi0`, `wood_elastic_mod`, `wood_apoplast_frac`, `wood_water_sat`)
-describes, on its leaf carbon; `leaf_surf_water_max` is what its leaves hold on top
+`[fast].canopy_water_on = true`: its water is the rain and dew its shoots catch, held on its leaves up
+to `leaf_surf_water_max`, several kg per m² of leaf, which its cells take in. It has no wood store, so
+the wood curve's keys take values it does not use
 ([`science/plant_hydraulics.md`](science/plant_hydraulics.md) §1). It exchanges through `stomatal_g0`
 alone, whatever the stomatal model ([`science/leaf_gas_exchange.md`](science/leaf_gas_exchange.md) §3.4).
 

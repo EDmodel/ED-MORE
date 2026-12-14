@@ -11,8 +11,8 @@ growth_form        = "tree"   # "tree", "grass" or "moss", one for every PFT or 
                               #   per plant, and needs [demography].demography_on = false
                               #   (docs/science/plant_carbon_allocation.md §2). A moss has no roots
                               #   (root_to_leaf_ratio = 0) and no stomata: its water is the rain and
-                              #   dew its shoots catch, held along them, so it needs
-                              #   [fast].canopy_water_on = true (docs/science/plant_hydraulics.md §1;
+                              #   dew its shoots catch, held on its leaves (leaf_surf_water_max), so
+                              #   it needs [fast].canopy_water_on = true (docs/science/plant_hydraulics.md §1;
                               #   docs/science/leaf_gas_exchange.md §3.4)
 wood_density       = [0.40, 0.60, 0.85]    # [g/cm3] the growth-mortality trade-off axis (pioneer/mid/climax)
 # The mortality hazard, mort_gamma + mort_alpha*exp(-mort_beta*growth_avg) (Camac et al. 2018). The values

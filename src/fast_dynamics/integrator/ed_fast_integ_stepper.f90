@@ -71,14 +71,11 @@ contains
       out%report%work(WORK_RK45_RESCUE) = 0_ik
       if (out%capture) out%cdiag(:, 1:n) = 0.0_wp
 
-      !--- A moss takes the rain and dew its shoots caught into its store before the step.
+      !--- A moss's cells take in the rain and dew its shoots caught before the step.
       if (cfg%canopy_water_on)                                                                                 &
          call absorb_surface_water(n, static%is_moss(1:n), static%nplant(1:n),                                  &
-                                   cfg%pft%hydraulics%pft(static%pft(1:n))%wood_curve%water_sat                 &
-                                   * static%bwood_water(1:n), static%wood_dry_hcap(1:n),                        &
-                                   dynamic%wood_surf_water(1:n), dynamic%leaf_temp(1:n),                        &
-                                   dynamic%wood_water_mass, dynamic%leaf_surf_water, dynamic%leaf_energy,       &
-                                   dynamic%wood_energy, dynamic%wood_temp)
+                                   cfg%pft%hydraulics%pft(static%pft(1:n))%leaf_curve%water_sat                 &
+                                   * static%bleaf(1:n), dynamic%leaf_water_mass, dynamic%leaf_surf_water)
 
       !---~---
       !   Each cohort's psi_leaf for the daily-maximum accumulator behind the next day's stomatal

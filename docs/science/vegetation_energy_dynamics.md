@@ -149,11 +149,10 @@ on the branches, its sublimation, its unloading and its shading of the crowns ar
 canopy snow store of its own, with the ice phase, would add them.
 
 **A moss takes in its surface water.** A moss has no roots, and the rain and dew its shoots catch are
-its only water ([plant_hydraulics](plant_hydraulics.md) §1). Before each fast step, before the
-cascade, its shoots take the water on its leaves into their store, up to the store's saturation
-(`absorb_surface_water`); the rest stays as surface water. The water carries its energy, $`u_{liq}`$
-at the leaves' temperature, from the leaves to the store, so the leaves keep their temperature, and
-the column's water and energy are unchanged.
+its only water, held as its leaves' surface water ([plant_hydraulics](plant_hydraulics.md) §1). Before
+each fast step, before the cascade, its cells take the water on its leaves in, up to their saturation
+(`absorb_surface_water`); the rest stays as surface water. Both waters are the leaf's, at its
+temperature, so the leaf's energy and temperature, and the column's water and energy, are unchanged.
 
 **A known bias under reanalysis rain.** Hourly reanalysis rain (ERA5-Land) falls as frequent light
 drizzle: at BCI it wets about four times as many hours as the tower's rain does, for the same total. The
