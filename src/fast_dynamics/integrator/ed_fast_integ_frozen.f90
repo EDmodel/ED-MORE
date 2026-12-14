@@ -132,7 +132,7 @@ contains
       call canopy_leaf_gas_exchange(static%leaf_photo, cfg%pft%hydraulics, site%soil_profile, static, forcing,     &
                                     out%aero, dynamic, tcas, qcas, press, rho, cp_cas, gpp, ra_leaf,             &
                                     frozen%tissue%h_coeff_leaf, frozen%tissue%g_transp_leaf, out%gpp_coh,        &
-                                    out%leaf_resp_coh, out%capture, out%cdiag)
+                                    out%leaf_resp_coh, out%capture, out%cdiag, frozen%veg_surface%f_wet_c)
       call canopy_maintenance_respiration(cfg%leaf_physiology%ea_rd, cfg%leaf_physiology%hd_rd,                   &
                                           cfg%leaf_physiology%ds_rd, site%soil_profile,                           &
                                           static%root_frac_patch(1:nsl), static, dynamic%wood_temp,               &
@@ -459,7 +459,7 @@ contains
    !---~---
    subroutine canopy_leaf_gas_exchange(leaf_photo, hyd_table, soil, static, forcing, aero, dynamic,      &
                                        tcas, qcas, press, rho, cp_cas, gpp, ra_leaf, h_coeff_leaf,       &
-                                       g_transp_leaf, gpp_coh, leaf_resp_coh, capture, cdiag)
+                                       g_transp_leaf, gpp_coh, leaf_resp_coh, capture, cdiag, f_wet)
       type(leaf_photo_table_t),   intent(in)    :: leaf_photo   ! the site's per-PFT leaf parameters
       type(hydraulics_table_t),   intent(in)    :: hyd_table    ! per-PFT leaf PV curve
       type(soil_profile_t),       intent(in)    :: soil         ! surface-layer retention (dmax_psi seed)
@@ -478,6 +478,7 @@ contains
       !---~---
       logical,                    intent(in)    :: capture
       real(wp),                   intent(inout) :: cdiag(:,:)   ! (N_CO_FAST_ROWS, ncoh) instantaneous values
+      real(wp),                   intent(in)    :: f_wet(:)     ! [-] each cohort's wetted share (a moss's water film)
 
       !--- Bare-array batch I/O for the per-cohort physiology kernel.
       real(wp) :: par_arr(static%n), vpd_arr(static%n), gb_arr(static%n), psi_leaf_arr(static%n)
@@ -517,7 +518,7 @@ contains
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
                                       psi=dmax_psi_arr(1:n),                                            &
                                       a_net=a_net_arr, ci=ci_arr, cs=cs_arr,                            &
-                                      beta_stom=bstom_arr, beta_nonstom=bnstom_arr)
+                                      beta_stom=bstom_arr, beta_nonstom=bnstom_arr, wet_fraction=f_wet(1:n))
          do i = 1_ik, n
             cdiag(CO_ANET,         i) = a_net_arr(i)
             cdiag(CO_AGROSS,       i) = a_gross_arr(i)
@@ -546,7 +547,7 @@ contains
          call leaf_gas_exchange_batch(n, par_arr, dynamic%leaf_temp(1:n), vpd_arr, dynamic%cas%can_co2, press, e_air, &
                                       psi_leaf_arr, gb_arr, leaf_photo, static%pft(1:n),                  &
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
-                                      psi=dmax_psi_arr(1:n))
+                                      psi=dmax_psi_arr(1:n), wet_fraction=f_wet(1:n))
       end if
       do i = 1_ik, n
          gsw_ms  = gs_arr(i) / rho_mol

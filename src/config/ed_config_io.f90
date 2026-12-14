@@ -1401,6 +1401,7 @@ contains
       call opt_pa(tp, 'pft.wstress_psi_open',    cfg%pft%wstress_psi_open,    npft, miss)
       call opt_pa(tp, 'pft.wstress_psi_close',   cfg%pft%wstress_psi_close,   npft, miss)
       call opt_pa(tp, 'pft.leaf_surf_water_max', cfg%pft%leaf_surf_water_max, npft, miss)
+      call opt_pa(tp, 'pft.water_film_co2_share', cfg%pft%water_film_co2_share, npft, miss)
       call opt_pa(tp, 'pft.wood_surf_water_max', cfg%pft%wood_surf_water_max, npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp',       cfg%pft%capacity_low_temp,       npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp_slope', cfg%pft%capacity_low_temp_slope, npft, miss)

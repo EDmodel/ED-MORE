@@ -843,6 +843,10 @@ contains
             error stop TAG//'stomata_psi_onset must be <= 0 (a predawn leaf water potential)'
          if (any(p%leaf_surf_water_max < 0.0_wp) .or. any(p%wood_surf_water_max < 0.0_wp))               &
             error stop TAG//'leaf_surf_water_max and wood_surf_water_max must be >= 0 [kg/m2 of surface]'
+         if (any(.not. (p%water_film_co2_share > 0.0_wp .and. p%water_film_co2_share <= 1.0_wp)))          &
+            error stop TAG//'water_film_co2_share must be in (0, 1]'
+         if (any(p%allom(1:p%n)%growth_form /= GROWTH_MOSS .and. p%water_film_co2_share(1:p%n) < 1.0_wp))  &
+            error stop TAG//'water_film_co2_share below 1 needs growth_form = "moss", a leaf without stomata'
          if (any(p%photosynthetic_pathway == PATH_C3 .and. (p%theta_j <= 0.0_wp .or. p%theta_j >= 1.0_wp))) &
             error stop TAG//'C3 theta_j must be in (0,1)'
          if (any(p%photosynthetic_pathway == PATH_C4 .and. p%kp25 <= 0.0_wp))                            &

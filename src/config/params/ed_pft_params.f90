@@ -78,6 +78,13 @@ module ed_pft_params
       !---~---
       real(wp) :: low_temp       = 0.0_wp   ! [K]   the leaf temperature at which the capacities are halved
       real(wp) :: low_temp_slope = 0.4_wp   ! [1/K] how sharply they fall below it
+      !---~---
+      !   A leaf without stomata, a moss's, exchanges through its floor conductance g0 alone, and
+      ! a water film on it leaves its CO2 conductance the share film_co2_share
+      ! (docs/science/leaf_gas_exchange.md §3.1).
+      !---~---
+      logical  :: stomata        = .true.
+      real(wp) :: film_co2_share = 1.0_wp   ! [-]   the CO2 conductance's share under a full film
    end type leaf_photo_pft_t
 
    !---~---
@@ -270,6 +277,12 @@ module ed_pft_params
       !--- Surface-water capacities (rain and dew), 0.1 by default (CLM5's dewmx).
       real(wp), allocatable :: leaf_surf_water_max(:)   ! [kg/m2 leaf]
       real(wp), allocatable :: wood_surf_water_max(:)   ! [kg/m2 wood]
+      !---~---
+      !   The share of a moss's CO2 conductance a full water film leaves it: water on its shoots
+      ! slows the CO2 that reaches its cells (docs/science/leaf_gas_exchange.md §3.1). 1, the
+      ! default, is no film effect, and only a moss may set less.
+      !---~---
+      real(wp), allocatable :: water_film_co2_share(:)  ! [-] in (0, 1]
       !--- Leaf capacities derived from vcmax25 (derive_leaf_params).
       real(wp), allocatable :: jmax25(:)             ! [umol/m2/s] DERIVED = jmax_vcmax_ratio * vcmax25
       real(wp), allocatable :: tpu25(:)              ! [umol/m2/s] DERIVED = tpu_vcmax_ratio  * vcmax25
