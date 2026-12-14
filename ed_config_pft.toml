@@ -10,9 +10,9 @@ growth_form        = "tree"   # "tree", "grass" or "moss", one for every PFT or 
                               #   stands at allometry.hgt_max, its leaf area lai_b1 * hgt_max^lai_b2
                               #   per plant, and needs [demography].demography_on = false
                               #   (docs/science/plant_carbon_allocation.md §2). A moss has no roots
-                              #   (root_to_leaf_ratio = 0) and no stomata: it holds water along its
-                              #   shoots and draws on the top soil layer through
-                              #   [hydraulics].contact_length (docs/science/plant_hydraulics.md §1, §4;
+                              #   (root_to_leaf_ratio = 0) and no stomata: its water is the rain and
+                              #   dew its shoots catch, held along them, so it needs
+                              #   [fast].canopy_water_on = true (docs/science/plant_hydraulics.md §1;
                               #   docs/science/leaf_gas_exchange.md §3.4)
 wood_density       = [0.40, 0.60, 0.85]    # [g/cm3] the growth-mortality trade-off axis (pioneer/mid/climax)
 # The mortality hazard, mort_gamma + mort_alpha*exp(-mort_beta*growth_avg) (Camac et al. 2018). The values
@@ -76,10 +76,6 @@ wstress_sref_stomata = [2.0, 2.0, 2.0]              # [1/MPa] Sabot stomatal-str
 # wood_surf_water_max = [0.1, 0.1, 0.1]             # [kg/m2 wood] OPTIONAL surface-water capacity of the woody surface. Absent: 0.1 each,
                                                     #   CLM5's dewmx. Used with [fast].canopy_water_on; a cohort holds
                                                     #   leaf_surf_water_max*LAI + wood_surf_water_max*WAI before it drips.
-# water_film_co2_share = [1.0, 1.0, 1.0]           # [-] OPTIONAL, a moss's only: the share of its CO2 conductance a whole water
-                                                    #   film on its shoots leaves; its CO2 conductance is g0 times
-                                                    #   1 - (1 - share) * its wetted share. In (0, 1]; 1, no film, by default
-                                                    #   (docs/science/leaf_gas_exchange.md §3.4).
 # Carbon traits (docs/science/plant_carbon_allocation.md). All state is CARBON; conversions are folded in
 # here. The leaf carbon target is the allometric leaf area over sla.
 sla                    = [16.0, 13.0, 10.0]         # [m2/kgC] specific leaf area (pioneer high -> climax low)
@@ -190,7 +186,7 @@ aboveground_frac = [0.7, 0.7, 0.7]        # [--] share of the wood carbon above 
 [hydraulics]
 # Each PFT's plant-hydraulics traits (docs/science/plant_hydraulics.md): the tissues' pressure-volume curves
 # (Bartlett/Tyree-Hammel, eqs. (3)-(6)), the xylem's vulnerability (eq. (7)) and conductivity, and the
-# roots. Every key is required but a moss's contact_length, and takes one value, for every PFT, or an array
+# roots. Every key is required, and takes one value, for every PFT, or an array
 # with one value per PFT. wood_kexp = 1 or 2 keeps a closed form of the Kirchhoff integral (ln, atan); any
 # other value uses the lookup table build_kirchhoff_table precomputes (eq. (8)).
 leaf_pi0           = -1.5    # [MPa]        leaf osmotic potential at full turgor
@@ -225,10 +221,6 @@ specific_root_length = 2.0e4      # [m/kgC] fine-root length per unit fine-root 
                                   #         al. 2024) and GRooT, times 2 g dry per g C. All fine-root carbon counts:
                                   #         the 0-1 mm roots hold 92 % of the length.
 fine_root_radius     = 2.5e-4     # [m]     fine-root radius: tropical fine-root diameters are 0.4-0.6 mm
-# contact_length     = 0.0        # [m]     OPTIONAL, a moss's only, and required > 0 for one: the length the water
-                                  #         a moss draws from the top soil layer crosses, from the layer's
-                                  #         conductivity to its shoots, nplant * leaf area * rho_w / (g * length)
-                                  #         (docs/science/plant_hydraulics.md eq. (16)). 0 for any other PFT.
 
 # ------------------------------------------------------------------------------------------
 # Leaf-phenology cue parameters (per PFT; docs/science/plant_phenology.md). The gate is the

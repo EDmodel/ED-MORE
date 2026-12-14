@@ -406,14 +406,12 @@ one plant (a tiller) has the leaf area `lai_b1 · hgt_max^lai_b2`, and its fine 
 store ([`science/plant_carbon_allocation.md`](science/plant_carbon_allocation.md) §2). A PFT file with a
 grass needs `[demography].demography_on = false`, a positive `hgt_max` and `lai_b1`, and a positive
 `[pft].root_to_leaf_ratio`; the stem's keys take a value for it that it does not use. A moss is a grass
-with no roots and no stomata. Its PFT needs `root_to_leaf_ratio = 0` and a positive
-`[hydraulics].contact_length` [m], the capillary path by which it draws on the top soil layer; its wood
-curve (`wood_pi0`, `wood_elastic_mod`, `wood_apoplast_frac`, `wood_water_sat`) describes the water its
-shoots hold, on its leaf carbon ([`science/plant_hydraulics.md`](science/plant_hydraulics.md) §1, §4).
-It exchanges through `stomatal_g0` alone, whatever the stomatal model, and the optional
-`[pft].water_film_co2_share` (in (0, 1], 1 by default, a moss's only) is the share of its CO₂ conductance
-a whole water film leaves ([`science/leaf_gas_exchange.md`](science/leaf_gas_exchange.md) §3.4). No other
-PFT may set either key.
+with no roots and no stomata. Its PFT needs `root_to_leaf_ratio = 0`, and the run needs
+`[fast].canopy_water_on = true`: its water is the rain and dew its shoots catch, which they take into
+the store their wood curve (`wood_pi0`, `wood_elastic_mod`, `wood_apoplast_frac`, `wood_water_sat`)
+describes, on its leaf carbon; `leaf_surf_water_max` is what its leaves hold on top
+([`science/plant_hydraulics.md`](science/plant_hydraulics.md) §1). It exchanges through `stomatal_g0`
+alone, whatever the stomatal model ([`science/leaf_gas_exchange.md`](science/leaf_gas_exchange.md) §3.4).
 
 **The diameter.** Every curve takes a plant's diameter $`D`$ [cm], measured at the PFT's
 `[allometry].diameter_height` [m]: 1.3 m (breast height, the default) for a tree, the root collar (0)

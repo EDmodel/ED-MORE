@@ -36,10 +36,9 @@
 !                        transpiration and a shower, and an autumn storm on dry soil that
 !                        refills its roots within the hour, close with no sub-step forced.
 !  13c. MOSS           : a tree over a moss carpet, whose wood store is the water its shoots
-!                        hold and which draws on the top layer alone, by contact: a day of
-!                        evaporation and a shower closes with no sub-step forced, the carpet
-!                        drawing and refilling through its contact; with the top layer frozen
-!                        it draws nothing.
+!                        hold and which has no roots: a day of evaporation and a shower on the
+!                        soil closes with no sub-step forced, the carpet drawing on no layer,
+!                        its store drying on its curve and not refilled by the wetted soil.
 ! The soil column alone, on a 2 m loam (docs/science/soil_biophysics.md §The soil water column
 ! and §Boundary conditions):
 !  14. DRAINAGE        : a wet column drains freely, and through a leaky base about f of that;
@@ -145,8 +144,7 @@ program test_water_network
    use ed_fast_integ_backward_euler, only : water_step, water_jacobian_error, substep_in_bounds, classify_fast_leaves, &
                                             solve_node, inert_groups
    use ed_fast_integ_control, only : water_scales
-   use ed_plant_hydr_lib,   only : water_curve_t, tissue_psi_to_rwc, tissue_psi_tlp, tissue_water_relations, &
-                                contact_conductance
+   use ed_plant_hydr_lib,   only : water_curve_t, tissue_psi_to_rwc, tissue_psi_tlp, tissue_water_relations
    use ed_pft_derive,       only : build_kirchhoff_table
    use ed_soil_hydr_lib,     only : SOIL_RETENTION_VG, SOIL_RETENTION_CAMPBELL, soil_theta_to_head, soil_ice_state,  &
                                     soil_liquid_capacity, soil_water_relations, build_soil_layer_curve, soil_ice_t, &
@@ -236,8 +234,8 @@ contains
    !---~---
    !   One PFT with the shipped [hydraulics] values and a tropical wood conductivity; the
    ! stomata shut at twice the leaf's turgor-loss potential. PFT 2 is a moss: its cells' curve,
-   ! the capillary store its shoots hold (about 10 g of water per g dry, held at a few hundredths
-   ! of a MPa), and a contact path of 2 cm.
+   ! and the capillary store its shoots hold (about 10 g of water per g dry, held at a few
+   ! hundredths of a MPa).
    !---~---
    subroutine make_pft(h)
       type(hydraulics_table_t),   intent(out) :: h
@@ -261,7 +259,6 @@ contains
       h%pft(2) = h%pft(1)
       h%pft(2)%leaf_curve = water_curve_t(pi0=-1.8_wp, elastic_mod=5.0_wp, apoplast_frac=0.10_wp, water_sat=3.0_wp)
       h%pft(2)%wood_curve = water_curve_t(pi0=-0.05_wp, elastic_mod=0.2_wp, apoplast_frac=0.0_wp, water_sat=20.0_wp)
-      h%pft(2)%contact_length = 0.02_wp
    end subroutine make_pft
 
    !--- BCI's clay (example 04), on a grid whose top layer is 2.6 cm.
@@ -1043,25 +1040,21 @@ contains
 
    !---~---
    !   A tree over a moss carpet (PFT 2): no stem and no roots, its wood store the water its shoots
-   ! hold, its only water the top layer's, by contact. The carpet's store and its path: the
-   ! contact conductance in the top layer alone, the store's carbon its shoots'. A day of
-   ! evaporation from the carpet and a shower at noon: no sub-step forced, the water conserved,
-   ! the carpet drawing on the top layer and on no other, and refilled by the wetted top layer.
-   ! The same start with the top layer frozen: the carpet draws nothing.
+   ! hold, which it takes from the water on its leaves (absorb_surface_water, outside the
+   ! network). The carpet's store and its path: no rhizosphere in any layer, the store's carbon
+   ! its shoots'. A day of evaporation from the carpet and a shower on the soil at noon: no
+   ! sub-step forced, the water conserved, the carpet drawing on no layer, its store drying on
+   ! its curve, and the wetted soil not refilling it.
    !---~---
    subroutine test_moss_carpet()
-      type(stand_t) :: st, frozen
-      real(wp) :: theta(soil%n_active), w0, flows, hour, k_leaf, psi_store_min, coh0, drawn_top, drawn_deep, &
-                  psi_before_rain
+      type(stand_t) :: st
+      real(wp) :: theta(soil%n_active), w0, flows, hour, k_leaf, psi_store_min, drawn, psi_before_rain, psi0
       integer(ik) :: step, nfail, nsl
       nsl = soil%n_active
       theta = 0.30_wp
       call make_stand(st, 2_ik, theta, 0.0_wp, 0.95_wp, 0.99_wp, 0.0_wp, moss=.true.)
       associate (s => st%static)
-         call check_close('moss: its contact is in the top layer', s%g_rhizo(1, 2),                              &
-                          contact_conductance(s%nplant(2), s%leaf_area(2), hyd%pft(2)%contact_length),          &
-                          1.0e-12_wp * s%g_rhizo(1, 2))
-         call check_true('moss: it draws on no other layer', all(s%g_rhizo(2:nsl, 2) == 0.0_wp), maxval(s%g_rhizo(2:nsl, 2)))
+         call check_true('moss: no rhizosphere in any layer', all(s%g_rhizo(1:nsl, 2) == 0.0_wp), maxval(s%g_rhizo(1:nsl, 2)))
          call check_close('moss: its store is the water its shoots hold', s%bwood_water(2), s%bleaf(2), 0.0_wp)
          k_leaf = hyd%pft(2)%leaf_kmax * 1.0e-3_wp * mmh2o * s%leaf_area(2)
          call check_close('moss: its water path is its leaves'' conductance alone', s%k_plant(2),                &
@@ -1070,10 +1063,10 @@ contains
       w0 = total_water(st)
       flows = 0.0_wp
       nfail = 0_ik
+      psi0            = st%water%state%psi_coh(WOOD, 2)
       psi_store_min   = 0.0_wp
       psi_before_rain = 0.0_wp
-      drawn_top  = 0.0_wp
-      drawn_deep = 0.0_wp
+      drawn           = 0.0_wp
       do step = 1_ik, 96_ik
          hour = mod(real(step, wp) * 900.0_wp / 3600.0_wp, 24.0_wp)
          st%drive%e_demand = 5.0e-5_wp * max(0.0_wp, sin(pi * (hour - 6.0_wp) / 12.0_wp))                     &
@@ -1084,28 +1077,17 @@ contains
          nfail = nfail + st%work(WORK_WATER_NFAIL)
          psi_store_min = min(psi_store_min, st%water%state%psi_coh(WOOD, 2))
          if (step == 47_ik) psi_before_rain = st%water%state%psi_coh(WOOD, 2)
-         drawn_top  = drawn_top  + st%water%flows%uptake(1, 2)
-         drawn_deep = drawn_deep + sum(abs(st%water%flows%uptake(2:nsl, 2)))
+         drawn = drawn + sum(abs(st%water%flows%uptake(1:nsl, 2)))
       end do
       call check_int('moss: no sub-step forced through', nfail, 0_ik)
       call check_close('moss: water conserved', total_water(st) - w0, flows, 1.0e-10_wp * w0)
-      call check_true('moss: it drew on the top layer', drawn_top > 0.0_wp, drawn_top)
-      call check_true('moss: and on no other', drawn_deep == 0.0_wp, drawn_deep)
-      call check_true('moss: its store stays on its curve, above -5 MPa', psi_store_min > -5.0_wp, psi_store_min)
+      call check_true('moss: it drew on no layer', drawn == 0.0_wp, drawn)
+      call check_true('moss: its store dried', psi_store_min < psi0, psi_store_min - psi0)
+      call check_true('moss: and stayed on its curve, above -5 MPa', psi_store_min > -5.0_wp, psi_store_min)
       write(*,'(a,3f10.4,a)') '   (moss store potential: driest, before the shower, at midnight ', psi_store_min, &
             psi_before_rain, st%water%state%psi_coh(WOOD, 2), ' MPa)'
-      call check_true('moss: the wetted top layer refills its store', st%water%state%psi_coh(WOOD, 2) > psi_before_rain, &
-                      st%water%state%psi_coh(WOOD, 2) - psi_before_rain)
-      !--- The top layer frozen: the moss's contact is cut, as a root's is.
-      call make_stand(frozen, 2_ik, theta, 0.0_wp, 0.95_wp, 0.5_wp, 0.0_wp, moss=.true.)
-      frozen%drive%root_contact(1) = 0.0_wp
-      frozen%drive%e_demand = 0.0_wp
-      coh0 = frozen%water%state%water_coh(WOOD, 2) + frozen%water%state%water_coh(LEAF, 2)
-      do step = 1_ik, 4_ik
-         call advance(frozen, sopts, 900.0_wp)
-      end do
-      call check_close('moss: on a frozen top layer it draws nothing', frozen%water%state%water_coh(WOOD, 2)     &
-                       + frozen%water%state%water_coh(LEAF, 2), coh0, 1.0e-12_wp * coh0)
+      call check_true('moss: the wetted soil does not refill its store', st%water%state%psi_coh(WOOD, 2)          &
+                      <= psi_before_rain, st%water%state%psi_coh(WOOD, 2) - psi_before_rain)
    end subroutine test_moss_carpet
 
    subroutine test_vanishing_stores()

@@ -20,7 +20,7 @@
 module ed_fast_integ_frozen
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : tiny_num, rho_h2o, pi, r_gas, cp_organic,                            &
-                                     kgcday_2_umols
+                                     kgcday_2_umols, grav, grav_head, r_wv, safe_exp
    use ed_diag_vars,          only : CO_ANET, CO_AGROSS, CO_GSW, CO_GBW, CO_CI, CO_CS, CO_RD, CO_BETA_STOM,     &
                                      CO_BETA_NONSTOM, CO_LEAF_TEMP, CO_WOOD_TEMP, CO_LEAF_VPD, CO_PSI_LEAF,      &
                                      CO_ABS_PAR, CO_ABS_SW, CO_ABS_LW, CO_WIND, CO_LEAF_WATER, CO_WOOD_WATER,    &
@@ -132,7 +132,7 @@ contains
       call canopy_leaf_gas_exchange(static%leaf_photo, cfg%pft%hydraulics, site%soil_profile, static, forcing,     &
                                     out%aero, dynamic, tcas, qcas, press, rho, cp_cas, gpp, ra_leaf,             &
                                     frozen%tissue%h_coeff_leaf, frozen%tissue%g_transp_leaf, out%gpp_coh,        &
-                                    out%leaf_resp_coh, out%capture, out%cdiag, frozen%veg_surface%f_wet_c)
+                                    out%leaf_resp_coh, out%capture, out%cdiag)
       call canopy_maintenance_respiration(cfg%leaf_physiology%ea_rd, cfg%leaf_physiology%hd_rd,                   &
                                           cfg%leaf_physiology%ds_rd, site%soil_profile,                           &
                                           static%root_frac_patch(1:nsl), static, dynamic%wood_temp,               &
@@ -301,6 +301,7 @@ contains
       call fit(frozen%tissue%leaf_dry_hcap, n)
       call fit(frozen%tissue%leaf_wmass, n)
       call fit(frozen%tissue%buried, n)
+      call fit(frozen%tissue%leaf_humidity, n)
       call fit(frozen%tissue%leaf_hcap_per_dt, n)
       call fit(frozen%tissue%wood_hcap_per_dt, n)
       call fit(frozen%tissue%t_leaf0, n)
@@ -350,6 +351,7 @@ contains
       call move_alloc(from%tissue%leaf_dry_hcap, to%tissue%leaf_dry_hcap)
       call move_alloc(from%tissue%leaf_wmass, to%tissue%leaf_wmass)
       call move_alloc(from%tissue%buried, to%tissue%buried)
+      call move_alloc(from%tissue%leaf_humidity, to%tissue%leaf_humidity)
       call move_alloc(from%tissue%leaf_hcap_per_dt, to%tissue%leaf_hcap_per_dt)
       call move_alloc(from%tissue%wood_hcap_per_dt, to%tissue%wood_hcap_per_dt)
       call move_alloc(from%tissue%t_leaf0, to%tissue%t_leaf0)
@@ -459,7 +461,7 @@ contains
    !---~---
    subroutine canopy_leaf_gas_exchange(leaf_photo, hyd_table, soil, static, forcing, aero, dynamic,      &
                                        tcas, qcas, press, rho, cp_cas, gpp, ra_leaf, h_coeff_leaf,       &
-                                       g_transp_leaf, gpp_coh, leaf_resp_coh, capture, cdiag, f_wet)
+                                       g_transp_leaf, gpp_coh, leaf_resp_coh, capture, cdiag)
       type(leaf_photo_table_t),   intent(in)    :: leaf_photo   ! the site's per-PFT leaf parameters
       type(hydraulics_table_t),   intent(in)    :: hyd_table    ! per-PFT leaf PV curve
       type(soil_profile_t),       intent(in)    :: soil         ! surface-layer retention (dmax_psi seed)
@@ -478,7 +480,6 @@ contains
       !---~---
       logical,                    intent(in)    :: capture
       real(wp),                   intent(inout) :: cdiag(:,:)   ! (N_CO_FAST_ROWS, ncoh) instantaneous values
-      real(wp),                   intent(in)    :: f_wet(:)     ! [-] each cohort's wetted share (a moss's water film)
 
       !--- Bare-array batch I/O for the per-cohort physiology kernel.
       real(wp) :: par_arr(static%n), vpd_arr(static%n), gb_arr(static%n), psi_leaf_arr(static%n)
@@ -518,7 +519,7 @@ contains
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
                                       psi=dmax_psi_arr(1:n),                                            &
                                       a_net=a_net_arr, ci=ci_arr, cs=cs_arr,                            &
-                                      beta_stom=bstom_arr, beta_nonstom=bnstom_arr, wet_fraction=f_wet(1:n))
+                                      beta_stom=bstom_arr, beta_nonstom=bnstom_arr)
          do i = 1_ik, n
             cdiag(CO_ANET,         i) = a_net_arr(i)
             cdiag(CO_AGROSS,       i) = a_gross_arr(i)
@@ -547,7 +548,7 @@ contains
          call leaf_gas_exchange_batch(n, par_arr, dynamic%leaf_temp(1:n), vpd_arr, dynamic%cas%can_co2, press, e_air, &
                                       psi_leaf_arr, gb_arr, leaf_photo, static%pft(1:n),                  &
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
-                                      psi=dmax_psi_arr(1:n), wet_fraction=f_wet(1:n))
+                                      psi=dmax_psi_arr(1:n))
       end if
       do i = 1_ik, n
          gsw_ms  = gs_arr(i) / rho_mol
@@ -731,6 +732,18 @@ contains
          tissue%wood_hcap_per_dt(i) = static%exposed(i)                                                        &
                                       * tissue_hcap_per_dt(tissue%wood_dry_hcap(i), tissue%wood_wmass(i), dt_fast)
          tissue%t_leaf0(i) = dynamic%leaf_temp(i)
+         !---~---
+         !   The humidity at the leaf's evaporating sites: saturation behind stomata; a leaf without
+         ! them, a moss's, holds the air in equilibrium with its water at the step's start, as the soil
+         ! holds its pores' (Philip's humidity, ed_soil_water), so it stops drying at the air's humidity.
+         !---~---
+         tissue%leaf_humidity(i) = 1.0_wp
+         if (.not. static%leaf_photo%pft(static%pft(i))%stomata)                                                &
+            tissue%leaf_humidity(i) = safe_exp(leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),        &
+                                                             dynamic%wood_water_mass(i), static%bwood_water(i),   &
+                                                             static%height(i),                                   &
+                                                             cfg%pft%hydraulics%pft(static%pft(i)))              &
+                                               / grav_head * grav / (r_wv * dynamic%leaf_temp(i)))
          tissue%t_wood0(i) = dynamic%wood_temp(i)
          tissue%leaf_emiss(i) = static%leaf_emissivity(i)
          tissue%wood_emiss(i) = static%wood_emissivity(i)

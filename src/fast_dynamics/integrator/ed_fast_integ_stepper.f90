@@ -29,6 +29,7 @@ module ed_fast_integ_stepper
    use ed_fast_integ_rk45,          only : rk45_step, rk45_state_railed, RK45_P_ORDER, RK45_WORK_CAP
    use ed_fast_integ_update,        only : commit_amounts_t, update_dynamic_state, close_ledgers
    use ed_plant_hydraulics, only : leaf_node_psi
+   use ed_canopy_water,     only : absorb_surface_water
    implicit none
    private
 
@@ -69,6 +70,15 @@ contains
       nsl = site%soil_profile%n_active
       out%report%work(WORK_RK45_RESCUE) = 0_ik
       if (out%capture) out%cdiag(:, 1:n) = 0.0_wp
+
+      !--- A moss takes the rain and dew its shoots caught into its store before the step.
+      if (cfg%canopy_water_on)                                                                                 &
+         call absorb_surface_water(n, static%is_moss(1:n), static%nplant(1:n),                                  &
+                                   cfg%pft%hydraulics%pft(static%pft(1:n))%wood_curve%water_sat                 &
+                                   * static%bwood_water(1:n), static%wood_dry_hcap(1:n),                        &
+                                   dynamic%wood_surf_water(1:n), dynamic%leaf_temp(1:n),                        &
+                                   dynamic%wood_water_mass, dynamic%leaf_surf_water, dynamic%leaf_energy,       &
+                                   dynamic%wood_energy, dynamic%wood_temp)
 
       !---~---
       !   Each cohort's psi_leaf for the daily-maximum accumulator behind the next day's stomatal

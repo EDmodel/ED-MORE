@@ -132,9 +132,9 @@ height, for a tree; 0, the root collar, for a shrub), $H$ the height [m] and $\r
   stem's `[allometry]` keys take a value for it that it does not use.
 - **A moss** (`[pft].growth_form = "moss"`) is a grass with no roots: stemless, sized as a grass, a plant
   one shoot, its pools leaves and storage (`root_to_leaf_ratio` = 0). Its live part is its green shoots,
-  a few centimetres at `hgt_max`; the dead moss below them is litter. It holds its water along its shoots
-  and draws it from the top soil layer by contact ([plant_hydraulics](plant_hydraulics.md) §1, §4), and it
-  has no stomata ([leaf_gas_exchange](leaf_gas_exchange.md) §3.4).
+  a few centimetres at `hgt_max`; the dead moss below them is litter. Its water is the rain and dew its
+  shoots catch and hold ([plant_hydraulics](plant_hydraulics.md) §1), and it has no stomata
+  ([leaf_gas_exchange](leaf_gas_exchange.md) §3.4).
 
 ### Sink limitation of wood growth
 

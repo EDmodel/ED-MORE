@@ -5,19 +5,21 @@
 ! cohort's capacity-limited bucket with a Beer interception fraction
 ! (intercept_canopy_layer); the step's capture, swept down the height-sorted cohorts
 ! (canopy_interception); the evaporation of each tissue's surface water held to what it
-! holds (limit_surface_evaporation); and the surface water kept within its capacities at
-! the step's end (clamp_surface_water). Surface water is part of its tissue's energy, and
-! its evaporation is the tissue energy balance's wet pathway (ed_plant_energy).
+! holds (limit_surface_evaporation); the surface water kept within its capacities at
+! the step's end (clamp_surface_water); and a moss's uptake of the water on its shoots
+! (absorb_surface_water). Surface water is part of its tissue's energy, and its evaporation
+! is the tissue energy balance's wet pathway (ed_plant_energy).
 !---~---
 module ed_canopy_water
    use ed_kinds,       only : wp, ik
    use ed_constants,   only : tiny_num
-   use ed_therm_lib,   only : internal_energy_liquid
+   use ed_therm_lib,   only : internal_energy_liquid, tissue_energy_to_temp
    implicit none
    private
 
    public :: canopy_water_out_t
    public :: intercept_canopy_layer, canopy_interception, limit_surface_evaporation, clamp_surface_water
+   public :: absorb_surface_water
 
    !---~---
    !   The canopy's surface water over one step, per cohort and per m2 of ground: the wetted
@@ -196,5 +198,42 @@ contains
          wood_water(i) = min(max(wood_water(i), 0.0_wp), wood_cap_i)
       end do
    end subroutine clamp_surface_water
+
+   !---~---
+   !   absorb_surface_water -- a moss's water is the rain and dew its shoots catch: they take the
+   ! water on their leaves into their store, up to its saturation, and what it cannot hold
+   ! stays on them as surface water (docs/science/plant_hydraulics.md §1, "A moss"). Plants with
+   ! roots draw from the soil and take none. The water carries its energy, at the leaf's
+   ! temperature, from the leaf to the store: the leaf keeps its temperature and the store
+   ! takes the mix's.
+   !---~---
+   pure subroutine absorb_surface_water(n, absorbs, nplant, store_sat, wood_dry_hcap, wood_surf_water, leaf_temp,   &
+                                        wood_water_mass, leaf_surf_water, leaf_energy, wood_energy, wood_temp)
+      integer(ik), intent(in)    :: n                    ! [-] number of cohorts
+      logical,     intent(in)    :: absorbs(:)           ! the cohort takes up its surface water (a moss)
+      real(wp),    intent(in)    :: nplant(:)            ! [plant/m2]
+      real(wp),    intent(in)    :: store_sat(:)         ! [kg/plant] the store's water at saturation
+      real(wp),    intent(in)    :: wood_dry_hcap(:)     ! [J/m2/K] the store's dry heat capacity
+      real(wp),    intent(in)    :: wood_surf_water(:)   ! [kg/m2 ground] the store's own surface water
+      real(wp),    intent(in)    :: leaf_temp(:)         ! [K]
+      real(wp),    intent(inout) :: wood_water_mass(:)   ! [kg/plant] the store's water
+      real(wp),    intent(inout) :: leaf_surf_water(:)   ! [kg/m2 ground]
+      real(wp),    intent(inout) :: leaf_energy(:), wood_energy(:)   ! [J/m2 ground]
+      real(wp),    intent(inout) :: wood_temp(:)         ! [K]
+      real(wp)    :: taken, energy, w_wood
+      integer(ik) :: i
+      do i = 1_ik, n
+         if (.not. absorbs(i) .or. nplant(i) <= 0.0_wp) cycle
+         taken = min(leaf_surf_water(i), max(store_sat(i) - wood_water_mass(i), 0.0_wp) * nplant(i))
+         if (taken <= 0.0_wp) cycle
+         energy             = taken * internal_energy_liquid(leaf_temp(i))
+         leaf_surf_water(i) = leaf_surf_water(i) - taken
+         wood_water_mass(i) = wood_water_mass(i) + taken / nplant(i)
+         leaf_energy(i)     = leaf_energy(i) - energy
+         wood_energy(i)     = wood_energy(i) + energy
+         w_wood             = max(wood_water_mass(i), 0.0_wp) * nplant(i) + wood_surf_water(i)
+         wood_temp(i)       = tissue_energy_to_temp(wood_energy(i), w_wood, wood_dry_hcap(i))
+      end do
+   end subroutine absorb_surface_water
 
 end module ed_canopy_water

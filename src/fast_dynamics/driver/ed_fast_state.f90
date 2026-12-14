@@ -21,7 +21,7 @@ module ed_fast_state
    use ed_allometry_lib,         only : GROWTH_TREE, GROWTH_MOSS, crown_exposed_fraction
    use ed_soil_params,           only : soil_profile_t
    use ed_plant_hydraulics,      only : cohort_root_profile, crown_gravity_head
-   use ed_plant_hydr_lib,        only : plant_max_conductance, rhizosphere_conductance, contact_conductance
+   use ed_plant_hydr_lib,        only : plant_max_conductance, rhizosphere_conductance
    use ed_therm_lib,             only : tissue_dry_heat_capacity, cas_temp_to_enthalpy
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
                                         set_cohort_tissue_temps, hold_cohort_tissue_temps, cohort_wood_store_carbon
@@ -372,9 +372,9 @@ contains
    ! the intact wood-to-leaf path from the sapwood and the leaves in series, a grass's from its
    ! leaves alone (docs/science/plant_hydraulics.md eq. (10)), the head to the crown, each layer's rhizosphere from
    ! the roots' length there, half the distance between the roots of every cohort in it
-   ! (docs/science/plant_hydraulics.md eq. (14)), a moss's contact with the top soil layer in
-   ! its place (eq. (16)), and the carbon of the wood store (sapwood and fine roots, a moss's
-   ! shoots); and the dry heat capacity of the leaves and of all the wood
+   ! (docs/science/plant_hydraulics.md eq. (14)), none for a moss, which has no roots, and the
+   ! carbon of the wood store (sapwood and fine roots, a moss's shoots); and the dry heat
+   ! capacity of the leaves and of all the wood
    ! (docs/science/vegetation_energy_dynamics.md eq. (8)).
    !---~---
    subroutine derive_cohort_terms(static, hyd, profile)
@@ -419,13 +419,6 @@ contains
             static%g_rhizo(k, i) = rhizosphere_conductance(static%nplant(i), root_len(k, i), half_spacing,      &
                                                            hyd%pft(static%pft(i))%fine_root_radius)
          end do
-      end do
-      !--- A moss has no roots: it draws on the top soil layer through its contact alone.
-      do i = 1_ik, n
-         if (.not. static%is_moss(i)) cycle
-         static%g_rhizo(1:nsl, i) = 0.0_wp
-         static%g_rhizo(1, i) = contact_conductance(static%nplant(i), static%leaf_area(i),                     &
-                                                    hyd%pft(static%pft(i))%contact_length)
       end do
    end subroutine derive_cohort_terms
 

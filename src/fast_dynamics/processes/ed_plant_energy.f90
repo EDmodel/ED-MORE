@@ -86,6 +86,13 @@ module ed_plant_energy
       ! node's (docs/science/vegetation_energy_dynamics.md, "Buried tissue").
       !---~---
       real(wp), allocatable :: buried(:)          ! [-]
+      !---~---
+      !   The air's humidity at each leaf's evaporating sites, a share of saturation: 1 for a leaf
+      ! with stomata, and for one without, a moss's, the humidity in equilibrium with its water,
+      ! exp(g psi_leaf / (R_v T_leaf)), so a drying moss stops drying at the air's humidity
+      ! (docs/science/leaf_gas_exchange.md §3.4).
+      !---~---
+      real(wp), allocatable :: leaf_humidity(:)   ! [-]
    end type plant_energy_env_t
 
    !---~---
@@ -250,7 +257,8 @@ contains
             leaf_dry = latent_pathway_t(slope=0.0_wp, ref=h_evap * env%transp_net(i)                    &
                                                           / max(1.0_wp - veg_surface%f_wet_c(i), tiny_num), h_vap=h_evap)
          else
-            leaf_dry = latent_pathway(h_evap, rho, env%g_transp_leaf(i), dqsat_dt, q_def)
+            leaf_dry = latent_pathway(h_evap, rho, env%g_transp_leaf(i), env%leaf_humidity(i) * dqsat_dt,     &
+                                      env%leaf_humidity(i) * qsat_cas - q_cas)
          end if
          !---~---
          !   Each tissue's surface water at the tissue's start-of-step temperature: it evaporates

@@ -275,7 +275,7 @@ contains
                pft%theta_cj_c3(n), pft%theta_ip_c3(n))
       allocate(pft%katul_lambda25(n), pft%wstress_psi_open(n), pft%wstress_psi_close(n),     &
                pft%wstress_lambda_exp(n), pft%wstress_sref_stomata(n), pft%stomata_psi_onset(n))
-      allocate(pft%leaf_surf_water_max(n), pft%wood_surf_water_max(n), pft%water_film_co2_share(n))
+      allocate(pft%leaf_surf_water_max(n), pft%wood_surf_water_max(n))
       allocate(pft%capacity_low_temp(n), pft%capacity_low_temp_slope(n))
       pft%capacity_low_temp       = 277.8637_wp   ! optional keys: ED2's Vm_low_temp (4.7137 degC) and
       pft%capacity_low_temp_slope = 0.4_wp        !   Vm_decay_elow, its temperate and conifer PFTs'
@@ -308,7 +308,6 @@ contains
       pft%wstress_psi_open  = HYD_UNSET   ! the turgor-loss point
       pft%wstress_psi_close = HYD_UNSET   ! twice it
       pft%leaf_surf_water_max = 0.1_wp
-      pft%water_film_co2_share = 1.0_wp
       pft%wood_surf_water_max = 0.1_wp   ! optional keys: CLM5's dewmx
       allocate(pft%f_labile_leaf(n), pft%f_labile_stem(n), pft%struct_lignin_frac(n))
       allocate(pft%kplastic_sla(n), pft%kplastic_vcmax(n), pft%kplastic_rd(n), pft%kplastic_leaf_turnover(n))

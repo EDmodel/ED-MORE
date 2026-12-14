@@ -87,8 +87,6 @@ module ed_leaf_gas_exchange
       ! potential only in wet soil.
       !---~---
       real(wp) :: psi = 0.0_wp  ! [MPa] supply-side water potential driving beta_stomata (Sabot 2022)
-      !--- The share of the leaf a water film covers; read only by a leaf without stomata (§3.4).
-      real(wp) :: wet_fraction = 0.0_wp   ! [-]
    end type leaf_env_t
 
    !--- Leaf-level fluxes returned by the solver.
@@ -131,11 +129,6 @@ module ed_leaf_gas_exchange
       !---~---
       real(wp)    :: g0, g1, d0, lambda                       ! [mol H2O/m2 leaf/s], [-] or [kPa^0.5], [Pa], [umol CO2/mol H2O]
       real(wp)    :: vpd_min                                  ! [kPa] the least VPD the Medlyn and Katul models use
-      !---~---
-      !   The share of the conductance gs's CO2 path keeps under the leaf's water film: 1 for a leaf
-      ! with stomata, and for a moss 1 - (1 - film_co2_share) times its wet fraction (§3.4).
-      !---~---
-      real(wp)    :: film = 1.0_wp                            ! [-]
    end type ci_problem_t
 
 
@@ -416,12 +409,6 @@ contains
                           vpd = env%vpd, ddef = ddef, g0 = p%g0, g1 = g1_eff, d0 = p%d0,              &
                           vpd_min = p%vpd_min,                                                        &
                           lambda = lambda_eff)
-      !---~---
-      !   A moss's water film (§3.4): the CO2 that reaches its cells crosses the water on its
-      ! shoots, which leaves its conductance the share film_co2_share where the film is whole.
-      ! The vapour conductance is the leaf's own: a wet moss evaporates its film freely.
-      !---~---
-      if (.not. p%stomata) prob%film = 1.0_wp - (1.0_wp - p%film_co2_share) * env%wet_fraction
 
       !---~---
       !   Night or closed stomata: if net A at Ci = Ca, the best case, is <= 0 there is no
@@ -434,7 +421,7 @@ contains
          cs_sol = ca_ppm
          if (do_boundary_layer) cs_sol = ca_ppm - gbw_2_gbc * An / env%gb
          if (gs_sol > tiny_num) then
-            ci_sol = cs_sol - gsw_2_gsc * An / (gs_sol * prob%film)
+            ci_sol = cs_sol - gsw_2_gsc * An / gs_sol
          else
             ci_sol = cs_sol                               ! stomata shut: no exchange to set Ci by
          end if
@@ -616,7 +603,7 @@ contains
       !   Ci predicted by CO2 diffusion through the stomata (gs is a water conductance, so the
       ! CO2 conductance is gs / gsw_2_gsc); residual = trial Ci minus predicted Ci.
       !---~---
-      ci_pred = cs_surf - gsw_2_gsc * An_loc / max(gs * prob%film, tiny_num)
+      ci_pred = cs_surf - gsw_2_gsc * An_loc / max(gs, tiny_num)
       r       = ci - ci_pred
    end function residual_explicit_gs
 
@@ -718,13 +705,11 @@ contains
    !   leaf_gas_exchange_batch -- solve_leaf_gas_exchange over n leaves on bare arrays: each
    ! leaf its own environment, PFT and capacities (through leaf_params_at_capacity), with
    ! the air (its CO2, pressure and vapour pressure) and the leaf table shared. Without psi
-   ! the slow stomatal control is inert (psi = 0), and without wet_fraction no leaf carries a
-   ! water film. The optional outputs are diagnostic values.
+   ! the slow stomatal control is inert (psi = 0). The optional outputs are diagnostic values.
    !---~---
    subroutine leaf_gas_exchange_batch(n, par, leaf_temp, vpd, ca, pressure, vapor_pressure, psi_leaf, gb, &
                                       table, pft, vcmax25, rd25, a_gross, gs, rd, psi,        &
-                                      a_net, ci, cs, transp, limitation, beta_stom, beta_nonstom, &
-                                      wet_fraction)
+                                      a_net, ci, cs, transp, limitation, beta_stom, beta_nonstom)
       integer(ik),         intent(in)  :: n                                                 ! [-] number of leaves
       !---~---
       !   Each leaf's environment, as leaf_env_t: par [umol photon/m2 leaf/s], leaf_temp [K],
@@ -737,7 +722,6 @@ contains
       real(wp),            intent(in)  :: vcmax25(n), rd25(n)                   ! [umol/m2 leaf/s] plastic capacities at 25 degC
       real(wp),            intent(out) :: a_gross(n), gs(n), rd(n)   ! per m2 leaf: [umol CO2/s], [mol H2O/s], [umol CO2/s]
       real(wp), optional,  intent(in)  :: psi(n)                                       ! [MPa] predawn; absent => 0 (well-watered)
-      real(wp), optional,  intent(in)  :: wet_fraction(n)                              ! [-] water-film cover; absent => 0
       !---~---
       !   Diagnostic outputs: a_net [umol CO2/m2 leaf/s], ci and cs [umol/mol],
       ! transp [mol H2O/m2 leaf/s], and beta_stom, beta_nonstom and limitation [-].
@@ -763,8 +747,6 @@ contains
          else
             env%psi = 0.0_wp
          end if
-         env%wet_fraction = 0.0_wp
-         if (present(wet_fraction)) env%wet_fraction = wet_fraction(i)
          p = leaf_params_at_capacity(table, pft(i), vcmax25(i), rd25(i))
          call solve_leaf_gas_exchange(env, p, table%stomatal_model, table%temp_response_form,   &
                                       table%colimitation, table%use_boundary_layer, flux)

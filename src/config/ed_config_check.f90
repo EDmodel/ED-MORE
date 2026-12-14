@@ -843,10 +843,6 @@ contains
             error stop TAG//'stomata_psi_onset must be <= 0 (a predawn leaf water potential)'
          if (any(p%leaf_surf_water_max < 0.0_wp) .or. any(p%wood_surf_water_max < 0.0_wp))               &
             error stop TAG//'leaf_surf_water_max and wood_surf_water_max must be >= 0 [kg/m2 of surface]'
-         if (any(.not. (p%water_film_co2_share > 0.0_wp .and. p%water_film_co2_share <= 1.0_wp)))          &
-            error stop TAG//'water_film_co2_share must be in (0, 1]'
-         if (any(p%allom(1:p%n)%growth_form /= GROWTH_MOSS .and. p%water_film_co2_share(1:p%n) < 1.0_wp))  &
-            error stop TAG//'water_film_co2_share below 1 needs growth_form = "moss", a leaf without stomata'
          if (any(p%photosynthetic_pathway == PATH_C3 .and. (p%theta_j <= 0.0_wp .or. p%theta_j >= 1.0_wp))) &
             error stop TAG//'C3 theta_j must be in (0,1)'
          if (any(p%photosynthetic_pathway == PATH_C4 .and. p%kp25 <= 0.0_wp))                            &
@@ -867,6 +863,8 @@ contains
             error stop TAG//'a grass PFT needs pft.root_to_leaf_ratio > 0: its fine roots hold its water'
          if (any(p%allom(1:p%n)%growth_form == GROWTH_MOSS .and. p%root_to_leaf_ratio(1:p%n) /= 0.0_wp))  &
             error stop TAG//'a moss PFT needs pft.root_to_leaf_ratio = 0: a moss has no roots'
+         if (any(p%allom(1:p%n)%growth_form == GROWTH_MOSS) .and. .not. cfg%canopy_water_on)              &
+            error stop TAG//'a moss PFT needs [fast].canopy_water_on = true: its water is the rain and dew it catches'
          if (any(is_stemless(p%allom(1:p%n))) .and. cfg%demography%demography_on)                         &
             error stop TAG//'a PFT with growth_form = "grass" or "moss" needs [demography].demography_on = false'
          !---~---
@@ -968,10 +966,6 @@ contains
          end do
          if (.not. all(hydro%wood_psi50 < 0.0_wp)) error stop TAG//'hydraulics.wood_psi50 must be < 0'
          if (.not. all(hydro%wood_kexp > 0.0_wp))  error stop TAG//'hydraulics.wood_kexp must be > 0'
-         !--- A moss draws its water by contact, along its contact_length; a plant with roots has none.
-         if (any((cfg%pft%allom(1:cfg%pft%n)%growth_form == GROWTH_MOSS) .neqv.                         &
-                 (hydro%contact_length > 0.0_wp)) .or. any(hydro%contact_length < 0.0_wp))               &
-            error stop TAG//'hydraulics.contact_length must be > 0 for a moss PFT and unset (0) for any other'
       end associate
    end subroutine check_hydraulics
 

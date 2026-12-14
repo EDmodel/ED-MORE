@@ -187,7 +187,6 @@ contains
       p%kp25           = pft%kp25(ipft)
       p%g0             = pft%stomatal_g0(ipft)
       p%stomata        = pft%allom(ipft)%growth_form /= GROWTH_MOSS     ! a moss has none
-      p%film_co2_share = pft%water_film_co2_share(ipft)
       p%g1             = pft%stomatal_g1(ipft)
       p%d0             = pft%stomatal_d0(ipft)
       p%quantum_yield  = pft%quantum_yield_c4(ipft)

@@ -154,7 +154,7 @@ module ed_fast_integ_types
       real(wp),    allocatable :: leaf_width(:), branch_diam(:)
       real(wp),    allocatable :: aboveground_frac(:)          ! [--] gathered per-PFT (stem respiration)
       logical,     allocatable :: is_woody(:)                   ! gathered per-PFT (stem respiration off for grass)
-      logical,     allocatable :: is_moss(:)                    ! gathered per-PFT: no roots, its water by contact
+      logical,     allocatable :: is_moss(:)                    ! gathered per-PFT: no roots, its water what it catches
       real(wp),    allocatable :: stem_resp_factor25(:)         ! [umol CO2/m2 stem/s @25C] gathered per-PFT
       real(wp),    allocatable :: stem_resp_sapwood25(:)        ! [umol CO2/m3 sapwood/s @25C] gathered per-PFT
       real(wp),    allocatable :: sap_volume(:)                 ! [m3/plant] sapwood volume (stem respiration)

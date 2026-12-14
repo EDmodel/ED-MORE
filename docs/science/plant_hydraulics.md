@@ -27,7 +27,7 @@ where $`g_{WL}=-\rho g\,H`$ (leaf sits a height $H$ above the wood datum), $E$ i
 [kg s⁻¹], and $Q_{\text{root}}$ is root water uptake (§4), the sum of the uptake from every layer the
 cohort roots in.
 
-**A moss.** A moss has no stem, no xylem and no roots. Most mosses (the ectohydric ones, Sphagnum and the feather mosses among them) carry and hold their water outside their cells: in the capillary spaces between their leaves, along their stems and in their tomentum, from which their cells draw it (Proctor 2000). That water is the moss's wood store W: a store on the shoots' carbon (its leaf carbon stands for its fine roots and sapwood), on the PFT's wood pressure–volume curve (§2). A capillary store holds its water at a few hundredths of a MPa, so its curve is the wood curve with $\pi_0$ near zero, a soft modulus, no apoplastic share and a large $w_{sat}$: several grams of water per gram dry, the water content at which mosses photosynthesise best (Williams & Flanagan 1996). The leaves L are the moss's cells, and $K_{LW}$ is their conductance alone, as a grass's (eq. (10) with no sapwood). $Q_{\text{root}}$ is its contact with the ground it sits on (§4, eq. (16)). The leaves' turnover sheds the same share of this store as of the leaves. Rain the moss intercepts lands on its leaves' surface-water store, as on any canopy ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), "The canopy's surface water"), and the water that drips reaches the ground and comes back through the contact.
+**A moss.** A moss has no stem, no xylem and no roots. Most mosses (the ectohydric ones, Sphagnum and the feather mosses among them) carry and hold their water outside their cells: in the capillary spaces between their leaves, along their stems and in their tomentum, from which their cells draw it (Proctor 2000). That water is the moss's wood store W: a store on the shoots' carbon (its leaf carbon stands for its fine roots and sapwood), on the PFT's wood pressure–volume curve (§2). A capillary store holds its water at a few hundredths of a MPa, so its curve is the wood curve with $\pi_0$ near zero, a soft modulus, no apoplastic share and a large $w_{sat}$: several grams of water per gram dry, the water content at which mosses photosynthesise best (Williams & Flanagan 1996). The leaves L are the moss's cells, and $K_{LW}$ is their conductance alone, as a grass's (eq. (10) with no sapwood). The leaves' turnover sheds the same share of this store as of the leaves. A moss has no roots, so $Q_{\text{root}}=0$: its only water is the rain and dew its shoots catch. These land on its leaves' surface-water store, as on any canopy ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), "The canopy's surface water"), and each fast step begins with the shoots taking that water into W, up to W's saturation $w_{sat}$ times the store's carbon (`absorb_surface_water`). What W cannot hold stays on the leaves, to evaporate or drip as any canopy's surface water; the water carries its energy, at the leaves' temperature, into the store. Between rains the moss dries along its curves until its water is in equilibrium with the air ([leaf_gas_exchange](leaf_gas_exchange.md) §3.4, eq. (8a)), so a moss needs the canopy's surface water on (`[fast].canopy_water_on`). This is a feather moss's regime: Sphagnum on a high water table also wicks water up from it, which is not represented.
 
 ## 2. Pressure–volume curves and capacitance
 
@@ -156,21 +156,13 @@ U_k = g_k\,r\!\left(\psi_{soil,k}+\rho g\,z_k-\psi_W\right),\qquad Q_{\text{root
 
 with $r$ zero below zero and the identity above a width of 10⁻² MPa, joined smoothly ([soil_plant_water](soil_plant_water.md) eq. (1)). **Hydraulic redistribution is not represented:** a layer drier than the wood gives nothing and takes nothing, so every $U_k\ge 0$, and there is no per-layer efflux or soil re-wetting by roots.
 
-**A moss draws by contact.** A moss has no roots: it draws on the top soil layer, the one it sits on, by capillary contact. The water crosses a short path, the contact length $\ell$ = `contact_length`, from the layer's material into a cross-section of the moss's leaf area, by Darcy's law at the layer's unsaturated conductivity:
-
-```math
-g_1=\frac{K_{soil}(1)\,\mathrm{LA}}{\ell}\cdot\frac{n_{plant}\,\rho_w}{\rho g},\qquad g_k=0\ \ (k>1) \qquad(16)
-```
-
-(`contact_conductance`, which carries every factor but $K_{soil}(1)$, as `rhizosphere_conductance` does). The path is a root's in everything else: eq. (15)'s one-way ramp, and the frozen layer's cut, since a moss on frozen ground touches ice. The contact length is a parameter: the depth of the dead moss and litter between the green shoots and the layer, a few centimetres, sets it. The contact conducts only water; the moss's leaf temperature does not conduct into the ground ([vegetation_energy_dynamics](vegetation_energy_dynamics.md)).
-
 ## 5. The solver
 
 The leaves and wood of every cohort are solved with the soil layers and the pond as one network, by implicit Euler with Newton and adaptive sub-steps, in each tissue's symplastic relative water content $R$: [soil_plant_water](soil_plant_water.md). Each cohort's transpiration is its stomata's demand, limited by the water its leaves hold below the closing potential (§4 there). Water is advanced by the flows themselves, so the plant and soil water budgets close to round-off.
 
 ## Parameters
 
-These are the PFT file's `[hydraulics]` keys (record `plant_hydraulics_t`). Each key takes one value, for every PFT, or an array with one value per PFT. Every key is required but a moss's `contact_length`: the model holds no default and derives no trait from another. Each PFT's traits are one record, `pft%hydro(pf)`, and `derive_pft_tables` builds the fast loop's per-PFT table from those records once at load. Each entry carries its **own** Kirchhoff lookup, built from that PFT's `wood_kexp`: sharing one would give every PFT the first one's vulnerability shape while every budget still closes.
+These are the PFT file's `[hydraulics]` keys (record `plant_hydraulics_t`). Each key takes one value, for every PFT, or an array with one value per PFT. Every key is required: the model holds no default and derives no trait from another. Each PFT's traits are one record, `pft%hydro(pf)`, and `derive_pft_tables` builds the fast loop's per-PFT table from those records once at load. Each entry carries its **own** Kirchhoff lookup, built from that PFT's `wood_kexp`: sharing one would give every PFT the first one's vulnerability shape while every budget still closes.
 
 | Symbol | Config key | Meaning |
 |---|---|---|
@@ -186,7 +178,6 @@ These are the PFT file's `[hydraulics]` keys (record `plant_hydraulics_t`). Each
 | $`b_{1Rd}, b_{2Rd}`$ | `root_depth_b1`, `root_depth_b2` | rooting depth $`b_{1Rd}\,h^{b_{2Rd}}`$ [m], capped at the soil column (ED2 IALLOM 1) |
 | SRL | `specific_root_length` | fine-root length per unit fine-root carbon [m kgC⁻¹] |
 | $`r_{\text{root}}`$ | `fine_root_radius` | absorbing-root radius [m] |
-| $\ell$ | `contact_length` | a moss's capillary path from the top soil layer to its shoots [m], eq. (16): required > 0 for a moss PFT, 0 (unset) for any other; the one key with a default |
 | $`b_{1SA}, b_{2SA}`$ | `allometry.sapwood_area_b1`, `allometry.sapwood_area_b2` | ED2 sapwood-area allometry; sets the sapwood ring, which with the fine roots is the wood water store, and alone holds the wood thermal store's internal water |
 
 ## Code map
@@ -198,8 +189,8 @@ These are the PFT file's `[hydraulics]` keys (record `plant_hydraulics_t`). Each
 | vulnerability curve | `ed_plant_hydr_lib`: `conductance_retained_fraction` |
 | Kirchhoff potential and mean | `ed_plant_hydraulics`: `kirchhoff_potential` (closed forms, or the PFT's table); the Kirchhoff mean conductance inside `xylem_sapflow`, from `kirchhoff_difference` |
 | Kirchhoff table | `kirchhoff_table_t` (`ed_pft_params`), built at load by `build_kirchhoff_table` (`ed_pft_derive`: one 7-point Gauss–Legendre panel per interval, written out in `kirchhoff_panel`); `kirchhoff_tail` past the table (`ed_plant_hydraulics`) |
-| wood-to-leaf and root conductances | `ed_plant_hydr_lib`: `plant_max_conductance` (`xylem_max_conductance` and `leaf_max_conductance` in series), `rhizosphere_conductance`, `contact_conductance` (a moss), `root_fraction_profile`; per cohort in `derive_cohort_terms` (`ed_fast_state`) |
-| a moss's store | `ed_cohort_state_vars`: `cohort_wood_store_carbon`, `cohort_store_carbon`, `cohort_is_moss`; its share of the leaves' turnover in `shed_turnover_water` (`ed_slow_state`) |
+| wood-to-leaf and root conductances | `ed_plant_hydr_lib`: `plant_max_conductance` (`xylem_max_conductance` and `leaf_max_conductance` in series), `rhizosphere_conductance`, `root_fraction_profile`; per cohort in `derive_cohort_terms` (`ed_fast_state`) |
+| a moss's store | `ed_cohort_state_vars`: `cohort_wood_store_carbon`, `cohort_store_carbon`, `cohort_is_moss`; its share of the leaves' turnover in `shed_turnover_water` (`ed_slow_state`); its uptake of the water on its leaves, `absorb_surface_water` (`ed_canopy_water`), called by `fast_step` |
 | xylem and root flows | `ed_plant_hydraulics`: `xylem_sapflow`, `root_water_uptake`, `root_water_uptake_profile`, and the leaves' supply limit `supply_limited_transpiration` |
 | rooting depth and profile | `ed_plant_hydraulics`: `cohort_root_depth`, `cohort_root_profile`; `crown_gravity_head`, `leaf_node_psi` |
 | the solve | `ed_fast_integ_backward_euler`: `water_step` ([soil_plant_water](soil_plant_water.md)) |

@@ -1401,7 +1401,6 @@ contains
       call opt_pa(tp, 'pft.wstress_psi_open',    cfg%pft%wstress_psi_open,    npft, miss)
       call opt_pa(tp, 'pft.wstress_psi_close',   cfg%pft%wstress_psi_close,   npft, miss)
       call opt_pa(tp, 'pft.leaf_surf_water_max', cfg%pft%leaf_surf_water_max, npft, miss)
-      call opt_pa(tp, 'pft.water_film_co2_share', cfg%pft%water_film_co2_share, npft, miss)
       call opt_pa(tp, 'pft.wood_surf_water_max', cfg%pft%wood_surf_water_max, npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp',       cfg%pft%capacity_low_temp,       npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp_slope', cfg%pft%capacity_low_temp_slope, npft, miss)
@@ -1455,7 +1454,6 @@ contains
          call req_pa_bcast(tp, 'hydraulics.root_depth_b2',        hydro%root_depth_b2,            npft, miss)
          call req_pa_bcast(tp, 'hydraulics.specific_root_length', hydro%specific_root_length,     npft, miss)
          call req_pa_bcast(tp, 'hydraulics.fine_root_radius',     hydro%fine_root_radius,         npft, miss)
-         call opt_pa_bcast(tp, 'hydraulics.contact_length',       hydro%contact_length,           npft, miss)
       end associate
 
       !--- Each PFT's allometry: every key one value for all PFTs, or one per PFT.

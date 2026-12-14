@@ -78,13 +78,8 @@ module ed_pft_params
       !---~---
       real(wp) :: low_temp       = 0.0_wp   ! [K]   the leaf temperature at which the capacities are halved
       real(wp) :: low_temp_slope = 0.4_wp   ! [1/K] how sharply they fall below it
-      !---~---
-      !   A leaf without stomata, a moss's, exchanges through its floor conductance g0 alone, and
-      ! a water film on it leaves its CO2 conductance the share film_co2_share
-      ! (docs/science/leaf_gas_exchange.md §3.4).
-      !---~---
+      !--- A leaf without stomata, a moss's, exchanges through its floor conductance g0 alone (leaf_gas_exchange.md §3.4).
       logical  :: stomata        = .true.
-      real(wp) :: film_co2_share = 1.0_wp   ! [-]   the CO2 conductance's share under a full film
    end type leaf_photo_pft_t
 
    !---~---
@@ -105,7 +100,7 @@ module ed_pft_params
    !---~---
    !   One PFT's hydraulic traits, from its PFT file's [hydraulics] block
    ! (docs/science/plant_hydraulics.md, Parameters). The traits have no defaults: a
-   ! PFT file gives every one, for every PFT, but a moss's contact_length.
+   ! PFT file gives every one, for every PFT.
    !---~---
    type :: plant_hydraulics_t
       type(water_curve_t) :: leaf_curve, wood_curve      ! the tissues' pressure-volume curves
@@ -118,12 +113,6 @@ module ed_pft_params
       real(wp) :: root_depth_b2        = 0.0_wp  ! [-]
       real(wp) :: specific_root_length = 0.0_wp  ! [m/kgC] fine-root length per unit fine-root carbon
       real(wp) :: fine_root_radius     = 0.0_wp  ! [m] fine-root radius
-      !---~---
-      !   A moss's capillary path from the ground node it draws on to its shoots, per unit of its
-      ! leaf area (docs/science/plant_hydraulics.md §4, eq. (16)). A moss's alone, and so the one
-      ! optional trait: 0, its default, is a plant with roots.
-      !---~---
-      real(wp) :: contact_length       = 0.0_wp  ! [m]
    end type plant_hydraulics_t
 
    !---~---
@@ -277,12 +266,6 @@ module ed_pft_params
       !--- Surface-water capacities (rain and dew), 0.1 by default (CLM5's dewmx).
       real(wp), allocatable :: leaf_surf_water_max(:)   ! [kg/m2 leaf]
       real(wp), allocatable :: wood_surf_water_max(:)   ! [kg/m2 wood]
-      !---~---
-      !   The share of a moss's CO2 conductance a full water film leaves it: water on its shoots
-      ! slows the CO2 that reaches its cells (docs/science/leaf_gas_exchange.md §3.4). 1, the
-      ! default, is no film effect, and only a moss may set less.
-      !---~---
-      real(wp), allocatable :: water_film_co2_share(:)  ! [-] in (0, 1]
       !--- Leaf capacities derived from vcmax25 (derive_leaf_params).
       real(wp), allocatable :: jmax25(:)             ! [umol/m2/s] DERIVED = jmax_vcmax_ratio * vcmax25
       real(wp), allocatable :: tpu25(:)              ! [umol/m2/s] DERIVED = tpu_vcmax_ratio  * vcmax25

@@ -663,7 +663,7 @@ contains
       end if
    end function cohort_wood_store_carbon
 
-   !--- Cohort i is a moss: its shoots hold its wood store, and it draws its water by contact.
+   !--- Cohort i is a moss: its shoots hold its wood store, the rain and dew they catch.
    pure logical function cohort_is_moss(cohort, i)
       type(cohort_block), intent(in) :: cohort
       integer(ik),        intent(in) :: i

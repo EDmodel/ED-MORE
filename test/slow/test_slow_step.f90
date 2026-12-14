@@ -1327,7 +1327,6 @@ contains
       c%pft%allom(2)%growth_form      = GROWTH_MOSS
       c%pft%allom(2)%hgt_max          = HMOSS
       c%pft%root_to_leaf_ratio(2)     = 0.0_wp
-      c%pft%hydro(2)%contact_length   = 0.02_wp
       call init_bare_ground(st, c, 1_ik)
       call add_cohort(st, c, 1_ik, 2_ik, NSHOOT, 0.0_wp)
       call finalize_init(st)
