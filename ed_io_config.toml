@@ -229,6 +229,7 @@
 # mean_ice_melt_py = "D M Y"                          # F D M Y   [polygon] the water layer's ice that melts, net of water that freezes (kg/m2/s)
 # mean_water_layer_evap_py = "D M Y"                  # F D M Y   [polygon] vapour from the water layer (deposition < 0) (kg/m2/s)
 # mean_shed_water_py = "D M Y"                        # F D M Y   [polygon] tissue water the slow step shed to the pond (kg/m2/s)
+# mean_growth_water_py = "D M Y"                      # D M Y     [polygon] soil water the slow step drew into new tissue (kg/m2/s)
 # mean_veg_surface_overflow_py = "D M Y"              # F D M Y   [polygon] leaf and wood surface water above capacity, removed (kg/m2/s)
 # mean_water_store_gain_py = "D M Y"                  # F D M Y   [polygon] gain of every water store (kg/m2/s)
 # mean_veg_surface_water_py = "D M Y"                 # F D M Y   [polygon] water on the leaves' and wood's surfaces (kg/m2)

@@ -179,11 +179,12 @@ founded.
 - Its density is the pool, at its PFT's `[pft].min_recruit_height` on its allometry, and the pool is reset.
 - A smaller pool carries over, so rare recruiters still establish eventually.
 - The recruit is born in its patch's state: at the canopy-air temperature, its tissues holding the
-  water of the top soil layer's potential.
+  water of the top soil layer's potential. That water comes from the soil layers its fine roots reach,
+  as a growing plant's does ([soil_plant_water](soil_plant_water.md) §2).
 - What it holds beyond $`c_{\min}`$ per plant is drawn from outside the model. Recruitment stands in
   for everything between a seed and a sapling — germination, the seedling's photosynthesis,
-  transpiration and energy balance — none of which the model represents. That is carbon, the heat of
-  its tissues and their water, all declared to the ledger.
+  transpiration and energy balance — none of which the model represents. That is its carbon, the heat
+  of its dry tissue, and any water the soil could not give, all declared to the ledger.
 - Drawing it from the free atmosphere rather than the patch's canopy air is deliberate: crediting the
   canopy air with a seedling's uptake while representing none of its respiration, transpiration or
   shading would add one term of a missing process.

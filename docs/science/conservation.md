@@ -61,16 +61,17 @@ its share of it:
 
 ## 3. Phases, residuals and declared terms
 
-The slow step is cut into nine phases, each marked at the end of the operators that own it. The table
+The slow step is cut into ten phases, each marked at the end of the operators that own it. The table
 lists them in the code's order. In a run the stand's restructuring (recruit to patch fuse/term, then
 canopy depth) comes first, at the start of a step that follows a calendar boundary, then tissue water,
-then allocate, grow+mortality, canopy depth and soil carbon
+then allocate, grow+mortality, growth water, canopy depth and soil carbon
 ([order_of_processes](order_of_processes.md) §2, §5).
 
 | Phase | Operators |
 |---|---|
 | allocate | phenology, trait plasticity, carbon allocation, the turnover's water shed |
 | grow+mortality | the vital rates, the commit of growth and mortality, the dying plants' litter and water |
+| growth water | the surviving plants' new tissue takes its water from the rooted soil |
 | recruit | recruitment |
 | cohort fuse/fiss | cohort fusion, the cull, fission, the sort |
 | disturbance | treefall gaps |
@@ -117,7 +118,8 @@ would hide it. The declared terms:
   reproduction carbon, which the step does not apply ([demography](demography.md) §7). It leaves the
   model, as wood would leave the air.
 - **A recruit's draw from outside the model** (recruit, in): its carbon beyond $`c_{\min}`$ per plant,
-  its tissues' heat and its water ([demography](demography.md) §3). Recruitment is marked in a phase of its own
+  its tissues' heat, less the enthalpy of the water its roots took from the soil, and the water the
+  soil could not give ([demography](demography.md) §3). Recruitment is marked in a phase of its own
   because it is the one operator that creates matter: what it reports drawing from outside is
   checkable only if nothing else shares the phase. Fusion and fission, which must be exact, share
   theirs.
@@ -142,6 +144,22 @@ would hide it. The declared terms:
   ([ground surface layers](ground_surface_layers.md) §5). The model makes thermal mass out of carbon here
   too, as it does for the tissues.
 
+**A transfer inside the site is not declared, so its phase's residual tests it.** The soil and the
+tissues are both in the store, so water the soil gives a plant leaves the store's water unchanged, and
+its enthalpy leaves the store's energy unchanged:
+
+- **The growth water** (growth water). The surviving plants' new tissue takes its water from the soil
+  layers their roots reach, at each layer's liquid enthalpy ([soil_plant_water](soil_plant_water.md) §2).
+  It is marked in a phase of its own, after grow+mortality and outside its heat bracket (§4), so a
+  residual there can only be this transfer's. A recruit's water is the same transfer, inside the recruit
+  phase.
+- **The new litter's water** (soil carbon, disturbance, patch fuse/term): new litter takes its water
+  from the top soil layer ([ground surface layers](ground_surface_layers.md) §5).
+
+Neither appears in the output's whole-column water budget, whose store gain counts the soil, the
+litter and the plants together. A budget of the soil or of the plants alone needs the growth water,
+which the output books as `mean_growth_water_py` ([diagnostics](diagnostics.md) §4).
+
 ## 4. The tissues' thermal mass
 
 A cohort's heat capacity follows its biomass. So growing, dying, fusing, splitting or culling changes
@@ -158,6 +176,8 @@ outright.
   convention the physics does not supply.
 - Every one of these operators leaves the temperatures alone: the tissue energies are re-derived at
   the old temperatures. So what is declared is the thermal-mass term alone.
+- The water new tissue holds is not part of it: it comes from the soil with its enthalpy, after the
+  bracket closes (§3, the growth water).
 
 **It is an exchange, not a leak.**
 - New tissue is assembled from CO₂ and water at the plant's own temperature, and arrives carrying the
