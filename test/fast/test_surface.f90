@@ -159,8 +159,9 @@ contains
       n = 1_ik
       depth_below = NODE_DEPTH
       if (present(below_depth)) depth_below = below_depth
-      call water_layer_stage(rainfall, snowfall, t_air, 0.0_wp, shed, shed_enth, dt, still(p), held, min_depth,    &
-                             t_below, fliq_below, depth_below, pack, n, st, below, below_dry_cap, below_curve)
+      call water_layer_stage(rainfall, snowfall, internal_energy_liquid(t_air), internal_energy_ice(min(t_3ple, t_air)), &
+                             t_air, 0.0_wp, shed, shed_enth, dt, still(p), held, min_depth, t_below, fliq_below,         &
+                             depth_below, pack, n, st, below, below_dry_cap, below_curve)
       layer = pack(1)
       layer%water  = sum(pack(1:n)%water)
       layer%energy = sum(pack(1:n)%energy)
@@ -1317,9 +1318,11 @@ contains
       type(water_stage_out_t) :: st
       type(surface_layer_t)   :: pack(N_WATER_MAX)
       real(wp), parameter :: R_OLD = 400.0e-6_wp, T_AIR = 263.0_wp, DT = 900.0_wp
-      real(wp) :: want(5), r_new, w0, e0
+      real(wp) :: want(5), r_new, w0, e0, h_rain, h_snow
       integer(ik) :: n, j
       print '(a)', 'test_pack_layering:'
+      h_rain = internal_energy_liquid(T_AIR)
+      h_snow = internal_energy_ice(T_AIR)
       !--- 1 m in one layer: 0.02, 0.05, 0.11, 0.23 m and the rest, 0.59 m.
       pack    = surface_layer_t()
       pack(1) = cold_pack(250.0_wp, 260.0_wp, p)
@@ -1327,7 +1330,7 @@ contains
       w0 = pack(1)%water
       e0 = pack(1)%energy
       n  = 1_ik
-      call water_layer_stage(0.0_wp, 0.0_wp, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+      call water_layer_stage(0.0_wp, 0.0_wp, h_rain, h_snow, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
                              still(p), held, MIN_DEPTH, 268.0_wp, 0.0_wp, NODE_DEPTH, pack, n, st)
       want = [0.02_wp, 0.05_wp, 0.11_wp, 0.23_wp, 0.59_wp]
       call check_true('a metre settles into five layers', n == 5_ik, real(n, wp))
@@ -1344,7 +1347,7 @@ contains
       w0 = pack(1)%water + 2.0_wp
       e0 = pack(1)%energy + 2.0_wp * internal_energy_ice(T_AIR)
       n  = 1_ik
-      call water_layer_stage(0.0_wp, 2.0_wp / DT, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+      call water_layer_stage(0.0_wp, 2.0_wp / DT, h_rain, h_snow, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
                              still(p), held, MIN_DEPTH, 268.0_wp, 0.0_wp, NODE_DEPTH, &
                              pack, n, st)
       r_new = new_snow_radius(T_AIR, p%new_snow_radius_cold, p%new_snow_radius_warm, p%new_snow_radius_temp_cold)
@@ -1361,7 +1364,7 @@ contains
       pack(1) = cold_pack(5.0_wp, 260.0_wp, p)
       pack(1)%grain = R_OLD
       n  = 1_ik
-      call water_layer_stage(0.0_wp, 0.005_wp / DT, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+      call water_layer_stage(0.0_wp, 0.005_wp / DT, h_rain, h_snow, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
                              still(p), held, MIN_DEPTH, 268.0_wp, 0.0_wp, NODE_DEPTH, &
                              pack, n, st)
       call check_true('a dusting joins the top layer', n == 1_ik, real(n, wp))
@@ -1377,7 +1380,7 @@ contains
       w0 = pack(1)%water + pack(2)%water
       e0 = pack(1)%energy + pack(2)%energy
       n  = 2_ik
-      call water_layer_stage(0.0_wp, 0.0_wp, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+      call water_layer_stage(0.0_wp, 0.0_wp, h_rain, h_snow, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
                              still(p), held, MIN_DEPTH, 268.0_wp, 0.0_wp, NODE_DEPTH, pack, n, st)
       call check_true('a top of liquid alone passes it down and is gone', n == 1_ik, real(n, wp))
       call check_true('some of it freezes there', water_layer_ice(pack(1)) > 10.0_wp, water_layer_ice(pack(1)))
@@ -1391,7 +1394,7 @@ contains
       pack(1) = cold_pack(250.0_wp, 260.0_wp, p)
       pack(1)%grain = R_OLD
       n  = 1_ik
-      call water_layer_stage(0.0_wp, 2.0_wp / DT, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+      call water_layer_stage(0.0_wp, 2.0_wp / DT, h_rain, h_snow, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
                              still(p), held, MIN_DEPTH, 268.0_wp, 0.0_wp, NODE_DEPTH, &
                              pack, n, st)
       call check_true('no bottoms: one layer', n == 1_ik, real(n, wp))

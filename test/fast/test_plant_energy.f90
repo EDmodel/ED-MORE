@@ -46,7 +46,7 @@ program test_plant_energy
    use ed_therm_lib,      only : enthalpy_vapor, internal_energy_liquid, internal_energy_ice, latent_heat_vap,      &
                                  sat_specific_humidity, sat_specific_humidity_temp_deriv, tissue_temp_to_energy, &
                                  tissue_surface_energy
-   use ed_canopy_water,   only : canopy_water_out_t
+   use ed_canopy_water,   only : canopy_water_out_t, alloc_canopy_water_out
    use ed_plant_energy,   only : tissue_energy_balance, latent_pathway_t, plant_energy_env_t, canopy_tissue_energy,  &
                                  commit_tissue_energy, tissue_hcap_per_dt
    implicit none
@@ -438,10 +438,14 @@ contains
          veg_surface%f_wet_c     = [0.3_wp, 0.6_wp]
          veg_surface%g_surf_leaf = [0.02_wp, 0.01_wp]
          veg_surface%g_surf_wood    = [0.004_wp, 0.002_wp]
-         veg_surface%rain_liquid_enthalpy = internal_energy_liquid(293.0_wp)
+         veg_surface%capture_h      = internal_energy_liquid(293.0_wp)
          veg_surface%transfer_lw    = [5.0e-6_wp, -4.0e-6_wp]               ! leaf -> wood in one, wood -> leaf in the other
-         veg_surface%intercept_leaf = [2.0e-5_wp, 1.0e-5_wp] - veg_surface%transfer_lw
-         veg_surface%intercept_wood = [1.0e-5_wp, 6.0e-6_wp] + veg_surface%transfer_lw
+         veg_surface%capture_leaf   = [2.0e-5_wp, 1.0e-5_wp]
+         veg_surface%capture_wood   = [1.0e-5_wp, 6.0e-6_wp]
+         veg_surface%unload_leaf    = [3.0e-6_wp, 0.0_wp]                   ! the wind takes ice off one
+         veg_surface%unload_wood    = [1.0e-6_wp, 0.0_wp]
+         veg_surface%intercept_leaf = veg_surface%capture_leaf - veg_surface%unload_leaf - veg_surface%transfer_lw
+         veg_surface%intercept_wood = veg_surface%capture_wood - veg_surface%unload_wood + veg_surface%transfer_lw
          call canopy_closure(env, veg_surface, resid, scale)
          worst = max(worst, abs(resid) / scale)
       end do
@@ -460,13 +464,15 @@ contains
       u_l0 = internal_energy_liquid(env%t_leaf0)
       u_w0 = internal_energy_liquid(env%t_wood0)
       gain   = rnet + sum(env%qwflux_wl + env%q_wood_net)                                                       &
-               + sum(veg_surface%intercept_leaf + veg_surface%intercept_wood) * veg_surface%rain_liquid_enthalpy
+               + sum((veg_surface%capture_leaf + veg_surface%capture_wood) * veg_surface%capture_h)               &
+               - sum(veg_surface%unload_leaf * internal_energy_ice(env%t_leaf0)                                   &
+                     + veg_surface%unload_wood * internal_energy_ice(env%t_wood0))
       loss   = h + qw
       stored = sum(env%leaf_hcap_per_dt * (tl - env%t_leaf0) + env%wood_hcap_per_dt * (tw - env%t_wood0))       &
                + sum((veg_surface%intercept_leaf - fl) * u_l0 + (veg_surface%intercept_wood - fw) * u_w0)
       resid = gain - loss - stored
       scale = abs(rnet) + sum(abs(env%qwflux_wl) + abs(env%q_wood_net)) + abs(h) + abs(qw)                       &
-              + sum(abs(veg_surface%intercept_leaf) + abs(veg_surface%intercept_wood)) * veg_surface%rain_liquid_enthalpy
+              + sum((abs(veg_surface%capture_leaf) + abs(veg_surface%capture_wood)) * veg_surface%capture_h)
    end subroutine canopy_closure
 
    !---~---
@@ -483,11 +489,13 @@ contains
       call run_canopy(env, veg_surface, tl0, tw0, tr, fl, fw, h, qw, transp, fe, rnet)
       veg_surface%intercept_leaf = 1.0e-5_wp
       veg_surface%intercept_wood = 1.0e-5_wp
-      veg_surface%rain_liquid_enthalpy = internal_energy_liquid(300.0_wp)
+      veg_surface%capture_leaf   = 1.0e-5_wp
+      veg_surface%capture_wood   = 1.0e-5_wp
+      veg_surface%capture_h      = internal_energy_liquid(300.0_wp)
       call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
       call check('canopy_tissue_energy: rain captured at the tissues'' own temperature brings them no heat',       &
                  max(abs(tl(1) - tl0(1)), abs(tw(1) - tw0(1))), 0.0_wp, 1.0e-12_wp)
-      veg_surface%rain_liquid_enthalpy = internal_energy_liquid(310.0_wp)
+      veg_surface%capture_h = internal_energy_liquid(310.0_wp)
       call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
       call check_true('canopy_tissue_energy: warmer rain warms the leaf and the wood that capture it',              &
                       tl(1) > tl0(1) .and. tw(1) > tw0(1), min(tl(1) - tl0(1), tw(1) - tw0(1)))
@@ -553,6 +561,8 @@ contains
          u0 = merge(internal_energy_ice(t0), internal_energy_liquid(t0), k == 3_ik)
          env%leaf_surf_u0 = [internal_energy_liquid(t0)]
          env%wood_surf_u0 = [u0]
+         env%leaf_surf_fliq0 = [1.0_wp]
+         env%wood_surf_fliq0 = [merge(0.0_wp, 1.0_wp, k == 3_ik)]   ! and the deficit over ice
          allocate(env%leaf_melt_room(1), env%leaf_freeze_room(1), env%wood_melt_room(1), env%wood_freeze_room(1), &
                   source=0.0_wp)
          call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
@@ -763,7 +773,7 @@ contains
    !--- One cohort's surface water capturing nothing: no rain, no transfer between its tissues.
    function no_capture() result(veg_surface)
       type(canopy_water_out_t) :: veg_surface
-      allocate(veg_surface%intercept_leaf(1), veg_surface%intercept_wood(1), veg_surface%transfer_lw(1), source=0.0_wp)
+      call alloc_canopy_water_out(veg_surface, 1_ik)
    end function no_capture
 
    !---~---
@@ -843,7 +853,7 @@ contains
       veg_surface%f_wet_c = 0.5_wp
       veg_surface%g_surf_leaf = 0.02_wp
       veg_surface%g_surf_wood = 0.004_wp
-      veg_surface%rain_liquid_enthalpy = internal_energy_liquid(290.0_wp)
+      veg_surface%capture_h   = internal_energy_liquid(290.0_wp)
    end subroutine one_wet_cohort
 
    !---~---
@@ -864,10 +874,8 @@ contains
       env%leaf_emiss = 0.97_wp
       env%wood_emiss = 0.90_wp
       env%transp_held = .false.
-      allocate(veg_surface%f_wet_c(n), veg_surface%g_surf_leaf(n), veg_surface%g_surf_wood(n),                    &
-               veg_surface%intercept_leaf(n),                                                                    &
-               veg_surface%intercept_wood(n), veg_surface%transfer_lw(n), source=0.0_wp)
-      veg_surface%rain_liquid_enthalpy = internal_energy_liquid(T_CAS)
+      call alloc_canopy_water_out(veg_surface, n)
+      veg_surface%capture_h = internal_energy_liquid(T_CAS)
    end subroutine canopy_inputs
 
    !---~---
@@ -899,7 +907,8 @@ contains
 
    !---~---
    !   canopy_tissue_energy under the test canopy air. A test that gives no surface-water state has
-   ! its surface water liquid at the tissues' start-of-step temperatures, with no plateau.
+   ! its surface water liquid at the tissues' start-of-step temperatures, with no plateau, and one
+   ! that gives no phase has it liquid.
    !---~---
    subroutine run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet, lat_leaf, lat_wood)
       type(plant_energy_env_t), intent(in)  :: env
@@ -915,13 +924,17 @@ contains
          allocate(e%leaf_melt_room(size(e%lai)), e%leaf_freeze_room(size(e%lai)), e%wood_melt_room(size(e%lai)), &
                   e%wood_freeze_room(size(e%lai)), source=0.0_wp)
       end if
+      if (.not. allocated(e%leaf_surf_fliq0)) then
+         allocate(e%leaf_surf_fliq0(size(e%lai)), e%wood_surf_fliq0(size(e%lai)), source=1.0_wp)
+      end if
       tl = 0.0_wp
       tw = 0.0_wp
       tr = 0.0_wp
       fl = 0.0_wp
       fw = 0.0_wp
       call canopy_tissue_energy(e, veg_surface, T_CAS, Q_CAS, sat_specific_humidity(T_CAS, P_AIR),                      &
-                                sat_specific_humidity_temp_deriv(T_CAS, P_AIR), RHO_AIR, size(e%lai, kind=ik),   &
+                                sat_specific_humidity_temp_deriv(T_CAS, P_AIR), sat_specific_humidity(T_CAS, P_AIR, 0.0_wp), &
+                                sat_specific_humidity_temp_deriv(T_CAS, P_AIR, 0.0_wp), RHO_AIR, size(e%lai, kind=ik), &
                                 tl, tw, ll, lw, tr, fl, fw, h, qw, transp, fe, rnet)
       if (present(lat_leaf)) lat_leaf = ll
       if (present(lat_wood)) lat_wood = lw

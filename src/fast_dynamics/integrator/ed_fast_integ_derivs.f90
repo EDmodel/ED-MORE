@@ -223,15 +223,23 @@ contains
       type(surface_tend_t),     intent(inout) :: f
       real(wp),                 intent(out)   :: tcas, qcas, qsat_c                    ! [K], [kg/kg], [kg/kg]
       real(wp),                 intent(out)   :: coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet
-      real(wp) :: dqdt
+      real(wp) :: dqdt, qsat_i, dqdt_i
       call ensure_surface_tend(f, n)
       tcas   = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_shv)
       qcas   = y%cas_shv
       qsat_c = sat_specific_humidity(tcas, cas%press)
       dqdt   = sat_specific_humidity_temp_deriv(tcas, cas%press)
-      call canopy_tissue_energy(tissue, veg_surface, tcas, qcas, qsat_c, dqdt, cas%rho, n, f%leaf_temp, f%wood_temp,     &
-                                f%leaf_latent, f%wood_latent, f%transp_c, f%leaf_surface_evap, f%wood_surface_evap,     &
-                                coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet)
+      !--- Over ice too, where some tissue's surface water is frozen.
+      qsat_i = qsat_c
+      dqdt_i = dqdt
+      if (any(tissue%leaf_surf_fliq0(1:n) < 1.0_wp) .or. any(tissue%wood_surf_fliq0(1:n) < 1.0_wp)) then
+         qsat_i = sat_specific_humidity(tcas, cas%press, 0.0_wp)
+         dqdt_i = sat_specific_humidity_temp_deriv(tcas, cas%press, 0.0_wp)
+      end if
+      call canopy_tissue_energy(tissue, veg_surface, tcas, qcas, qsat_c, dqdt, qsat_i, dqdt_i, cas%rho, n,            &
+                                f%leaf_temp, f%wood_temp, f%leaf_latent, f%wood_latent, f%transp_c,                  &
+                                f%leaf_surface_evap, f%wood_surface_evap, coh_h, coh_qw, coh_transp, coh_surface_evap, &
+                                coh_rnet)
    end subroutine canopy_tissue_part
 
    pure subroutine ensure_surface_tend(f, n)

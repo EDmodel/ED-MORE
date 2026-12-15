@@ -75,7 +75,8 @@ module ed_output_registry
                                     PA_STEM_RESP, PA_ROOT_RESP, PA_RHET, PA_ET, PA_RUNOFF_SURF, PA_DRAINAGE,      &
                                     PA_RUNOFF, PA_INTERCEPT, PA_THROUGHFALL, PA_INFILTRATION, PA_ICE_MELT,        &
                                     PA_WATER_LAYER_EVAP, PA_SHED_WATER, PA_VEG_SURFACE_OVERFLOW, PA_WATER_STORE_GAIN,  &
-                                    PA_VEG_SURFACE_WATER, PA_SOIL_WATER_TOTAL, PA_PLANT_WATER, CO_WET_FRACTION
+                                    PA_VEG_SURFACE_WATER, PA_SOIL_WATER_TOTAL, PA_PLANT_WATER, CO_WET_FRACTION,   &
+                                    PA_CANOPY_SNOW, PA_CANOPY_SUBLIMATION, PA_CANOPY_UNLOAD
    implicit none
    private
 
@@ -851,7 +852,7 @@ contains
    subroutine register_budgets(reg)
       type(output_registry_t), intent(inout) :: reg
       !--- water: the fluxes
-      call add_variable(reg, 'mean_intercept_py', 'rain the leaves and wood caught, net', 'kg/m2/s', DIM_SCALAR,    &
+      call add_variable(reg, 'mean_intercept_py', 'rain and snow the leaves and wood caught, net', 'kg/m2/s', DIM_SCALAR, &
                         AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_INTERCEPT, flux=.true.)
       call add_variable(reg, 'mean_throughfall_py', 'precipitation reaching the ground', 'kg/m2/s', DIM_SCALAR, AGG_TMEAN,   &
                         GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_THROUGHFALL, flux=.true.)
@@ -876,6 +877,13 @@ contains
                         AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_SOIL_WATER_TOTAL)
       call add_variable(reg, 'mean_plant_water_py', 'the plants'' tissue water', 'kg/m2', DIM_SCALAR, AGG_TMEAN, GRP_WATER,  &
                         DAY_MON_YR, FLD_P_DIAG0 + PA_PLANT_WATER)
+      !--- the crowns' snow: the ice in the surface water, the vapour from it and what the wind unloads
+      call add_variable(reg, 'mean_canopy_snow_py', 'snow in the crowns: the ice in the leaves'' and wood''s surface water', &
+                        'kg/m2', DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_CANOPY_SNOW)
+      call add_variable(reg, 'mean_canopy_sublimation_py', 'vapour from the crowns'' snow (deposition < 0)', 'kg/m2/s',   &
+                        DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_CANOPY_SUBLIMATION, flux=.true.)
+      call add_variable(reg, 'mean_canopy_unload_py', 'snow the wind unloads from the crowns', 'kg/m2/s', DIM_SCALAR,    &
+                        AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_CANOPY_UNLOAD, flux=.true.)
       !--- the wet leaf: each cohort's wet fraction, and the canopy's leaf-area-weighted
       call add_variable(reg, 'mean_wet_fraction_py', 'leaf-area-weighted wet fraction of the leaves', '-', DIM_SCALAR,       &
                         AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_C_DIAG0 + CO_WET_FRACTION, weight=W_LEAF_AREA, mean=.true.)

@@ -2,10 +2,15 @@
 !---~---
 !   test_canopy_water -- the canopy's surface water (ed_canopy_water;
 ! docs/science/vegetation_energy_dynamics.md, "The canopy's surface water").
-!   1. INTERCEPTION (intercept_canopy_layer): a dry canopy fills below its capacity with
-!      no drip and an exact water balance; a full one drips, holds its capacity and is
-!      wholly wet; surface water above its capacity, as leaves fall from under it, drips the
-!      excess, and throughfall plus the change in storage is still the rain.
+!   1. INTERCEPTION (intercept_cohort): a dry canopy fills below its capacity with no drip
+!      and an exact water balance; a full one drips, holds its capacity and is wholly wet;
+!      surface water above its capacity, as leaves fall from under it, drips the excess, and
+!      throughfall plus the change in storage is still the rain.
+!   1b. SNOW IN THE CROWNS: a cold cohort catches the same share of snow as of rain, up to its
+!      frozen capacity, the wind unloading its ice at u/L; its cover takes ice's power and is all
+!      frozen; ice melted to liquid drips what the smaller liquid capacity cannot hold, as rain;
+!      under rain and snow on a store on its plateau, over capacity, in wind, the water and the
+!      energy that pass, plus the store's change and what it takes, are what arrived.
 !   2. A MOSS'S UPTAKE (absorb_surface_water): a tree keeps the water on its leaves; a moss whose
 !      cells have room for part of it fills them to saturation and keeps the rest on its leaves,
 !      and one with room for all takes all; each keeps its water. A moss's cells take only the
@@ -14,10 +19,13 @@
 program test_canopy_water
    use ed_test_assert,    only : check, check_true, test_report
    use ed_kinds,          only : wp, ik
-   use ed_canopy_water,   only : intercept_canopy_layer, absorb_surface_water
+   use ed_canopy_water,   only : intercept_cohort, absorb_surface_water, precip_stream_t, canopy_water_law_t
+   use ed_constants,      only : t_3ple
+   use ed_therm_lib,      only : internal_energy_liquid, internal_energy_ice
    implicit none
 
    call test_interception()
+   call test_crown_snow()
    call test_moss_uptake()
 
    call test_report('test_canopy_water')
@@ -27,39 +35,116 @@ contains
    !---~---
    !   1. One cohort of LAI 2 and SAI 0.5 under 0.1 mm/s of rain for 10 minutes, its surface water holding
    ! 0.1 kg/m2 per unit of leaf and of wood area (0.25 kg/m2 in all), the interception fraction's
-   ! extinction 0.5 and scale 1.
+   ! extinction 0.5 and scale 1; liquid at 290 K, no wind.
    !---~---
    subroutine test_interception()
-      real(wp) :: lw, tf, dr, sw, bal, rain, dt
+      type(precip_stream_t) :: above, below
+      real(wp) :: w(2), ch(2), cp(2), ul(2), cap(2), tr, h, sw, fc, ein, bal, dt
       print '(a)', 'test_interception:'
-      dt   = 600.0_wp
-      rain = 1.0e-4_wp
+      dt    = 600.0_wp
+      above = precip_stream_t(rain=1.0e-4_wp, rain_h=internal_energy_liquid(290.0_wp))
       !--- Dry canopy fills below capacity: no drip, exact balance.
-      lw = 0.0_wp
-      call intercept_canopy_layer(lw, rain, 2.0_wp, 0.5_wp, dt, 0.1_wp, 0.1_wp, 0.5_wp, 1.0_wp,        &
-                                  2.0_wp / 3.0_wp, tf, dr, sw)
-      bal = tf + lw / dt                                ! throughfall + storage rate
-      call check('interception water balance', bal, rain, 1.0e-12_wp)
-      call check_true('no drip below capacity', dr < 1.0e-30_wp, dr)
-      call check_true('leaf_water within capacity', lw <= 0.1_wp * 2.5_wp + 1.0e-12_wp, lw)
+      w = 0.0_wp
+      call one_cohort(above, w, [1.0_wp, 1.0_wp], 290.0_wp, 0.0_wp, dt, below, ch, tr, cp, h, ul, cap, sw, fc, ein)
+      bal = below%rain + sum(ch)                          ! throughfall + storage rate
+      call check('interception water balance', bal, above%rain, 1.0e-12_wp)
+      call check('no drip below capacity', below%rain,                                                        &
+                 above%rain * exp(-0.5_wp * 2.5_wp), 1.0e-16_wp)
+      call check_true('leaf_water within capacity', sum(w + ch * dt) <= 0.25_wp + 1.0e-12_wp, sum(w + ch * dt))
       !--- Saturated canopy overflows: drip appears, storage capped.
-      lw = 0.25_wp                                       ! = 0.1*LAI + 0.1*SAI (full)
-      call intercept_canopy_layer(lw, rain, 2.0_wp, 0.5_wp, dt, 0.1_wp, 0.1_wp, 0.5_wp, 1.0_wp,        &
-                                  2.0_wp / 3.0_wp, tf, dr, sw)
-      call check_true('drip when full', dr > 0.0_wp, dr)
-      call check_true('capacity respected', lw <= 0.25_wp + 1.0e-12_wp, lw)
+      w = [0.2_wp, 0.05_wp]                               ! = 0.1*LAI + 0.1*SAI (full)
+      call one_cohort(above, w, [1.0_wp, 1.0_wp], 290.0_wp, 0.0_wp, dt, below, ch, tr, cp, h, ul, cap, sw, fc, ein)
+      call check('drip when full', below%rain, above%rain, 1.0e-16_wp)
+      call check_true('capacity respected', sum(w + ch * dt) <= 0.25_wp + 1.0e-12_wp, sum(w + ch * dt))
       call check_true('sigma_w saturates to 1', abs(sw - 1.0_wp) < 1.0e-9_wp, sw)
       !---~---
       !   Surface water already ABOVE capacity (leaf area lost while full) drips the excess:
       ! storage capped, and throughfall + storage change = rain -- nothing discarded.
       !---~---
-      lw = 0.30_wp                                       ! capacity is 0.25: 0.05 too much
-      call intercept_canopy_layer(lw, rain, 2.0_wp, 0.5_wp, dt, 0.1_wp, 0.1_wp, 0.5_wp, 1.0_wp,        &
-                                  2.0_wp / 3.0_wp, tf, dr, sw)
-      call check_true('over capacity: storage capped', lw <= 0.25_wp + 1.0e-12_wp, lw)
-      bal = tf + (lw - 0.30_wp) / dt
-      call check('over capacity: the excess drips, the water balance holds', bal, rain, 1.0e-12_wp)
+      w = [0.25_wp, 0.05_wp]                              ! capacity is 0.25: 0.05 too much
+      call one_cohort(above, w, [1.0_wp, 1.0_wp], 290.0_wp, 0.0_wp, dt, below, ch, tr, cp, h, ul, cap, sw, fc, ein)
+      call check_true('over capacity: storage capped', sum(w + ch * dt) <= 0.25_wp + 1.0e-12_wp, sum(w + ch * dt))
+      bal = below%rain + sum(ch)
+      call check('over capacity: the excess drips, the water balance holds', bal, above%rain, 1.0e-12_wp)
    end subroutine test_interception
+
+   !---~---
+   !   1b. The same cohort, its frozen capacities 6 kg/m2 per unit of leaf and of wood area (15 kg/m2
+   ! in all), under 0.1 mm/s of snow at 263 K, its surface water ice at 263 K; the wind, when it
+   ! blows, unloads it over a run of 1.56e5 m; the cover's powers 2/3 for liquid and 0.15 for ice.
+   !---~---
+   subroutine test_crown_snow()
+      type(precip_stream_t) :: snow, rain, mixed, below
+      real(wp) :: w(2), ch(2), cp(2), ul(2), cap(2), tr, h, sw, fc, ein, dt, f_pi, e_in, e_out, wind
+      integer(ik) :: k
+      print '(a)', 'test_crown_snow:'
+      dt   = 600.0_wp
+      f_pi = 1.0_wp - exp(-0.5_wp * 2.5_wp)
+      snow = precip_stream_t(snow=1.0e-4_wp, snow_h=internal_energy_ice(263.0_wp))
+      rain = precip_stream_t(rain=1.0e-4_wp, rain_h=internal_energy_liquid(263.0_wp))
+      !--- One law for rain and snow: a dry cold cohort catches the same share of each.
+      w = 0.0_wp
+      call one_cohort(snow, w, [0.0_wp, 0.0_wp], 263.0_wp, 0.0_wp, dt, below, ch, tr, cp, h, ul, cap, sw, fc, ein)
+      call check('snow: caught at the capture law''s share', sum(cp), f_pi * snow%snow, 1.0e-16_wp)
+      call check('snow: the rest passes as snow', below%snow, (1.0_wp - f_pi) * snow%snow, 1.0e-16_wp)
+      call check('snow: its capacity is the frozen one', sum(cap), 6.0_wp * 2.5_wp, 1.0e-12_wp)
+      call check('snow: its cover takes ice''s power, all frozen', fc,                                          &
+                 (f_pi * snow%snow * dt / 15.0_wp) ** 0.15_wp, 1.0e-12_wp)
+      call one_cohort(rain, w, [0.0_wp, 0.0_wp], 263.0_wp, 0.0_wp, dt, below, ch, tr, cp, h, ul, cap, sw, fc, ein)
+      call check('rain: the same share', sum(cp), f_pi * rain%rain, 1.0e-16_wp)
+      call check('rain on a dry cold cohort: the liquid capacity', sum(cap), 0.25_wp, 1.0e-12_wp)
+      !--- The wind unloads the ice at u / L.
+      w    = [4.0_wp, 1.0_wp]
+      wind = 5.0_wp
+      call one_cohort(precip_stream_t(), w, [0.0_wp, 0.0_wp], 263.0_wp, wind, dt, below, ch, tr, cp, h, ul, cap, &
+                      sw, fc, ein)
+      call check('wind: the ice it unloads', sum(ul), 5.0_wp * (1.0_wp - exp(-wind * dt / 1.56e5_wp)) / dt,       &
+                 1.0e-15_wp)
+      call check('wind: as snow below', below%snow, sum(ul), 1.0e-16_wp)
+      call check('wind: at its energy', below%snow_h, internal_energy_ice(263.0_wp), 1.0e-9_wp)
+      !--- Ice melted to liquid drips what the liquid capacity cannot hold, as rain.
+      w = [4.0_wp, 1.0_wp]
+      call one_cohort(precip_stream_t(), w, [1.0_wp, 1.0_wp], t_3ple, 0.0_wp, dt, below, ch, tr, cp, h, ul, cap,  &
+                      sw, fc, ein)
+      call check('melted: it drips to the liquid capacity', below%rain, (5.0_wp - 0.25_wp) / dt, 1.0e-15_wp)
+      call check('melted: as rain', below%snow, 0.0_wp, 0.0_wp)
+      !---~---
+      !   Rain and snow on a store on its plateau (a third liquid), in wind, one below its capacity,
+      ! which catches, and one above it, which drips: the water and the energy that arrive pass, or
+      ! stay in the store, or it takes.
+      !---~---
+      mixed = precip_stream_t(rain=4.0e-5_wp, snow=6.0e-5_wp, rain_h=internal_energy_liquid(274.0_wp),           &
+                              snow_h=internal_energy_ice(t_3ple))
+      e_in  = mixed%rain * mixed%rain_h + mixed%snow * mixed%snow_h
+      do k = 1_ik, 2_ik
+         w = merge([1.0_wp, 0.5_wp], [3.0_wp, 9.0_wp], k == 1_ik)
+         call one_cohort(mixed, w, [1.0_wp, 1.0_wp] / 3.0_wp, t_3ple, 5.0_wp, dt, below, ch, tr, cp, h, ul, cap,  &
+                         sw, fc, ein)
+         call check('mixed: the water balance holds', below%rain + below%snow + sum(ch), mixed%rain + mixed%snow,  &
+                    1.0e-15_wp)
+         e_out = below%rain * below%rain_h + below%snow * below%snow_h
+         call check('mixed: the energy balance holds', e_out + ein, e_in, 1.0e-10_wp * e_in)
+         if (k == 1_ik) call check('mixed: it catches the capture law''s share', sum(cp),                         &
+                                   f_pi * (mixed%rain + mixed%snow), 1.0e-16_wp)
+         if (k == 2_ik) call check_true('mixed: it drips and unloads', below%rain > mixed%rain .and. sum(ul) > 0.0_wp, &
+                                        sum(ul))
+      end do
+   end subroutine test_crown_snow
+
+   !--- intercept_cohort for the test cohort: LAI 2, SAI 0.5; leaf and wood at one temperature.
+   subroutine one_cohort(above, w, fliq, temp, wind, dt, below, change, transfer, capture, capture_h, unload, cap, &
+                         sigma, frozen_cover, enth_in)
+      type(precip_stream_t), intent(in)  :: above
+      real(wp),              intent(in)  :: w(2), fliq(2), temp, wind, dt
+      type(precip_stream_t), intent(out) :: below
+      real(wp),              intent(out) :: change(2), transfer, capture(2), capture_h, unload(2), cap(2), sigma
+      real(wp),              intent(out) :: frozen_cover, enth_in
+      call intercept_cohort(above, w, fliq, [temp, temp], [2.0_wp, 0.5_wp], [0.1_wp, 0.1_wp], [6.0_wp, 6.0_wp],      &
+                            canopy_water_law_t(k_int=0.5_wp, alpha_pi=1.0_wp, cover_liq=2.0_wp / 3.0_wp,           &
+                                               cover_ice=0.15_wp, unload_length=1.56e5_wp),                        &
+                            wind, dt, below, change, transfer, capture, capture_h, unload, cap, sigma, frozen_cover, &
+                            enth_in)
+   end subroutine one_cohort
 
    !---~---
    !   2. A tree (0.3 plants per m2) and two mosses (5000 shoots per m2, their cells holding 1e-4 kg

@@ -23,7 +23,7 @@ module ed_surface
                                        latent_heat_fusion, tsupercool_liq, rho_h2o
    use ed_therm_lib,            only : internal_energy_to_temp, sat_specific_humidity,                        &
                                        sat_specific_humidity_temp_deriv, enthalpy_vapor,           &
-                                       internal_energy_liquid, precip_enthalpy
+                                       internal_energy_liquid
    use ed_patch_state_vars,     only : ground_store_t, surface_layer_t, ground_surface_state_t, ground_store_present, &
                                        store_move, set_water_layer_temp, water_layer_ice, surface_layer_of,         &
                                        put_surface_layer
@@ -1090,9 +1090,10 @@ contains
    !   water_layer_stage -- the pack before a step (docs/science/ground_surface_layers.md §2), its
    ! n layers top down. Its layers settle (pack_compact) and their grains grow (pack_grain_growth)
    ! over the step, at their state as it starts. The step's snowfall is a new top layer, its
-   ! grains new snow's (new_snow_radius) and its depth at new snow's density (fresh_snow_density);
-   ! the throughfall's rain and the water the tissues shed join the top layer with their
-   ! enthalpy, and its matrix and grains follow the ice it then holds (follow_ice: rain that
+   ! grains new snow's (new_snow_radius) and its depth at new snow's density (fresh_snow_density),
+   ! its energy the snow's as the canopy let it through (rain_h, snow_h: the precipitation's, and
+   ! what the crowns' surface water let go); the throughfall's rain and the water the tissues shed
+   ! join the top layer with their enthalpy, and its matrix and grains follow the ice it then holds (follow_ice: rain that
    ! freezes in cold snow fills its pores, as refrozen grains). The layers
    ! settle into their layering (pack_settle), and each one's liquid beyond what its ice holds
    ! passes down to the layer below (pack_percolate). From min_depth deep the pack is a layer, its
@@ -1109,11 +1110,12 @@ contains
    ! water as a snowpack's, exchange with the canopy air over the pack's cover
    ! (ground_surface_exchange); a film does not.
    !---~---
-   pure subroutine water_layer_stage(rainfall, snowfall, t_air, wind, shed, shed_enth, dt, params, tables,      &
-                                     min_depth, t_below, fliq_below, below_depth, pack, n, st, below,          &
-                                     below_dry_cap, below_curve)
+   pure subroutine water_layer_stage(rainfall, snowfall, rain_h, snow_h, t_air, wind, shed, shed_enth, dt,       &
+                                     params, tables, min_depth, t_below, fliq_below, below_depth, pack, n, st, &
+                                     below, below_dry_cap, below_curve)
       real(wp),                  intent(in)    :: rainfall, snowfall   ! [kg/m2/s] the throughfall's rain and snow
-      real(wp),                  intent(in)    :: t_air                ! [K] the air temperature precipitation is valued at
+      real(wp),                  intent(in)    :: rain_h, snow_h       ! [J/kg] their specific enthalpies
+      real(wp),                  intent(in)    :: t_air                ! [K] the air temperature new snow forms at
       real(wp),                  intent(in)    :: wind                 ! [m/s] the wind at the canopy-air top
       real(wp),                  intent(in)    :: shed, shed_enth      ! [kg/m2/s], [W/m2] water the tissues shed
       real(wp),                  intent(in)    :: dt                   ! [s]
@@ -1140,8 +1142,8 @@ contains
       call pack_compact(work, n, params, wind, dt)
       call pack_grain_growth(work, n, params, tables, t_below, below_depth, dt)
       st%snowfall    = max(0.0_wp, snowfall) * dt
-      snow_enth      = precip_enthalpy(0.0_wp, max(0.0_wp, snowfall), t_air) * dt
-      rain_enth      = (precip_enthalpy(max(0.0_wp, rainfall), 0.0_wp, t_air) + shed_enth) * dt
+      snow_enth      = max(0.0_wp, snowfall) * snow_h * dt
+      rain_enth      = (max(0.0_wp, rainfall) * rain_h + shed_enth) * dt
       st%inflow_enth = snow_enth + rain_enth
       !--- The snowfall: a new top layer.
       if (st%snowfall > 0.0_wp) then

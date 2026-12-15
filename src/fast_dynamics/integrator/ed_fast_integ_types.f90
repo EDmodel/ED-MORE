@@ -426,6 +426,13 @@ module ed_fast_integ_types
       real(wp)       :: plant_water_store   = 0.0_wp   ! [kg/m2] at the step's end
       real(wp)       :: free_water          = 0.0_wp   ! [kg/m2] at the step's end: the water layer's, the pond
       !---~---
+      !   The crowns' snow: the frozen share of the leaves' and wood's surface water at the step's
+      ! end, the vapour it gave (sublimation; deposition < 0), and what the wind unloaded from it.
+      !---~---
+      real(wp)       :: canopy_snow_store         = 0.0_wp   ! [kg/m2] at the step's end
+      real(wp)       :: canopy_sublimation_export = 0.0_wp   ! [kg/m2] over this dt_fast
+      real(wp)       :: canopy_unload_export      = 0.0_wp   ! [kg/m2] over this dt_fast
+      !---~---
       !   The whole-column energy budget's other terms over the step: the heat through the soil
       ! column's bottom (+ up, into it), the enthalpy the rain and snow carried in and the
       ! enthalpy the outflows carried out (runoff, drainage, the surface water's overflow and the

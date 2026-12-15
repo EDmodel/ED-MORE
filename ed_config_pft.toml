@@ -76,6 +76,9 @@ wstress_sref_stomata = [2.0, 2.0, 2.0]              # [1/MPa] Sabot stomatal-str
 # wood_surf_water_max = [0.1, 0.1, 0.1]             # [kg/m2 wood] OPTIONAL surface-water capacity of the woody surface. Absent: 0.1 each,
                                                     #   CLM5's dewmx. Used with [fast].canopy_water_on; a cohort holds
                                                     #   leaf_surf_water_max*LAI + wood_surf_water_max*WAI before it drips.
+# leaf_surf_ice_max = [6.0, 6.0, 6.0]               # [kg/m2 leaf] OPTIONAL the same capacity for snow, its surface water frozen. Absent:
+# wood_surf_ice_max = [6.0, 6.0, 6.0]               # [kg/m2 wood]   6 each, CLM5's snow_canopy_storage_scalar (Pomeroy et al. 1998);
+                                                    #   partly frozen surface water holds its phases' mix of the two capacities.
 # Carbon traits (docs/science/plant_carbon_allocation.md). All state is CARBON; conversions are folded in
 # here. The leaf carbon target is the allometric leaf area over sla.
 sla                    = [16.0, 13.0, 10.0]         # [m2/kgC] specific leaf area (pioneer high -> climax low)

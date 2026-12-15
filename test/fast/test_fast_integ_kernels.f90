@@ -208,7 +208,7 @@ contains
       frozen%veg_surface%intercept_leaf(1) = -1.07e-12_wp            ! all the leaf's surface water, passed on
       frozen%veg_surface%transfer_lw(1)    =  1.07e-12_wp
       frozen%veg_surface%intercept_wood(1) =  1.07e-12_wp
-      frozen%veg_surface%rain_liquid_enthalpy = internal_energy_liquid(297.0_wp)
+      frozen%veg_surface%capture_h(1)      = internal_energy_liquid(297.0_wp)   ! it catches nothing
       ys%cas_enthalpy = cas_temp_to_enthalpy(299.0_wp, 0.010_wp)
       ys%cas_shv      = 0.010_wp
       call surface_derivs(ys, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, 297.0_wp, 1_ik, f)

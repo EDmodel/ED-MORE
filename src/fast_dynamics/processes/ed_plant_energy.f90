@@ -10,7 +10,7 @@
 module ed_plant_energy
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : tiny_num, stefan_boltzmann, latent_heat_vap_3ple, cp_liq, t_3ple
-   use ed_therm_lib,          only : enthalpy_vapor, tissue_surface_state
+   use ed_therm_lib,          only : enthalpy_vapor, tissue_surface_state, internal_energy_ice
    use ed_canopy_water,       only : canopy_water_out_t
    implicit none
    private
@@ -49,11 +49,12 @@ module ed_plant_energy
       real(wp), allocatable :: t_leaf0(:), t_wood0(:) ! [K]      start-of-step tissue temperatures
       !---~---
       !   Each tissue's surface water at the step's start (vegetation_energy_dynamics.md, "Surface
-      ! water of either phase"): the internal energy a kilogram of it holds there
+      ! water of either phase"): its liquid share, the internal energy a kilogram of it holds there
       ! (surface_water_energy), which its capture, its evaporation and its change of mass are valued
       ! at, and the heat per second of the step that melts all the ice it holds over the step and
       ! that freezes all its liquid, the room its plateau gives the balance.
       !---~---
+      real(wp), allocatable :: leaf_surf_fliq0(:), wood_surf_fliq0(:)      ! [-]
       real(wp), allocatable :: leaf_surf_u0(:), wood_surf_u0(:)            ! [J/kg]
       real(wp), allocatable :: leaf_melt_room(:), leaf_freeze_room(:)     ! [W/m2]
       real(wp), allocatable :: wood_melt_room(:), wood_freeze_room(:)     ! [W/m2]
@@ -292,23 +293,25 @@ contains
    ! leaf with no area takes its wood's temperature. A tissue pays the full specific
    ! enthalpy of the vapour it sheds, enthalpy_vapor at t_cas (the linearization base),
    ! and the canopy air receives the same number. Its surface water is part of it, at its
-   ! temperature: the surface water's pathway pays that enthalpy less the liquid enthalpy
-   ! the tissue's energy holds for the water (u_liq at its start-of-step temperature, as the
-   ! commit values the surface water's change), and the surface water's capture brings in
-   ! the rain's liquid enthalpy less that, so surface water, tissue and canopy air close with
-   ! no slack. The latent terms take the saturation deficit and its slope at this canopy-air
-   ! state; the conductances are env's and veg_surface's.
+   ! temperature and phase: the surface water's pathway pays that enthalpy less the energy the
+   ! tissue's energy holds for the water (surface_water_energy at its start-of-step temperature
+   ! and phase, as the commit values the surface water's change), and the surface water's catch
+   ! brings in the precipitation's enthalpy less that, so surface water, tissue and canopy air
+   ! close with no slack. The latent terms take the saturation deficit and its slope at this
+   ! canopy-air state, the surface water's over its phase, liquid and ice mixed by its liquid
+   ! share (frozen_share_saturation); the conductances are env's and veg_surface's.
    !---~---
-   pure subroutine canopy_tissue_energy(env, veg_surface, t_cas, q_cas, qsat_cas, dqsat_dt, rho, n, leaf_temp,       &
-                                        wood_temp, leaf_latent, wood_latent, transp, leaf_surface_evap,                &
-                                        wood_surface_evap, h_canopy, qw_canopy, transp_canopy, veg_surface_evap,      &
-                                        rnet_canopy)
+   pure subroutine canopy_tissue_energy(env, veg_surface, t_cas, q_cas, qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt,  &
+                                        rho, n, leaf_temp, wood_temp, leaf_latent, wood_latent, transp,              &
+                                        leaf_surface_evap, wood_surface_evap, h_canopy, qw_canopy, transp_canopy,    &
+                                        veg_surface_evap, rnet_canopy)
       type(plant_energy_env_t), intent(in)    :: env    ! the cohorts' energy-balance inputs
       type(canopy_water_out_t), intent(in)    :: veg_surface   ! the surface water's wetted fractions, conductances, capture
       real(wp),                 intent(in)    :: t_cas      ! [K]       canopy-air temperature
       real(wp),                 intent(in)    :: q_cas      ! [kg/kg]   canopy-air specific humidity
       real(wp),                 intent(in)    :: qsat_cas   ! [kg/kg]   saturation specific humidity at t_cas
       real(wp),                 intent(in)    :: dqsat_dt   ! [kg/kg/K] its temperature derivative
+      real(wp),                 intent(in)    :: qsat_ice, dqsat_ice_dt   ! [kg/kg], [kg/kg/K] the same over ice
       real(wp),                 intent(in)    :: rho        ! [kg/m3]   canopy-air density
       integer(ik),              intent(in)    :: n          ! [-]       number of cohorts
       real(wp),                 intent(inout) :: leaf_temp(:), wood_temp(:)          ! [K] each cohort's, at the step's end
@@ -321,7 +324,7 @@ contains
       real(wp),                 intent(out)   :: veg_surface_evap   ! [kg/m2/s]  surface-water evaporation into it
       real(wp),                 intent(out)   :: rnet_canopy        ! [W/m2]     net radiation the canopy absorbs
       type(latent_pathway_t) :: leaf_dry, leaf_wet, wood_dry, wood_wet
-      real(wp)    :: q_def, h_evap, lw_slope, lw_slope_w, q_leaf, q_wood, exposed
+      real(wp)    :: q_def, h_evap, lw_slope, lw_slope_w, q_leaf, q_wood, exposed, q_def_s, slope_s
       real(wp)    :: dtl, transp_i, dh, drnet, dtw, transp_w, dh_w, drnet_w
       integer(ik) :: i
       q_def  = qsat_cas - q_cas
@@ -347,17 +350,21 @@ contains
          !---~---
          !   Each tissue's surface water at the tissue's start-of-step temperature and phase: it
          ! evaporates (sublimes, as ice) at the vapour's enthalpy less the energy its tissue holds
-         ! for it, and its share of the cohort's net capture brings the rain's liquid enthalpy less
-         ! that. Water one tissue's surface passes to the other within the cohort leaves the giver
-         ! at its own energy, charging it nothing, and reaches the receiver at the giver's: a
-         ! falling leaf's surface water, passed to its wood, cannot charge the vanishing leaf for
-         ! the rain's valuation.
+         ! for it, and what it catches brings the precipitation's enthalpy less that
+         ! (tissue_water_heat). Water one tissue's surface passes to the other within the cohort
+         ! leaves the giver at its own energy, charging it nothing, and reaches the receiver at the
+         ! giver's: a falling leaf's surface water, passed to its wood, cannot charge the vanishing
+         ! leaf for the rain's valuation.
          !---~---
          call tissue_water_heat(env, veg_surface, i, q_leaf, q_wood)
          exposed = 1.0_wp - env%buried(i)
-         leaf_wet = latent_pathway(h_evap - env%leaf_surf_u0(i), rho, veg_surface%g_surf_leaf(i), dqsat_dt, q_def)
+         call frozen_share_saturation(env%leaf_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
+                                      q_def, q_def_s, slope_s)
+         leaf_wet = latent_pathway(h_evap - env%leaf_surf_u0(i), rho, veg_surface%g_surf_leaf(i), slope_s, q_def_s)
          wood_dry = latent_pathway_t(h_vap=h_evap)                ! wood does not transpire
-         wood_wet = latent_pathway(h_evap - env%wood_surf_u0(i), rho, veg_surface%g_surf_wood(i), dqsat_dt, q_def)
+         call frozen_share_saturation(env%wood_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
+                                      q_def, q_def_s, slope_s)
+         wood_wet = latent_pathway(h_evap - env%wood_surf_u0(i), rho, veg_surface%g_surf_wood(i), slope_s, q_def_s)
          !---~---
          !   Each tissue's longwave about the emission the two-stream's abs_lw is net of, its own
          ! start-of-step temperature t0: the slope at t0, and the net longwave
@@ -394,6 +401,26 @@ contains
          rnet_canopy      = rnet_canopy      + drnet_w
       end do
    end subroutine canopy_tissue_energy
+
+   !---~---
+   !   The saturation deficit and its slope over surface water of liquid share fliq, at the
+   ! canopy-air state: liquid water's (q_def, dqsat_dt) when it is all liquid, and otherwise
+   ! the liquid and ice saturations mixed by the liquid share (R4).
+   !---~---
+   pure subroutine frozen_share_saturation(fliq, qsat_liq, dqsat_liq, qsat_ice, dqsat_ice, q_cas, q_def, q_def_s,  &
+                                           slope_s)
+      real(wp), intent(in)  :: fliq                   ! [-] the surface water's liquid share
+      real(wp), intent(in)  :: qsat_liq, dqsat_liq    ! [kg/kg], [kg/kg/K] saturation over liquid and its slope
+      real(wp), intent(in)  :: qsat_ice, dqsat_ice    ! [kg/kg], [kg/kg/K] over ice
+      real(wp), intent(in)  :: q_cas, q_def           ! [kg/kg] the canopy air's humidity, its deficit over liquid
+      real(wp), intent(out) :: q_def_s, slope_s       ! [kg/kg], [kg/kg/K] over the surface water
+      q_def_s = q_def
+      slope_s = dqsat_liq
+      if (fliq < 1.0_wp) then
+         q_def_s = fliq * qsat_liq + (1.0_wp - fliq) * qsat_ice - q_cas
+         slope_s = fliq * dqsat_liq + (1.0_wp - fliq) * dqsat_ice
+      end if
+   end subroutine frozen_share_saturation
 
    !---~---
    !   commit_tissue_energy -- each tissue's end-of-step energy and temperature, and the
@@ -466,10 +493,12 @@ contains
    !---~---
    !   The heat the water reaching a cohort's leaf and wood brings them beyond their own [W/m2 ground]
    ! (the q_extra of tissue_energy_balance), the whole tissue's: the leaf's sapflow (qwflux_wl) and
-   ! the wood's net inflow (q_wood_net), and each tissue's share of its surface water's capture, the
-   ! rain's liquid enthalpy less what its tissue holds for the water (its surface water's energy at
-   ! the step's start, leaf_surf_u0), and of the surface water one tissue passes the other, at the
-   ! giver's.
+   ! the wood's net inflow (q_wood_net); what each tissue's surface water catches, at the catch's
+   ! enthalpy less what its tissue holds for the water (its surface water's energy at the step's
+   ! start, leaf_surf_u0); the ice the wind takes off it, at the ice's energy at the tissue's
+   ! temperature, the tissue keeping the difference; and the surface water one tissue passes the
+   ! other, at the giver's. What drips off leaves at the energy the tissue holds for it, so it
+   ! brings no heat.
    !---~---
    pure subroutine tissue_water_heat(env, veg_surface, i, q_leaf, q_wood)
       type(plant_energy_env_t), intent(in)  :: env
@@ -479,12 +508,14 @@ contains
       real(wp) :: u_leaf0, u_wood0, q_surf_leaf, q_surf_wood
       u_leaf0     = env%leaf_surf_u0(i)
       u_wood0     = env%wood_surf_u0(i)
-      q_surf_leaf = (veg_surface%intercept_leaf(i) + veg_surface%transfer_lw(i))                                   &
-                    * (veg_surface%rain_liquid_enthalpy - u_leaf0)                                                 &
+      q_surf_leaf = veg_surface%capture_leaf(i) * (veg_surface%capture_h(i) - u_leaf0)                             &
                     + max(-veg_surface%transfer_lw(i), 0.0_wp) * (u_wood0 - u_leaf0)
-      q_surf_wood = (veg_surface%intercept_wood(i) - veg_surface%transfer_lw(i))                                   &
-                    * (veg_surface%rain_liquid_enthalpy - u_wood0)                                                 &
+      q_surf_wood = veg_surface%capture_wood(i) * (veg_surface%capture_h(i) - u_wood0)                             &
                     + max(veg_surface%transfer_lw(i), 0.0_wp) * (u_leaf0 - u_wood0)
+      if (veg_surface%unload_leaf(i) > 0.0_wp)                                                                     &
+         q_surf_leaf = q_surf_leaf + veg_surface%unload_leaf(i) * (u_leaf0 - internal_energy_ice(env%t_leaf0(i)))
+      if (veg_surface%unload_wood(i) > 0.0_wp)                                                                     &
+         q_surf_wood = q_surf_wood + veg_surface%unload_wood(i) * (u_wood0 - internal_energy_ice(env%t_wood0(i)))
       q_leaf      = env%qwflux_wl(i) + q_surf_leaf
       q_wood      = env%q_wood_net(i) + q_surf_wood
    end subroutine tissue_water_heat

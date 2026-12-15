@@ -33,20 +33,21 @@ contains
    ! Cohorts arrive tallest first and the solver takes them bottom to top, in static%order, so
    ! outputs go back through it.
    !---~---
-   subroutine canopy_ground_radiation(cfg, static, dynamic, pack, cover, porous_cover, forcing)
+   subroutine canopy_ground_radiation(cfg, static, dynamic, pack, cover, porous_cover, crown_snow, forcing)
       type(ed_config_t),          intent(in)    :: cfg
       type(fast_static_state_t),  intent(in)    :: static     ! the cohorts (gather order, top first)
       type(fast_dynamic_state_t), intent(in)    :: dynamic    ! the tissues' and the ground's temperatures
       type(surface_layer_t),      intent(in)    :: pack       ! the pack's top layer after the ground's stage
       real(wp),                   intent(in)    :: cover      ! [-] its cover of the ground
       real(wp),                   intent(in)    :: porous_cover(N_POROUS)   ! [-] each porous layer's, where present
+      real(wp),                   intent(in)    :: crown_snow(:)  ! [-] each cohort's share its crown's snow covers
       type(fast_forcing_t),       intent(inout) :: forcing    ! the sky in; the absorbed radiation out
       !--- The ground's surfaces top down: the water layer, the porous layers, the bare soil.
       integer(ik), parameter :: N_GROUND = N_SURFACE + 1_ik, BARE = N_GROUND
       integer(ik) :: j, i, ig, ncoh, k
       integer(ik) :: pft_bt(static%n)
       real(wp)    :: lai_bt(static%n), wai_bt(static%n), hgt_bt(static%n)
-      real(wp)    :: tleaf_bt(static%n), twood_bt(static%n)
+      real(wp)    :: tleaf_bt(static%n), twood_bt(static%n), snow_bt(static%n)
       real(wp)    :: soil_albedo(N_RAD_BAND_DEFAULT)
       real(wp)    :: share(N_SURFACE), share_soil
       real(wp)    :: g_share(N_GROUND), g_vis(N_GROUND), g_nir(N_GROUND), g_emiss(N_GROUND), g_temp(N_GROUND)
@@ -104,6 +105,7 @@ contains
          wai_bt(j)   = static%wai(i)
          tleaf_bt(j) = dynamic%leaf_temp(i)
          twood_bt(j) = dynamic%wood_temp(i)
+         snow_bt(j)  = crown_snow(i)
       end do
 
       call alloc_rad_env(rf, N_RAD_BAND_DEFAULT)
@@ -124,7 +126,10 @@ contains
       he = [.false., .false., .true.]
       call ground_optics(surf, N_RAD_BAND_DEFAULT, he, rf%grnd_refl, rf%grnd_emiss)
 
-      call canopy_radiation(cfg%pft%optics, rf, ncoh, pft_bt, hgt_bt, lai_bt, wai_bt, tleaf_bt, twood_bt, flux)
+      call canopy_radiation(cfg%pft%optics, rf, ncoh, pft_bt, hgt_bt, lai_bt, wai_bt, tleaf_bt, twood_bt, flux, &
+                            snow_cover=snow_bt,                                                                 &
+                            snow_reflect=[cfg%surf_ice_reflect_vis, cfg%surf_ice_reflect_nir, 0.0_wp],         &
+                            snow_transmit=[cfg%surf_ice_transmit_vis, cfg%surf_ice_transmit_nir, 0.0_wp])
 
       !--- inverse-scatter: RT index j (bottom->top) maps to gather index static%order(j).
       forcing%apar = sum(flux%abs_leaf(RAD_VIS, 1:ncoh))      ! the leaves' absorbed PAR, for the diagnostics

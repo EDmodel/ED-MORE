@@ -114,6 +114,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   density follows the air and the wind (`new_snow_density_*`), and snow's albedo its grains
   (`grain_*`). A state file holds the pack's layers and their grains (`surface_layer_grain_pa`); an
   older file's water layer is one layer of new snow's grains, which the first step lays out. (#111)
+- The daily, monthly and yearly files carry three more polygon variables by default: the crowns' snow
+  `mean_canopy_snow_py`, the vapour it gives `mean_canopy_sublimation_py` and what the wind unloads
+  `mean_canopy_unload_py`; `mean_intercept_py` is now rain and snow. Switch them off in
+  `[output].io_config`. (#112)
 
 ### Answer changes
 
@@ -378,6 +382,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   has no wood store. It exchanges through `stomatal_g0` alone and dries only to the air's humidity
   (Kelvin's law). It needs a frozen stand and `[fast].canopy_water_on`; no new key. Every other PFT
   is bit for bit (docs/science/plant_hydraulics.md §1; docs/science/leaf_gas_exchange.md §3.4). (#108)
+- Snow in the crowns, with `[fast].canopy_water_on`: the leaves' and wood's surface water is water of
+  either phase, freezing and melting on a 0 °C plateau of its tissue's energy. The crowns catch snow by
+  the rain's law up to `[pft].leaf_surf_ice_max` and `wood_surf_ice_max` (6 kg/m2, CLM5's); it
+  sublimates, the wind unloads it (`[fast].canopy_ice_unload_length`) and it lends the crowns its
+  optics (`surf_ice_*`; docs/science/vegetation_energy_dynamics.md). (#112)
 
 ### Changed
 
