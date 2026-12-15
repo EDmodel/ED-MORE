@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""The Toolik stand, synthesised from the site's harvest and cover: one cohort per PFT, each on its own
-land-cover patch, for ed_config_eval.toml's census start, with the PFT file's allometry and the soil carbon's
-steady litter.
+"""The Toolik stand, synthesised from the site's harvest and cover: one cohort per vascular PFT, each on its
+own land-cover patch, and the moss on the shrubs' patches, for ed_config_eval.toml's census start, with the PFT
+file's allometry and the soil carbon's steady litter.
 
 The PFTs (pft_parameters.toml): 1 the tussock sedge (Eriophorum vaginatum, Carex bigelowii), a grass; 2 the
 evergreen dwarf shrubs (Rhododendron tomentosum, Vaccinium vitis-idaea, Empetrum nigrum, Cassiope tetragona);
-3 the deciduous dwarf shrubs (Betula nana, Salix pulchra, Vaccinium uliginosum). Forbs are left out.
+3 the deciduous dwarf shrubs (Betula nana, Salix pulchra, Vaccinium uliginosum); 4 the live mosses. Forbs and
+lichens are left out.
 
 1. The leaf area. The ARC LTER MAT06 control plots' harvest (August 2012, knb-lter-arc.20158.2, 15
    quadrats in moist acidic tussock tundra 10 km from the tower): each group's green leaves (the
@@ -41,6 +42,11 @@ evergreen dwarf shrubs (Rhododendron tomentosum, Vaccinium vitis-idaea, Empetrum
    summed over the column's layers, over the graminoids' blades is the sedge PFT's root_to_leaf_ratio.
    The other fine roots are not sorted further: the shrubs' with the few forbs', over the two shrub
    PFTs' leaves, is both shrub PFTs' ratio.
+8. The moss: MAT06's green moss times the moss PFT's sla is its leaf area. Toolik's mosses grow between the
+   tussocks, in the open and under the shrubs, so a moss cohort stands on each shrub patch, the stand's
+   moss spread evenly over their ground, at its PFT's height. A moss's size is fixed and its amount is its
+   number of shoots (docs/configuration.md, the growth form): no count of shoots was found, so MOSS_SHOOTS
+   is a choice, as TILLERS is, and lai_b1 its leaf area over it.
 
 It prints the values the PFT file holds (the allometry the census assumes) and the [soil_carbon] steady
 litter input; a PFT file that differs is reported.
@@ -63,7 +69,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "..", "scripts", "prepar
 import make_census as mc                # noqa: E402
 
 C_PER_DRY = 0.5                         # [gC/g] as ED-MORE's C2B
-SEDGE, EVERGREEN, DECIDUOUS = 1, 2, 3
+SEDGE, EVERGREEN, DECIDUOUS, MOSS = 1, 2, 3, 4
 MAT06 = os.path.join("arc_lter", "knb-lter-arc.20158.2_MAT06_biomass_2012", "2012lgMAT06_abovebiomass.csv")
 MAT06_ROOTS = os.path.join("arc_lter", "knb-lter-arc.20158.2_MAT06_biomass_2012", "2012lgMAT06_rootbiomass.csv")
 SEDGE_FINE_ROOTS = ("E. vag fine", "C. big fine", "other graminoid fine")
@@ -84,11 +90,14 @@ BERNER = os.path.join("berner2015", "1-s2.0-S0378112714006094-mmc1.csv")
 WALKER = os.path.join("ornl_above", "Toolik_Lake_Veg_Plots", "Toolik_Lake_Environmental_Data.csv")
 EVERGREEN_HEIGHT = 0.08                 # [m] Ledum palustre's median height north of 60 N (see 4.)
 TILLERS = 1000.0                        # [tillers m-2] the sedge's, a choice (see 5.)
-PATCH = {DECIDUOUS: 1, SEDGE: 2, EVERGREEN: 3}   # the patch each PFT's cohort stands on (see 6.)
+MOSS_SHOOTS = 5000.0                    # [shoots m-2] the moss's, a choice (see 8.)
+PATCH = {DECIDUOUS: 1, SEDGE: 2, EVERGREEN: 3}   # the patch each vascular PFT's cohort stands on (see 6.)
+MOSS_PATCHES = (PATCH[DECIDUOUS], PATCH[EVERGREEN])   # the patches the moss grows on (see 8.)
 
 
 def harvest(data):
-    """MAT06's control plots [g dry m-2]: each PFT's green leaves and above-ground stems."""
+    """MAT06's control plots [g dry m-2]: each vascular PFT's green leaves and above-ground stems, and the
+    green moss."""
     d = pd.read_csv(os.path.join(data, MAT06), encoding="latin-1")
     d = d[d["Treatment"] == "CT"]
     leaves, stems = {}, {}
@@ -96,7 +105,8 @@ def harvest(data):
         g = d[d["Growth Form"] == group]
         leaves[pft] = float(g[g["Tissue"].isin(LEAF_TISSUES[group])]["Average g/m2"].sum())
         stems[pft] = float(g[g["Tissue"].isin(STEM_TISSUES)]["Average g/m2"].sum())
-    return leaves, stems
+    moss = d[(d["Growth Form"] == "Mosses") & (d["Tissue"] == "green")]
+    return leaves, stems, float(moss["Average g/m2"].sum())
 
 
 def harvest_roots(data):
@@ -179,13 +189,14 @@ def shrub_allometry(rho, height, laws):
 
 def steady_litter(cohorts, pft_file):
     """The four steady-state litter streams [kgC m-2 day-1]: each shrub cohort by make_census.py's
-    litter_input (one plant per 1/nplant m2), the sedge's by the same routing with no wood."""
+    litter_input (one plant per 1/nplant m2), the sedge's and the moss's by the same routing with no wood
+    (nplant per m2 of the stand)."""
     with open(pft_file, "rb") as fh:
         mort_gamma = mc.tomllib.load(fh)["pft"]["mort_gamma"]
     streams = {"labile_grnd": 0.0, "labile_soil": 0.0, "struct_grnd": 0.0, "struct_soil": 0.0}
     for pft, diameter, nplant, _ in cohorts:
         pp = mc.pft_params(pft_file, pft)
-        if pft == SEDGE:
+        if pft in (SEDGE, MOSS):
             leaf_c = nplant * pp["lai_b1"] / pp["sla"]
             kept = 1.0 - pp["retained"]
             leaf_l = leaf_c * pp["leaf_turnover"] * kept / mc.YR_DAY
@@ -209,7 +220,7 @@ def main(argv=None):
     ap.add_argument("--pft-file", default=os.path.join(HERE, "pft_parameters.toml"))
     args = ap.parse_args(argv)
 
-    leaves, stems = harvest(args.data)
+    leaves, stems, moss_green = harvest(args.data)
     sedge_roots, other_roots = harvest_roots(args.data)
     shares, cover, yearly = cover_shares(args.data)
     pp = {p: mc.pft_params(args.pft_file, p) for p in (SEDGE, EVERGREEN, DECIDUOUS)}
@@ -243,14 +254,25 @@ def main(argv=None):
 
     area = {DECIDUOUS: cover[DECIDUOUS], SEDGE: cover[SEDGE]}
     area[EVERGREEN] = 1.0 - area[DECIDUOUS] - area[SEDGE]                              # the moss between the tussocks
+    pp_moss = mc.pft_params(args.pft_file, MOSS)
+    moss_lai = moss_green * 1.0e-3 * C_PER_DRY * pp_moss["sla"]                        # [m2 m-2] of the stand
+    pft_values["lai_b1"][MOSS] = moss_lai / MOSS_SHOOTS
+    pft_values["lai_b2"][MOSS] = 0.0
+    pft_values["wai_b1"][MOSS] = 0.0
+    cohorts.append((MOSS, 0.0, MOSS_SHOOTS, pp_moss["hgt_max"]))
+    patch_area = {PATCH[p]: area[p] for p in PATCH}
+    moss_ground = sum(patch_area[k] for k in MOSS_PATCHES)
+    rows = [(PATCH[p], p, d, n / area[p], h) for p, d, n, h in cohorts if p != MOSS]
+    rows += [(k, MOSS, 0.0, MOSS_SHOOTS / moss_ground, pp_moss["hgt_max"]) for k in MOSS_PATCHES]
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as fh:
-        fh.write("# The Toolik stand (NEON TOOL), written by make_toolik_census.py: one cohort per PFT synthesised from\n"
-                 "# MAT06's harvest and NEON's cover (NOT measured plants), each on its own land-cover patch\n"
-                 "# (patch_area: its share of the ground). height is for reference.\n")
+        fh.write("# The Toolik stand (NEON TOOL), written by make_toolik_census.py: one cohort per vascular PFT\n"
+                 "# synthesised from MAT06's harvest and NEON's cover (NOT measured plants), each on its own land-cover\n"
+                 "# patch, and the moss on the shrubs' patches (patch_area: its share of the ground). height is for\n"
+                 "# reference.\n")
         fh.write("site_id,patch_id,cohort_id,diameter,height,pft,nplant,patch_area\n")
-        for i, (p, diameter, nplant, height) in enumerate(sorted(cohorts, key=lambda c: PATCH[c[0]]), start=1):
-            fh.write(f"1,{PATCH[p]},{i},{diameter:.4f},{height:.3f},{p},{nplant / area[p]:.6g},{area[p]:.4f}\n")
+        for i, (k, p, diameter, nplant, height) in enumerate(sorted(rows, key=lambda r: (r[0], r[1])), start=1):
+            fh.write(f"1,{k},{i},{diameter:.4f},{height:.3f},{p},{nplant:.6g},{patch_area[k]:.4f}\n")
 
     summary = {"shrub_laws_a_b_n": {k: (round(a, 3), round(b, 3), n) for k, (a, b, n) in laws.items()},
                "shrub_height_m": heights,
@@ -260,6 +282,7 @@ def main(argv=None):
                "harvest_other_fine_roots_g_m2": round(other_roots, 1),
                "shrub_root_to_leaf_ratio": round(other_roots / (leaves[EVERGREEN] + leaves[DECIDUOUS]), 2),
                "harvest_leaf_area": {p: round(v, 3) for p, v in area_harvest.items()}, "harvest_lai": round(total, 3),
+               "harvest_green_moss_g_m2": moss_green, "moss_lai": round(moss_lai, 3),
                "cover_shares": {p: round(v, 3) for p, v in shares.items()},
                "patch_area": {p: round(v, 4) for p, v in area.items()},
                "lai": {p: round(v, 3) for p, v in lai.items()},

@@ -14,16 +14,41 @@ parameters = "../../../../scripts/calibrate_fast/parameters.toml"
 [tower]
 site = "toolik_site.toml"
 
-# The three PFTs' keys, each with its plant type's meta-analysis priors: the tussock sedge (PFT 1), the
-# evergreen and the deciduous dwarf shrubs (PFTs 2 and 3).
+# The four PFTs' keys, each with its plant type's meta-analysis priors: the tussock sedge (PFT 1), the
+# evergreen and the deciduous dwarf shrubs (PFTs 2 and 3), and the moss (PFT 4).
 [fit]
-# The leaves' carbon and water keys of each PFT, its cold limit on growth, and the canopy's light extinction.
-# z0m_ratio keeps the value fitted to the tower's u* (ed_config_eval.toml); the tundra stays wet, so the
-# water-stress key keeps the PFT file's.
-keys            = ["vcmax25", "stomatal_g1", "stomatal_g0", "leaf_angle_mean", "capacity_low_temp", "kappa"]
-pfts            = [1, 2, 3]
-plant_types     = ["c3_grass", "shrub", "shrub"]
+# The vascular PFTs' leaf carbon and water keys, their cold limit on growth and the canopy's light extinction;
+# the moss's film conductance alone (stomatal_g0_pft4), its other keys the PFT file's sourced values (the moss
+# has no stomata: g1 does not act on it). z0m_ratio keeps the value fitted to the tower's u*
+# (ed_config_eval.toml); the tundra stays wet, so the water-stress key keeps the PFT file's.
+add             = ["capacity_low_temp"]
+remove          = ["z0m_ratio", "wstress_sref_stomata", "vcmax25_pft4", "stomatal_g1_pft4", "leaf_angle_mean_pft4",
+                   "capacity_low_temp_pft4"]
+pfts            = [1, 2, 3, 4]
+plant_types     = ["c3_grass", "shrub", "shrub", "moss"]
 timeout_per_day = 30.0
+
+# The site's own leaf measurements centre vcmax25 (the PFT file's sources), at the registry's spread: the sedge's,
+# Toolik-ecotype E. vaginatum's, and the deciduous shrubs', B. nana's in MAT. No evergreen was measured, so
+# theirs keeps the registry's centre.
+[priors.vcmax25]
+centre = 68.9
+source = "Toolik-ecotype Eriophorum vaginatum (Schedlbauer et al. 2018, Ecol. Evol. 8:3711, Table 4)"
+
+[priors.vcmax25_pft2]
+centre = "eeo"
+source = "the coordination of the Rubisco- and light-limited rates at the site's growing-season daytime climate (priors.py)"
+
+[priors.vcmax25_pft3]
+centre = 78.0
+source = "Betula nana in MAT, about 50 at 20 C (van de Weg et al. 2013, Plant Ecol. 214:1273, Fig. 3), at 25 C"
+
+# The moss's film conductance: no measurement was found, so the fit sets it, an effective key, from the PFT
+# file's value with a prior as wide as the registry's range (+-2 sd spans 1e-4 to 0.1 and beyond).
+[priors.stomatal_g0_pft4]
+centre = 0.05
+log_sd = 1.73
+source = "none measured: an effective key, its prior as wide as the range"
 
 # The windows: the rule's, in the snow-free green season, June to August. The tower has no turbulent
 # fluxes in 2020.

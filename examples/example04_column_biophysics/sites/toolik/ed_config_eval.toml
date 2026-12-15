@@ -157,11 +157,11 @@ soil_rough = 0.005                   # [m]
 [soil_carbon]
 soil_carbon_on = true
 # The spin-up starts in steady state with the stand's litter (make_toolik_census.py's summary): the leaf fall
-# and fine-root turnover of the three PFTs, the shrubs' wood from their background mortality.
+# and fine-root turnover of the four PFTs, the shrubs' wood from their background mortality.
 spinup_steady      = true
 spinup_labile_grnd = 2.064830e-05     # [kgC/m2/day]
 spinup_labile_soil = 6.671200e-04
-spinup_struct_grnd = 1.127072e-05
+spinup_struct_grnd = 2.419972e-05
 spinup_struct_soil = 2.931591e-04
 
 # Toolik's soil at NEON's megapit, from its surface: the Oi (0-6 cm), the mat of dead moss and litter under
@@ -171,9 +171,8 @@ spinup_struct_soil = 2.931591e-04
 #   - Oi, Oe and Oa: the Imnavait Creek pit IMN-1's sample nearest each in decomposition (ORNL DAAC 2149,
 #     Bakian-Dogaheh et al. 2023), the fibric IMN-1-1, the hemic IMN-1-2 and the sapric IMN-1-4: its
 #     porosity and the van Genuchten curve fitted to its paired water content and matric potential; peat's
-#     Ks by decomposition, fibric, hemic and sapric (Letts et al. 2000, Atmos.-Ocean 38:141); CLM5's
-#     thermal blend of the mineral soil with peat, by the organic fraction from the pit's carbon and
-#     IMN-1's bulk density (Lawrence & Slater 2008, Clim. Dyn. 30:145);
+#     Ks by decomposition, fibric, hemic and sapric (Letts et al. 2000, Atmos.-Ocean 38:141); peat's
+#     thermal properties (CLM5's, Lawrence & Slater 2008, Clim. Dyn. 30:145), their solids organic matter;
 #   - Bg and Cg: the model's texture formulas on the pit's texture, chemistry and bulk density;
 #   - the permafrost below 0.63 m, the bottom of the layer holding NEON's deepest sensors that thaw (56 cm):
 #     the Cg at the dry density of the region's loamy permafrost, 0.66 g/cm3, the median of 20 loamy layers
@@ -193,9 +192,9 @@ theta_res   = [0.000, 0.091, 0.091, 0.052, 0.150, 0.150, 0.150, 0.153, 0.153, 0.
 curve_par_a = [1.34, 1.12, 1.12, 1.16, 2.03, 2.03, 2.03, 2.04, 2.04, 2.04, 2.04, 2.04, 2.04, 2.04, 2.04, 2.04, 2.04, 2.04, 2.04, 2.04]   # [1/m] van Genuchten alpha
 curve_par_n = [2.94, 2.18, 2.18, 1.48, 1.34, 1.34, 1.34, 1.34, 1.34, 1.34, 1.34, 1.34, 1.34, 1.34, 1.34, 1.34, 1.34, 1.34, 1.34, 1.34]   # [-]   van Genuchten n
 ksat        = [0.00028, 2e-06, 2e-06, 1e-07, 5.44e-06, 5.44e-06, 5.44e-06, 4.83e-07, 4.83e-07, 1.28e-05, 1.28e-05, 1.28e-05, 1.28e-05, 1.28e-05, 1.28e-05, 1.28e-05, 1.28e-05, 1.28e-05, 1.28e-05, 1.28e-05]   # [m/s]
-solid_conductivity = [1.52, 0.89, 0.89, 1.03, 3.67, 3.67, 3.67, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65]   # [W/m/K]
-dry_conductivity   = [0.103, 0.0767, 0.0767, 0.0825, 0.202, 0.202, 0.202, 0.453, 0.453, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117]   # [W/m/K]
-dry_heat_capacity  = [2.628e+05, 2.444e+05, 2.444e+05, 2.919e+05, 1.203e+06, 1.203e+06, 1.203e+06, 1.677e+06, 1.677e+06, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05]   # [J/m3/K]
+solid_conductivity = [0.25, 0.25, 0.25, 0.25, 3.67, 3.67, 3.67, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65, 3.65]   # [W/m/K]
+dry_conductivity   = [0.05, 0.05, 0.05, 0.05, 0.202, 0.202, 0.202, 0.453, 0.453, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117, 0.117]   # [W/m/K]
+dry_heat_capacity  = [2.75e+05, 2.5e+05, 2.5e+05, 3e+05, 1.203e+06, 1.203e+06, 1.203e+06, 1.677e+06, 1.677e+06, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05, 8.368e+05]   # [J/m3/K]
 thermal_bottom_bc = "dirichlet"
 deep_temp   = 268.75               # [K] -4.4 C
 deep_depth  = 20.0                 # [m] the borehole's, below the ground surface

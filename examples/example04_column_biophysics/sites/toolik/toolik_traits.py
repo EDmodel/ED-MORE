@@ -15,9 +15,10 @@ top layer.
     0.39), the sapric Oa IMN-1-4 (22-29 cm, fibre 0.20, organic matter 60 % against the Oa's 53 %); its
     bulk density and porosity, and the van Genuchten curve fitted to its paired water content and matric
     potential with the porosity as theta_sat. Ks is peat's by its decomposition (Letts et al. 2000:
-    fibric 2.8e-4, hemic 2e-6, sapric 1e-7 m/s). The thermal properties are CLM5's blend of the
-    mineral soil below (the Bg's texture) with peat, by the organic fraction from the pit's carbon and the
-    samples' bulk density (Lawrence & Slater 2008).
+    fibric 2.8e-4, hemic 2e-6, sapric 1e-7 m/s). The thermal properties are peat's (CLM5's, Lawrence &
+    Slater 2008): the horizons' solids are organic matter (31-47 % carbon). CLM5's organic fraction, the
+    organic matter's density over peat's, would count a light peat as partly mineral soil (the Oi's 0.63 at
+    a bulk density of 0.10 g/cm3), with a mineral's conductive grains it does not have.
   * The mineral horizons, Bg (21-45 cm) and Cg (45-73 cm), take the model's own texture formulas
     (scripts/prepare_input/soil).
   * The permafrost below the thaw (Cgf), from the bottom of the layer holding NEON's deepest sensors that
@@ -136,7 +137,7 @@ def horizons(data):
             curve = fit_imnavait(imnavait, ORGANIC[name]["samples"])
             f_om = sh.organic_fraction(curve["bd"], h["oc"])
             r.update(curve, ksat=ORGANIC[name]["ksat"], f_om=f_om,
-                     **sh.organic_thermal(f_om, bg["sand"], bg["clay"], bg_theta_sat, curve["theta_sat"]))
+                     **sh.organic_thermal(1.0, bg["sand"], bg["clay"], bg_theta_sat, curve["theta_sat"]))
         else:
             hyd = sh.horizon_hydraulics(h["sand"], h["silt"], h["clay"], h["oc"], h["cec"], h["ph"], h["bd"],
                                         h["rock_volume"])
@@ -157,7 +158,7 @@ def horizons(data):
 def soil_column(data):
     t = horizons(data)
     print("soil horizons (depths [m] below the pit's surface), NEON megapit (DP1.00096.001);")
-    print("Oi, Oe and Oa: Imnavait IMN-1's curves (ORNL DAAC 2149), Letts et al.'s peat Ks, CLM5's thermal blend:")
+    print("Oi, Oe and Oa: Imnavait IMN-1's curves (ORNL DAAC 2149), Letts et al.'s peat Ks, peat's thermal properties:")
     print(t[["top", "bottom", "oc", "bd", "f_om", "theta_sat", "theta_res", "alpha", "n", "ksat",
              "solid_conductivity", "dry_conductivity", "dry_heat_capacity"]].to_string(float_format=lambda v: f"{v:.4g}"))
     for name in ORGANIC:

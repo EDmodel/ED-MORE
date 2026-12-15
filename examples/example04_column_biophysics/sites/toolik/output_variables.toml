@@ -28,19 +28,20 @@ mean_lw_up_py            = "F D"   # upwelling longwave          <-> LW_OUT
 mean_heat_gain_soil_py   = "F"     # heat into the soil column      <-> G
 mean_et_py               = "D"
 mean_growth_resp_py      = "D"
-# The permafrost column and the ground surface layers on it: the water layer (the snow), the litter, the moss.
+# The permafrost column, its top layer the mat of dead moss, and the layers on it: the water layer (the
+# snow), the litter.
 mean_soil_temp_layer_si  = "F D"   # soil temperature, all layers  <-> TS (NEON, 2-56 cm); the thaw depth
 mean_soil_water_layer_si = "F D"   # volumetric soil water, liquid and ice  <-> SWC
 mean_soil_fliq_layer_si  = "D"     # its liquid share, for the soil figure (plot_soil.py)
-mean_ground_top_temp_py  = "F D"   # the ground top's temperature: the litter's, else the moss's, under the snow
+mean_ground_top_temp_py  = "F D"   # the ground top's temperature: the litter's, else the mat's, under the snow
 mean_litter_water_py     = "D"     # the litter's water
-mean_moss_water_py       = "D"     # the moss's water
 mean_water_layer_mass_py = "D"     # the water layer's water, the snow's  <-> the SNOTEL pillow, the snow surveys
 mean_water_layer_depth_py = "D"    # its depth, the snow's       <-> NEON's and USCRN's depth sensors
 mean_soilc_total_py      = "D"     # soil organic carbon
 # The stand.
 mean_lai_py              = "D"
-mean_lai_pft_py          = "D"     # the sedge's and the two shrubs' leaf area
+mean_lai_pft_py          = "D"     # each PFT's leaf area
+mean_gpp_pft_py          = "D"     # each PFT's GPP
 mean_agb_py              = "D"
 mean_canopy_height_py    = "D"
 mean_cas_depth_pa        = "D"     # each patch's canopy-air top, the height the forcing is moved to
