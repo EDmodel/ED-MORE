@@ -29,7 +29,7 @@ program test_state_file
    use ed_biogeochem_params,    only : N_SOIL_POOL
    use ed_config,               only : ed_config_t, growth_window_steps
    use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid
-   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER
+   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER, SURFACE_LAYER_KINDS
    use ed_patch_state_vars,     only : set_surface_layer_depth
    use ed_polygon_state_vars,   only : polygon_t, alloc_polygon
    use ed_site_state_vars,      only : make_site_surface
@@ -213,7 +213,8 @@ contains
       call write_other_slots('test_sf_k', FILE_K)
       call read_restart_file(back, cfg, FILE_K, rt, found, polygon=1_ik, why=why)
       call check_true('other surface-layer slots: refused, naming both', .not. found .and.               &
-                      index(why, 'holds the surface layers ''litter moss water'' and the run ''litter water''') > 0)
+                      index(why, 'holds the surface layers ''litter moss water'' and the run '''                   &
+                                 // SURFACE_LAYER_KINDS // '''') > 0)
       !--- A region's file in a site run, and a site's file (FILE_A, polygon 0) in a region.
       call write_region_state('test_sf_r', [35_ik, 18_ik, 53_ik])
       call restart_file_slots(FILE_R, [0_ik], slot, why)
@@ -251,7 +252,8 @@ contains
                              gs%water(WATER_LAYER), snow(ip, 1) + pond(ip, 1), 1.0e-12_wp)
             call check_close('v0.4.1 file, patch '//trim(tag)//': and their energy', gs%energy(WATER_LAYER),       &
                              snow(ip, 2) + pond(ip, 2), 1.0e-9_wp * abs(snow(ip, 2)))
-            call check_close('v0.4.1 file, patch '//trim(tag)//': as deep as the pack', gs%depth(WATER_LAYER),     &
+            call check_close('v0.4.1 file, patch '//trim(tag)//': as deep as the pack, the pond frozen in its pores', &
+                             gs%depth(WATER_LAYER),                                                              &
                              snow(ip, 3), 0.0_wp)
             call check_true('v0.4.1 file, patch '//trim(tag)//': no litter layer',                                &
                             gs%dry_mass(LITTER_LAYER) == 0.0_wp .and. gs%water(LITTER_LAYER) == 0.0_wp .and.     &
@@ -442,15 +444,16 @@ contains
                gs%depth(WATER_LAYER)     = 0.02_wp + x
                gs%temp(WATER_LAYER)      = 270.0_wp + x
                gs%fliq(WATER_LAYER)      = 0.05_wp + x
+               gs%grain(WATER_LAYER)     = 1.5e-4_wp * (1.0_wp + x)
                !--- The litter's depth its matter gives, as the reader derives it.
                call set_surface_layer_depth(gs, cfg%ground_surface)
             end associate
-            pa%soil_water(ip)%theta(1:n_soil_layer_max) = [(0.20_wp + 0.005_wp * real(k, wp) + x, k = 1_ik, n_soil_layer_max)]
-            pa%soil_energy(ip)%soil_energy(1:n_soil_layer_max) = [(2.0e8_wp + 1.0e6_wp * real(k, wp) + x,         &
+            pa%soil(ip)%theta(1:n_soil_layer_max) = [(0.20_wp + 0.005_wp * real(k, wp) + x, k = 1_ik, n_soil_layer_max)]
+            pa%soil(ip)%energy(1:n_soil_layer_max) = [(2.0e8_wp + 1.0e6_wp * real(k, wp) + x,         &
                                                                    k = 1_ik, n_soil_layer_max)]
-            pa%soil_energy(ip)%soil_temp(1:n_soil_layer_max) = [(284.0_wp + 0.1_wp * real(k, wp) + x,             &
+            pa%soil(ip)%temp(1:n_soil_layer_max) = [(284.0_wp + 0.1_wp * real(k, wp) + x,             &
                                                                  k = 1_ik, n_soil_layer_max)]
-            pa%soil_energy(ip)%soil_fliq(1:n_soil_layer_max) = 0.9_wp + x
+            pa%soil(ip)%fliq(1:n_soil_layer_max) = 0.9_wp + x
             !--- The daily slow-to-fast rates.
             pa%shed_water_rate(ip) = 3.0e-8_wp + 1.0e-9_wp * x
             pa%shed_water_enth(ip) = pa%shed_water_rate(ip) * 1.1e5_wp

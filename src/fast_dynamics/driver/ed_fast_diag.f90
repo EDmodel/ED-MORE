@@ -25,8 +25,9 @@ module ed_fast_diag
                                        PA_THROUGHFALL, PA_INFILTRATION, PA_ICE_MELT, PA_WATER_LAYER_EVAP,             &
                                        PA_SHED_WATER, PA_VEG_SURFACE_OVERFLOW, PA_WATER_STORE_GAIN,              &
                                        PA_VEG_SURFACE_WATER, PA_SOIL_WATER_TOTAL, PA_PLANT_WATER,                &
+                                       PA_CANOPY_SNOW, PA_CANOPY_SUBLIMATION, PA_CANOPY_UNLOAD,                  &
                                        PA_SW_UP, PA_SKIN_TEMP, PA_SOIL_TEMP_TOP, PA_CAS_VPD, PA_FREE_WATER,       &
-                                       PA_GROUND_TOP_TEMP, PA_LITTER_WATER, PA_WATER_LAYER_COVER,                 &
+                                       PA_GROUND_TOP_TEMP, PA_LITTER_WATER, PA_WATER_LAYER_COVER, PA_LITTER_COVER, &
                                        PA_RESID_ENERGY, PA_RESID_WATER, PA_WIND_CAS_TOP, PA_TAIR_CAS_TOP,        &
                                        PA_BUDGET_CAS_CAP_ENERGY, PA_BUDGET_CAS_CAP_WATER, PA_BUDGET_CAS_CAP_CO2, &
                                        PA_Z_CAS_TOP, PY_SW_IN, PY_PRECIP, PY_TAIR, PY_QAIR, PY_PSURF, PY_WIND,   &
@@ -169,27 +170,30 @@ contains
                              out%aero%ustar, out%aero%ggnet, out%aero%rough, out%aero%displace,         &
                              dynamic%cas%can_temp, dynamic%cas%can_shv, dynamic%cas%can_co2,            &
                              gpp_patch, out%report%exports%nee_last, npp_patch,                         &
-                             dynamic%soil_energy%soil_temp(1), out%report%ledgers%whole_energy%resid,   &
+                             dynamic%soil%temp(1), out%report%ledgers%whole_energy%resid,   &
                              out%report%ledgers%whole_water%resid, forcing%wind, forcing%air_temp,      &
                              static%z_top, forcing%sw_in_vis, forcing%sw_in_nir, forcing%sw_up_vis,     &
                              forcing%sw_up_nir, lw_up,                                                  &
                              forcing%press, out%report%exports, leaf_resp, stem_resp, root_resp,        &
                              forcing%rainfall + forcing%snowfall, forcing%apar)
          !---~---
-         !   The ground's surface layers: the temperature of its top (the litter's, the soil top's
-         ! without it), the litter's water, and the share the water layer covered.
+         !   The ground's surface layers: the temperature of its top (the litter and the top soil
+         ! node by their exposed shares), the litter's water, and the shares the water layer and
+         ! the litter covered.
          !---~---
-         prow(PA_GROUND_TOP_TEMP)   = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil_energy%soil_temp(1))
+         prow(PA_GROUND_TOP_TEMP)   = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil%temp(1),           &
+                                                             out%report%exports%porous_layer_cover)
          prow(PA_LITTER_WATER)      = dynamic%ground_surface%water(LITTER_LAYER)
          prow(PA_WATER_LAYER_COVER) = out%report%exports%water_layer_cover
+         prow(PA_LITTER_COVER)      = out%report%exports%porous_layer_cover(LITTER_LAYER)
       end if
       !--- FAST-tier staging in the patch's and its cohorts' own slots.
       if (do_fast) then
          out_bufs%fast_patch(:, ip, isub) = prow
          kb = (ip - 1_ik) * nl
-         out_bufs%fast_soil_temp_patch(kb+1_ik:kb+nl, isub)  = dynamic%soil_energy%soil_temp(1:nl)
-         out_bufs%fast_soil_water_patch(kb+1_ik:kb+nl, isub) = dynamic%soil_water%theta(1:nl)
-         out_bufs%fast_soil_fliq_patch(kb+1_ik:kb+nl, isub)  = dynamic%soil_energy%soil_fliq(1:nl)
+         out_bufs%fast_soil_temp_patch(kb+1_ik:kb+nl, isub)  = dynamic%soil%temp(1:nl)
+         out_bufs%fast_soil_water_patch(kb+1_ik:kb+nl, isub) = dynamic%soil%theta(1:nl)
+         out_bufs%fast_soil_fliq_patch(kb+1_ik:kb+nl, isub)  = dynamic%soil%fliq(1:nl)
          do j = 1_ik, ncoh
             i = i0 + j - 1_ik
             out_bufs%fast_cohort_gpp(i,isub)    = out%gpp_coh(j)
@@ -352,6 +356,10 @@ contains
       row(PA_VEG_SURFACE_WATER)     = exports%veg_surface_water_store
       row(PA_SOIL_WATER_TOTAL) = exports%soil_water_store
       row(PA_PLANT_WATER)      = exports%plant_water_store
+      !--- The crowns' snow [kg/m2], the vapour from it and what the wind unloads [kg/m2/s].
+      row(PA_CANOPY_SNOW)        = exports%canopy_snow_store
+      row(PA_CANOPY_SUBLIMATION) = exports%canopy_sublimation_export / dt
+      row(PA_CANOPY_UNLOAD)      = exports%canopy_unload_export / dt
       !--- The energy budget's other terms [W/m2], the sensible heat's sources and the absorbed PAR.
       row(PA_APAR)              = apar
       row(PA_H_CANOPY)          = exports%h_canopy_export / dt

@@ -18,9 +18,9 @@ module ed_fast_integ_derivs
    use ed_constants,   only : tiny_num, rho_h2o, grav_head
    use ed_therm_lib,   only : cas_enthalpy_to_temp, sat_specific_humidity, sat_specific_humidity_temp_deriv
    use ed_soil_heat,   only : soil_heat_env_t, soil_energy_time_deriv, set_soil_heat_env
-   use ed_ground_surface_lib, only : porous_layer_temp
+   use ed_ground_surface_lib, only : porous_layer_temp, exposed_shares
    use ed_surface, only : surface_env_t, ground_surface_exchange, N_SURFACE_STORE
-   use ed_patch_state_vars,   only : soil_energy_state_t
+   use ed_patch_state_vars,   only : soil_state_t
    use ed_canopy_air_space, only : cas_env_t, cas_box_time_deriv, cas_condensation
    use ed_canopy_aerodynamics, only : canopy_air_conductances
    use ed_plant_energy,   only : plant_energy_env_t, canopy_tissue_energy
@@ -155,7 +155,7 @@ contains
 
       f%src_enth   = coh_h + coh_qw + f%h_ground + f%le_ground
       f%src_vap    = coh_transp + coh_surface_evap + ground%soil_evap
-      do k = 1_ik, N_SURFACE_STORE
+      do k = N_SURFACE_STORE, 1_ik, -1_ik   ! the surface layers top down, the pack's then the porous layers'
          f%src_vap = f%src_vap + f%stores%vapour_out(k)
       end do
       f%coh_rnet   = coh_rnet
@@ -223,31 +223,44 @@ contains
       type(surface_tend_t),     intent(inout) :: f
       real(wp),                 intent(out)   :: tcas, qcas, qsat_c                    ! [K], [kg/kg], [kg/kg]
       real(wp),                 intent(out)   :: coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet
-      real(wp) :: dqdt
+      real(wp) :: dqdt, qsat_i, dqdt_i
       call ensure_surface_tend(f, n)
       tcas   = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_shv)
       qcas   = y%cas_shv
       qsat_c = sat_specific_humidity(tcas, cas%press)
       dqdt   = sat_specific_humidity_temp_deriv(tcas, cas%press)
-      call canopy_tissue_energy(tissue, veg_surface, tcas, qcas, qsat_c, dqdt, cas%rho, n, f%leaf_temp, f%wood_temp,     &
-                                f%transp_c, f%leaf_surface_evap, f%wood_surface_evap, coh_h, coh_qw, coh_transp,        &
-                                coh_surface_evap, coh_rnet)
+      !--- Over ice too, where some tissue's surface water is frozen.
+      qsat_i = qsat_c
+      dqdt_i = dqdt
+      if (any(tissue%leaf_surf_fliq0(1:n) < 1.0_wp) .or. any(tissue%wood_surf_fliq0(1:n) < 1.0_wp)) then
+         qsat_i = sat_specific_humidity(tcas, cas%press, 0.0_wp)
+         dqdt_i = sat_specific_humidity_temp_deriv(tcas, cas%press, 0.0_wp)
+      end if
+      call canopy_tissue_energy(tissue, veg_surface, tcas, qcas, qsat_c, dqdt, qsat_i, dqdt_i, cas%rho, n,            &
+                                f%leaf_temp, f%wood_temp, f%leaf_latent, f%wood_latent, f%transp_c,                  &
+                                f%leaf_surface_evap, f%wood_surface_evap, coh_h, coh_qw, coh_transp, coh_surface_evap, &
+                                coh_rnet)
    end subroutine canopy_tissue_part
 
    pure subroutine ensure_surface_tend(f, n)
       type(surface_tend_t), intent(inout) :: f
       integer(ik),          intent(in)    :: n
       if (allocated(f%leaf_temp) .and. allocated(f%wood_temp) .and. allocated(f%transp_c) .and.   &
-          allocated(f%leaf_surface_evap) .and. allocated(f%wood_surface_evap)) then
+          allocated(f%leaf_surface_evap) .and. allocated(f%wood_surface_evap) .and.                &
+          allocated(f%leaf_latent) .and. allocated(f%wood_latent)) then
          if (size(f%leaf_temp) == n .and. size(f%wood_temp) == n .and. size(f%transp_c) == n .and. &
-             size(f%leaf_surface_evap) == n .and. size(f%wood_surface_evap) == n) return
+             size(f%leaf_surface_evap) == n .and. size(f%wood_surface_evap) == n .and.             &
+             size(f%leaf_latent) == n .and. size(f%wood_latent) == n) return
       end if
+      if (allocated(f%leaf_latent))    deallocate(f%leaf_latent)
+      if (allocated(f%wood_latent))    deallocate(f%wood_latent)
       if (allocated(f%leaf_temp))      deallocate(f%leaf_temp)
       if (allocated(f%wood_temp))      deallocate(f%wood_temp)
       if (allocated(f%transp_c))       deallocate(f%transp_c)
       if (allocated(f%leaf_surface_evap)) deallocate(f%leaf_surface_evap)
       if (allocated(f%wood_surface_evap)) deallocate(f%wood_surface_evap)
       allocate(f%leaf_temp(n), f%wood_temp(n), f%transp_c(n), f%leaf_surface_evap(n), f%wood_surface_evap(n))
+      allocate(f%leaf_latent(n), f%wood_latent(n))
    end subroutine ensure_surface_tend
 
    !---~---
@@ -272,7 +285,7 @@ contains
 
       type(surface_state_t)      :: y_stage
       type(surface_tend_t)       :: surf_tend
-      type(soil_energy_state_t)  :: soil_energy
+      type(soil_state_t)        :: soil
       type(soil_heat_env_t)     :: eforc
       real(wp)                   :: t_ground, fliq1, transp_i, e_drain, water_heat(nsl)
       integer(ik)                :: i
@@ -310,11 +323,11 @@ contains
       ! uses (docs/science/numerical_scheme.md §5b, soil_plant_water.md §5). The leaf pays its
       ! transpiration's full vapour enthalpy in surface_derivs.
       !---~---
-      soil_energy%soil_energy(1:nsl) = y%soil_energy(1:nsl)
+      soil%energy(1:nsl) = y%soil_energy(1:nsl)
       call set_soil_heat_env(nsl, surf_tend%g_top, y%theta, frozen%roots%root_heat,                              &
                              frozen%hydrology%w_flux_frozen, f%drainage_rate, frozen%hydrology%t_bot, eforc,      &
                              water_heat, e_drain)
-      call soil_energy_time_deriv(soil_energy, eforc, site%soil_profile, site%soil,   &
+      call soil_energy_time_deriv(soil, eforc, site%soil_profile, site%soil,   &
                                   f%dedt, bottom_face=f%g_bottom)
 
       !---~---
@@ -387,9 +400,11 @@ contains
    !   unknowns_from_water -- each store's unknown read from the water it holds, the inverse of its
    ! curve: a porous or soil layer's with its ice held, and below its residual at its curve's dry
    ! end, the water it lacks carried as the offset (soil_ice_t), each cohort's tissues from their water per
-   ! plant. A leafless cohort's leaves hold none, so their unknown is the wood's potential less the
-   ! head to the crown, where an empty leaf comes to rest. The pond's is its water's head, zero when
-   ! it is empty; the step puts an empty pond at its slack (pond_slack_head, water_step).
+   ! plant. A store that can hold no water -- a leafless cohort's leaves, a moss's wood, which has no
+   ! sapwood or roots -- comes to rest at the other store's potential across the head to the crown, so
+   ! that is its unknown, and its water is nil; with neither able to hold any, the wood starts at its
+   ! curve's dry end. The pond's is its water's head, zero when it is empty; the step puts an empty
+   ! pond at its slack (pond_slack_head, water_step).
    !---~---
    subroutine unknowns_from_water(static, profile, hyd, ice, porous, st)
       type(fast_static_state_t), intent(in)    :: static
@@ -400,6 +415,7 @@ contains
       type(water_state_t),       intent(inout) :: st
       integer(ik) :: k, i, j, soff
       real(wp)    :: psi, dpsi, w, dw
+      logical     :: leaf_holds, wood_holds   ! the cohort's leaves, its wood, can hold water
       soff = 1_ik + porous%n
       do j = 1_ik, porous%n
          st%tau_soil(1_ik + j) = soil_theta_to_unknown(porous%curve(j), porous%ice(j),                               &
@@ -412,10 +428,16 @@ contains
       st%tau_soil(POND) = pond_water_to_head(st%water_soil(POND))
       do i = 1_ik, static%n
          associate (hp => hyd%pft(static%pft(i)))
-            st%tau_coh(WOOD, i) = tissue_rwc_to_unknown(tissue_water_to_rwc(hp%wood_curve, static%bwood_water(i),   &
-                                                                            st%water_coh(WOOD, i)                    &
-                                                                            / max(static%nplant(i), tiny_num)))
-            if (hp%leaf_curve%water_sat * static%bleaf(i) > tiny_num) then
+            leaf_holds = hp%leaf_curve%water_sat * static%bleaf(i) > tiny_num
+            wood_holds = hp%wood_curve%water_sat * static%bwood_water(i) > tiny_num
+            if (wood_holds) then
+               st%tau_coh(WOOD, i) = tissue_rwc_to_unknown(tissue_water_to_rwc(hp%wood_curve, static%bwood_water(i),   &
+                                                                               st%water_coh(WOOD, i)                    &
+                                                                               / max(static%nplant(i), tiny_num)))
+            else
+               st%tau_coh(WOOD, i) = tissue_rwc_to_unknown(0.0_wp)
+            end if
+            if (leaf_holds) then
                st%tau_coh(LEAF, i) = tissue_rwc_to_unknown(tissue_water_to_rwc(hp%leaf_curve, static%bleaf(i),      &
                                                                                st%water_coh(LEAF, i)                 &
                                                                                / max(static%nplant(i), tiny_num)))
@@ -425,6 +447,13 @@ contains
                st%tau_coh(LEAF, i)   = tissue_rwc_to_unknown(tissue_psi_to_rwc(psi - static%crown_head(i),         &
                                                              hp%leaf_curve%pi0, hp%leaf_curve%elastic_mod))
                st%water_coh(LEAF, i) = 0.0_wp
+            end if
+            if (leaf_holds .and. .not. wood_holds) then
+               call tissue_water_relations(hp%leaf_curve, static%bleaf(i), static%nplant(i),                      &
+                                           st%tau_coh(LEAF, i), psi, dpsi, w, dw)
+               st%tau_coh(WOOD, i)   = tissue_rwc_to_unknown(tissue_psi_to_rwc(psi + static%crown_head(i),         &
+                                                             hp%wood_curve%pi0, hp%wood_curve%elastic_mod))
+               st%water_coh(WOOD, i) = 0.0_wp
             end if
          end associate
       end do
@@ -934,13 +963,16 @@ contains
    !---~---
    !   network_vapour -- the vapour of the network's evaporating stores at one state, the porous
    ! layers (nodes 2 .. soff) and the top soil layer (node soff + 1), top down, given each one's
-   ! potential and water with their slopes in its unknown: each store's path to the ground's
-   ! surface node, through its own dry surface layer (dry_layer_resistance), which its own water
-   ! sets, and the open pores of the porous layers above it (store_vapour_path), and their
-   ! evaporation through the one leg to the canopy air (ground_vapour), with its slopes in every
-   ! evaporating store's unknown, de(i, k) store i's in store k's. A store's dry surface layer
-   ! reads its liquid and dsl_theta_init of its ice (a porous layer's dsl_theta_init being one),
-   ! so its onset is dsl_theta_init of the pores the ice leaves (CLM5's effective porosity).
+   ! potential and water with their slopes in its unknown, and their slopes in every evaporating
+   ! store's unknown, de(i, k) store i's in store k's. The ground beneath the water layer's gaps is
+   ! columns, one under each porous layer's exposed share and one under the bare soil's
+   ! (exposed_shares, the shares the ground's radiation and heat take): in each, the stores from
+   ! its top surface down evaporate through one leg to the canopy air (ground_vapour), each
+   ! store's vapour crossing its own dry surface layer (dry_layer_resistance), which its own water
+   ! sets, and the open pores of the porous layers above it in that column (store_vapour_path). A
+   ! store's evaporation is its columns' sum. A store's dry surface layer reads its liquid and
+   ! dsl_theta_init of its ice (a porous layer's dsl_theta_init being one), so its onset is
+   ! dsl_theta_init of the pores the ice leaves (CLM5's effective porosity).
    !---~---
    pure subroutine network_vapour(profile, soil, drive, psi, dpsi, w, dw, e, de)
       type(soil_profile_t), intent(in)  :: profile
@@ -949,20 +981,47 @@ contains
       real(wp),             intent(in)  :: psi(:), dpsi(:), w(:), dw(:)   ! (porous%n + 1) [MPa], [kg/m2] and slopes
       real(wp),             intent(out) :: e(:), de(:,:)                  ! [kg/m2/s], its slopes
       type(vapour_path_t) :: path(N_EVAP_MAX)
-      real(wp)    :: r_dry, dr_dry
-      integer(ik) :: j, m
+      real(wp)    :: r_dry(N_EVAP_MAX), dr_dry(N_EVAP_MAX)   ! each store's dry surface layer
+      real(wp)    :: cover_path(N_EVAP_MAX)                  ! [m] the porous layers' path above each store
+      real(wp)    :: diffusivity(N_EVAP_MAX)                 ! [m2/s] vapour's in free air, at each store's temperature
+      real(wp)    :: share(N_EVAP_MAX)                       ! [-] each column's share of the ground, by its top store
+      real(wp)    :: r_cover(N_EVAP_MAX)                     ! [s/m] through the porous layers each store crosses in a column
+      real(wp)    :: e_col(N_EVAP_MAX), de_col(N_EVAP_MAX, N_EVAP_MAX)
+      integer(ik) :: j, m, c, i
       m = drive%porous%n + 1_ik
       do j = 1_ik, drive%porous%n
          call dry_layer_resistance(w(j) / (rho_h2o * drive%porous%depth(j)), drive%porous%depth(j),                  &
-                                   drive%porous%air(j), r_dry, dr_dry)
-         path(j) = store_vapour_path(drive%porous%air(j), psi(j), dpsi(j), w(j), dw(j), drive%porous%depth(j),        &
-                                     drive%porous%curve(j)%theta_res, drive%porous%curve(j)%theta_sat, r_dry, dr_dry)
+                                   drive%porous%air(j), r_dry(j), dr_dry(j))
+         cover_path(j)  = drive%porous%air(j)%cover_path
+         diffusivity(j) = drive%porous%air(j)%air_diffusivity
       end do
       call dry_layer_resistance(w(m) / (rho_h2o * profile%dz(1)) - (1.0_wp - soil%dsl_theta_init) * drive%ice(1)%theta_ice, &
-                                soil%dsl_dmax, drive%ground, r_dry, dr_dry)
-      path(m) = store_vapour_path(drive%ground, psi(m), dpsi(m), w(m), dw(m), profile%dz(1), profile%theta_res(1),      &
-                                  profile%theta_sat(1), r_dry, dr_dry)
-      call ground_vapour(m, path(1:m), drive%ground, e(1:m), de(1:m, 1:m))
+                                soil%dsl_dmax, drive%ground, r_dry(m), dr_dry(m))
+      cover_path(m)  = drive%ground%cover_path
+      diffusivity(m) = drive%ground%air_diffusivity
+      !--- The columns' shares: each porous layer's exposed share in the water layer's gaps, then the bare soil's.
+      call exposed_shares(drive%porous%n, drive%porous%cover(1:m - 1_ik), share(1:m - 1_ik), share(m),                &
+                          gap_above=drive%ground%snow_free_frac)
+      e(1:m)       = 0.0_wp
+      de(1:m, 1:m) = 0.0_wp
+      do c = 1_ik, m
+         if (.not. (share(c) > 0.0_wp)) cycle
+         !--- Store i's vapour crosses the porous layers between the column's top and it, none for the top's own.
+         r_cover(c:m) = 0.0_wp
+         do i = c + 1_ik, m
+            r_cover(i) = (cover_path(i) - cover_path(c)) / diffusivity(i)
+         end do
+         do i = c, m - 1_ik
+            path(i) = store_vapour_path(drive%porous%air(i), psi(i), dpsi(i), w(i), dw(i), drive%porous%depth(i),    &
+                                        drive%porous%curve(i)%theta_res, drive%porous%curve(i)%theta_sat, r_dry(i),   &
+                                        dr_dry(i), r_cover(i))
+         end do
+         path(m) = store_vapour_path(drive%ground, psi(m), dpsi(m), w(m), dw(m), profile%dz(1), profile%theta_res(1), &
+                                     profile%theta_sat(1), r_dry(m), dr_dry(m), r_cover(m))
+         call ground_vapour(m - c + 1_ik, path(c:m), drive%ground, share(c), e_col(c:m), de_col(c:m, c:m))
+         e(c:m)       = e(c:m)       + e_col(c:m)
+         de(c:m, c:m) = de(c:m, c:m) + de_col(c:m, c:m)
+      end do
    end subroutine network_vapour
 
    !--- Each cohort's wood potential [MPa] at its unknown, which a soil node's uptake reads.

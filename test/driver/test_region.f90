@@ -855,7 +855,7 @@ contains
                end if
                base = (row*np_ + j - 1_ik)*nsoil
                same = same .and. pt%area(i) == area(row*np_ + j)                                    &
-                           .and. all(pt%soil_water(i)%theta(1:nsoil) == theta(base + 1_ik : base + nsoil))
+                           .and. all(pt%soil(i)%theta(1:nsoil) == theta(base + 1_ik : base + nsoil))
             end do
          end associate
       end do

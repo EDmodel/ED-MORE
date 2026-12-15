@@ -43,7 +43,8 @@ program test_pft_config
                                    tissue_psi_to_water
    use ed_polygon_state_vars, only : polygon_t
    use ed_patch_state_vars, only : patch_physical_state, surface_layer_of
-   use ed_ground_surface_params, only : WATER_LAYER
+   use ed_ground_surface_params, only : WATER_LAYER, N_POROUS, BAND_VIS, BAND_NIR
+   use ed_surface,          only : snow_albedos
    use ed_soil_params,    only : soil_profile_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_slow_state, only : shed_excess_tissue_water
@@ -95,45 +96,60 @@ program test_pft_config
 
    !---~---
    !   4b. The ground optics come from [soil]: a bare patch reflects each shortwave band by its
-   ! albedo and returns the sky's longwave by 1 - emissivity, plus its own emission.
+   ! albedo, its saturated one raised by 0.11 - 0.40 theta_1 at a top layer of 0.20 m3/m3 (0.14
+   ! visible, 0.25 near infrared), and returns the sky's longwave by 1 - emissivity, plus its own
+   ! emission.
    !---~---
-   cfg%soil%ground_albedo_vis = 0.11_wp
-   cfg%soil%ground_albedo_nir = 0.22_wp
-   cfg%soil%ground_emissivity = 0.93_wp
+   cfg%soil%albedo_vis_dry       = 0.26_wp
+   cfg%soil%albedo_nir_dry       = 0.40_wp
+   cfg%soil%albedo_vis_saturated = 0.11_wp
+   cfg%soil%albedo_nir_saturated = 0.22_wp
+   cfg%soil%ground_emissivity    = 0.93_wp
    block
       type(fast_static_state_t)  :: bare
       type(fast_dynamic_state_t) :: dyn
       type(fast_forcing_t)       :: forcing
       type(met_forcing_t)        :: met
-      real(wp)                   :: lw_up
+      real(wp)                   :: lw_up, beam_share(2), pack_vis, pack_nir
       call ensure_static_capacity(bare, 0_ik)
       call ensure_forcing_capacity(forcing, 0_ik)
-      dyn%soil_energy%soil_temp(1) = 290.0_wp
+      dyn%soil%temp(1)  = 290.0_wp
+      dyn%soil%theta(1) = 0.20_wp
       call patch_forcing(cfg, bare, met, .false., forcing)
-      call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.0_wp, forcing)
-      call check_close(forcing%sw_up_vis, 0.11_wp * forcing%sw_in_vis, 1.0e-12_wp,                            &
-                       'soil.ground_albedo_vis did not reach the radiation solver')
-      call check_close(forcing%sw_up_nir, 0.22_wp * forcing%sw_in_nir, 1.0e-12_wp,                            &
-                       'soil.ground_albedo_nir did not reach the radiation solver')
+      call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.0_wp,         &
+                                   spread(1.0_wp, 1, N_POROUS), [real(wp) ::], forcing)
+      call check_close(forcing%sw_up_vis, 0.14_wp * forcing%sw_in_vis, 1.0e-12_wp,                            &
+                       'the soil''s visible albedo, by its water, did not reach the radiation solver')
+      call check_close(forcing%sw_up_nir, 0.25_wp * forcing%sw_in_nir, 1.0e-12_wp,                            &
+                       'the soil''s near-infrared albedo, by its water, did not reach the radiation solver')
       lw_up = (1.0_wp - 0.93_wp) * met%lw_down + 0.93_wp * stefan_boltzmann * 290.0_wp**4
       call check_close(forcing%lw_up, lw_up, 1.0e-9_wp, 'soil.ground_emissivity did not reach the radiation solver')
       !---~---
       !   A pack after the ground's stage: the two-stream's ground is the bare soil's blended toward
-      ! the pack's own albedo by the cover the stage set, the cover the pack's balance exchanges over.
+      ! the pack's own albedo (snow_albedos, its 0.1 mm grains in the sky's light) by the cover the
+      ! stage set, the cover the pack's balance exchanges over.
       !---~---
       dyn%ground_surface%water(WATER_LAYER)  = 10.0_wp
       dyn%ground_surface%energy(WATER_LAYER) = -1.0e6_wp
       dyn%ground_surface%temp(WATER_LAYER)   = 263.0_wp
       dyn%ground_surface%fliq(WATER_LAYER)   = 0.0_wp
       dyn%ground_surface%depth(WATER_LAYER)  = 0.04_wp
-      call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.3_wp, forcing)
-      call check_close(forcing%sw_up_vis,                                                                       &
-                       (0.7_wp * 0.11_wp + 0.3_wp * cfg%ground_surface%water%albedo_vis_fresh) * forcing%sw_in_vis,   &
+      dyn%ground_surface%grain(WATER_LAYER)  = 1.0e-4_wp
+      call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.3_wp,         &
+                                   spread(1.0_wp, 1, N_POROUS), [real(wp) ::], forcing)
+      beam_share = 0.0_wp
+      if (forcing%par_beam > 0.0_wp) beam_share(BAND_VIS) = forcing%par_beam / (forcing%par_beam + forcing%par_diffuse)
+      if (forcing%nir_beam > 0.0_wp) beam_share(BAND_NIR) = forcing%nir_beam / (forcing%nir_beam + forcing%nir_diffuse)
+      call snow_albedos(surface_layer_of(dyn%ground_surface, WATER_LAYER), cfg%ground_surface%water,              &
+                        cfg%ground_surface%snow_tables, beam_share, forcing%cosz, pack_vis, pack_nir)
+      call check_close(forcing%sw_up_vis, (0.7_wp * 0.14_wp + 0.3_wp * pack_vis) * forcing%sw_in_vis,           &
                        1.0e-12_wp, 'the two-stream''s ground takes the pack''s cover from the stage')
    end block
-   cfg%soil%ground_albedo_vis = 0.15_wp
-   cfg%soil%ground_albedo_nir = 0.30_wp
-   cfg%soil%ground_emissivity = 0.95_wp
+   cfg%soil%albedo_vis_dry       = 0.26_wp
+   cfg%soil%albedo_nir_dry       = 0.41_wp
+   cfg%soil%albedo_vis_saturated = 0.15_wp
+   cfg%soil%albedo_nir_saturated = 0.30_wp
+   cfg%soil%ground_emissivity    = 0.95_wp
 
    !--- 5. Clumping and the leaf-angle distribution are per PFT too.
    cfg%pft%leaf_clumping(2)   = 0.40_wp
@@ -205,7 +221,7 @@ program test_pft_config
       call add_cohort(poly, cfg, 1_ik, 2_ik, 0.5_wp, 20.0_wp)
       call finalize_init(poly)
       i2 = merge(1_ik, 2_ik, poly%cohort%pft(1) == 2_ik)        ! the PFT-2 cohort, after the sort
-      call patch_physical_state(poly%patch%cas(1), poly%patch%soil_water(1), poly%site%surface(1),          &
+      call patch_physical_state(poly%patch%cas(1), poly%patch%soil(1), poly%site%surface(1),          &
                                 t_birth, psi_birth)
       w_expect = tissue_psi_to_water(psi_birth, tab%pft(2)%leaf_curve, poly%cohort%leaf_carbon(i2))
       call check_close(poly%cohort%leaf_water_mass(i2), w_expect, 1.0e-12_wp,                      &
@@ -290,6 +306,8 @@ contains
          call check_key(t, 'pft.leaf_angle_std',    p%leaf_angle_std,    p%n)
          call check_key(t, 'pft.wood_angle_mean',   p%wood_angle_mean,   p%n)
          call check_key(t, 'pft.wood_angle_std',    p%wood_angle_std,    p%n)
+         call check_key(t, 'pft.leaf_intercept_k',  p%leaf_intercept_k,  p%n)
+         call check_key(t, 'pft.wood_intercept_k',  p%wood_intercept_k,  p%n)
          call check_key(t, 'pft.min_recruit_height', p%min_recruit_height, p%n)
          call check(all(p%allom(1:p%n)%diameter_height == breast_height),                                   &
                     'allometry.diameter_height, left out, is breast height for every PFT')

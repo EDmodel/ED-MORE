@@ -35,7 +35,8 @@
 #   ground_surface_layer_residual  a porous material whose residual water is not below its saturation
 #   ground_surface_layer_moved a key of the [snow] block: the run names the [ground_surface_layer] key
 #                              that holds its value
-#   ground_surface_layer_fresh_density  fresh snow denser than solid ice
+#   ground_surface_layer_firn_density  snow's optics past the density at which ice closes its pores
+#   ground_surface_layer_snow_file     a grain growth file that is not there
 #   init_census_missing        a census file that is not there (init mode 1)
 #   init_census_empty          a census file with no row for the site
 #   init_restart_missing       a state file that is not there (init mode 2)
@@ -196,12 +197,16 @@ elseif(CASE STREQUAL "ground_surface_layer_residual")
    set(expects "ground_surface_layer\\.litter\\.theta_res must lie in \\[0, theta_sat\\)")
 elseif(CASE STREQUAL "ground_surface_layer_moved")
    string(APPEND text "\n[snow]\nk_snow = 0.2\n")
-   set(expects "snow\\.k_snow .*it is now ground_surface_layer\\.water\\.conductivity_at_fresh"
+   set(expects "snow\\.k_snow .*it is now ground_surface_layer\\.water\\.conductivity_coeffs"
                "the configuration has missing, unknown or inapplicable keys")
-elseif(CASE STREQUAL "ground_surface_layer_fresh_density")
-   replace_or_fail(text "(\n\\[ground_surface_layer\\.water\\][^@]*\nfresh_density *= *)[^ #\n]+" "\\1950.0"
-                   "[ground_surface_layer.water] fresh_density")
-   set(expects "ground_surface_layer\\.water\\.fresh_density must be below solid ice's")
+elseif(CASE STREQUAL "ground_surface_layer_firn_density")
+   replace_or_fail(text "(\n\\[ground_surface_layer\\.water\\][^@]*\nfirn_density *= *)[^ #\n]+" "\\1900.0"
+                   "[ground_surface_layer.water] firn_density")
+   set(expects "ground_surface_layer\\.water\\.firn_density must be > 0, below ice_closeoff_density")
+elseif(CASE STREQUAL "ground_surface_layer_snow_file")
+   replace_or_fail(text "(\n\\[ground_surface_layer\\.water\\][^@]*\ngrain_growth_file *= *)\"\"" "\\1\"no_such_snow_file.txt\""
+                   "[ground_surface_layer.water] grain_growth_file")
+   set(expects "no_such_snow_file\\.txt cannot be opened")
 elseif(CASE MATCHES "^hydraulics_")
    #----- The PFT file's copy beside the run, with one trait made impossible for every PFT. --------#
    file(READ "${SOURCE_DIR}/ed_config_pft.toml" pft)

@@ -78,6 +78,8 @@ module ed_pft_params
       !---~---
       real(wp) :: low_temp       = 0.0_wp   ! [K]   the leaf temperature at which the capacities are halved
       real(wp) :: low_temp_slope = 0.4_wp   ! [1/K] how sharply they fall below it
+      !--- A leaf without stomata, a moss's, exchanges through its floor conductance g0 alone (leaf_gas_exchange.md §3.4).
+      logical  :: stomata        = .true.
    end type leaf_photo_pft_t
 
    !---~---
@@ -264,6 +266,10 @@ module ed_pft_params
       !--- Surface-water capacities (rain and dew), 0.1 by default (CLM5's dewmx).
       real(wp), allocatable :: leaf_surf_water_max(:)   ! [kg/m2 leaf]
       real(wp), allocatable :: wood_surf_water_max(:)   ! [kg/m2 wood]
+      !--- The same for snow, all of the surface water's frozen share, 6 by default (CLM5's
+      !    snow_canopy_storage_scalar).
+      real(wp), allocatable :: leaf_surf_snow_max(:)    ! [kg/m2 leaf]
+      real(wp), allocatable :: wood_surf_snow_max(:)    ! [kg/m2 wood]
       !--- Leaf capacities derived from vcmax25 (derive_leaf_params).
       real(wp), allocatable :: jmax25(:)             ! [umol/m2/s] DERIVED = jmax_vcmax_ratio * vcmax25
       real(wp), allocatable :: tpu25(:)              ! [umol/m2/s] DERIVED = tpu_vcmax_ratio  * vcmax25
@@ -299,6 +305,8 @@ module ed_pft_params
       real(wp),    allocatable :: leaf_angle_std(:)                           ! [deg] its standard deviation
       real(wp),    allocatable :: wood_angle_mean(:)                          ! [deg] mean inclination of the wood surface
       real(wp),    allocatable :: wood_angle_std(:)                           ! [deg] its standard deviation
+      !--- Interception's extinction per unit of leaf and of wood area (pft_traits.py's).
+      real(wp),    allocatable :: leaf_intercept_k(:), wood_intercept_k(:)    ! [1/(m2/m2)]
       !--- Tissue turnover.
       real(wp),    allocatable :: leaf_turnover_rate_toc(:) ! [1/yr]   top-of-canopy baseline leaf turnover
       real(wp),    allocatable :: fineroot_turnover_rate(:) ! [1/yr]   baseline fine-root turnover

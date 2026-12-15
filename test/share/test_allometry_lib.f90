@@ -7,7 +7,8 @@
 !      (2014) eq. 6a against BIOMASS's retrieveH, a local log-quadratic fit, and one record
 !      per PFT.
 !   1b. A GRASS: no wood at any size, its height its PFT's hgt_max, its leaf area following
-!      that height alone, and the carbon->geometry kernel giving no wood geometry.
+!      that height alone, and the carbon->geometry kernel giving no wood geometry. A moss is
+!      stemless as a grass is, and sized as one.
 !   2. THE SHIPPED DEFAULTS: ed_config_pft.toml's [allometry] block equals the library's
 !      initializers, and those are Chave et al. (2014) eq. 4 in carbon and ED2's BAAD leaf fit
 !      over C2B. The initializers exist for the Python library, which reaches the allometry
@@ -23,7 +24,7 @@ program test_allometry_lib
    use ed_allometry_lib,   only : diameter_to_height, height_to_diameter, diameter_to_agb, agb_to_diameter, diameter_to_leaf_area, &
                                   allometry_t, size_to_leaf_carbon, size_to_wood_carbon, wood_to_diameter,      &
                                   diameter_to_wai, sapwood_fraction, carbon_to_structure,                       &
-                                  HEIGHT_CHAVE, HEIGHT_POWER, GROWTH_TREE, GROWTH_GRASS
+                                  HEIGHT_CHAVE, HEIGHT_POWER, GROWTH_TREE, GROWTH_GRASS, GROWTH_MOSS, is_stemless
    use ed_test_assert,     only : banner, check, check_close
    implicit none
 
@@ -187,7 +188,7 @@ contains
       real(wp), parameter :: HGRASS = 0.3_wp      ! [m] the grass PFT's height
       real(wp), parameter :: RHO    = 0.60_wp
       real(wp), parameter :: SLA    = 20.0_wp     ! [m2/kgC]
-      type(allometry_t) :: grass
+      type(allometry_t) :: grass, moss
       real(wp) :: diameter, h, basal_area, agb, leaf_area
 
       call banner('a grass: no wood, its PFT''s height')
@@ -215,6 +216,16 @@ contains
                  'carbon_to_structure: a grass has no wood geometry')
       call check(h == HGRASS, 'carbon_to_structure: a grass stands at its hgt_max')
       call check_close(leaf_area, 0.05_wp * SLA, RTOL, 'carbon_to_structure: leaf area from leaf carbon')
+      !--- A moss: stemless as a grass, and sized as one.
+      moss = grass
+      moss%growth_form = GROWTH_MOSS
+      call check(is_stemless(grass) .and. is_stemless(moss) .and. .not. is_stemless(allometry_t()),         &
+                 'a grass and a moss are stemless, a tree is not')
+      call check(diameter_to_height(moss, 40.0_wp) == HGRASS .and. height_to_diameter(moss, HGRASS) == 0.0_wp  &
+                 .and. diameter_to_agb(moss, 0.0_wp, HGRASS, RHO) == 0.0_wp                                 &
+                 .and. sapwood_fraction(moss, 0.0_wp) == 0.0_wp, 'a moss has no stem, wood or sapwood')
+      call check(diameter_to_leaf_area(moss, 0.0_wp, HGRASS) == diameter_to_leaf_area(grass, 0.0_wp, HGRASS),  &
+                 'a moss''s leaf area follows its height as a grass''s does')
    end subroutine test_grass_allometry
 
    !--- 2. The shipped [allometry] block and the initializers behind it.

@@ -96,13 +96,15 @@ module ed_slow_state
 
    !---~---
    !   The plants a stand operator killed (the cull, a treefall gap), one row per cohort:
-   ! the patch its litter goes to, by global id, which a re-sort keeps; its PFT; and
-   ! its carbon by tissue [kgC/m2 of that patch]. kill_litter makes it litter.
+   ! the patch its litter goes to, by global id, which a re-sort keeps; its PFT; its
+   ! carbon by tissue [kgC/m2 of that patch]; and its leaves' and wood's temperatures,
+   ! which its litter falls at. kill_litter makes it litter.
    !---~---
    type :: kill_report_t
       integer(ik)              :: n = 0_ik
       integer(ik), allocatable :: patch_id(:), pft(:)
-      real(wp),    allocatable :: leaf(:), fineroot(:), wood(:), storage(:)
+      real(wp),    allocatable :: leaf(:), fineroot(:), wood(:), storage(:)   ! [kgC/m2]
+      real(wp),    allocatable :: leaf_temp(:), wood_temp(:)                ! [K] the killed tissues'
    end type kill_report_t
 
 contains
@@ -447,7 +449,8 @@ contains
             call add_necromass(lit(ip), (leaf_shed_c - leaf_retained_c) * cohort%nplant(j),       &
                      (fineroot_shed_c - fineroot_retained_c) * cohort%nplant(j), 0.0_wp, 0.0_wp,   &
                      seed_lost, pft%f_labile_leaf(pf), pft%f_labile_stem(pf),                       &
-                     cohort%pft_table%allom(pf)%aboveground_frac, pft%struct_lignin_frac(pf))
+                     cohort%pft_table%allom(pf)%aboveground_frac, pft%struct_lignin_frac(pf),        &
+                     cohort%leaf_temp(j), cohort%wood_temp(j))
             !--- Root exudate, the carbon the sink limit left, is below-ground labile litter.
             lit(ip)%labile_soil = lit(ip)%labile_soil + exudate * cohort%nplant(j)
             lit(ip)%exudate_c   = lit(ip)%exudate_c   + exudate * cohort%nplant(j)
@@ -609,7 +612,8 @@ contains
                      died_nplant * cohort%fineroot_carbon(j), died_nplant * cohort%wood_carbon(j),  &
                      died_nplant * cohort%nonstructural_carbon(j), 0.0_wp,                         &
                      pft%f_labile_leaf(pf), pft%f_labile_stem(pf),                                 &
-                     cohort%pft_table%allom(pf)%aboveground_frac, pft%struct_lignin_frac(pf))
+                     cohort%pft_table%allom(pf)%aboveground_frac, pft%struct_lignin_frac(pf),       &
+                     cohort%leaf_temp(j), cohort%wood_temp(j))
          end do
       end associate
    end subroutine accumulate_mortality_litter
@@ -728,11 +732,11 @@ contains
       integer(ik) :: ip, k
 
       do ip = 1_ik, poly%patch%n
-         associate (gs => poly%patch%ground_surface(ip), se => poly%patch%soil_energy(ip),                    &
-                    theta1 => poly%patch%soil_water(ip)%theta(1),                                              &
+         associate (gs => poly%patch%ground_surface(ip), soil => poly%patch%soil(ip),                    &
+                    theta1 => poly%patch%soil(ip)%theta(1),                                              &
                     prof => poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
             if (all(gs%dry_mass(1:N_POROUS) == dry_before(:, ip))) cycle
-            associate (c => prof%layer_curve(1), dz => prof%dz(1), t1 => se%soil_temp(1), fl1 => se%soil_fliq(1))
+            associate (c => prof%layer_curve(1), dz => prof%dz(1), t1 => soil%temp(1), fl1 => soil%fliq(1))
                th_liq = fl1 * theta1
                do k = 1_ik, N_POROUS
                   curve(k) = surface_layer_curve(cfg%ground_surface%porous(k), surface_layer_of(gs, k))
@@ -747,8 +751,8 @@ contains
                call set_surface_layer_water(gs, cfg%ground_surface, dry_before(:, ip), head, water_energy,          &
                                             added, e_added, spare)
                theta1            = theta1 - added / (rho_h2o * dz)
-               se%soil_energy(1) = se%soil_energy(1) - e_added / dz
-               call porous_layer_temp(se%soil_energy(1), theta1, prof%dry_heat_capacity(1), c, t1, fl1)
+               soil%energy(1) = soil%energy(1) - e_added / dz
+               call porous_layer_temp(soil%energy(1), theta1, prof%dry_heat_capacity(1), c, t1, fl1)
             end associate
          end associate
       end do
@@ -926,15 +930,17 @@ contains
       type(kill_report_t), intent(out) :: kills
       integer(ik),         intent(in)  :: capacity
       allocate(kills%patch_id(capacity), kills%pft(capacity), kills%leaf(capacity),             &
-               kills%fineroot(capacity), kills%wood(capacity), kills%storage(capacity))
+               kills%fineroot(capacity), kills%wood(capacity), kills%storage(capacity),         &
+               kills%leaf_temp(capacity), kills%wood_temp(capacity))
       kills%n = 0_ik
    end subroutine open_kill_report
 
    !--- One killed cohort's row of the report [kgC/m2 of the patch `patch_id`].
-   subroutine report_kill(kills, patch_id, pft, leaf, fineroot, wood, storage)
+   subroutine report_kill(kills, patch_id, pft, leaf, fineroot, wood, storage, leaf_temp, wood_temp)
       type(kill_report_t), intent(inout) :: kills
       integer(ik),         intent(in)    :: patch_id, pft
-      real(wp),            intent(in)    :: leaf, fineroot, wood, storage
+      real(wp),            intent(in)    :: leaf, fineroot, wood, storage   ! [kgC/m2]
+      real(wp),            intent(in)    :: leaf_temp, wood_temp            ! [K]
       kills%n = kills%n + 1_ik
       kills%patch_id(kills%n) = patch_id
       kills%pft(kills%n)      = pft
@@ -942,6 +948,8 @@ contains
       kills%fineroot(kills%n) = fineroot
       kills%wood(kills%n)     = wood
       kills%storage(kills%n)  = storage
+      kills%leaf_temp(kills%n) = leaf_temp
+      kills%wood_temp(kills%n) = wood_temp
    end subroutine report_kill
 
    !---~---
@@ -962,7 +970,8 @@ contains
             pf = kills%pft(k)
             call add_necromass(poly%patch%litter_in(ip), kills%leaf(k), kills%fineroot(k),           &
                      kills%wood(k), kills%storage(k), 0.0_wp, pft%f_labile_leaf(pf),                 &
-                     pft%f_labile_stem(pf), pft%allom(pf)%aboveground_frac, pft%struct_lignin_frac(pf))
+                     pft%f_labile_stem(pf), pft%allom(pf)%aboveground_frac, pft%struct_lignin_frac(pf), &
+                     kills%leaf_temp(k), kills%wood_temp(k))
             carbon = carbon + patch_polygon_area(poly, ip)                                          &
                               * (kills%leaf(k) + kills%fineroot(k) + kills%wood(k) + kills%storage(k))
          end do

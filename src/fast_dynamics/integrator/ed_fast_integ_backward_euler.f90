@@ -19,7 +19,7 @@ module ed_fast_integ_backward_euler
    use ed_constants,   only : tiny_num, cp_air, cp_vap, tsupercool_vap
    use ed_soil_heat,   only : soil_heat_env_t, soil_heat_out_t, soil_energy_step_implicit, set_soil_heat_env
    use ed_ground_surface_lib, only : porous_layer_temp
-   use ed_patch_state_vars,   only : soil_energy_state_t
+   use ed_patch_state_vars,   only : soil_state_t
    use ed_fast_integ_derivs, only : surface_derivs, cas_conductances, water_derivs, node_balance, wood_potentials, &
                                     unknowns_from_water, core_node_relations, pond_slack_head
    use ed_fast_integ_control, only : water_scales
@@ -163,9 +163,14 @@ contains
    ! block (each ESDIRK2 stage, dt = gamma*h, is one call): the CAS twins, implicit in the
    ! atmospheric exchange through the coupled 2x2 Newton, and soil heat (implicit,
    ! Thomas). Soil water moves at the water network's steady rate; plant water is passed
-   ! through and advanced once (advance_plant_water).
+   ! through and advanced once (advance_plant_water). The base y is where the stage's stores
+   ! start; a base outside the physical range (ESDIRK2's extrapolated one) is evaluated at the
+   ! canopy air eval_enthalpy, eval_shv instead (clamp_cas_point): the conductances to the
+   ! atmosphere and the Newton's first iterate, while the stores still start from y, so the
+   ! stage's fluxes account for all of its change.
    !---~---
-   subroutine backward_euler_stage(y, frozen, site, ec, n, nsl, dt, slopes, y_out, surf_tend, bf)
+   subroutine backward_euler_stage(y, frozen, site, ec, n, nsl, dt, slopes, y_out, surf_tend, bf,             &
+                                   eval_enthalpy, eval_shv)
       type(march_state_t),  intent(in)  :: y
       type(frozen_t), intent(in)  :: frozen
       type(site_surface_t),  intent(in)  :: site
@@ -181,19 +186,25 @@ contains
       type(march_state_t),  intent(inout) :: y_out
       type(surface_tend_t),  intent(inout) :: surf_tend
       type(stage_bflux_t), optional, intent(out) :: bf  ! per-stage boundary-flux rates for the ESDIRK2 ledger
+      real(wp),            optional, intent(in)  :: eval_enthalpy, eval_shv   ! [J/kg], [kg/kg] (default y's)
 
       type(surface_state_t)      :: y_stage
       type(cas_boundary_t)       :: cas_stage   ! the CAS boundary with this stage's conductances
-      type(soil_energy_state_t) :: se
+      type(soil_state_t) :: se
       type(soil_heat_env_t)     :: eforc
       type(soil_heat_out_t)        :: eflux
       real(wp)    :: t_ground, fliq1, cas_mass_capacity, cas_molar_capacity, g_atm_heat, g_atm_vapour, g_atm_co2
       real(wp)    :: enth1, shv1, e_drain, t_cas1, water_heat(nsl)
       real(wp)    :: co21, enth_newton, shv_newton
+      real(wp)    :: enth_e, shv_e   ! [J/kg], [kg/kg] the canopy air the stage is evaluated from
       integer(ik) :: newton_steps
       logical     :: converged
 
       call state_init(y, n, nsl, y_out)
+      enth_e = y%cas_enthalpy
+      shv_e  = y%cas_shv
+      if (present(eval_enthalpy)) enth_e = eval_enthalpy
+      if (present(eval_shv))      shv_e  = eval_shv
 
       !--- diagnose the soil-top temperature so the ground skin sees the current state.
       call porous_layer_temp(y%soil_energy(1), y%theta(1), site%soil_profile%dry_heat_capacity(1),                &
@@ -209,7 +220,7 @@ contains
       ! the Newton and the ledger all read these values. cas_stage carries them with mo_live cleared,
       ! so surface_derivs does not re-solve on each Newton residual evaluation.
       !---~---
-      call cas_conductances(frozen%cas, y%cas_enthalpy, y%cas_shv, g_atm_heat, g_atm_vapour, g_atm_co2)
+      call cas_conductances(frozen%cas, enth_e, shv_e, g_atm_heat, g_atm_vapour, g_atm_co2)
       cas_stage%box%atm_conductance_enthalpy = g_atm_heat
       cas_stage%box%atm_conductance_vapor = g_atm_vapour
       cas_stage%box%atm_conductance_co2 = g_atm_co2
@@ -221,7 +232,8 @@ contains
       ! tests'; the box commit reads surf_tend.
       !---~---
       call newton_surface_solve(y, cas_stage, frozen, t_ground, n, dt, cas_mass_capacity, g_atm_heat, g_atm_vapour, &
-                                slopes, surf_tend, enth_newton, shv_newton, newton_steps, converged)
+                                slopes, surf_tend, enth_newton, shv_newton, newton_steps, converged,          &
+                                first_enthalpy=enth_e, first_shv=shv_e)
       !---~---
       !   One box commit for all three twins, in flux form, so the budgets close for any surf_tend:
       ! CO2 rides the same box as enthalpy and humidity.
@@ -232,7 +244,7 @@ contains
       y_out%cas_co2      = co21
 
       !--- Soil heat: implicit backward Euler, Thomas solve.
-      se%soil_energy(1:nsl) = y%soil_energy(1:nsl)
+      se%energy(1:nsl) = y%soil_energy(1:nsl)
       !---~---
       !   The enthalpy of the water the network moved: across the soil's top in g_top, the ground
       ! surface's stack having valued it at its giver's temperature; across the faces below at its
@@ -250,7 +262,7 @@ contains
       !---~---
       if (ec%debug_error .and. abs(eflux%energy_resid) > ec%soil_energy_budget_atol * eflux%heat_capacity)    &
          error stop 'soil heat step: energy budget did not close'
-      y_out%soil_energy(1:nsl) = se%soil_energy(1:nsl)
+      y_out%soil_energy(1:nsl) = se%energy(1:nsl)
 
       !---~---
       !   Soil water is the network's, its end-of-step theta committed once by update_dynamic_state
@@ -331,10 +343,11 @@ contains
    ! (docs/science/numerical_scheme.md §3, "The stage Newton"). A singular-Jacobian fallback, a
    ! line search and an evaluation cap; it never stops the run. Returns surf_tend at the solution,
    ! from which backward_euler_stage commits the box, the solution itself, the steps taken and
-   ! whether it converged.
+   ! whether it converged. The balance's stores start from y; its first iterate is y's canopy air,
+   ! or first_enthalpy, first_shv when given (a base outside the physical range, clamped).
    !---~---
    subroutine newton_surface_solve(y, cas, frozen, t_ground, n, dt, cas_mass_capacity, g_atm_heat, g_atm_vapour, &
-                                   slopes, surf_tend, cas_enthalpy, cas_shv, steps, ok)
+                                   slopes, surf_tend, cas_enthalpy, cas_shv, steps, ok, first_enthalpy, first_shv)
       type(march_state_t),   intent(in)    :: y
       type(cas_boundary_t),   intent(in)    :: cas      ! the stage's CAS boundary (its own conductances)
       type(frozen_t),  intent(in)    :: frozen   ! tissue / veg_surface / ground / snow for surface_derivs
@@ -346,6 +359,7 @@ contains
       real(wp),               intent(out)   :: cas_enthalpy, cas_shv   ! [J/kg], [kg/kg] the solution
       integer(ik),            intent(out)   :: steps      ! the Newton steps taken
       logical,                intent(out)   :: ok         ! the balance is solved
+      real(wp),     optional, intent(in)    :: first_enthalpy, first_shv   ! [J/kg], [kg/kg] the first iterate
 
       type(surface_state_t) :: y_stage
       real(wp)    :: H0, q0, Hk, qk, R_H, R_q, J11, J12, J21, J22, detJ, delH, delq
@@ -358,6 +372,8 @@ contains
       q0 = y%cas_shv
       Hk = H0
       qk = q0
+      if (present(first_enthalpy)) Hk = first_enthalpy
+      if (present(first_shv))      qk = first_shv
       steps = 0_ik
       fresh = 0_ik
       ok = .false.
@@ -701,9 +717,9 @@ contains
             end if
          end if
          !---~---
-         !   A sub-step whose start already balanced took no iteration: it ends where it began, its
-         ! inflows unchanged, so its error is zero, and it has no factorisation of its own to
-         ! filter with.
+         !   A sub-step whose start already balanced, or balanced once a group was detached, took no
+         ! iteration: it ends where it began, so its error is zero, and it has no factorisation of its
+         ! own to filter with.
          !---~---
          if (.not. converged) then
             err = huge(1.0_wp)
@@ -929,7 +945,6 @@ contains
       if (merit /= merit) return
       do it = 1_ik, NEWTON_MAX
          if (worst <= 1.0_wp) exit
-         iters = it
          !--- A group the solve has lost sight of is detached; one whose links have returned rejoins.
          call inert_groups(water%ev(i_sol), h, tol, scale_soil, cut .and. .not. held_out, held_out, cut_new)
          cut_new = cut_new .or. held_out
@@ -942,6 +957,11 @@ contains
             if (merit /= merit) return
             if (worst <= 1.0_wp) exit
          end if
+         !---~---
+         !   An iteration counts from its factorisation: one that ends above, its start balanced once a
+         ! group is detached, took no step, and the sub-step has no factorisation to filter with.
+         !---~---
+         iters = it
          call detach_rows(water%sys, cut, h, scale_soil)
          call water_newton_factor(water%sys, h, water%ev(i_sol), ok)
          if (.not. ok) return
@@ -1154,7 +1174,9 @@ contains
    ! cohort's balance is solved to a share of the water its whole plant holds (water_scales), so the
    ! water such leaves take from their flows is not resolved and can leave their curve, even past
    ! empty. A fast leaf takes its water from its curve at the commit, the sapflow closing its
-   ! balance; a slower one keeps the water its flows give it, as any store does.
+   ! balance and its wood absorbing the slack; a slower one keeps the water its flows give it, as
+   ! any store does. Leaves whose wood holds no water to store (a moss's) are their plant's only
+   ! store, with nothing to absorb their slack, so they are never fast.
    !---~---
    pure subroutine classify_fast_leaves(sys, ev, h, atol, scale_coh, was_fast, fast)
       type(arrowhead_system_t), intent(in)  :: sys
@@ -1170,7 +1192,7 @@ contains
          t_relax = abs(ev%dwater_coh(LEAF, i)) / max(big_l, tiny_num)
          if (ev%dwater_coh(LEAF, i) == 0.0_wp .or. -h * ev%inflow_coh(LEAF, i) > ev%water_coh(LEAF, i)        &
              .or. ev%water_coh(LEAF, i) < atol * scale_coh(LEAF, i) * hysteresis(was_fast(i))) t_relax = 0.0_wp
-         fast(i) = t_relax < FAST_SHARE * h * hysteresis(was_fast(i))
+         fast(i) = t_relax < FAST_SHARE * h * hysteresis(was_fast(i)) .and. ev%dwater_coh(WOOD, i) /= 0.0_wp
       end do
    end subroutine classify_fast_leaves
 
@@ -1854,7 +1876,9 @@ contains
    ! (classify_fast_leaves) -- takes its water from its own curve, and the faces from the block to
    ! its neighbour across its stronger link (the wood, for the leaves) carry the flows that close
    ! each member's balance; the neighbour absorbs the block's slack (docs/science/soil_plant_water.md
-   ! §3, "Conservation"). Water only: the heat it carries is the energy solves'.
+   ! §3, "Conservation"). A wood that holds no water to store (a moss's) is closed the same way
+   ! across its sapflow, its leaves absorbing the slack. Water only: the heat it carries is the
+   ! energy solves'.
    !---~---
    subroutine water_commit_substep(drive, h, tau_soil, tau_coh, ev, state, flows, fast, cut, fast_leaf, spilled)
       type(water_drive_t), intent(in)    :: drive
@@ -1941,10 +1965,17 @@ contains
          c1 = c2 + 1_ik
       end do
       if (fast(POND) .and. .not. snap(POND)) call drain_only_what_is_held()
-      !--- The flow that closes each fast leaf's balance at its curve's water; a slower leaf's is its sapflow's.
+      !---~---
+      !   The flow that closes each fast leaf's balance at its curve's water, or else an empty wood's
+      ! (its uptake less its curve's water gained); a slower leaf's is its sapflow's.
+      !---~---
       do i = 1_ik, size(tau_coh, 2, kind=ik)
          sap(i) = ev%sapflow(i)
-         if (fast_leaf(i)) sap(i) = (ev%water_coh(LEAF, i) - state%water_coh(LEAF, i)) / h + ev%transp(i)
+         if (fast_leaf(i)) then
+            sap(i) = (ev%water_coh(LEAF, i) - state%water_coh(LEAF, i)) / h + ev%transp(i)
+         else if (ev%dwater_coh(WOOD, i) == 0.0_wp) then
+            sap(i) = ev%inflow_coh(WOOD, i) + ev%sapflow(i) - (ev%water_coh(WOOD, i) - state%water_coh(WOOD, i)) / h
+         end if
       end do
 
       !---~---
@@ -1957,9 +1988,13 @@ contains
          if (snap(c)) state%water_soil(c) = ev%water_soil(c)
       end do
       do i = 1_ik, size(tau_coh, 2, kind=ik)
-         if (.not. fast_leaf(i)) cycle
-         state%water_coh(LEAF, i) = ev%water_coh(LEAF, i)
-         state%water_coh(WOOD, i) = state%water_coh(WOOD, i) - h * (sap(i) - ev%sapflow(i))
+         if (fast_leaf(i)) then
+            state%water_coh(LEAF, i) = ev%water_coh(LEAF, i)
+            state%water_coh(WOOD, i) = state%water_coh(WOOD, i) - h * (sap(i) - ev%sapflow(i))
+         else if (ev%dwater_coh(WOOD, i) == 0.0_wp) then
+            state%water_coh(WOOD, i) = ev%water_coh(WOOD, i)
+            state%water_coh(LEAF, i) = state%water_coh(LEAF, i) + h * (sap(i) - ev%sapflow(i))
+         end if
       end do
       state%tau_soil = tau_soil
       state%tau_coh = tau_coh

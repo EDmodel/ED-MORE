@@ -133,7 +133,7 @@ python plot_fit.py                       # harvard_stand.png
 ```
 
 A round is a coupled run of the stand (about 5 minutes) and an offline fit (13–15 minutes) on one
-40-core node; from example 04's values the four rounds take 72 minutes. The fit writes example 04's PFT file with its values to
+40-core node; from example 04's values the two rounds take 35 minutes. The fit writes example 04's PFT file with its values to
 `../data/harvard_stand_runs/pft_parameters_fitted.toml`; example 04's file carries them.
 
 ### What is fitted
@@ -153,32 +153,33 @@ refill). The tool's README explains each.
 
 | target | cohorts | model − observed (RMSE) |
 |---|---|---|
-| HF003, leaf-out day of the canopy species | broadleaves above 15 m | −2.3 days (3.9) |
-| HF003, leaf-out day of the understorey species | broadleaves below 10 m | −0.6 days (2.5) |
+| HF003, leaf-out day of the canopy species | broadleaves above 15 m | −2.6 days (4.1) |
+| HF003, leaf-out day of the understorey species | broadleaves below 10 m | −0.9 days (2.6) |
 | HF003, leaves fallen, canopy species | broadleaves above 15 m | −0.07 of the canopy (0.10) |
-| HF003, leaves fallen, understorey species | broadleaves below 10 m | −0.03 (0.07) |
+| HF003, leaves fallen, understorey species | broadleaves below 10 m | −0.02 (0.07) |
 | full in mid-July | broadleaves below 10 m | −0.03 |
 | LAI-2000, deciduous, over its summer level | all broadleaves | −0.02 (0.14) |
-| EMS baskets, share of the autumn's litter | all broadleaves | +0.05 (0.09) |
+| EMS baskets, share of the autumn's litter | all broadleaves | +0.06 (0.10) |
 | canopies lost a year (1) | all broadleaves | +0.01 |
-| MODIS, scaled within each year | the whole stand | +0.05 (0.18) |
-| hemlock shoots half grown (day 163) | conifers | +0.7 days (4.4) |
-| white pine shoots half grown (day 186) | conifers | −22.6 days |
-| half the autumn's needles fallen (day 276) | conifers | +0.8 days (2.2) |
+| MODIS, scaled within each year | the whole stand | +0.04 (0.17) |
+| hemlock shoots half grown (day 163) | conifers | +1.4 days (4.6) |
+| white pine shoots half grown (day 186) | conifers | −21.9 days |
+| half the autumn's needles fallen (day 276) | conifers | +1.0 days (2.1) |
 | needles lost a year (0.35) | conifers | +0.01 |
 | full at the end of August | conifers | −0.02 |
 
 - **The cohorts' own cues change the answer.** With part 1's values (the dashed lines), fitted to the
   site's air and the light above the canopy, the understorey fills only two thirds and falls two to
   three weeks early, because its light cue reads the fewer hours under the canopy. With the cohorts'
-  own cues, the broadleaves need more warmth to flush (260 against 92 K day above 5 °C) and more cold to
-  drop (185 K day below 292.1 K, against 48 below 290.3 K).
+  own cues, the broadleaves need more warmth to flush (268 against 92 K day above 5 °C) and more cold to
+  drop (168 K day below 291.9 K, against 48 below 290.3 K).
 - **The conifers** keep two thirds of their needles from October to June, grow their shoots in June
   and are full by the end of August; the needles fall in early October. White pine's shoots, the
   loosest target (a 20-day spread), lose to hemlock's.
-- **The fit does not settle in its four rounds:** each moves a key by 0.09–0.49 of its range. The tool keeps
-  the values whose own coupled run scored best, the third's; the table is that run's. The offline stand
-  matched each coupled run's leaf cover to within 0.002.
+- **The fit settles in three rounds:** started from example 04's values (the last fit's), the first two
+  rounds move them (by up to a fifth of a key's range) and the third finds none better, so it keeps
+  them; the table is their coupled run's. The offline stand matched the coupled run's leaf cover to
+  within 0.002.
 
 ## Part 3 — a savanna: Tonzi Ranch
 
@@ -224,25 +225,26 @@ summer while the leaf area holds.
 
 | target | model − observed (RMSE) |
 |---|---|
-| oak bud break (BADM, 2011–2013) | +1 day (2.5) |
-| oak total leaf-off (BADM, 2011–2013) | +21 days (30) |
-| grass germination (BADM, 2011–2012) | +6 days (40) |
-| grass senescence (BADM, 2011–2013) | +8 days (9) |
-| grass PhenoCam greenness, scaled within each year | +0.05 (0.24) |
-| understory clip LAI, scaled within each year | +0.13 (0.32) |
-| canopies lost a year (1), oaks / grass | +0.08 / −0.01 |
+| oak bud break (BADM, 2011–2013) | +1 day (2.6) |
+| oak total leaf-off (BADM, 2011–2013) | +22 days (30) |
+| grass germination (BADM, 2011–2012) | +2 days (15) |
+| grass senescence (BADM, 2011–2013) | +2 days (11) |
+| grass PhenoCam greenness, scaled within each year | +0.07 (0.25) |
+| understory clip LAI, scaled within each year | +0.12 (0.32) |
+| canopies lost a year (1), oaks / grass | +0.05 / +0.00 |
 
-- **The grass fills over the winter**, at 0.45 % of its full canopy a day once the wet sum has reached
-  91 MPa day, and dies in May and June within days of the dry sum's 4.4 MPa day. Its peak follows the
-  year's rain: lower in the dry winters of 2013–2015.
+- **The grass fills over the winter**, at 0.68 % of its full canopy a day once the wet sum has reached
+  231 MPa day, and dies in May and June within days of the dry sum's 1.5 MPa day. Its peak follows the
+  year's rain: lower in the dry winters of 2013 and 2014.
 - **Germination is the weak target.** One first rain can come in September and the next only in
-  November: the grass started 34 days early in 2011 and 45 days late in 2012.
+  November: the grass started 17 days late in 2011 and 13 days early in 2012.
 - **The oaks miss the dry year's early fall.** In 2013 they lost their leaves on day 268; the model
   drops them on day 318. Their drought sum is not fitted, and their summer potentials (−2 to −2.5 MPa)
   stay too close to their turgor-loss point for it to act.
 - **The fit does not settle.** The grass's leaves dry the soil whose potential is its cue, so each fit,
   made on the last run's cues, overshoots on its own run. The tool keeps the values whose own coupled
-  run scored best (the fourth of six); the oaks' keys settled.
+  run scored best (the fourth of six). The oaks' keys vary by up to a fifth from fit to fit, the
+  grass's dry sum twofold.
 
 ## Part 4 — a tundra: Toolik
 

@@ -5,11 +5,15 @@
 # The number of PFTs is the length of [pft].wood_density; every per-PFT array must match it.
 
 [pft]
-growth_form        = "tree"   # "tree" or "grass", one for every PFT or one per PFT. A grass has no
-                              #   wood: no diameter, stem respiration or xylem; it stands at
-                              #   allometry.hgt_max, its leaf area lai_b1 * hgt_max^lai_b2 per plant,
-                              #   and needs [demography].demography_on = false
-                              #   (docs/science/plant_carbon_allocation.md §2)
+growth_form        = "tree"   # "tree", "grass" or "moss", one for every PFT or one per PFT. A grass
+                              #   or a moss has no wood: no diameter, stem respiration or xylem; it
+                              #   stands at allometry.hgt_max, its leaf area lai_b1 * hgt_max^lai_b2
+                              #   per plant, and needs [demography].demography_on = false
+                              #   (docs/science/plant_carbon_allocation.md §2). A moss has no roots
+                              #   (root_to_leaf_ratio = 0) and no stomata: its water is the rain and
+                              #   dew its shoots catch, held on its leaves (leaf_surf_water_max), so
+                              #   it needs [fast].canopy_water_on = true (docs/science/plant_hydraulics.md §1;
+                              #   docs/science/leaf_gas_exchange.md §3.4)
 wood_density       = [0.40, 0.60, 0.85]    # [g/cm3] the growth-mortality trade-off axis (pioneer/mid/climax)
 # The mortality hazard, mort_gamma + mort_alpha*exp(-mort_beta*growth_avg) (Camac et al. 2018). The values
 # are Camac's power laws in wood density at each PFT's, from scripts/prepare_input/pft_traits/pft_traits.py.
@@ -72,6 +76,9 @@ wstress_sref_stomata = [2.0, 2.0, 2.0]              # [1/MPa] Sabot stomatal-str
 # wood_surf_water_max = [0.1, 0.1, 0.1]             # [kg/m2 wood] OPTIONAL surface-water capacity of the woody surface. Absent: 0.1 each,
                                                     #   CLM5's dewmx. Used with [fast].canopy_water_on; a cohort holds
                                                     #   leaf_surf_water_max*LAI + wood_surf_water_max*WAI before it drips.
+# leaf_surf_snow_max = [6.0, 6.0, 6.0]              # [kg/m2 leaf] OPTIONAL the same capacity for snow: any frozen surface water. Absent:
+# wood_surf_snow_max = [6.0, 6.0, 6.0]              # [kg/m2 wood]   6 each, CLM5's snow_canopy_storage_scalar (Pomeroy et al. 1998);
+                                                    #   partly frozen surface water holds its phases' mix of the two capacities.
 # Carbon traits (docs/science/plant_carbon_allocation.md). All state is CARBON; conversions are folded in
 # here. The leaf carbon target is the allometric leaf area over sla.
 sla                    = [16.0, 13.0, 10.0]         # [m2/kgC] specific leaf area (pioneer high -> climax low)
@@ -111,6 +118,8 @@ leaf_angle_mean    = [45.0, 45.0, 45.0]   # [deg] mean leaf inclination (spheric
 leaf_angle_std     = [20.0, 20.0, 20.0]   # [deg] its standard deviation
 wood_angle_mean    = [75.0, 75.0, 75.0]   # [deg] mean inclination of the wood surface (unpublished TLS data: 72-76)
 wood_angle_std     = [20.0, 20.0, 20.0]   # [deg] its standard deviation
+leaf_intercept_k   = [0.5320157154220796, 0.5320157154220796, 0.5320157154220796]   # [1/(m2/m2)] the rain and snow a unit of leaf area meets: clumping x G(1) (pft_traits.py)
+wood_intercept_k   = [0.11978294813160785, 0.11978294813160785, 0.11978294813160785]   # [1/(m2/m2)] the same, a unit of wood area
 storage_cushion        = [3.0, 3.0, 3.0]            # [--] storage target as a multiple of the leaf +
                                                     #      fine-root target (three full flushes); also the
                                                     #      starting storage of an inventory cohort

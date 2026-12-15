@@ -20,8 +20,7 @@ module ed_output_extract
    use ed_state_defaults,       only : is_unset_positive
    use ed_constants,     only : n_soil_layer_max
    use ed_soil_hydr_lib,      only : soil_matric_potential, soil_theta_to_saturation
-   use ed_ground_surface_lib, only : surface_layer_total_depth
-   use ed_ground_surface_params, only : WATER_LAYER
+   use ed_patch_state_vars,   only : pack_water, pack_ice, pack_total_depth
    use ed_output_reduce,  only : reduce_cohort_to_polygon, reduce_cohort_to_patch,             &
                                        reduce_cohort_to_pft, reduce_cohort_to_size,               &
                                        reduce_patch_to_polygon, reduce_patch_columns_to_sites,       &
@@ -46,7 +45,7 @@ module ed_output_extract
              FLD_P_WATER_LAYER_ICE
    public :: FLD_P_SOILC_FAST_GRND, FLD_P_SOILC_FAST_SOIL, FLD_P_SOILC_STRUCT_GRND
    public :: FLD_P_SOILC_STRUCT_SOIL, FLD_P_SOILC_MICROBIAL, FLD_P_SOILC_SLOW
-   public :: FLD_P_SOILC_PASSIVE, FLD_P_SOILC_TOTAL, FLD_P_RHET
+   public :: FLD_P_SOILC_PASSIVE, FLD_P_SOILC_TOTAL, FLD_P_RHET, FLD_P_DECOMP_XI_GRND, FLD_P_DECOMP_XI_SOIL
    !--- Soil layer fields (3000-3999).
    public :: FLD_L_SOIL_TEMP, FLD_L_SOIL_WATER, FLD_L_SOIL_PSI, FLD_L_SOIL_WETNESS, FLD_L_SOIL_FLIQ
    !--- The polygon's own scalars (4000-4999).
@@ -161,6 +160,8 @@ module ed_output_extract
    integer(ik), parameter :: FLD_P_SOILC_PASSIVE     = 2026_ik
    integer(ik), parameter :: FLD_P_SOILC_TOTAL       = 2027_ik
    integer(ik), parameter :: FLD_P_RHET                = 2028_ik
+   integer(ik), parameter :: FLD_P_DECOMP_XI_GRND      = 2029_ik   ! the day's integral of the ground's scalar
+   integer(ik), parameter :: FLD_P_DECOMP_XI_SOIL      = 2030_ik   ! and of the soil's
 
    !---~---
    !   Soil layer fields (SRCK_LAYER): per (layer, patch); reduced to each site's column
@@ -395,21 +396,15 @@ contains
          end do
       case (FLD_P_WATER_LAYER_MASS)
          do ip = 1_ik, n
-            x(ip) = poly%patch%ground_surface(ip)%water(WATER_LAYER)
+            x(ip) = pack_water(poly%patch%ground_surface(ip))
          end do
       case (FLD_P_WATER_LAYER_DEPTH)
          do ip = 1_ik, n
-            associate (w => poly%patch%ground_surface(ip)%water(WATER_LAYER),                                   &
-                       fl => poly%patch%ground_surface(ip)%fliq(WATER_LAYER))
-               x(ip) = surface_layer_total_depth(poly%patch%ground_surface(ip)%depth(WATER_LAYER), (1.0_wp - fl) * w, &
-                                                 fl * w)
-            end associate
+            x(ip) = pack_total_depth(poly%patch%ground_surface(ip))
          end do
       case (FLD_P_WATER_LAYER_ICE)
          do ip = 1_ik, n
-            associate (gs => poly%patch%ground_surface(ip))
-               x(ip) = (1.0_wp - gs%fliq(WATER_LAYER)) * gs%water(WATER_LAYER)
-            end associate
+            x(ip) = pack_ice(poly%patch%ground_surface(ip))
          end do
       case (FLD_P_SOILC_FAST_GRND)
          do ip = 1_ik, n
@@ -446,6 +441,14 @@ contains
       case (FLD_P_RHET)
          do ip = 1_ik, n
             x(ip) = poly%patch%decomp_xi(ip)%rh_fast
+         end do
+      case (FLD_P_DECOMP_XI_GRND)
+         do ip = 1_ik, n
+            x(ip) = poly%patch%decomp_xi(ip)%xi_days(IP_FAST_GRND)
+         end do
+      case (FLD_P_DECOMP_XI_SOIL)
+         do ip = 1_ik, n
+            x(ip) = poly%patch%decomp_xi(ip)%xi_days(IP_FAST_SOIL)
          end do
       case default
          if (src > FLD_P_DIAG0 .and. src <= FLD_P_DIAG0 + N_PA_ROWS) then
@@ -487,12 +490,12 @@ contains
                theta(1:nl) = theta_x(1:nl, ip)
                fliq(1:nl)  = fliq_x(1:nl, ip)
             else
-               theta(1:nl) = poly%patch%soil_water(ip)%theta(1:nl)
-               fliq(1:nl)  = poly%patch%soil_energy(ip)%soil_fliq(1:nl)
+               theta(1:nl) = poly%patch%soil(ip)%theta(1:nl)
+               fliq(1:nl)  = poly%patch%soil(ip)%fliq(1:nl)
             end if
             select case (src)
             case (FLD_L_SOIL_TEMP)
-               col(1:nl, ip) = poly%patch%soil_energy(ip)%soil_temp(1:nl)
+               col(1:nl, ip) = poly%patch%soil(ip)%temp(1:nl)
             case (FLD_L_SOIL_WATER)
                col(1:nl, ip) = theta(1:nl)
             case (FLD_L_SOIL_FLIQ)

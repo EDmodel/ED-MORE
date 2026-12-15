@@ -133,12 +133,14 @@ contains
       !   Per-stage tissue temperatures and transpiration, for the time integrals the tissues'
       ! energy and the diagnostics are set from.
       !---~---
-      real(wp) :: tleaf_s(n,6), twood_s(n,6), transp_s(n,6)
+      real(wp) :: tleaf_s(n,6), twood_s(n,6), transp_s(n,6), lleaf_s(n,6), lwood_s(n,6)
 
       call march_derivs(y, frozen, site, n, nsl, k1, sf_out=surf_tend)
       call explicit_stage_bflux(y, frozen, k1, surf_tend, s(1))
       tleaf_s(1:n,1) = surf_tend%leaf_temp(1:n)
       twood_s(1:n,1) = surf_tend%wood_temp(1:n)
+      lleaf_s(1:n,1) = surf_tend%leaf_latent(1:n)
+      lwood_s(1:n,1) = surf_tend%wood_latent(1:n)
       transp_s(1:n,1) = surf_tend%transp_c(1:n)
 
       call state_init(y, n, nsl, y_stage)
@@ -148,6 +150,8 @@ contains
       call explicit_stage_bflux(y_stage, frozen, k2, surf_tend, s(2))
       tleaf_s(1:n,2) = surf_tend%leaf_temp(1:n)
       twood_s(1:n,2) = surf_tend%wood_temp(1:n)
+      lleaf_s(1:n,2) = surf_tend%leaf_latent(1:n)
+      lwood_s(1:n,2) = surf_tend%wood_latent(1:n)
       transp_s(1:n,2) = surf_tend%transp_c(1:n)
 
       call state_init(y, n, nsl, y_stage)
@@ -158,6 +162,8 @@ contains
       call explicit_stage_bflux(y_stage, frozen, k3, surf_tend, s(3))
       tleaf_s(1:n,3) = surf_tend%leaf_temp(1:n)
       twood_s(1:n,3) = surf_tend%wood_temp(1:n)
+      lleaf_s(1:n,3) = surf_tend%leaf_latent(1:n)
+      lwood_s(1:n,3) = surf_tend%wood_latent(1:n)
       transp_s(1:n,3) = surf_tend%transp_c(1:n)
 
       call state_init(y, n, nsl, y_stage)
@@ -169,6 +175,8 @@ contains
       call explicit_stage_bflux(y_stage, frozen, k4, surf_tend, s(4))
       tleaf_s(1:n,4) = surf_tend%leaf_temp(1:n)
       twood_s(1:n,4) = surf_tend%wood_temp(1:n)
+      lleaf_s(1:n,4) = surf_tend%leaf_latent(1:n)
+      lwood_s(1:n,4) = surf_tend%wood_latent(1:n)
       transp_s(1:n,4) = surf_tend%transp_c(1:n)
 
       call state_init(y, n, nsl, y_stage)
@@ -181,6 +189,8 @@ contains
       call explicit_stage_bflux(y_stage, frozen, k5, surf_tend, s(5))
       tleaf_s(1:n,5) = surf_tend%leaf_temp(1:n)
       twood_s(1:n,5) = surf_tend%wood_temp(1:n)
+      lleaf_s(1:n,5) = surf_tend%leaf_latent(1:n)
+      lwood_s(1:n,5) = surf_tend%wood_latent(1:n)
       transp_s(1:n,5) = surf_tend%transp_c(1:n)
 
       call state_init(y, n, nsl, y_stage)
@@ -194,6 +204,8 @@ contains
       call explicit_stage_bflux(y_stage, frozen, k6, surf_tend, s(6))
       tleaf_s(1:n,6) = surf_tend%leaf_temp(1:n)
       twood_s(1:n,6) = surf_tend%wood_temp(1:n)
+      lleaf_s(1:n,6) = surf_tend%leaf_latent(1:n)
+      lwood_s(1:n,6) = surf_tend%wood_latent(1:n)
       transp_s(1:n,6) = surf_tend%transp_c(1:n)
 
       !--- y_out = y + dt*(B1*k1 + B3*k3 + B4*k4 + B6*k6), the 5th-order solution.
@@ -221,6 +233,11 @@ contains
                                          + B4*tleaf_s(1:n,4) + B6*tleaf_s(1:n,6))
          bf%tissue_wood_int(1:n) = dt * (B1*twood_s(1:n,1) + B3*twood_s(1:n,3)                       &
                                          + B4*twood_s(1:n,4) + B6*twood_s(1:n,6))
+         allocate(bf%tissue_leaf_latent(n), bf%tissue_wood_latent(n))
+         bf%tissue_leaf_latent(1:n) = dt * (B1*lleaf_s(1:n,1) + B3*lleaf_s(1:n,3)                    &
+                                            + B4*lleaf_s(1:n,4) + B6*lleaf_s(1:n,6))
+         bf%tissue_wood_latent(1:n) = dt * (B1*lwood_s(1:n,1) + B3*lwood_s(1:n,3)                    &
+                                            + B4*lwood_s(1:n,4) + B6*lwood_s(1:n,6))
          bf%transp_coh(1:n)      = dt * (B1*transp_s(1:n,1) + B3*transp_s(1:n,3)                     &
                                          + B4*transp_s(1:n,4) + B6*transp_s(1:n,6))
       end if

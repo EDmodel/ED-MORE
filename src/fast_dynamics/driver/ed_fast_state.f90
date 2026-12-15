@@ -18,7 +18,7 @@ module ed_fast_state
    use ed_numerics,              only : ascending_order
    use ed_config,                only : ed_config_t
    use ed_pft_params,            only : pft_table_t, hydraulics_table_t
-   use ed_allometry_lib,         only : GROWTH_TREE, crown_exposed_fraction
+   use ed_allometry_lib,         only : GROWTH_TREE, GROWTH_MOSS, crown_exposed_fraction
    use ed_soil_params,           only : soil_profile_t
    use ed_plant_hydraulics,      only : cohort_root_profile, crown_gravity_head
    use ed_plant_hydr_lib,        only : plant_max_conductance, rhizosphere_conductance
@@ -26,12 +26,10 @@ module ed_fast_state
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
                                         set_cohort_tissue_temps, hold_cohort_tissue_temps
    use ed_met_types,             only : met_forcing_t
-   use ed_patch_state_vars,      only : decomp_xi_t, set_surface_layer_temps
-   use ed_ground_surface_params, only : WATER_LAYER
+   use ed_patch_state_vars,      only : decomp_xi_t, pack_matrix_depth
    use ed_polygon_state_vars,    only : polygon_t
    use ed_state_defaults,        only : DMAX_PSI_LEAF_ACCUM_RESET
    use ed_canopy_aerodynamics,   only : canopy_roughness, open_canopy_fraction, canopy_burial_fraction
-   use ed_ground_surface_lib,    only : porous_layer_temp
    use ed_fast_integ_types,          only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,  &
                                         ensure_static_capacity
    implicit none
@@ -107,6 +105,7 @@ contains
       type(fast_static_state_t),  intent(inout) :: static    ! sized to the largest patch (ensure_static_capacity)
       type(fast_dynamic_state_t), intent(inout) :: dynamic   ! sized to the largest patch (ensure_dynamic_capacity)
       real(wp)    :: sum_lai, sum_wai, t_leaf_e, t_wood_e, bend
+      real(wp)    :: pack_depth   ! [m] the pack's matrix depth
       integer(ik) :: i0, ncoh, i, j
 
       ncoh = poly%patch%cohort_count(ip)
@@ -114,12 +113,14 @@ contains
       call gather_cohorts(static, poly%cohort, i0, ncoh)
       !---~---
       !   The pack at the window's start buries each cohort's crown below its depth: the leaves and
-      ! wood under it leave the canopy (docs/science/canopy_aerodynamics.md, "Snow on the canopy").
+      ! wood under it leave the canopy (docs/science/canopy_aerodynamics.md, "Snow on the canopy"):
+      ! its matrix's depth over its layers.
       !---~---
+      pack_depth = pack_matrix_depth(poly%patch%ground_surface(ip))
       do j = 1_ik, ncoh
          associate (allom => poly%cohort%pft_table%allom(static%pft(j)))
-            static%exposed(j) = crown_exposed_fraction(static%height(j), poly%patch%ground_surface(ip)%depth(WATER_LAYER), &
-                                                       allom%crown_base_fraction, allom%snow_bending)
+            static%exposed(j) = crown_exposed_fraction(static%height(j), pack_depth, allom%crown_base_fraction,       &
+                                                       allom%snow_bending)
          end associate
          static%lai(j) = static%lai(j) * static%exposed(j)
          static%wai(j) = static%wai(j) * static%exposed(j)
@@ -144,13 +145,11 @@ contains
       static%geom%veg_height = cfg%aero%soil_rough / cfg%aero%z0m_ratio
       do j = 1_ik, ncoh
          bend = 0.0_wp
-         if (poly%patch%ground_surface(ip)%depth(WATER_LAYER) > 0.0_wp)                                         &
-            bend = poly%cohort%pft_table%allom(static%pft(j))%snow_bending
+         if (pack_depth > 0.0_wp) bend = poly%cohort%pft_table%allom(static%pft(j))%snow_bending
          static%geom%veg_height = max(static%geom%veg_height, static%height(j) * (1.0_wp - bend))
       end do
       static%geom%opencan_frac = open_canopy_fraction(sum_lai, sum_wai)
-      static%geom%snowfac      = canopy_burial_fraction(poly%patch%ground_surface(ip)%depth(WATER_LAYER),           &
-                                                       static%geom%veg_height)
+      static%geom%snowfac      = canopy_burial_fraction(pack_depth, static%geom%veg_height)
       !---~---
       !   The canopy-air top and roughness, fixed for the day. Each forcing sample is moved to
       ! that top along the patch's log profile (docs/science/forcing.md §8).
@@ -171,21 +170,13 @@ contains
 
       !--- The patch's stores.
       dynamic%cas           = poly%patch%cas(ip)
-      dynamic%soil_energy   = poly%patch%soil_energy(ip)
-      dynamic%soil_water    = poly%patch%soil_water(ip)
       !---~---
-      !   The soil's temperatures and liquid fractions are what its energies give, whatever wrote
-      ! them last (a restart, a patch fusion's blend): the same function the commit diagnoses
-      ! with, so a consistent state reads back unchanged.
+      !   The soil's and the surface layers' temperatures and liquid fractions are stored
+      ! consistent with their energies: every writer reads them off what it wrote (the fast
+      ! step's commit, a patch blend's settle_patch_stores, a start or a restart).
       !---~---
-      associate (prof => poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
-         call porous_layer_temp(dynamic%soil_energy%soil_energy(1:prof%n_active),                           &
-                              dynamic%soil_water%theta(1:prof%n_active), prof%dry_heat_capacity(1:prof%n_active), &
-                              prof%layer_curve(1:prof%n_active), dynamic%soil_energy%soil_temp(1:prof%n_active), &
-                              dynamic%soil_energy%soil_fliq(1:prof%n_active))
-      end associate
+      dynamic%soil           = poly%patch%soil(ip)
       dynamic%ground_surface = poly%patch%ground_surface(ip)
-      call set_surface_layer_temps(dynamic%ground_surface, cfg%ground_surface)   ! after a blend, as the soil's
       dynamic%adapt_dt_last = poly%patch%adapt_dt_last(ip)   ! per-patch, not loop-carried
       do j = 1_ik, ncoh
          i = i0 + j - 1_ik
@@ -201,10 +192,22 @@ contains
                   ' K stored vs ', t_leaf_e, ' K from its energy; wood ', poly%cohort%wood_temp(i), ' vs ', t_wood_e
             error stop 'fast_dynamics: a cohort''s tissue temperatures are not the ones its energy gives'
          end if
+         !---~---
+         !   A tissue at or below absolute zero, or not a number, has gone wrong: its emission's
+         ! slope is negative there, so its balance would grow rather than relax. The run stops
+         ! here, at the first step that reads it, naming the cohort.
+         !---~---
+         if (.not. (poly%cohort%leaf_temp(i) > 0.0_wp .and. poly%cohort%wood_temp(i) > 0.0_wp)) then
+            write(*, '(a,i0,a,i0,a,i0,2(a,es12.5),a)') ' fast_dynamics: cohort ', i, ' (PFT ', poly%cohort%pft(i), &
+                  ', patch ', ip, '): leaf ', poly%cohort%leaf_temp(i), ' K, wood ', poly%cohort%wood_temp(i), ' K'
+            error stop 'fast_dynamics: a cohort''s tissue is at or below absolute zero'
+         end if
          dynamic%leaf_energy(j) = poly%cohort%leaf_energy(i) * poly%cohort%nplant(i)
          dynamic%wood_energy(j) = poly%cohort%wood_energy(i) * poly%cohort%nplant(i)
          dynamic%leaf_temp(j)   = poly%cohort%leaf_temp(i)
          dynamic%wood_temp(j)   = poly%cohort%wood_temp(i)
+         dynamic%leaf_surf_fliq(j) = poly%cohort%leaf_surf_fliq(i)
+         dynamic%wood_surf_fliq(j) = poly%cohort%wood_surf_fliq(i)
          !---~---
          !   Tissue water is adopted as it is: fitting it to the capacity the biomass allows is
          ! the slow step's (docs/science/soil_plant_water.md §2).
@@ -225,8 +228,7 @@ contains
       integer(ik) :: i0, i, j
       i0 = poly%patch%cohort_offset(ip)
       poly%patch%cas(ip)           = dynamic%cas
-      poly%patch%soil_energy(ip)   = dynamic%soil_energy
-      poly%patch%soil_water(ip)    = dynamic%soil_water
+      poly%patch%soil(ip)          = dynamic%soil
       poly%patch%ground_surface(ip) = dynamic%ground_surface
       poly%patch%adapt_dt_last(ip) = dynamic%adapt_dt_last
       do j = 1_ik, poly%patch%cohort_count(ip)
@@ -348,6 +350,7 @@ contains
          static%branch_diam(j)         = pft%branch_diameter(pf)
          static%aboveground_frac(j)    = pft%allom(pf)%aboveground_frac
          static%is_woody(j)            = pft%allom(pf)%growth_form == GROWTH_TREE
+         static%is_moss(j)             = pft%allom(pf)%growth_form == GROWTH_MOSS
          static%stem_resp_factor25(j)  = pft%stem_resp_factor25(pf)
          static%stem_resp_sapwood25(j) = pft%stem_resp_sapwood25(pf)
          !---~---
@@ -371,8 +374,9 @@ contains
    ! the intact wood-to-leaf path from the sapwood and the leaves in series, a grass's from its
    ! leaves alone (docs/science/plant_hydraulics.md eq. (10)), the head to the crown, each layer's rhizosphere from
    ! the roots' length there, half the distance between the roots of every cohort in it
-   ! (docs/science/plant_hydraulics.md eq. (14)), and the carbon of the wood store (sapwood
-   ! and fine roots); and the dry heat capacity of the leaves and of all the wood
+   ! (docs/science/plant_hydraulics.md eq. (14)), none for a moss, which has no roots, and the
+   ! carbon of the wood store (sapwood and fine roots, none for a moss); and the dry heat
+   ! capacity of the leaves and of all the wood
    ! (docs/science/vegetation_energy_dynamics.md eq. (8)).
    !---~---
    subroutine derive_cohort_terms(static, hyd, profile)

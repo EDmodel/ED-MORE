@@ -122,7 +122,7 @@ ed_add_test(containers SOURCES state/test_containers.f90 LINK ed_testsupport ed_
 #      kernel library alone, so the kernels build and test standalone; the leaf test also the      #
 #      in-code config fixture, whose leaf table it solves on.                                      #
 foreach(t canopy_aerodynamics canopy_air_space canopy_radiation canopy_water leaf_gas_exchange plant_energy
-          plant_hydraulics respiration soil_heat soil_water surface)
+          plant_hydraulics respiration snow_physics soil_heat soil_water surface)
    ed_add_test(${t} SOURCES fast/test_${t}.f90 LINK ed_fast_kernels ed_testassert LABELS unit)
 endforeach()
 target_link_libraries(test_leaf_gas_exchange PRIVATE ed_testsupport)
@@ -273,7 +273,7 @@ if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 list(APPEND refused_cases toml_unclosed_string toml_duplicate_key config_fineroot_plastic init_soil_temp_layers
                           ground_surface_layer_residual ground_surface_layer_moved
-                          ground_surface_layer_fresh_density)
+                          ground_surface_layer_firn_density ground_surface_layer_snow_file)
 foreach(case IN LISTS refused_cases)
    ed_add_test(${case}_refused
                COMMAND ${CMAKE_COMMAND} -DEDMORE_MAIN=$<TARGET_FILE:ed_main> -DSOURCE_DIR=${PROJECT_SOURCE_DIR}

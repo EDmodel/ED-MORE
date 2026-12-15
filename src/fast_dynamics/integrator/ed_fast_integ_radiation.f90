@@ -7,13 +7,15 @@
 !---~---
 module ed_fast_integ_radiation
    use ed_kinds,             only : wp, ik
-   use ed_constants,         only : tiny_num, par_w_2_umol
+   use ed_constants,         only : tiny_num, par_w_2_umol, stefan_boltzmann
    use ed_config,            only : ed_config_t
    use ed_pft_params,        only : N_RAD_BAND_DEFAULT, RAD_VIS, RAD_NIR, RAD_LW
    use ed_canopy_radiation,  only : rad_env_t, rad_out_t, alloc_rad_env, ground_optics_env_t, canopy_radiation,  &
                                     ground_optics
-   use ed_surface,           only : snow_blend_ground_optics, ground_tile_radiation
-   use ed_patch_state_vars,  only : surface_layer_t, surface_layer_top_temp
+   use ed_surface,           only : ground_exposed_shares, ground_optics_mix, surface_shortwave, snow_albedos
+   use ed_patch_state_vars,  only : surface_layer_t
+   use ed_ground_surface_params, only : N_POROUS, WATER_LAYER, N_SURFACE, BAND_VIS, BAND_NIR
+   use ed_ground_surface_lib, only : soil_surface_albedo
    use ed_fast_integ_types,  only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t
    implicit none
    private
@@ -24,33 +26,75 @@ contains
 
    !---~---
    !   Run the patch's two-stream canopy radiation and fill each cohort's absorbed SW,
-   ! incident-equivalent PAR and net LW, the ground's SW and LW, each ground tile's own, and the
-   ! top-of-canopy fluxes. The ground's optics are the bare soil's blended toward the pack's by
-   ! the cover its stage set, and it emits at its surface's temperature: the porous layers'
-   ! where there are any, else the top soil node's. Cohorts arrive tallest first and the solver
-   ! takes them bottom to top, in static%order, so outputs go back through it.
+   ! incident-equivalent PAR and net LW, the ground's SW and LW, each ground surface's own, and
+   ! the top-of-canopy fluxes. The ground is its surfaces top down, the pack (its top layer's), the
+   ! porous layers and the bare soil, each exposed over its share (ground_exposed_shares) at its own
+   ! optics and temperature; the two-stream's lower boundary is their mix (ground_optics_mix).
+   ! Cohorts arrive tallest first and the solver takes them bottom to top, in static%order, so
+   ! outputs go back through it.
    !---~---
-   subroutine canopy_ground_radiation(cfg, static, dynamic, pack, cover, forcing)
+   subroutine canopy_ground_radiation(cfg, static, dynamic, pack, cover, porous_cover, crown_snow, forcing)
       type(ed_config_t),          intent(in)    :: cfg
       type(fast_static_state_t),  intent(in)    :: static     ! the cohorts (gather order, top first)
       type(fast_dynamic_state_t), intent(in)    :: dynamic    ! the tissues' and the ground's temperatures
-      type(surface_layer_t),      intent(in)    :: pack       ! the pack after the ground's stage
+      type(surface_layer_t),      intent(in)    :: pack       ! the pack's top layer after the ground's stage
       real(wp),                   intent(in)    :: cover      ! [-] its cover of the ground
+      real(wp),                   intent(in)    :: porous_cover(N_POROUS)   ! [-] each porous layer's, where present
+      real(wp),                   intent(in)    :: crown_snow(:)  ! [-] each cohort's share its crown's snow covers
       type(fast_forcing_t),       intent(inout) :: forcing    ! the sky in; the absorbed radiation out
-      integer(ik) :: j, i, ig, ncoh
+      !--- The ground's surfaces top down: the water layer, the porous layers, the bare soil.
+      integer(ik), parameter :: N_GROUND = N_SURFACE + 1_ik, BARE = N_GROUND
+      integer(ik) :: j, i, ig, ncoh, k
       integer(ik) :: pft_bt(static%n)
       real(wp)    :: lai_bt(static%n), wai_bt(static%n), hgt_bt(static%n)
-      real(wp)    :: tleaf_bt(static%n), twood_bt(static%n)
-      real(wp)    :: soil_albedo(N_RAD_BAND_DEFAULT), soil_temp_top
+      real(wp)    :: tleaf_bt(static%n), twood_bt(static%n), snow_bt(static%n)
+      real(wp)    :: soil_albedo(N_RAD_BAND_DEFAULT)
+      real(wp)    :: share(N_SURFACE), share_soil
+      real(wp)    :: g_share(N_GROUND), g_vis(N_GROUND), g_nir(N_GROUND), g_emiss(N_GROUND), g_temp(N_GROUND)
+      real(wp)    :: beam_share(2)   ! [-] the sky's direct beam's share of each band's light (BAND_VIS, BAND_NIR)
       type(rad_env_t)           :: rf
       type(rad_out_t)           :: flux
       type(ground_optics_env_t) :: surf
       logical :: he(N_RAD_BAND_DEFAULT)
 
       ncoh = static%n
-      !--- The uncovered ground's albedo per band from [soil] (no longwave reflection) and its emission temperature.
-      soil_albedo   = [cfg%soil%ground_albedo_vis, cfg%soil%ground_albedo_nir, 0.0_wp]
-      soil_temp_top = surface_layer_top_temp(dynamic%ground_surface, dynamic%soil_energy%soil_temp(1))
+      !--- The bare soil's albedo per band, by its colour and its top layer's water (no longwave reflection).
+      associate (s => cfg%soil)
+         soil_albedo = [soil_surface_albedo(dynamic%soil%theta(1), s%albedo_vis_dry, s%albedo_vis_saturated,      &
+                                            s%albedo_moisture_offset, s%albedo_moisture_slope),                   &
+                        soil_surface_albedo(dynamic%soil%theta(1), s%albedo_nir_dry, s%albedo_nir_saturated,      &
+                                            s%albedo_moisture_offset, s%albedo_moisture_slope), 0.0_wp]
+      end associate
+      !---~---
+      !   The ground's surfaces, top down, each with its exposed share, its own optics and the
+      ! temperature it emits at: the water layer, then each porous layer at its material's optics,
+      ! then the bare soil at the top soil node's temperature.
+      !---~---
+      call ground_exposed_shares(cover, dynamic%ground_surface%dry_mass(1:N_POROUS) > 0.0_wp, porous_cover,   &
+                                 share, share_soil)
+      g_share(1) = share(WATER_LAYER)
+      beam_share = 0.0_wp
+      if (forcing%par_beam + forcing%par_diffuse > 0.0_wp)                                                  &
+         beam_share(BAND_VIS) = forcing%par_beam / (forcing%par_beam + forcing%par_diffuse)
+      if (forcing%nir_beam + forcing%nir_diffuse > 0.0_wp)                                                  &
+         beam_share(BAND_NIR) = forcing%nir_beam / (forcing%nir_beam + forcing%nir_diffuse)
+      call snow_albedos(pack, cfg%ground_surface%water, cfg%ground_surface%snow_tables, beam_share, forcing%cosz, &
+                        g_vis(1), g_nir(1))
+      g_emiss(1) = cfg%ground_surface%water%emissivity
+      g_temp(1)  = pack%temp
+      do k = N_POROUS, 1_ik, -1_ik
+         i = 2_ik + N_POROUS - k
+         g_share(i) = share(k)
+         g_vis(i)   = cfg%ground_surface%porous(k)%albedo_vis
+         g_nir(i)   = cfg%ground_surface%porous(k)%albedo_nir
+         g_emiss(i) = cfg%ground_surface%porous(k)%emissivity
+         g_temp(i)  = dynamic%ground_surface%temp(k)
+      end do
+      g_share(BARE) = share_soil
+      g_vis(BARE)   = soil_albedo(RAD_VIS)
+      g_nir(BARE)   = soil_albedo(RAD_NIR)
+      g_emiss(BARE) = cfg%soil%ground_emissivity
+      g_temp(BARE)  = dynamic%soil%temp(1)
 
       !--- The cohorts bottom -> top; the tissues emit at their start-of-step temperatures.
       do j = 1_ik, ncoh
@@ -61,6 +105,7 @@ contains
          wai_bt(j)   = static%wai(i)
          tleaf_bt(j) = dynamic%leaf_temp(i)
          twood_bt(j) = dynamic%wood_temp(i)
+         snow_bt(j)  = crown_snow(i)
       end do
 
       call alloc_rad_env(rf, N_RAD_BAND_DEFAULT)
@@ -72,18 +117,19 @@ contains
       rf%incid_beam(RAD_LW)  = 0.0_wp
       rf%incid_diff(RAD_LW)  = forcing%lw_down
 
-      !--- The ground's optics: the bare soil's, blended toward the pack's by its cover.
+      !--- The ground's optics: its surfaces' mixed by their exposed shares.
       surf%n_band = N_RAD_BAND_DEFAULT
       allocate(surf%soil_albedo(N_RAD_BAND_DEFAULT))
       surf%soil_albedo = soil_albedo
-      surf%soil_emiss  = cfg%soil%ground_emissivity
-      surf%soil_temp   = soil_temp_top
-      call snow_blend_ground_optics(pack, cover, cfg%ground_surface%water, surf%soil_albedo(RAD_VIS),            &
-                                    surf%soil_albedo(RAD_NIR), surf%soil_emiss, surf%soil_temp)
+      call ground_optics_mix(N_GROUND, g_share, g_vis, g_nir, g_emiss, g_temp, surf%soil_albedo(RAD_VIS),         &
+                             surf%soil_albedo(RAD_NIR), surf%soil_emiss, surf%soil_temp)
       he = [.false., .false., .true.]
       call ground_optics(surf, N_RAD_BAND_DEFAULT, he, rf%grnd_refl, rf%grnd_emiss)
 
-      call canopy_radiation(cfg%pft%optics, rf, ncoh, pft_bt, hgt_bt, lai_bt, wai_bt, tleaf_bt, twood_bt, flux)
+      call canopy_radiation(cfg%pft%optics, rf, ncoh, pft_bt, hgt_bt, lai_bt, wai_bt, tleaf_bt, twood_bt, flux, &
+                            snow_cover=snow_bt,                                                                 &
+                            snow_reflect=[cfg%surf_snow_reflect_vis, cfg%surf_snow_reflect_nir, 0.0_wp],       &
+                            snow_transmit=[cfg%surf_snow_transmit_vis, cfg%surf_snow_transmit_nir, 0.0_wp])
 
       !--- inverse-scatter: RT index j (bottom->top) maps to gather index static%order(j).
       forcing%apar = sum(flux%abs_leaf(RAD_VIS, 1:ncoh))      ! the leaves' absorbed PAR, for the diagnostics
@@ -100,11 +146,19 @@ contains
       forcing%abs_sw_ground = (flux%dn_ground(RAD_VIS) - flux%up_ground(RAD_VIS))                      &
                             + (flux%dn_ground(RAD_NIR) - flux%up_ground(RAD_NIR))
       forcing%abs_lw_ground = flux%dn_ground(RAD_LW) - flux%up_ground(RAD_LW)   ! net ground LW, emission included
-      !--- What each tile takes of the radiation reaching the ground, at its own optics.
-      call ground_tile_radiation(flux%dn_ground(RAD_VIS), flux%dn_ground(RAD_NIR), flux%dn_ground(RAD_LW),     &
-                                 soil_albedo(RAD_VIS), soil_albedo(RAD_NIR), cfg%soil%ground_emissivity,       &
-                                 soil_temp_top, pack, cfg%ground_surface%water, forcing%rnet_soil, forcing%sw_snow, &
-                                 forcing%sw_ground)
+      !---~---
+      !   What each surface takes of the radiation reaching the ground, per unit of its exposed
+      ! share, at its own optics: each layer's shortwave, whose longwave its own balance forms at
+      ! its own temperature, and the bare soil's net all-wave at the top soil node's.
+      !---~---
+      do k = N_POROUS, 1_ik, -1_ik
+         i = 2_ik + N_POROUS - k
+         forcing%sw_surface(k) = surface_shortwave(flux%dn_ground(RAD_VIS), flux%dn_ground(RAD_NIR), g_vis(i), g_nir(i))
+      end do
+      forcing%sw_surface(WATER_LAYER) = surface_shortwave(flux%dn_ground(RAD_VIS), flux%dn_ground(RAD_NIR), g_vis(1), &
+                                                          g_nir(1))
+      forcing%rnet_soil = surface_shortwave(flux%dn_ground(RAD_VIS), flux%dn_ground(RAD_NIR), g_vis(BARE), g_nir(BARE)) &
+                          + g_emiss(BARE) * (flux%dn_ground(RAD_LW) - stefan_boltzmann * g_temp(BARE) ** 4)
       forcing%lw_down_ground = flux%dn_ground(RAD_LW)
       forcing%par_per_w      = par_w_2_umol                    ! true VIS absorbed -> photon flux
       !---~---

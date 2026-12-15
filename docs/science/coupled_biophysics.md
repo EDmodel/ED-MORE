@@ -118,8 +118,7 @@ machine precision.
 | Store | Type | Prognostic variable(s) | Diagnosed |
 |---|---|---|---|
 | Canopy air space | `cas_state_t` | `can_enthalpy`, `can_shv`, `can_co2` (`can_depth` is set by the slow step) | `can_temp` |
-| Soil water | `soil_water_state_t` | `theta(:)` | `psi_soil` |
-| Soil thermal | `soil_energy_state_t` | `soil_energy(:)` [J m⁻³] | `soil_temp`, `soil_fliq` |
+| Soil water and heat | `soil_state_t` | `theta(:)` [m³ m⁻³], `energy(:)` [J m⁻³] | `temp`, `fliq`; `psi_soil` |
 | The water layer (snow, ice and ponded water; its free water is the pond), slot `WATER_LAYER` | `ground_surface_state_t` | `water` [kg m⁻²], `energy` [J m⁻²], `depth` [m], its matrix's | `temp`, `fliq` |
 | The litter, its own node, slot `LITTER_LAYER` | `ground_surface_state_t` | `dry_mass`, `water` [kg m⁻²], `energy` [J m⁻²]; `depth` [m] derived from its matter and stored | `temp`, `fliq` |
 | Leaf / wood tissue | `fast_dynamic_state_t` | `leaf_energy`, `wood_energy` [J m⁻²; on the cohort block, J plant⁻¹] (exact exponential relaxation) | `leaf_temp`, `wood_temp` |
@@ -143,14 +142,17 @@ aerodynamics, each cohort's carbon fluxes and leaf potential, H and LE, and the 
 ### Mixing two patches
 
 When two patches fuse, or a disturbance carves a gap from its donors, each store of the new patch is
-mixed from the two by a `blend_*` function (`ed_patch_state_vars`). The weights are the area
-fractions $`w_i = a_i/(a_1+a_2)`$:
+mixed from the two by a `blend_*` function (`ed_patch_state_vars`). One rule covers every field:
+**a blend mixes only what is stored and conserved, each on the weight that conserves it; what those
+amounts imply is read off them once the blends are done** (`settle_patch_stores`), as a fused
+cohort's size and temperatures are read off its merged carbon and energy. The weights are the area
+fractions $`w_i = a_i/(a_1+a_2)`$, or the content they scale:
 
 - **Per ground area: area-weighted.** Soil water and soil energy per layer, the ground's surface
   layers (each layer's water and energy, the porous layers' matter and the water layer's matrix depth,
   `blend_ground_surface`), the soil-carbon pools, and the day's accumulators (`decomp_xi`, `litter_in`)
   are all amounts per m² of ground, so $`w_1 v_1 + w_2 v_2`$ keeps the site total.
-- **The canopy air: weighted by air mass.** Its enthalpy, humidity and CO₂ are per kg of air, and a
+- **The canopy air: weighted by its content.** Its enthalpy and humidity are per kg of air, and a
   patch holds $`\rho\,a\,d`$ of air over depth $d$. The merged depth is area-weighted (the merged volume
   over the merged ground), so conserving the content gives
 
@@ -158,14 +160,31 @@ fractions $`w_i = a_i/(a_1+a_2)`$:
   v = \frac{a_1 d_1 v_1 + a_2 d_2 v_2}{a_1 d_1 + a_2 d_2} \qquad(1)
   ```
 
-  where $\rho$, uniform over the site, cancels. Weighting on area alone would drop the covariance
+  where $\rho$, uniform over the site, cancels. Its CO₂ is per mole of dry air, so it takes eq. (1)
+  with each weight times the air's dry share $`(1-q_i)`$. Weighting on area alone would drop the covariance
   term $`w_1 w_2 (d_1-d_2)(v_1-v_2)`$: fusing a tall patch with a gap would shift the canopy air's
   energy, humidity and CO₂ by the same relative error.
 - **The cohorts: only their density.** A cohort's amounts are per plant (its carbon, tissue water and
   energy, and surface water), so the cohorts of the merged patch keep them, and their densities take
   the area weights.
-- **Diagnosed fields** (temperatures, liquid fractions) are mixed on the same weights only so that a
-  read before the caller re-diagnoses them from the blended energy is not far off.
+
+| Field | Mixed on | Read off the mix |
+| --- | --- | --- |
+| canopy air: enthalpy, humidity | air mass, $`a\,d`$ | its temperature, from both (`cas_enthalpy_to_temp`) |
+| canopy air: CO₂ | dry air's moles, $`a\,d\,(1-q)`$ | |
+| canopy air: depth | area | |
+| soil, per layer: water, energy | area | temperature and liquid fraction (`porous_layer_temp`) |
+| surface layers: water, energy | area | temperature and liquid fraction, by each layer's law |
+| porous layers: dry matter | area, the matter the mixed energy holds the heat of | depth, from the matter (`set_surface_layer_depth`); then the litter is brought to its mixed pool's matter, with its dry heat, as after the soil-carbon step ([ground surface layers](ground_surface_layers.md) §5) |
+| water layer: each pack layer's water, energy, matrix depth and grains | area, each layer of the pack of fewer layers giving the other's layers what of it lies at the same shares of its pack's depth (`blend_pack`) | the grains by their ice's surface, eq. (4) of [ground surface layers](ground_surface_layers.md); the matrix moved with its ice by eq. (3), where the mixed energy melts or freezes some, the ice that forms of refrozen grains |
+| soil carbon, the day's accumulators, the recruit pool | area | |
+| the handoffs: shed water, its enthalpy, the CO₂ owed | area; a gap takes its donors' mean ([demography](demography.md) §4) | |
+| cohorts | their density, by area | (per-plant amounts kept) |
+
+The stored temperatures and liquid fractions are therefore what the stored energies give wherever
+the stand is restructured, and the fast loop reads them as stored. The step controller's seed and
+the cost estimate are not stores: fusion area-weights the seed and adds the costs, and a gap starts
+both cold.
 
 ## References
 
@@ -182,7 +201,7 @@ fractions $`w_i = a_i/(a_1+a_2)`$:
 |---|---|
 | CAS enthalpy, humidity and CO₂ | `ed_canopy_air_space`: `cas_box_step_implicit`, `cas_box_time_deriv` |
 | soil and plant water (one network) | `ed_fast_integ_backward_euler`: `water_step`; `ed_fast_integ_derivs`: `water_derivs`, `set_water_state`; `ed_fast_integ_frozen`: `record_water_flows` |
-| canopy interception | `ed_canopy_water`: `canopy_interception`, `intercept_canopy_layer` |
+| canopy interception, rain and snow | `ed_canopy_water`: `canopy_interception`, `intercept_cohort` |
 | soil thermal (implicit BE heat) | `ed_soil_heat`: `soil_energy_step_implicit` (tridiagonal solve: `thomas_solve`, `ed_linear_algebra`) |
 | leaf/wood energy | `ed_plant_energy`: `tissue_energy_balance` — one kernel for leaf and wood, diagnostic (`store_hcap_per_dt = 0`) or prognostic (`> 0`); every cohort, `canopy_tissue_energy` |
 | the ground's surface stack (water layer and litter over the soil top) and the bare soil's fluxes | `ed_surface`: `ground_surface_exchange`, `surface_stack_balance`, `surface_node_balance`, `ground_surface_fluxes` |
@@ -196,4 +215,4 @@ fractions $`w_i = a_i/(a_1+a_2)`$:
 | Cash–Karp step (config `rk45`) | `ed_fast_integ_rk45`: `rk45_step`, `rk45_state_railed` |
 | whole-patch tendency right-hand side | `ed_fast_integ_derivs`: `march_derivs` (`rk45`), `surface_derivs` (both) |
 | explicit tendency siblings | `ed_soil_heat`: `soil_energy_time_deriv`; the soil and plant water tendencies are the water network's rates, set in `march_derivs` |
-| prognostic state types | `ed_patch_state_vars`: `cas_state_t`, `ground_surface_state_t` (per-slot arrays; one slot is a `surface_layer_t`, a `ground_store_t`), `soil_water_state_t`, `soil_energy_state_t` |
+| prognostic state types | `ed_patch_state_vars`: `cas_state_t`, `ground_surface_state_t` (per-slot arrays; one slot is a `surface_layer_t`, a `ground_store_t`), `soil_state_t` |

@@ -4,7 +4,7 @@
 ! the specific energies of liquid, ice, vapour and canopy air in one datum and the energy
 ! -> temperature inverter with phase change (docs/science/soil_biophysics.md); moist
 ! air: saturation vapour pressure and humidity, VPD, the dry air's pressure, density and the gas
-! constant (docs/science/ground_surface_layers.md eq. (11), docs/science/forcing.md eq. (11)); the
+! constant (docs/science/ground_surface_layers.md eq. (19), docs/science/forcing.md eq. (11)); the
 ! rain/snow split; the air at another height (docs/science/forcing.md §8); plant
 ! tissue heat capacity and energy (docs/science/vegetation_energy_dynamics.md eqs.
 ! (8)-(10)); soil heat: the thermal properties of a texture and the soil's conductivity
@@ -39,6 +39,7 @@ module ed_therm_lib
    public :: dry_adiabat_pressure
    !--- Plant tissue heat.
    public :: tissue_heat_capacity, tissue_dry_heat_capacity, tissue_temp_to_energy, tissue_energy_to_temp
+   public :: tissue_surface_energy, tissue_surface_state, surface_water_energy
    !--- Soil heat.
    public :: soil_texture_to_thermal, soil_thermal_conductivity, soil_volumetric_heat_capacity
    !--- Temperature response of enzyme rates.
@@ -187,12 +188,12 @@ contains
    end subroutine precip_phase
 
    !---~---
-   !   Moist air (docs/science/ground_surface_layers.md eq. (11), docs/science/forcing.md eq.
+   !   Moist air (docs/science/ground_surface_layers.md eq. (19), docs/science/forcing.md eq.
    ! (11)).
    !---~---
 
    !---~---
-   !   Saturation vapour pressure [Pa] (docs/science/ground_surface_layers.md eq. (11)): Ambaum
+   !   Saturation vapour pressure [Pa] (docs/science/ground_surface_layers.md eq. (19)): Ambaum
    ! (2020) over liquid and over ice, blended by the liquid fraction fliq. Without fliq it is
    ! over liquid, as dewpoint and VPD need (docs/science/forcing.md §7).
    !---~---
@@ -213,7 +214,7 @@ contains
 
    !---~---
    !   The saturation vapour pressure e [Pa] over one phase (phase = 1 liquid, 0 ice) and its
-   ! slope de/dT [Pa/K] (docs/science/ground_surface_layers.md eqs. (11), (12)). The latent heat is the
+   ! slope de/dT [Pa/K] (docs/science/ground_surface_layers.md eqs. (19), (20)). The latent heat is the
    ! Kirchhoff L(T) of latent_heat_vap, so the slope is the Clausius-Clapeyron equation
    ! e L / (Rv T**2) by construction, and both phases meet at es_3ple at t_3ple.
    !---~---
@@ -525,6 +526,60 @@ contains
       real(wp), intent(in) :: dry_hcap   ! [J/K]
       temp = (e + wmass * cp_liq * tsupercool_liq) / (dry_hcap + wmass * cp_liq)
    end function tissue_energy_to_temp
+
+   !---~---
+   !   [J/kg] The specific internal energy of surface water of liquid fraction fliq at temp [K]:
+   ! what a tissue's energy holds for each kilogram of it.
+   !---~---
+   elemental pure real(wp) function surface_water_energy(temp, fliq) result(u)
+      real(wp), intent(in) :: temp, fliq   ! [K], [-]
+      u = fliq * internal_energy_liquid(temp) + (1.0_wp - fliq) * internal_energy_ice(temp)
+   end function surface_water_energy
+
+   !---~---
+   !   A tissue's internal energy with the surface water it carries, w_surf of liquid fraction fliq
+   ! (docs/science/vegetation_energy_dynamics.md eq. (9)): its own water liquid, the surface water
+   ! a mixture of ice and liquid, as the ground's water layer is. All liquid, the two waters are
+   ! one, summed as tissue_temp_to_energy sums a tissue's water.
+   !---~---
+   elemental pure real(wp) function tissue_surface_energy(dry_hcap, wmass, w_surf, temp, fliq) result(e)
+      real(wp), intent(in) :: dry_hcap   ! [J/K] dry heat capacity
+      real(wp), intent(in) :: wmass      ! [kg]  the water it holds
+      real(wp), intent(in) :: w_surf     ! [kg]  the surface water it carries
+      real(wp), intent(in) :: temp       ! [K]
+      real(wp), intent(in) :: fliq       ! [-]   the surface water's liquid fraction
+      if (fliq >= 1.0_wp) then
+         e = tissue_temp_to_energy(dry_hcap, wmass + w_surf, temp)
+      else
+         e = tissue_temp_to_energy(dry_hcap, wmass, temp)                                              &
+             + w_surf * (fliq * cp_liq * (temp - tsupercool_liq) + (1.0_wp - fliq) * cp_ice * temp)
+      end if
+   end function tissue_surface_energy
+
+   !---~---
+   !   The inverse (eq. (10)): the temperature of a tissue holding energy e, and its surface water's
+   ! liquid fraction. The surface water is ice below t_3ple and liquid above it, and on the plateau
+   ! at t_3ple its liquid fraction carries the energy, as the water layer's does
+   ! (internal_energy_to_temp, its own water a dry heat capacity); on the liquid line it is
+   ! tissue_energy_to_temp with all its water. Without surface water the liquid fraction is the
+   ! phase surface water would take: 1 above t_3ple, 0 at and below it. A tissue with neither dry
+   ! matter nor water has no temperature of its own, and the caller gives it its parent's.
+   !---~---
+   elemental pure subroutine tissue_surface_state(e, wmass, w_surf, dry_hcap, temp, fliq)
+      real(wp), intent(in)  :: e          ! [J]
+      real(wp), intent(in)  :: wmass      ! [kg]  the water it holds
+      real(wp), intent(in)  :: w_surf     ! [kg]  the surface water it carries
+      real(wp), intent(in)  :: dry_hcap   ! [J/K]
+      real(wp), intent(out) :: temp       ! [K]
+      real(wp), intent(out) :: fliq       ! [-]
+      if (e >= tissue_surface_energy(dry_hcap, wmass, w_surf, t_3ple, 1.0_wp)) then
+         temp = tissue_energy_to_temp(e, wmass + w_surf, dry_hcap)
+         fliq = 1.0_wp
+      else
+         call internal_energy_to_temp(e + wmass * cp_liq * tsupercool_liq, w_surf, dry_hcap + wmass * cp_liq, &
+                                      temp, fliq)
+      end if
+   end subroutine tissue_surface_state
 
    !--- Soil heat (docs/science/soil_biophysics.md §The soil thermal column).
 

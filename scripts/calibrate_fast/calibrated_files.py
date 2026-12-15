@@ -7,7 +7,16 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # py3.10 and older
+    import tomli as tomllib
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prepare_input" / "pft_traits"))
+import pft_traits                    # noqa: E402  (the PFT keys derived from others)
 
 
 def format_value(x) -> str:
@@ -55,13 +64,21 @@ def set_toml_text(text: str, key: str, value, index=None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def pft_element(table: dict, key: str, pft: int):
+    """One PFT's value of a dotted key in a parsed PFT file: its element, or the one value for all."""
+    section, name = key.rsplit(".", 1)
+    v = table[section][name]
+    return v[pft - 1] if isinstance(v, list) else v
+
+
 def header(variant, base: Path, changed: list, settings: dict | None = None) -> str:
     """The comment block that opens a calibrated file: where it came from and what the fit set."""
     variant = f" (variant {variant})" if variant else ""
     lines = [f"# CALIBRATED by scripts/calibrate_fast{variant} from {base.name}.",
              "# Every line is the base file's, comments included, except these keys the fit set",
              "# (calibrated value, the base file's value; EFFECTIVE: its value belongs to this model structure;",
-             "# KATTGE & KNORR: fixed at the growth temperature's value, not fitted):"]
+             "# KATTGE & KNORR: fixed at the growth temperature's value, not fitted; DERIVED: computed from",
+             "# the fitted values by scripts/prepare_input/pft_traits):"]
     lines += [f"#   {key:30s} {v:.6g}  ({d:.6g}){'  ' + label if label else ''}"
               for key, v, d, label in changed] or ["#   (none)"]
     if settings:
@@ -85,18 +102,26 @@ def label(key: str, file: str, pft) -> str:
 
 def write(cal, keys, values, out_dir: Path):
     """pft_parameters_calibrated.toml and ed_config_calibrated.toml in out_dir: the base files with
-    the fitted values and the Kattge & Knorr values written in, then the calibration's overrides (the
-    variant's among them: the values were fitted with them) and its [calibrated] settings. A base that
-    restarts from a state file re-acclimates the traits there (init.reacclimate_traits), as the trials do:
-    a restart otherwise keeps the traits its state holds."""
+    the fitted values, the PFT keys derived from them (pft_traits.DERIVED, from the values as written)
+    and the Kattge & Knorr values written in, then the calibration's overrides (the variant's among
+    them: the values were fitted with them) and its [calibrated] settings. A base that restarts from a
+    state file re-acclimates the traits there (init.reacclimate_traits), as the trials do: a restart
+    otherwise keeps the traits its state holds."""
     text = {"main": cal.main_path.read_text(), "pft": cal.pft_path.read_text()}
     changed = {"pft": [], "main": []}
+    moved = set()
     for p, v in zip(keys, values):
         if p.file == "obs" or abs(v - p.default) <= 1e-12 * max(1.0, abs(p.default)):
             continue
         text[p.file] = set_toml_text(text[p.file], p.key, v, index=p.pft - 1 if p.file == "pft" else None)
         changed[p.file].append((label(p.key, p.file, p.pft), float(v), float(p.default),
                                 "EFFECTIVE" if p.kind == "effective" else ""))
+        if p.file == "pft":
+            moved.add((p.key, p.pft))
+    now, base = tomllib.loads(text["pft"]), tomllib.loads(cal.pft_path.read_text())
+    for (key, pft), v in pft_traits.derive_changed(moved, lambda k, pf: pft_element(now, k, pf)).items():
+        text["pft"] = set_toml_text(text["pft"], key, v, index=pft - 1)
+        changed["pft"].append((label(key, "pft", pft), float(v), float(pft_element(base, key, pft)), "DERIVED"))
     for (file, key, pft), v in cal.kattge_knorr.items():
         text[file] = set_toml_text(text[file], key, v, index=pft - 1 if file == "pft" else None)
         changed[file].append((label(key, file, pft), float(v), float(cal.kattge_knorr_replaced[(file, key, pft)]),

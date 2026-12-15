@@ -463,12 +463,12 @@ contains
       f%rho_air = 1.2_wp
       f%snow_free_frac = 1.0_wp
       p(1) = vapour_path_t(q=0.016_wp, dq=0.0_wp, g=1.0_wp / 40.0_wp, dg=0.0_wp)
-      call ground_vapour(1_ik, p(1:1), f, e(1:1), de(1:1, 1:1))
+      call ground_vapour(1_ik, p(1:1), f, f%snow_free_frac, e(1:1), de(1:1, 1:1))
       call check_close('ONE LEG: one store is the series law rho dq / (r_aero + r_path)', e(1),                  &
                        1.2_wp * (0.016_wp - 0.008_wp) / (60.0_wp + 40.0_wp), 1.0e-15_wp)
       !--- Two equal stores: one store of twice the conductance, less than twice one store.
       p(2) = p(1)
-      call ground_vapour(2_ik, p(1:2), f, e(1:2), de(1:2, 1:2))
+      call ground_vapour(2_ik, p(1:2), f, f%snow_free_frac, e(1:2), de(1:2, 1:2))
       call check_close('ONE LEG: two equal stores evaporate as one of twice the conductance', e(1) + e(2),         &
                        1.2_wp * (0.016_wp - 0.008_wp) / (60.0_wp + 20.0_wp), 1.0e-15_wp)
       call check_true('ONE LEG: less than twice one store (the leg counted once)',                                  &
@@ -476,7 +476,7 @@ contains
       !--- Three stores: the sum leaves through the leg at the node's closed-form humidity.
       p(2) = vapour_path_t(q=0.014_wp, dq=0.0_wp, g=1.0_wp / 150.0_wp, dg=0.0_wp)
       p(3) = vapour_path_t(q=0.010_wp, dq=0.0_wp, g=1.0_wp / 400.0_wp, dg=0.0_wp)
-      call ground_vapour(3_ik, p, f, e, de)
+      call ground_vapour(3_ik, p, f, f%snow_free_frac, e, de)
       g_sum  = 1.0_wp / 60.0_wp + p(1)%g + p(2)%g
       q_node = (0.008_wp / 60.0_wp + p(1)%g * p(1)%q + p(2)%g * p(2)%q) / g_sum
       call check_true('ONE LEG: a store drier than the node takes nothing', p(3)%q < q_node .and. e(3) == 0.0_wp,    &
@@ -488,7 +488,7 @@ contains
       !--- An open path (no resistance): the node takes its humidity.
       pp = p
       pp(1)%g = 1.0e30_wp
-      call ground_vapour(3_ik, pp, f, e, de)
+      call ground_vapour(3_ik, pp, f, f%snow_free_frac, e, de)
       call check_close('ONE LEG: an open path sets the node''s humidity', e(1) + e(2) + e(3),                       &
                        1.2_wp * (0.016_wp - 0.008_wp) / 60.0_wp, 1.0e-13_wp)
       call check_true('ONE LEG: and the stores under it, drier, take nothing', e(2) == 0.0_wp .and. e(3) == 0.0_wp)
@@ -497,17 +497,17 @@ contains
       p(1) = vapour_path_t(q=0.016_wp, dq=2.0e-3_wp, g=1.0_wp / 40.0_wp, dg=-3.0e-4_wp)
       p(2) = vapour_path_t(q=0.014_wp, dq=1.0e-3_wp, g=1.0_wp / 150.0_wp, dg=2.0e-5_wp)
       p(3) = vapour_path_t(q=0.013_wp, dq=5.0e-4_wp, g=1.0_wp / 400.0_wp, dg=1.0e-5_wp)
-      call ground_vapour(3_ik, p, f, e, de)
+      call ground_vapour(3_ik, p, f, f%snow_free_frac, e, de)
       ok_fd = all(e > 0.0_wp)
       h = 1.0e-3_wp
       do k = 1, 3
          pp = p
          pp(k)%q = p(k)%q + h * p(k)%dq
          pp(k)%g = p(k)%g + h * p(k)%dg
-         call ground_vapour(3_ik, pp, f, ep, dum)
+         call ground_vapour(3_ik, pp, f, f%snow_free_frac, ep, dum)
          pp(k)%q = p(k)%q - h * p(k)%dq
          pp(k)%g = p(k)%g - h * p(k)%dg
-         call ground_vapour(3_ik, pp, f, em, dum)
+         call ground_vapour(3_ik, pp, f, f%snow_free_frac, em, dum)
          do i = 1, 3
             fd = (ep(i) - em(i)) / (2.0_wp * h)
             if (.not. fd_agrees(de(i, k), fd, 1.0e-6_wp, 1.0e-16_wp)) ok_fd = .false.

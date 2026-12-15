@@ -5,6 +5,12 @@
 !   1. EXACT RELAXATION (eqs. (3)-(7)): the closed-form tissue step, its diagnostic and
 !      frozen limits, its energy identity and small-x branch, marched exactly against the
 !      analytic relaxation; a store with no coupling warms by its forcing.
+!   1b. THE PLATEAU ("Surface water of either phase"): a tissue with surface ice warming
+!      across t_3ple stops there while the heat at t_3ple melts the ice, and with liquid
+!      cooling across it stops while that freezes; it ends on the plateau exactly, or
+!      beyond it once the room is spent; energy closes with the latent heat; splitting the
+!      step in two gives the same end and the same melt; a tissue without surface water
+!      crosses t_3ple as a line.
 !   2. LATENT PATHWAYS: the stomata's and the wetted surface's; f_wet = 0 leaves no trace of
 !      the surface water, f_wet = 1 is the surface water alone, and partial wetting closes the
 !      balance.
@@ -17,7 +23,8 @@
 !      temperature brings it no heat and warmer rain warms it; surface water passed from leaf
 !      to wood charges the giver nothing and brings the receiver the giver's enthalpy;
 !      evaporating surface water costs its tissue the vapour's enthalpy at the canopy air less
-!      the liquid's at the tissue's start-of-step temperature.
+!      the energy it held at the tissue's start-of-step temperature and phase: the liquid's, or
+!      the ice's as it sublimes.
 !   5. THE TISSUE'S LONGWAVE (canopy_tissue_energy; "The emission base"): linearized about
 !      the tissue's own start-of-step temperature, it is the exact Stefan-Boltzmann
 !      balance when the tissue ends there, and second order in the distance from it.
@@ -26,15 +33,20 @@
 !      at the tissue's start-of-step temperature, and the committed temperatures give back
 !      the energies, so the next step starts where this one ended; surface water far heavier
 !      than its tissue that evaporates within the step leaves the tissue at the step's
-!      temperature, its heat capacity over the step being the tissue's own.
+!      temperature, its heat capacity over the step being the tissue's own. The latent heat
+!      the plateau took melts the surface ice it reads back with.
+!   7. A LEAF'S HUMIDITY (canopy_tissue_energy, leaf_humidity): a leaf held at the canopy air's
+!      temperature transpires rho g (h qsat - q_cas), saturation's at h = 1, none at the air's
+!      humidity, and takes vapour up from air more humid than its sites.
 !---~---
 program test_plant_energy
    use ed_test_assert,    only : check, check_true, test_report
    use ed_kinds,          only : wp, ik
-   use ed_constants,      only : cp_air, cp_liq, stefan_boltzmann, pi, t_3ple
-   use ed_therm_lib,      only : enthalpy_vapor, internal_energy_liquid, latent_heat_vap, sat_specific_humidity,   &
-                                 sat_specific_humidity_temp_deriv, tissue_temp_to_energy
-   use ed_canopy_water,   only : canopy_water_out_t
+   use ed_constants,      only : cp_air, cp_liq, cp_ice, stefan_boltzmann, pi, t_3ple, latent_heat_fusion
+   use ed_therm_lib,      only : enthalpy_vapor, internal_energy_liquid, internal_energy_ice, latent_heat_vap,      &
+                                 sat_specific_humidity, sat_specific_humidity_temp_deriv, tissue_temp_to_energy, &
+                                 tissue_surface_energy
+   use ed_canopy_water,   only : canopy_water_out_t, alloc_canopy_water_out
    use ed_plant_energy,   only : tissue_energy_balance, latent_pathway_t, plant_energy_env_t, canopy_tissue_energy,  &
                                  commit_tissue_energy, tissue_hcap_per_dt
    implicit none
@@ -49,6 +61,7 @@ program test_plant_energy
    real(wp), parameter :: LEAF_LW_IN = 2.0_wp * 0.97_wp * stefan_boltzmann * 285.0_wp ** 4
 
    call test_veg_exponential()
+   call test_plateau()
    call test_veg_energy_diagnostic_wetted()
    call test_veg_energy_thin_tissue()
    call test_canopy_energy_closes()
@@ -58,7 +71,9 @@ program test_plant_energy
    call test_tissue_longwave()
    call test_commit()
    call test_commit_buried()
+   call test_leaf_humidity()
    call test_commit_heavy_surface_water()
+   call test_commit_melt()
 
    call test_report('test_plant_energy')
 
@@ -77,7 +92,7 @@ contains
    subroutine test_veg_exponential()
       real(wp) :: dtt, ts, tr, dh, drn, dt_diag_ref, ts_ref
       real(wp) :: t_cas, t0, sw, lw, h, les, lws, ler, cap, dt, denom, tau, a_st
-      real(wp) :: t_exact, t_march, worst, fe
+      real(wp) :: t_exact, t_march, worst, fe, lat
       type(latent_pathway_t) :: dry, none   ! the stomata's pathway; none: no surface water
       integer(ik) :: k, nstep
       print '(a)', 'test_veg_exponential:'
@@ -97,16 +112,16 @@ contains
       ! diagnostic/prognostic selector: diagnostic is a limit of one formula, not a second
       ! branch.
       !---~---
-      call tissue_energy_balance(sw, lw, 0.0_wp, h, lws, dry, none, 0.0_wp, t_cas, t_cas, 0.0_wp, t_cas, &
-                                 dtt, ts, tr, fe, dh, drn)
+      call tissue_energy_balance(sw, lw, 0.0_wp, h, lws, dry, none, 0.0_wp, t_cas, t_cas, 0.0_wp, t_cas, 0.0_wp, &
+                                 0.0_wp, dtt, ts, tr, fe, dh, drn, lat)
       dt_diag_ref = (sw + lw - ler) / denom
       call check('store_hcap_per_dt = 0 gives the exact diagnostic offset', dtt, dt_diag_ref, 1.0e-12_wp)
       ts_ref = t_cas + dt_diag_ref
 
       !--- (b) store_hcap_per_dt -> huge FREEZES the store at its entry temperature.
       t0 = 288.0_wp
-      call tissue_energy_balance(sw, lw, 0.0_wp, h, lws, dry, none, 0.0_wp, t_cas, t_cas, 1.0e12_wp, t0, &
-                                 dtt, ts, tr, fe, dh, drn)
+      call tissue_energy_balance(sw, lw, 0.0_wp, h, lws, dry, none, 0.0_wp, t_cas, t_cas, 1.0e12_wp, t0, 0.0_wp, &
+                                 0.0_wp, dtt, ts, tr, fe, dh, drn, lat)
       call check('store_hcap_per_dt -> infinity holds the store at t_store0', ts, t0, 1.0e-6_wp)
 
       !---~---
@@ -118,8 +133,8 @@ contains
       cap  = 4.0e4_wp                       ! a big cohort: tau = cap/denom is order dt
       a_st = cap / dt
       tau  = cap / denom
-      call tissue_energy_balance(sw, lw, 0.0_wp, h, lws, dry, none, 0.0_wp, t_cas, t_cas, a_st, t0, &
-                                 dtt, ts, tr, fe, dh, drn)
+      call tissue_energy_balance(sw, lw, 0.0_wp, h, lws, dry, none, 0.0_wp, t_cas, t_cas, a_st, t0, 0.0_wp, 0.0_wp, &
+                                 dtt, ts, tr, fe, dh, drn, lat)
       call check('energy balance closes with the endpoint/average pair',                            &
            a_st*(dtt - (t0 - t_cas)) + denom*(dh/h), sw + lw - ler, 1.0e-9_wp)
 
@@ -132,8 +147,8 @@ contains
       t_march = t0
       worst = 0.0_wp
       do k = 1_ik, nstep
-         call tissue_energy_balance(sw, lw, 0.0_wp, h, lws, dry, none, 0.0_wp, t_cas, t_cas, a_st, t_march, &
-                                    dtt, ts, tr, fe, dh, drn)
+         call tissue_energy_balance(sw, lw, 0.0_wp, h, lws, dry, none, 0.0_wp, t_cas, t_cas, a_st, t_march, 0.0_wp, &
+                                    0.0_wp, dtt, ts, tr, fe, dh, drn, lat)
          t_march = ts
          t_exact = ts_ref + (t0 - ts_ref) * exp(-real(k, wp) * dt / tau)
          worst   = max(worst, abs(t_march - t_exact))
@@ -145,8 +160,8 @@ contains
       ! 1 - exp(-x) would cancel. tau = 1e6 s against dt = 1800 s puts x ~ 2.7e-4.
       !---~---
       a_st = 1.0e6_wp * denom / dt
-      call tissue_energy_balance(sw, lw, 0.0_wp, h, lws, dry, none, 0.0_wp, t_cas, t_cas, a_st, t0, &
-                                 dtt, ts, tr, fe, dh, drn)
+      call tissue_energy_balance(sw, lw, 0.0_wp, h, lws, dry, none, 0.0_wp, t_cas, t_cas, a_st, t0, 0.0_wp, 0.0_wp, &
+                                 dtt, ts, tr, fe, dh, drn, lat)
       call check('large-capacity limit stays accurate (series branch)',                             &
            a_st*(dtt - (t0 - t_cas)) + denom*(dh/h), sw + lw - ler, 1.0e-6_wp)
 
@@ -156,10 +171,79 @@ contains
       !---~---
       a_st = cap / dt
       call tissue_energy_balance(sw, lw, 0.0_wp, 0.0_wp, 0.0_wp, latent_pathway_t(ref=ler), none, 0.0_wp, t_cas, &
-                                 t_cas, a_st, t0, dtt, ts, tr, fe, dh, drn)
+                                 t_cas, a_st, t0, 0.0_wp, 0.0_wp, dtt, ts, tr, fe, dh, drn, lat)
       call check('no coupling: the store warms by numer*dt/cap', ts, t0 + (sw + lw - ler) / a_st, 1.0e-12_wp)
       call check_true('no coupling: no sensible heat leaves', dh == 0.0_wp, dh)
    end subroutine test_veg_exponential
+
+   !---~---
+   !   1b. THE PLATEAU. A tissue of 1e4 J/m2/K under 274 K canopy air, forced (100 W/m2 of
+   ! shortwave, -20 of longwave, coupling 25 W/m2/K) towards 277.2 K from 270 K, its surface water
+   ! ice; then one cooling from 276 K under 271 K air with no shortwave, its surface water
+   ! liquid. A room of 1e9 J/m2 outlasts the step, one of 2.5e4 J/m2 does not.
+   !---~---
+   subroutine test_plateau()
+      real(wp), parameter :: DT = 900.0_wp, CAP = 1.0e4_wp, H = 20.0_wp, LWS = 5.0_wp
+      real(wp), parameter :: BIG = 1.0e9_wp, SMALL = 2.5e4_wp
+      real(wp) :: a_st, dtt, ts, tr, fe, dh, drn, lat, numer, worst, ts2, lat2, ts_line, t_mid
+      type(latent_pathway_t) :: none
+      integer(ik) :: k
+      print '(a)', 'test_plateau:'
+      a_st  = CAP / DT
+      numer = 100.0_wp - 20.0_wp
+      worst = 0.0_wp
+      !--- Warming, ice: a big room holds it at t_3ple to the step's end.
+      call warm(274.0_wp, 270.0_wp, a_st, BIG / DT, dtt, ts, dh, drn, lat)
+      call check('warming ice: the tissue ends on the plateau, at t_3ple exactly', ts, t_3ple, 0.0_wp)
+      call check_true('warming ice: the heat at t_3ple melts it', lat > 0.0_wp, lat)
+      worst = max(worst, abs(a_st * (ts - 270.0_wp) + lat + (H + LWS) * (dh / H) - numer) / numer)
+      !--- A small room: the ice is gone within the step, and the tissue goes on warming.
+      call warm(274.0_wp, 270.0_wp, a_st, SMALL / DT, dtt, ts, dh, drn, lat)
+      call check('warming ice: a room spent within the step melts all of it', lat * DT, SMALL, 1.0e-9_wp * SMALL)
+      call check_true('warming ice: and the tissue goes on above t_3ple', ts > t_3ple, ts - t_3ple)
+      worst = max(worst, abs(a_st * (ts - 270.0_wp) + lat + (H + LWS) * (dh / H) - numer) / numer)
+      !--- Without surface water it crosses t_3ple as a line.
+      call warm(274.0_wp, 270.0_wp, a_st, 0.0_wp, dtt, ts_line, dh, drn, lat)
+      call check('no surface water: no latent heat', lat, 0.0_wp, 0.0_wp)
+      call check_true('no surface water: the tissue crosses t_3ple unhindered, ahead of the melting one',          &
+                      ts_line > ts, ts_line - ts)
+      !--- Cooling, liquid: the plateau freezes it.
+      call tissue_energy_balance(0.0_wp, -60.0_wp, 0.0_wp, H, LWS, latent_pathway_t(), none, 0.0_wp, 271.0_wp,    &
+                                 271.0_wp, a_st, 276.0_wp, 0.0_wp, BIG / DT, dtt, ts, tr, fe, dh, drn, lat)
+      call check('cooling liquid: the tissue ends on the plateau, at t_3ple exactly', ts, t_3ple, 0.0_wp)
+      call check_true('cooling liquid: the heat it loses there freezes it', lat < 0.0_wp, lat)
+      worst = max(worst, abs(a_st * (ts - 276.0_wp) + lat + (H + LWS) * (dh / H) + 60.0_wp) / 60.0_wp)
+      call check_true('energy closes with the latent heat (four cases)', worst < 1.0e-12_wp, worst)
+      !---~---
+      !   Exact, not convergent: two half steps, the second's room what the first left, end where
+      ! one whole step does, with the same melt. Both rooms: the one outlasting the step, and the
+      ! one spent within it.
+      !---~---
+      worst = 0.0_wp
+      do k = 1_ik, 2_ik
+         associate (room => merge(BIG, SMALL, k == 1_ik))
+            call warm(274.0_wp, 270.0_wp, a_st, room / DT, dtt, ts, dh, drn, lat)
+            call warm(274.0_wp, 270.0_wp, 2.0_wp * a_st, 2.0_wp * room / DT, dtt, t_mid, dh, drn, lat2)
+            call warm(274.0_wp, t_mid, 2.0_wp * a_st, 2.0_wp * (room - 0.5_wp * DT * lat2) / DT, dtt, ts2, dh, drn,  &
+                      fe)
+            worst = max(worst, abs(ts2 - ts), abs(0.5_wp * (lat2 + fe) - lat) / lat)
+         end associate
+      end do
+      call check_true('two half steps end where one whole step does, with the same melt', worst < 1.0e-10_wp, worst)
+   end subroutine test_plateau
+
+   !---~---
+   !   test_plateau's warming tissue from t0 under t_cas, at heat capacity rate a and melt room rate
+   ! r: 100 W/m2 of shortwave, -20 of longwave, sensible coupling 20 W/m2/K and emission slope 5.
+   !---~---
+   subroutine warm(t_cas, t0, a, r, dtt, ts, dh, drn, lat)
+      real(wp), intent(in)  :: t_cas, t0, a, r
+      real(wp), intent(out) :: dtt, ts, dh, drn, lat
+      real(wp) :: tr, fe
+      type(latent_pathway_t) :: none
+      call tissue_energy_balance(100.0_wp, -20.0_wp, 0.0_wp, 20.0_wp, 5.0_wp, latent_pathway_t(), none, 0.0_wp,     &
+                                 t_cas, t_cas, a, t0, r, 0.0_wp, dtt, ts, tr, fe, dh, drn, lat)
+   end subroutine warm
 
    subroutine test_veg_energy_diagnostic_wetted()
       !---~---
@@ -170,7 +254,7 @@ contains
       ! or mixed them would still "look" plausible).
       !---~---
       real(wp) :: dt_temp, t_store, transp, dh, drnet, surface_evap
-      real(wp) :: dt_temp2, t_store2, transp2, dh2, drnet2, surface_evap2
+      real(wp) :: dt_temp2, t_store2, transp2, dh2, drnet2, surface_evap2, lat
       real(wp), parameter :: ABS_SW = 400.0_wp, ABS_LW = -50.0_wp, H_COEFF = 12.0_wp
       real(wp), parameter :: LW_SLOPE = 6.0_wp, T_CAS = 298.0_wp, T_PARENT = 298.0_wp
       type(latent_pathway_t) :: DRY, WET, none
@@ -185,11 +269,12 @@ contains
       !   1. f_wet = 0 leaves no trace of the surface water's pathway: the same result, bit for
       ! bit, as no surface-water pathway at all.
       !---~---
-      call tissue_energy_balance(ABS_SW, ABS_LW, 0.0_wp, H_COEFF, LW_SLOPE, DRY, none, 0.0_wp,           &
-                                 T_CAS, T_PARENT, 0.0_wp, T_CAS, dt_temp, t_store, transp, surface_evap, dh, drnet)
-      call tissue_energy_balance(ABS_SW, ABS_LW, 0.0_wp, H_COEFF, LW_SLOPE, DRY, WET, 0.0_wp,            &
-                                 T_CAS, T_PARENT, 0.0_wp, T_CAS, dt_temp2, t_store2, transp2, surface_evap2, dh2, &
-                                 drnet2)
+      call tissue_energy_balance(ABS_SW, ABS_LW, 0.0_wp, H_COEFF, LW_SLOPE, DRY, none, 0.0_wp, T_CAS, T_PARENT, &
+                                 0.0_wp, T_CAS, 0.0_wp, 0.0_wp, dt_temp, t_store, transp, surface_evap, dh, drnet, &
+                                 lat)
+      call tissue_energy_balance(ABS_SW, ABS_LW, 0.0_wp, H_COEFF, LW_SLOPE, DRY, WET, 0.0_wp, T_CAS, T_PARENT, &
+                                 0.0_wp, T_CAS, 0.0_wp, 0.0_wp, dt_temp2, t_store2, transp2, surface_evap2, dh2, &
+                                 drnet2, lat)
       call check('f_wet=0 == no surface-water pathway (dt_temp)', dt_temp2, dt_temp, 1.0e-14_wp)
       call check('f_wet=0 == no surface-water pathway (transp)',  transp2,  transp,  1.0e-14_wp)
       call check_true('f_wet=0 -> surface_evap = 0 exactly', surface_evap2 == 0.0_wp, surface_evap2)
@@ -201,11 +286,12 @@ contains
       ! surface water's pathway as the DRY one and no surface water -- not just approximately
       ! equal (both reduce to the same 2-unknown linear solve).
       !---~---
-      call tissue_energy_balance(ABS_SW, ABS_LW, 0.0_wp, H_COEFF, LW_SLOPE, DRY, WET, 1.0_wp,            &
-                                 T_CAS, T_PARENT, 0.0_wp, T_CAS, dt_temp, t_store, transp, surface_evap, dh, drnet)
-      call tissue_energy_balance(ABS_SW, ABS_LW, 0.0_wp, H_COEFF, LW_SLOPE, WET, none, 0.0_wp,           &
-                                 T_CAS, T_PARENT, 0.0_wp, T_CAS, dt_temp2, t_store2, transp2, surface_evap2, dh2, &
-                                 drnet2)
+      call tissue_energy_balance(ABS_SW, ABS_LW, 0.0_wp, H_COEFF, LW_SLOPE, DRY, WET, 1.0_wp, T_CAS, T_PARENT, &
+                                 0.0_wp, T_CAS, 0.0_wp, 0.0_wp, dt_temp, t_store, transp, surface_evap, dh, drnet, &
+                                 lat)
+      call tissue_energy_balance(ABS_SW, ABS_LW, 0.0_wp, H_COEFF, LW_SLOPE, WET, none, 0.0_wp, T_CAS, T_PARENT, &
+                                 0.0_wp, T_CAS, 0.0_wp, 0.0_wp, dt_temp2, t_store2, transp2, surface_evap2, dh2, &
+                                 drnet2, lat)
       call check_true('f_wet=1: dry pathway (transp) vanishes', abs(transp) < 1.0e-14_wp, transp)
       call check('f_wet=1: surface_evap == swap-equivalent transp', surface_evap, transp2, 1.0e-12_wp)
       call check('f_wet=1: dt_temp == swap-equivalent dt_temp',  dt_temp,   dt_temp2, 1.0e-12_wp)
@@ -218,8 +304,9 @@ contains
       ! liquid-enthalpy debit (for transpiration the leaf pays the full vapour enthalpy itself; the
       ! surface-water accounting does the same for surface_evap).
       !---~---
-      call tissue_energy_balance(ABS_SW, ABS_LW, 0.0_wp, H_COEFF, LW_SLOPE, DRY, WET, 0.4_wp,            &
-                                 T_CAS, T_PARENT, 0.0_wp, T_CAS, dt_temp, t_store, transp, surface_evap, dh, drnet)
+      call tissue_energy_balance(ABS_SW, ABS_LW, 0.0_wp, H_COEFF, LW_SLOPE, DRY, WET, 0.4_wp, T_CAS, T_PARENT, &
+                                 0.0_wp, T_CAS, 0.0_wp, 0.0_wp, dt_temp, t_store, transp, surface_evap, dh, drnet, &
+                                 lat)
       call check('partial f_wet: energy balance closes (drnet = dh + latent)', drnet,                  &
                  dh + (transp + surface_evap) * h_vap, 1.0e-9_wp)
       call check_true('partial f_wet: surface_evap > 0 (wet pathway active)', surface_evap > 0.0_wp, surface_evap)
@@ -293,15 +380,16 @@ contains
       real(wp), intent(out) :: dtt, ts, tr, h_out, rn, fe
       real(wp), parameter   :: GBH = 0.03_wp, RHO = 1.2_wp, EMISS = 0.97_wp
       real(wp), parameter   :: T_CAS = 298.0_wp, T0 = T_CAS - 0.5_wp, T_PARENT = 301.0_wp
-      real(wp) :: hc, lws, les, ler, h_vap
+      real(wp) :: hc, lws, les, ler, h_vap, lat
       hc  = merge(2.0_wp, pi, leaf) * a * GBH * RHO * cp_air
       lws = 4.0_wp * EMISS * stefan_boltzmann * T_CAS**3 * a
       les = merge( 8.0_wp * a, 0.0_wp, leaf)    ! stomatal (wood does not transpire)
       ler = merge(15.0_wp * a, 0.0_wp, leaf)
       h_vap = latent_heat_vap(T_CAS, 1.0_wp)   ! liquid at the canopy air's temperature
-      call tissue_energy_balance(400.0_wp*a, -50.0_wp*a, 25.0_wp*a, hc, lws, latent_pathway_t(slope=les, ref=ler, h_vap=h_vap), &
-                                 latent_pathway_t(slope=20.0_wp*a, ref=40.0_wp*a, h_vap=h_vap), 0.4_wp, T_CAS, T_PARENT,      &
-                                 a_store, T0, dtt, ts, tr, fe, h_out, rn)
+      call tissue_energy_balance(400.0_wp*a, -50.0_wp*a, 25.0_wp*a, hc, lws, &
+                                 latent_pathway_t(slope=les, ref=ler, h_vap=h_vap), &
+                                 latent_pathway_t(slope=20.0_wp*a, ref=40.0_wp*a, h_vap=h_vap), 0.4_wp, T_CAS, &
+                                 T_PARENT, a_store, T0, 0.0_wp, 0.0_wp, dtt, ts, tr, fe, h_out, rn, lat)
    end subroutine thin_tissue
 
    !---~---
@@ -350,10 +438,14 @@ contains
          veg_surface%f_wet_c     = [0.3_wp, 0.6_wp]
          veg_surface%g_surf_leaf = [0.02_wp, 0.01_wp]
          veg_surface%g_surf_wood    = [0.004_wp, 0.002_wp]
-         veg_surface%rain_liquid_enthalpy = internal_energy_liquid(293.0_wp)
+         veg_surface%capture_h      = internal_energy_liquid(293.0_wp)
          veg_surface%transfer_lw    = [5.0e-6_wp, -4.0e-6_wp]               ! leaf -> wood in one, wood -> leaf in the other
-         veg_surface%intercept_leaf = [2.0e-5_wp, 1.0e-5_wp] - veg_surface%transfer_lw
-         veg_surface%intercept_wood = [1.0e-5_wp, 6.0e-6_wp] + veg_surface%transfer_lw
+         veg_surface%capture_leaf   = [2.0e-5_wp, 1.0e-5_wp]
+         veg_surface%capture_wood   = [1.0e-5_wp, 6.0e-6_wp]
+         veg_surface%unload_leaf    = [3.0e-6_wp, 0.0_wp]                   ! the wind takes ice off one
+         veg_surface%unload_wood    = [1.0e-6_wp, 0.0_wp]
+         veg_surface%intercept_leaf = veg_surface%capture_leaf - veg_surface%unload_leaf - veg_surface%transfer_lw
+         veg_surface%intercept_wood = veg_surface%capture_wood - veg_surface%unload_wood + veg_surface%transfer_lw
          call canopy_closure(env, veg_surface, resid, scale)
          worst = max(worst, abs(resid) / scale)
       end do
@@ -372,13 +464,15 @@ contains
       u_l0 = internal_energy_liquid(env%t_leaf0)
       u_w0 = internal_energy_liquid(env%t_wood0)
       gain   = rnet + sum(env%qwflux_wl + env%q_wood_net)                                                       &
-               + sum(veg_surface%intercept_leaf + veg_surface%intercept_wood) * veg_surface%rain_liquid_enthalpy
+               + sum((veg_surface%capture_leaf + veg_surface%capture_wood) * veg_surface%capture_h)               &
+               - sum(veg_surface%unload_leaf * internal_energy_ice(env%t_leaf0)                                   &
+                     + veg_surface%unload_wood * internal_energy_ice(env%t_wood0))
       loss   = h + qw
       stored = sum(env%leaf_hcap_per_dt * (tl - env%t_leaf0) + env%wood_hcap_per_dt * (tw - env%t_wood0))       &
                + sum((veg_surface%intercept_leaf - fl) * u_l0 + (veg_surface%intercept_wood - fw) * u_w0)
       resid = gain - loss - stored
       scale = abs(rnet) + sum(abs(env%qwflux_wl) + abs(env%q_wood_net)) + abs(h) + abs(qw)                       &
-              + sum(abs(veg_surface%intercept_leaf) + abs(veg_surface%intercept_wood)) * veg_surface%rain_liquid_enthalpy
+              + sum((abs(veg_surface%capture_leaf) + abs(veg_surface%capture_wood)) * veg_surface%capture_h)
    end subroutine canopy_closure
 
    !---~---
@@ -395,11 +489,13 @@ contains
       call run_canopy(env, veg_surface, tl0, tw0, tr, fl, fw, h, qw, transp, fe, rnet)
       veg_surface%intercept_leaf = 1.0e-5_wp
       veg_surface%intercept_wood = 1.0e-5_wp
-      veg_surface%rain_liquid_enthalpy = internal_energy_liquid(300.0_wp)
+      veg_surface%capture_leaf   = 1.0e-5_wp
+      veg_surface%capture_wood   = 1.0e-5_wp
+      veg_surface%capture_h      = internal_energy_liquid(300.0_wp)
       call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
       call check('canopy_tissue_energy: rain captured at the tissues'' own temperature brings them no heat',       &
                  max(abs(tl(1) - tl0(1)), abs(tw(1) - tw0(1))), 0.0_wp, 1.0e-12_wp)
-      veg_surface%rain_liquid_enthalpy = internal_energy_liquid(310.0_wp)
+      veg_surface%capture_h = internal_energy_liquid(310.0_wp)
       call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
       call check_true('canopy_tissue_energy: warmer rain warms the leaf and the wood that capture it',              &
                       tl(1) > tl0(1) .and. tw(1) > tw0(1), min(tl(1) - tl0(1), tw(1) - tw0(1)))
@@ -449,11 +545,11 @@ contains
    subroutine test_surface_water_evaporation()
       type(plant_energy_env_t) :: env
       type(canopy_water_out_t) :: veg_surface
-      real(wp) :: tl(1), tw(1), tr(1), fl(1), fw(1), h, qw, transp, fe, rnet, t0, per_kg, worst
+      real(wp) :: tl(1), tw(1), tr(1), fl(1), fw(1), h, qw, transp, fe, rnet, t0, per_kg, worst, u0
       integer(ik) :: k
       print '(a)', 'test_surface_water_evaporation:'
       worst = 0.0_wp
-      do k = 1_ik, 2_ik
+      do k = 1_ik, 3_ik
          t0 = merge(T_CAS + 2.0_wp, T_CAS - 3.0_wp, k == 1_ik)
          call canopy_inputs(1_ik, env, veg_surface)
          env%t_leaf0 = t0
@@ -461,13 +557,20 @@ contains
          env%wood_hcap_per_dt = 50.0_wp
          veg_surface%f_wet_c = 1.0_wp
          veg_surface%g_surf_wood = 0.004_wp
+         !--- The third: the wood's surface water ice, which sublimes (no room: no plateau to cross here).
+         u0 = merge(internal_energy_ice(t0), internal_energy_liquid(t0), k == 3_ik)
+         env%leaf_surf_u0 = [internal_energy_liquid(t0)]
+         env%wood_surf_u0 = [u0]
+         env%leaf_surf_fliq0 = [1.0_wp]
+         env%wood_surf_fliq0 = [merge(0.0_wp, 1.0_wp, k == 3_ik)]   ! and the deficit over ice
+         allocate(env%leaf_melt_room(1), env%leaf_freeze_room(1), env%wood_melt_room(1), env%wood_freeze_room(1), &
+                  source=0.0_wp)
          call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
          per_kg = -env%wood_hcap_per_dt(1) * (tw(1) - t0) / fw(1)
-         worst = max(worst, abs(per_kg - (enthalpy_vapor(T_CAS) - internal_energy_liquid(t0)))                     &
-                            / (enthalpy_vapor(T_CAS) - internal_energy_liquid(t0)))
+         worst = max(worst, abs(per_kg - (enthalpy_vapor(T_CAS) - u0)) / (enthalpy_vapor(T_CAS) - u0))
       end do
-      call check_true('canopy_tissue_energy: evaporating surface water costs its tissue h_vapour(T_cas) - u_liquid(T0)',  &
-                      worst < 1.0e-10_wp, worst)
+      call check_true('canopy_tissue_energy: evaporating surface water costs its tissue h_vapour(T_cas) less its '// &
+                      'energy at T0, subliming ice the more', worst < 1.0e-10_wp, worst)
    end subroutine test_surface_water_evaporation
 
    !---~---
@@ -531,7 +634,7 @@ contains
       real(wp), parameter :: DWL = 0.05_wp, DWW = 0.4_wp           ! [kg] the water each gains
       real(wp), parameter :: TL0 = 300.0_wp, TW0 = 296.0_wp, TL_AVG = 301.5_wp, TW_AVG = 296.8_wp
       type(plant_energy_env_t) :: env
-      real(wp) :: e_leaf(1), e_wood(1), t_leaf(1), t_wood(1)
+      real(wp) :: e_leaf(1), e_wood(1), t_leaf(1), t_wood(1), f_leaf(1), f_wood(1)
       real(wp) :: store0, store1, heat, enth, tl_expect, tw_expect
       print '(a)', 'test_commit:'
       call commit_env(env, DL, WL0, DW, WW0, TL0, TW0, DT)
@@ -541,9 +644,9 @@ contains
       e_wood = tissue_temp_to_energy(DW, WW0, TW0)
       t_leaf = TL0
       t_wood = TW0
-      call commit_tissue_energy(env, no_capture(), [1.0_wp], DT, [TL_AVG], [TW_AVG], 1_ik, [WL0 + DWL], [WW0 + DWW], &
-                                [0.0_wp], [0.0_wp], [0.0_wp], [0.0_wp], t_3ple, e_leaf, e_wood, t_leaf, t_wood,  &
-                                store0, store1)
+      call commit_tissue_energy(env, no_capture(), [1.0_wp], DT, [TL_AVG], [TW_AVG], [0.0_wp], [0.0_wp], 1_ik, &
+                                [WL0 + DWL], [WW0 + DWW], [0.0_wp], [0.0_wp], [0.0_wp], [0.0_wp], t_3ple, e_leaf, &
+                                e_wood, t_leaf, t_wood, f_leaf, f_wood, store0, store1)
       heat = (DL + WL0 * cp_liq) * (TL_AVG - TL0) + (DW + WW0 * cp_liq) * (TW_AVG - TW0)
       enth = DWL * internal_energy_liquid(TL0) + DWW * internal_energy_liquid(TW0)
       tl_expect = ((DL + WL0 * cp_liq) * TL_AVG + DWL * cp_liq * TL0) / (DL + (WL0 + DWL) * cp_liq)
@@ -570,7 +673,7 @@ contains
       real(wp), parameter :: DL = 2.0e3_wp, DW = 4.0e4_wp, WL0 = 0.8_wp, WW0 = 9.0_wp
       real(wp), parameter :: TL0 = 275.0_wp, TW0 = 274.0_wp, TL_AVG = 276.0_wp, TW_AVG = 274.5_wp
       type(plant_energy_env_t) :: env
-      real(wp) :: e_leaf(1), e_wood(1), t_leaf(1), t_wood(1), store0, store1, heat, cl, cw
+      real(wp) :: e_leaf(1), e_wood(1), t_leaf(1), t_wood(1), f_leaf(1), f_wood(1), store0, store1, heat, cl, cw
       print '(a)', 'test_commit_buried:'
       call commit_env(env, DL, WL0, DW, WW0, TL0, TW0, DT)
       env%buried = B
@@ -580,8 +683,9 @@ contains
       e_wood = tissue_temp_to_energy(DW, WW0, TW0)
       t_leaf = TL0
       t_wood = TW0
-      call commit_tissue_energy(env, no_capture(), [1.0_wp], DT, [TL_AVG], [TW_AVG], 1_ik, [WL0], [WW0], [0.0_wp], &
-                                [0.0_wp], [0.0_wp], [0.0_wp], T_BURIED, e_leaf, e_wood, t_leaf, t_wood, store0, store1)
+      call commit_tissue_energy(env, no_capture(), [1.0_wp], DT, [TL_AVG], [TW_AVG], [0.0_wp], [0.0_wp], 1_ik, &
+                                [WL0], [WW0], [0.0_wp], [0.0_wp], [0.0_wp], [0.0_wp], T_BURIED, e_leaf, e_wood, &
+                                t_leaf, t_wood, f_leaf, f_wood, store0, store1)
       cl   = DL + WL0 * cp_liq
       cw   = DW + WW0 * cp_liq
       heat = (1.0_wp - B) * (cl * (TL_AVG - TL0) + cw * (TW_AVG - TW0)) + B * (cl * (T_BURIED - TL0) + cw * (T_BURIED - TW0))
@@ -601,8 +705,9 @@ contains
       env%q_wood_net = 2.0_wp
       e_leaf = tissue_temp_to_energy(DL, WL0, T_BURIED)
       e_wood = tissue_temp_to_energy(DW, WW0, T_BURIED)
-      call commit_tissue_energy(env, no_capture(), [1.0_wp], DT, [T_BURIED], [T_BURIED], 1_ik, [WL0], [WW0], [0.0_wp], &
-                                [0.0_wp], [0.0_wp], [0.0_wp], T_BURIED, e_leaf, e_wood, t_leaf, t_wood, store0, store1)
+      call commit_tissue_energy(env, no_capture(), [1.0_wp], DT, [T_BURIED], [T_BURIED], [0.0_wp], [0.0_wp], 1_ik, &
+                                [WL0], [WW0], [0.0_wp], [0.0_wp], [0.0_wp], [0.0_wp], T_BURIED, e_leaf, e_wood, &
+                                t_leaf, t_wood, f_leaf, f_wood, store0, store1)
       call check('commit_tissue_energy: a cohort buried whole keeps the heat of the water reaching it',           &
                  store1 - store0, 2.0_wp * DT, 1.0e-9_wp)
    end subroutine test_commit_buried
@@ -620,23 +725,55 @@ contains
       real(wp), parameter :: DW = 4.0e4_wp, WW = 9.0_wp                       ! [J/K], [kg]
       real(wp), parameter :: TL0 = 298.0_wp, TL_AVG = 297.5_wp, TW0 = 298.0_wp
       type(plant_energy_env_t) :: env
-      real(wp) :: e_leaf(1), e_wood(1), t_leaf(1), t_wood(1), store0, store1
+      real(wp) :: e_leaf(1), e_wood(1), t_leaf(1), t_wood(1), f_leaf(1), f_wood(1), store0, store1
       print '(a)', 'test_commit_heavy_surface_water:'
       call commit_env(env, DL, WL, DW, WW, TL0, TW0, DT)
       e_leaf = tissue_temp_to_energy(DL, WL + F0, TL0)
       e_wood = tissue_temp_to_energy(DW, WW, TW0)
       t_leaf = TL0
       t_wood = TW0
-      call commit_tissue_energy(env, no_capture(), [1.0_wp], DT, [TL_AVG], [TW0], 1_ik, [WL], [WW], [F0], [0.0_wp], &
-                                [0.0_wp], [0.0_wp], t_3ple, e_leaf, e_wood, t_leaf, t_wood, store0, store1)
+      call commit_tissue_energy(env, no_capture(), [1.0_wp], DT, [TL_AVG], [TW0], [0.0_wp], [0.0_wp], 1_ik, [WL], &
+                                [WW], [F0], [0.0_wp], [0.0_wp], [0.0_wp], t_3ple, e_leaf, e_wood, t_leaf, t_wood, &
+                                f_leaf, f_wood, store0, store1)
       call check('commit_tissue_energy: surface water heavier than its tissue, evaporated within the step, leaves '//  &
                  'the tissue at the step''s temperature', t_leaf(1), TL_AVG, 1.0e-6_wp)
    end subroutine test_commit_heavy_surface_water
 
+   !---~---
+   !   A leaf carrying 0.5 kg of surface ice at 272 K whose balance took it to t_3ple and melted
+   ! 0.2 kg's worth there: its energy gains that heat and the latent heat, and it reads back on the
+   ! plateau, its surface water's sensible heat from 272 K to t_3ple a step behind, so the melt it
+   ! shows is the latent heat less that.
+   !---~---
+   subroutine test_commit_melt()
+      real(wp), parameter :: DT = 900.0_wp, DL = 2.0e3_wp, WL = 0.8_wp, DW = 4.0e4_wp, WW = 9.0_wp
+      real(wp), parameter :: S = 0.5_wp, TL0 = 272.0_wp, TW0 = 272.0_wp, MELT = 0.2_wp * latent_heat_fusion
+      type(plant_energy_env_t) :: env
+      real(wp) :: e_leaf(1), e_wood(1), t_leaf(1), t_wood(1), f_leaf(1), f_wood(1), store0, store1, heat
+      print '(a)', 'test_commit_melt:'
+      call commit_env(env, DL, WL, DW, WW, TL0, TW0, DT)
+      env%leaf_surf_u0 = internal_energy_ice(TL0)
+      e_leaf = tissue_surface_energy(DL, WL, S, TL0, 0.0_wp)
+      e_wood = tissue_temp_to_energy(DW, WW, TW0)
+      t_leaf = TL0
+      t_wood = TW0
+      f_leaf = 0.0_wp
+      f_wood = 1.0_wp
+      call commit_tissue_energy(env, no_capture(), [1.0_wp], DT, [t_3ple], [TW0], [MELT], [0.0_wp], 1_ik, [WL], [WW], &
+                                [S], [0.0_wp], [S], [0.0_wp], t_3ple, e_leaf, e_wood, t_leaf, t_wood, f_leaf, f_wood, &
+                                store0, store1)
+      heat = (DL + WL * cp_liq) * (t_3ple - TL0) + MELT
+      call check_true('commit_tissue_energy: the leaf gains its relaxation''s heat and the latent heat',          &
+                      abs((store1 - store0) - heat) <= 1.0e-12_wp * abs(heat))
+      call check('commit_tissue_energy: it reads back on the plateau', t_leaf(1), t_3ple, 0.0_wp)
+      call check('commit_tissue_energy: with the melt the latent heat less its ice''s sensible heat', f_leaf(1),     &
+                 (MELT - S * cp_ice * (t_3ple - TL0)) / (S * latent_heat_fusion), 1.0e-10_wp)
+   end subroutine test_commit_melt
+
    !--- One cohort's surface water capturing nothing: no rain, no transfer between its tissues.
    function no_capture() result(veg_surface)
       type(canopy_water_out_t) :: veg_surface
-      allocate(veg_surface%intercept_leaf(1), veg_surface%intercept_wood(1), veg_surface%transfer_lw(1), source=0.0_wp)
+      call alloc_canopy_water_out(veg_surface, 1_ik)
    end function no_capture
 
    !---~---
@@ -663,6 +800,8 @@ contains
       env%t_wood0          = t_wood0
       env%leaf_water_enth  = 0.0_wp
       env%wood_water_enth  = 0.0_wp
+      env%leaf_surf_u0     = [internal_energy_liquid(t_leaf0)]
+      env%wood_surf_u0     = [internal_energy_liquid(t_wood0)]
    end subroutine commit_env
 
    !--- The exact balance's residual at T.
@@ -714,7 +853,7 @@ contains
       veg_surface%f_wet_c = 0.5_wp
       veg_surface%g_surf_leaf = 0.02_wp
       veg_surface%g_surf_wood = 0.004_wp
-      veg_surface%rain_liquid_enthalpy = internal_energy_liquid(290.0_wp)
+      veg_surface%capture_h   = internal_energy_liquid(290.0_wp)
    end subroutine one_wet_cohort
 
    !---~---
@@ -729,30 +868,76 @@ contains
                env%h_coeff_w(n), env%abs_sw_wood(n), env%abs_lw_wood(n), env%wai(n), env%leaf_hcap_per_dt(n),  &
                env%wood_hcap_per_dt(n), env%t_leaf0(n), env%t_wood0(n), env%qwflux_wl(n), env%q_wood_net(n),   &
                env%transp_net(n), env%leaf_emiss(n), env%wood_emiss(n), env%buried(n), source=0.0_wp)
+      allocate(env%leaf_humidity(n), source=1.0_wp)
       env%t_leaf0 = T_CAS
       env%t_wood0 = T_CAS
       env%leaf_emiss = 0.97_wp
       env%wood_emiss = 0.90_wp
       env%transp_held = .false.
-      allocate(veg_surface%f_wet_c(n), veg_surface%g_surf_leaf(n), veg_surface%g_surf_wood(n),                    &
-               veg_surface%intercept_leaf(n),                                                                    &
-               veg_surface%intercept_wood(n), veg_surface%transfer_lw(n), source=0.0_wp)
-      veg_surface%rain_liquid_enthalpy = internal_energy_liquid(T_CAS)
+      call alloc_canopy_water_out(veg_surface, n)
+      veg_surface%capture_h = internal_energy_liquid(T_CAS)
    end subroutine canopy_inputs
 
-   !--- canopy_tissue_energy under the test canopy air.
-   subroutine run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
+   !---~---
+   !   7. One dry leaf of area index 1 and conductance 4 mm/s, held at the canopy air's
+   ! temperature by a vast heat capacity, its sites at humidity h: saturation (1), the air's own
+   ! (q_cas/qsat) and half that.
+   !---~---
+   subroutine test_leaf_humidity()
+      type(plant_energy_env_t) :: env
+      type(canopy_water_out_t) :: veg_surface
+      real(wp) :: tl(1), tw(1), tr(1), fl(1), fw(1), h, qw, transp, fe, rnet, qsat, h_air, scale, hs(3)
+      integer(ik) :: k
+      print '(a)', 'test_leaf_humidity:'
+      qsat  = sat_specific_humidity(T_CAS, P_AIR)
+      h_air = Q_CAS / qsat
+      scale = RHO_AIR * 0.004_wp * qsat
+      hs    = [1.0_wp, h_air, 0.5_wp * h_air]
+      do k = 1_ik, 3_ik
+         call canopy_inputs(1_ik, env, veg_surface)
+         env%lai              = 1.0_wp
+         env%g_transp_leaf    = 0.004_wp
+         env%leaf_hcap_per_dt = 1.0e12_wp
+         env%leaf_humidity    = hs(k)
+         call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
+         call check('a leaf at the air''s temperature transpires rho g (h qsat - q_cas)', tr(1),               &
+                    RHO_AIR * 0.004_wp * (env%leaf_humidity(1) * qsat - Q_CAS), 1.0e-9_wp * scale)
+      end do
+   end subroutine test_leaf_humidity
+
+   !---~---
+   !   canopy_tissue_energy under the test canopy air. A test that gives no surface-water state has
+   ! its surface water liquid at the tissues' start-of-step temperatures, with no plateau, and one
+   ! that gives no phase has it liquid.
+   !---~---
+   subroutine run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet, lat_leaf, lat_wood)
       type(plant_energy_env_t), intent(in)  :: env
       type(canopy_water_out_t), intent(in)  :: veg_surface
       real(wp),                 intent(out) :: tl(:), tw(:), tr(:), fl(:), fw(:), h, qw, transp, fe, rnet
+      real(wp), optional,       intent(out) :: lat_leaf(:), lat_wood(:)
+      type(plant_energy_env_t) :: e
+      real(wp) :: ll(size(env%lai)), lw(size(env%lai))
+      e = env
+      if (.not. allocated(e%leaf_surf_u0)) then
+         e%leaf_surf_u0 = internal_energy_liquid(e%t_leaf0)
+         e%wood_surf_u0 = internal_energy_liquid(e%t_wood0)
+         allocate(e%leaf_melt_room(size(e%lai)), e%leaf_freeze_room(size(e%lai)), e%wood_melt_room(size(e%lai)), &
+                  e%wood_freeze_room(size(e%lai)), source=0.0_wp)
+      end if
+      if (.not. allocated(e%leaf_surf_fliq0)) then
+         allocate(e%leaf_surf_fliq0(size(e%lai)), e%wood_surf_fliq0(size(e%lai)), source=1.0_wp)
+      end if
       tl = 0.0_wp
       tw = 0.0_wp
       tr = 0.0_wp
       fl = 0.0_wp
       fw = 0.0_wp
-      call canopy_tissue_energy(env, veg_surface, T_CAS, Q_CAS, sat_specific_humidity(T_CAS, P_AIR),                    &
-                                sat_specific_humidity_temp_deriv(T_CAS, P_AIR), RHO_AIR, size(env%lai, kind=ik), &
-                                tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
+      call canopy_tissue_energy(e, veg_surface, T_CAS, Q_CAS, sat_specific_humidity(T_CAS, P_AIR),                      &
+                                sat_specific_humidity_temp_deriv(T_CAS, P_AIR), sat_specific_humidity(T_CAS, P_AIR, 0.0_wp), &
+                                sat_specific_humidity_temp_deriv(T_CAS, P_AIR, 0.0_wp), RHO_AIR, size(e%lai, kind=ik), &
+                                tl, tw, ll, lw, tr, fl, fw, h, qw, transp, fe, rnet)
+      if (present(lat_leaf)) lat_leaf = ll
+      if (present(lat_wood)) lat_wood = lw
    end subroutine run_canopy
 
 end program test_plant_energy

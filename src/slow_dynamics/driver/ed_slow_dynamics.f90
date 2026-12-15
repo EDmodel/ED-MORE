@@ -64,8 +64,6 @@ contains
       type(slow_ledger_t), intent(inout) :: ledger   ! the slow ledger; an inactive one books nothing
       type(ed_time_t),   intent(in), optional :: step_start   ! the slow step's start (its day of year)
       type(soil_carbon_state_t), allocatable :: soil_pools(:)
-      real(wp),                  allocatable :: heat(:), dry_before(:,:)
-      integer(ik) :: ip
 
       call slow_ledger_open(ledger, poly, cfg, step_start)
 
@@ -88,18 +86,7 @@ contains
          call advance_soil_carbon(poly, cfg, ledger, soil_pools)
          call commit_soil_carbon(poly%patch, soil_pools)
       end if
-      !---~---
-      !   The litter layer follows its pool, its dry heat declared, and new litter takes its
-      ! water from the top soil layer.
-      !---~---
-      allocate(heat(poly%patch%n), dry_before(N_POROUS, poly%patch%n))
-      do ip = 1_ik, poly%patch%n
-         dry_before(:, ip) = poly%patch%ground_surface(ip)%dry_mass(1:N_POROUS)
-      end do
-      call commit_litter_layer(poly%patch, cfg%ground_surface, heat)
-      call fill_new_litter_water(poly, cfg, dry_before)
-      call slow_ledger_declare(ledger, energy_in = sum([(patch_polygon_area(poly, ip) * heat(ip),                 &
-                                                         ip = 1_ik, poly%patch%n)]))
+      call follow_litter_pool(poly, cfg, ledger, cfg%soil_carbon%soil_carbon_on)
       call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_SOILC)
       call clear_litter(poly)
    end subroutine advance_slow_dynamics
@@ -298,6 +285,7 @@ contains
          call apply_patch_disturbance(poly, cfg, frac, survives, dist_water, kills)
          call kill_litter(poly, kills, kill_carbon)
          call slow_ledger_declare(ledger, carbon_out = kill_carbon, water_out = dist_water)
+         call follow_litter_pool(poly, cfg, ledger, .false.)
          call slow_ledger_heat_close(ledger, poly)
          call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_DISTURB)
       end if
@@ -311,6 +299,7 @@ contains
          call kill_litter(poly, kills, kill_carbon)
          call sort_cohorts(poly)
          call slow_ledger_declare(ledger, carbon_out = kill_carbon, water_out = cull_water)
+         call follow_litter_pool(poly, cfg, ledger, .false.)
          call slow_ledger_heat_close(ledger, poly)
          call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_PATCH)
       end if
@@ -336,5 +325,29 @@ contains
       call slow_ledger_heat_close(ledger, poly)
       call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_TISSUE_WATER)
    end subroutine settle_tissue_water
+
+   !---~---
+   !   The litter layer follows its pool wherever the pool changes: the soil-carbon step, and
+   ! the blends of a treefall gap and of patch fusion, which mix each patch's pool and its
+   ! layer's matter apart (a patch's sub-layer litter has a pool and no layer). Matter that
+   ! comes or goes moves its dry heat, declared; with_inputs, the step's litter entered the
+   ! pool and comes at its tissues' temperatures (commit_litter_layer). New litter then takes
+   ! its water from the top soil layer (fill_new_litter_water), a matched move.
+   !---~---
+   subroutine follow_litter_pool(poly, cfg, ledger, with_inputs)
+      type(polygon_t),     intent(inout) :: poly
+      type(ed_config_t),   intent(in)    :: cfg
+      type(slow_ledger_t), intent(inout) :: ledger
+      logical,             intent(in)    :: with_inputs
+      real(wp)    :: heat(poly%patch%n), dry_before(N_POROUS, poly%patch%n)
+      integer(ik) :: ip
+      do ip = 1_ik, poly%patch%n
+         dry_before(:, ip) = poly%patch%ground_surface(ip)%dry_mass(1:N_POROUS)
+      end do
+      call commit_litter_layer(poly%patch, cfg%ground_surface, with_inputs, heat)
+      call fill_new_litter_water(poly, cfg, dry_before)
+      call slow_ledger_declare(ledger, energy_in = sum([(patch_polygon_area(poly, ip) * heat(ip),                 &
+                                                         ip = 1_ik, poly%patch%n)]))
+   end subroutine follow_litter_pool
 
 end module ed_slow_dynamics

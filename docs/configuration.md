@@ -49,7 +49,8 @@ Two kinds of value are not in the config:
   slow step, the fusion tolerance schedules, the height-layer edges, the leaf capacities from their
   ratios to Vcmax25, and the stomatal-stress points a PFT file leaves out. A PFT trait that follows a
   fitted relation to another (sapwood conductivity or the mortality hazard from wood density, the
-  plasticity slopes from Vcmax25) is computed outside ED-MORE, by
+  plasticity slopes from Vcmax25, the interception per unit of leaf and wood area from their angles
+  and clumping) is computed outside ED-MORE, by
   `scripts/prepare_input/pft_traits/README.md`, and written into the PFT file.
 - **Optional keys** read with a fallback to a default. They are the solver settings, process switches and
   whole blocks (`[soil]`, `[ground_surface_layer]`, `[aerodynamics]`, `[soil_carbon]`, `[trait_dynamics]`, most of
@@ -60,7 +61,7 @@ The test `config_keys_listed` holds the references equal to the keys the loader 
 starts, the loader checks every key of both files and reports all the problems at once:
 
 - a key the reference does not list, with a suggestion: the key that holds its value, for a key the
-  loader maps to another (`snow.k_snow` → `ground_surface_layer.water.conductivity_at_fresh`), the
+  loader maps to another (`snow.k_snow` → `ground_surface_layer.water.conductivity_coeffs`), the
   section it moved to (`state.cohort_max` → `output.cohort_max`) or the key it most likely meant (a
   misspelling);
 - a listed key that the run's other settings give nothing to do, with the setting that makes it
@@ -93,7 +94,7 @@ The main file holds all non-PFT settings. It names the PFT file in `[init].pft_c
 | `[run]` | the slow step `dt_slow` (`"1d"`, `"12h"`, `"900s"`: a number and a unit `s`, `m`, `h`, `d` or `w`; a bare number is seconds), the span as calendar dates (`start_time`, `end_time`, exclusive; `"YYYY-MM-DD[ HH:MM:SS]"`, Gregorian with leap years), `mode` (`"site"`, the default, or `"region"`), the thread count and two slow-step switches |
 | `[fast]` | the sub-daily loop: whether it runs (`fast_biophysics_on`), its step `dt_fast`, the GPP of a run without it (`gpp_ref`; its soil carbon decays at `[soil_carbon].spinup_xi`), the integrator and its error control (`time_integrator`, `rtol`, `atol_scale`, `water_atol`), the budget checks (`soil_energy_budget_atol`, `debug_error`) and canopy interception |
 | `[soil]` | the ground: column, hydraulic and thermal texture, surface, and the two bottom boundaries |
-| `[ground_surface_layer]` | the layers on the soil, top down: `min_depth`, the depth from which a porous layer's matter is a layer, and one table per material. `[ground_surface_layer.water]`: the water layer (snow, ice and ponded water), whose free water is the pond: fresh snow's density, its ice matrix's conductivity at that density, the albedos of fresh and aged snow, solid ice and standing water, the emissivity, the liquid its ice holds, the cover's scale, the pond's capacity, and the layer at a fresh start ([ground_surface_layers](science/ground_surface_layers.md)). `[ground_surface_layer.litter]`: the litter's `mass_source` (`none` or `metabolic_litter`), its bulk density, its conductivity dry and saturated, and its water retention as a soil layer's ([ground_surface_layers](science/ground_surface_layers.md)) |
+| `[ground_surface_layer]` | the layers on the soil, top down: `min_depth`, the depth from which a porous layer's matter is a layer, and one table per material. `[ground_surface_layer.water]`: the water layer (snow, ice and ponded water), a pack of layers whose bottom layer's free water is the pond: the layering's target bottoms and split and merge ratios (`layer_bottoms`, `split_ratio`, `merge_ratio`), new snow's grain radius and density in the air temperature and the wind (`new_snow_radius_*`, `new_snow_density_*`, `new_snow_temp_*`, `new_snow_wind_*`), the settling's metamorphism, overburden and wind drift (`metamorphism_*`, `overburden_*`, `drift_*`), the matrix's conductivity law in its density (`conductivity_coeffs`), the grains' growth, dry from a fit file and wet, and their radius when they refreeze (`grain_growth_file`, `grain_wet_*`, `refrozen_radius`), snow's albedo from its grains (`snow_optics_file`, `grain_shape_ratio`) and the matrix densities up to which it has snow's optics and from which solid ice's (`firn_density`, `ice_closeoff_density`), the albedos of solid ice and standing water, the emissivity, the liquid its ice holds, the cover's scale, the pond's capacity, and the pack at a fresh start ([ground_surface_layers](science/ground_surface_layers.md)). `[ground_surface_layer.litter]`: the litter's `mass_source` (`none` or `metabolic_litter`), its bulk density, its conductivity dry and saturated, its water retention as a soil layer's, its pieces' area per mass and clumping, which set its cover of the ground, and its albedos and emissivity ([ground_surface_layers](science/ground_surface_layers.md)) |
 | `[aerodynamics]` | the canopy aerodynamics' parameters |
 | `[demography]` | the stand's structure: one switch per operator, and the settings of cohort and patch fusion, fission, the cull, treefall gaps and recruitment |
 | `[init]` | how the run starts, and the path to the PFT file |
@@ -233,7 +234,7 @@ whatever the mode.
 | Mode | Start from | Needs |
 |---|---|---|
 | `0` | near-bare ground | nothing; `[pft].nbg_init_density` seeds it (below) |
-| `1` | a cohort census | `[init].census_file`, a CSV with one row per cohort. Columns are matched by name from its header: `patch_id`, `diameter` [cm], `pft` and `nplant` [plants m⁻² of the patch] are required; `patch_area`, `site_id`, `cohort_id` and `height` are optional. `diameter` drives the allometry. A grass's row has `diameter` 0: its size is its PFT's height |
+| `1` | a cohort census | `[init].census_file`, a CSV with one row per cohort. Columns are matched by name from its header: `patch_id`, `diameter` [cm], `pft` and `nplant` [plants m⁻² of the patch] are required; `patch_area`, `site_id`, `cohort_id` and `height` are optional. `diameter` drives the allometry. A grass's or a moss's row has `diameter` 0: its size is its PFT's height |
 | `2` | a state file | `[init].restart_file`, a `<prefix>-S-*.nc` written by a previous run. It continues the exact instantaneous state: a run split at a restart ends where the unsplit run ends, bit for bit |
 
 A bare-ground start lays out six identical patches per site. In a census, each distinct `patch_id` (per
@@ -399,13 +400,19 @@ carbon (seed set, germination and seedling survival together) becomes recruits a
 `min_recruit_height` [m] (one value for every PFT, or one per PFT), a share that falls as exp(−`recruit_shade_decay` × patch LAI).
 `include_pft = 0` keeps a PFT from recruiting.
 
-**Growth form.** `[pft].growth_form` is `"tree"` or `"grass"`, one name for every PFT or one per PFT
+**Growth form.** `[pft].growth_form` is `"tree"`, `"grass"` or `"moss"`, one name for every PFT or one per PFT
 (`["tree", "grass"]`). A tree's wood carbon sets its diameter, and the diameter its height. A grass has
 no stem: no diameter, wood, stem respiration or xylem. It stands at its PFT's `[allometry].hgt_max`,
 one plant (a tiller) has the leaf area `lai_b1 · hgt_max^lai_b2`, and its fine roots are its only water
 store ([`science/plant_carbon_allocation.md`](science/plant_carbon_allocation.md) §2). A PFT file with a
 grass needs `[demography].demography_on = false`, a positive `hgt_max` and `lai_b1`, and a positive
-`[pft].root_to_leaf_ratio`; the stem's keys take a value for it that it does not use.
+`[pft].root_to_leaf_ratio`; the stem's keys take a value for it that it does not use. A moss is a grass
+with no roots and no stomata. Its PFT needs `root_to_leaf_ratio = 0`, and the run needs
+`[fast].canopy_water_on = true`: its water is the rain and dew its shoots catch, held on its leaves up
+to `leaf_surf_water_max`, several kg per m² of leaf, which its cells take in. It has no wood store, so
+the wood curve's keys take values it does not use
+([`science/plant_hydraulics.md`](science/plant_hydraulics.md) §1). It exchanges through `stomatal_g0`
+alone, whatever the stomatal model ([`science/leaf_gas_exchange.md`](science/leaf_gas_exchange.md) §3.4).
 
 **The diameter.** Every curve takes a plant's diameter $`D`$ [cm], measured at the PFT's
 `[allometry].diameter_height` [m]: 1.3 m (breast height, the default) for a tree, the root collar (0)

@@ -58,7 +58,7 @@ contains
       open(newunit=u, file=TOMLFILE, status='replace', action='write')
       write(u,'(a)') '[soil]'
       write(u,'(a)') 'water_bottom_bc   = "aquifer"'
-      write(u,'(a)') 'ground_albedo_nir = 0.25'
+      write(u,'(a)') 'albedo_nir_dry    = 0.45'
       write(u,'(a)') 'thermal_bottom_bc = "dirichlet"'
       write(u,'(a)') 'deep_temp         = 283.24'
       write(u,'(a)') ''
@@ -67,7 +67,7 @@ contains
       write(u,'(a)') 'soil_energy_budget_atol = 0.05'
       write(u,'(a)') ''
       write(u,'(a)') '[ground_surface_layer.water]'
-      write(u,'(a)') 'fresh_density = 300.0'
+      write(u,'(a)') 'new_snow_density_min = 60.0'
       write(u,'(a)') 'emissivity    = 0.95'
       write(u,'(a)') 'pond_capacity = 9.0'
       write(u,'(a)') ''
@@ -91,8 +91,9 @@ contains
       call check_true('soil.water_bottom_bc "aquifer" -> SOIL_BC_AQUIFER', s%water_bottom_bc == SOIL_BC_AQUIFER,   &
                       real(s%water_bottom_bc, wp))
       call check('fast.water_atol overridden', c%water_atol,     2.5e-5_wp, 1.0e-12_wp)
-      call check('soil.ground_albedo_nir overridden', s%ground_albedo_nir, 0.25_wp, 1.0e-12_wp)
-      call check('soil.ground_albedo_vis absent -> default 0.15', s%ground_albedo_vis, 0.15_wp, 0.0_wp)
+      call check('soil.albedo_nir_dry overridden', s%albedo_nir_dry, 0.45_wp, 1.0e-12_wp)
+      call check('soil.albedo_vis_saturated absent -> default 0.15', s%albedo_vis_saturated, 0.15_wp, 0.0_wp)
+      call check('soil.albedo_moisture_slope absent -> default 0.40', s%albedo_moisture_slope, 0.40_wp, 0.0_wp)
       call check('soil.ground_emissivity absent -> default 0.96', s%ground_emissivity, 0.96_wp, 0.0_wp)
       call check('soil.dsl_dmax absent -> default 0.015', s%dsl_dmax, 0.015_wp, 0.0_wp)
 
@@ -111,10 +112,10 @@ contains
       call check('soil.deep_depth absent -> derived default 3.145', s%deep_depth, 3.145_wp, 1.0e-12_wp)
 
       !--- [ground_surface_layer.water]: overrides + default.
-      call check('water.fresh_density overridden', g%water%fresh_density, 300.0_wp, 1.0e-9_wp)
+      call check('water.new_snow_density_min overridden', g%water%new_snow_density_min, 60.0_wp, 1.0e-9_wp)
       call check('water.emissivity overridden',    g%water%emissivity,    0.95_wp,  1.0e-12_wp)
       call check('water.pond_capacity overridden', g%water%pond_capacity, 9.0_wp,   0.0_wp)
-      call check('water.conductivity_at_fresh absent -> default', g%water%conductivity_at_fresh, 0.15_wp, 1.0e-12_wp)
+      call check('water.drift_time_scale absent -> default', g%water%drift_time_scale, 172800.0_wp, 0.0_wp)
 
       !--- [aerodynamics]: override (real + int) + default.
       call check('aero.z0m_ratio overridden',   a%z0m_ratio, 0.10_wp, 1.0e-12_wp)

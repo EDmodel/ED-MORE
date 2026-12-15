@@ -100,6 +100,29 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   v0.4.1 file is read with its snow pack and its pond joined into the water layer, the pack's depth its
   matrix's, and the litter is built at the restart from its pool; such a restart is not bit for bit
   with the run that wrote the file. (#100)
+- `[soil].ground_albedo_vis` and `ground_albedo_nir` are removed and stop the run. The bare soil's
+  albedo follows its colour class and its top layer's water: `albedo_vis_dry`, `albedo_nir_dry`,
+  `albedo_vis_saturated` and `albedo_nir_saturated` (CLM5's class 9 by default; the 20 classes are in
+  docs/science/canopy_radiation_transfer.md §4). For the old constant albedo, set dry and saturated
+  equal to it. A litter's albedo is `[ground_surface_layer.litter].albedo_vis` and `albedo_nir`. (#107)
+- The C API's `ed_canopy_two_stream` takes the ground's albedo, `ground_albedo_vis` and
+  `ground_albedo_nir`, after `wai`, and `edmore.canopy.Canopy.radiation` takes `ground_albedo=(vis,
+  nir)`: the caller's ground, no longer the configuration's bare soil. The daily, monthly and yearly
+  files carry `mean_litter_cover_py` by default. (#107)
+- `[ground_surface_layer.water]`'s `fresh_density`, `conductivity_at_fresh` and the four snow albedos
+  `albedo_{vis,nir}_{fresh,aged}` are removed and stop the run, naming what replaced them: new snow's
+  density follows the air and the wind (`new_snow_density_*`), and snow's albedo its grains
+  (`grain_*`). A state file holds the pack's layers and their grains (`surface_layer_grain_pa`); an
+  older file's water layer is one layer of new snow's grains, which the first step lays out. (#111)
+- The daily, monthly and yearly files carry three more polygon variables by default: the crowns' snow
+  `mean_canopy_snow_py`, the vapour it gives `mean_canopy_sublimation_py` and what the wind unloads
+  `mean_canopy_unload_py`; `mean_intercept_py` is now rain and snow. Switch them off in
+  `[output].io_config`. (#112)
+- `[fast].intercept_k` is removed and stops the run. Each PFT file needs `[pft].leaf_intercept_k`
+  and `wood_intercept_k`, the rain and snow a unit of leaf and of wood area catches; run
+  `scripts/prepare_input/pft_traits/pft_traits.py --pft-file <file>`, which computes them from the
+  PFT's angles and clumping, and paste its two lines. The shipped PFT files carry them.
+  calibrate_fast's registry no longer has `intercept_k`. (#114)
 
 ### Answer changes
 
@@ -229,6 +252,46 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   conducts. Example 04's first year against the previous faces, gfortran: LE +1.8 % (BCI), +2.1 %
   (Harvard), +8.1 % (Tonzi, most of it from October to December); H −1.9, −2.9, −4.5 %; GPP +0.03,
   −0.14, +5.2 %. (#100)
+- A patch mix (patch fusion, a treefall gap) follows one rule: it mixes what is stored and conserved,
+  each on the weight that conserves it, and reads what those amounts imply off them afterwards
+  (docs/science/coupled_biophysics.md, "Mixing two patches"). A gap now takes its share of the shed
+  water and the CO₂ its donors are still owed, which had been lost; the canopy air's CO₂ mixes on the
+  dry air's moles; the snow's matrix follows its ice when litter water spills into it. (#105)
+- The litter layer follows its pool after a treefall gap and patch fusion too, not a day later, and
+  falling litter enters it at its tissue's temperature: leaves, fruit and seed at the leaf
+  temperature, wood and its storage at the wood temperature (docs/science/ground_surface_layers.md
+  §5). With the mixing rule above, example 04's first year moves its yearly means by 2e-5 relative or
+  less; its largest hourly changes are 3e-3 in LE and, in one hour, 2e-2 in NEE, at Tonzi. (#105)
+- The litter covers the ground by its mass, 1 − exp(−Ω A_m M) with the pieces' area per mass A_m and
+  clumping Ω (`[ground_surface_layer.litter].area_per_mass`, `clumping`), and the bare soil takes its
+  radiation and exchanges heat and vapour over the share the litter and the water layer leave
+  (docs/science/ground_surface_layers.md, "The ground's radiation"). The litter has its own albedo
+  (CLM5's dead tree material) and emissivity, and the bare soil's albedo brightens as it dries. Example
+  04's first year at its default parameters, beta against this release with gfortran: Tonzi net
+  radiation 87.2 to 86.6, H 45.2 to 44.9 and LE 46.2 to 45.8 W/m² (GPP +0.8 %); Harvard H 31.3 to 31.6
+  and LE 59.3 to 58.7 W/m²; BCI within 0.3 W/m². Examples 02, 04, 05 and 07 are refit and rerun on
+  this release; their READMEs give the results. (#107)
+- The snow pack's layers, new snow's density, settling and grains (below, Added) move example 04's
+  snow sites, against beta with gfortran. At Toolik snow's February-April albedo rises from 0.77-0.78
+  to 0.79-0.84 (the tower's 0.70-0.80), peak SWE moves by -0.4 to +4.6 kg/m2 and melt-out 0 to 4 days
+  earlier; the years' net radiation moves by -1.5 to +0.8 W/m2, H by -1.7 to +0.3 and LE by -0.5 to
+  +0.4. Harvard's lighter pack peaks at 0.32 m against 0.24 (LE +0.2, H -0.4 W/m2); BCI is bit for
+  bit and Tonzi moves at 1e-7. (#111)
+- Snow in the crowns (below, Added) moves example 04's sites, against #111 with gfortran. At Harvard
+  (2020-2021, the broadleaves bare in winter) the crowns sublimate 28 of a winter's 137 mm of snow:
+  LE rises from 53.2 to 55.1 W/m2, by 5 to 9 in December-February, H falls from 38.7 to 37.1 and the
+  ground's pack peaks at 50 kg/m2 against 66. At Toolik LE, H and net radiation move by under 0.1 W/m2
+  and peak SWE by under 1 kg/m2; BCI and Tonzi, without snow, by under 0.02 W/m2. (#112)
+- The ground's exchange under the canopy (below, Fixed) moves example 04's sites, against #112 with
+  gfortran. At Harvard (2020-2021) LE on December-February hours with snow on the ground and none in
+  the crowns falls from 40.0 to 28.8 W/m2 (tower 6.9), and the pack lies 96 and 99 days against 64 and
+  91 (the pillow's 100 and 102); the years' LE falls from 55.1 to 53.2 W/m2. Toolik moves by under
+  0.05 W/m2, and Tonzi's and BCI's LE by -0.2 and -0.3. (#113)
+- Each PFT's interception extinction (below, Changed) moves example 04's sites little, against beta
+  with gfortran: a canopy dense enough to fill its capacity catches the same. Tonzi's crowns catch
+  69.8 mm of rain a year against 73.9 (LE -0.11 W/m2) and Toolik's 14.6 against 16.8 (LE -0.03).
+  Harvard's catch 134.4 against 132.6 (2020-2021) and sublimate 28.4 mm of a winter's snow against
+  27.6 (LE +0.12 W/m2); BCI's move by under 0.1 mm. (#114)
 
 ### Added
 
@@ -347,6 +410,20 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - `calibrate_phenology` starts the offline stand of a run from a state file (`[init].init_mode = 2`) from
   that file's phenology memory and the run's first-day leaf, so a winter start stays bare and closes against
   its own coupled run. A run from a census is unchanged. (#102)
+- The decomposition's environment scalars as output, off by default: `mean_decomp_xi_grnd_py`, the
+  litter's on the ground, and `mean_decomp_xi_soil_py`, the soil's, each the day's mean before the
+  lignin brake (docs/science/soil_carbon.md §8). `calibrate_fast`'s registry has the litter's area per
+  mass, `litter_area_per_mass`, as an optional site key. (#107)
+- A third growth form, the moss: `[pft].growth_form = "moss"`, a grass with no roots and no stomata.
+  Its water is the rain and dew its shoots catch, held as surface water that its cells take in; it
+  has no wood store. It exchanges through `stomatal_g0` alone and dries only to the air's humidity
+  (Kelvin's law). It needs a frozen stand and `[fast].canopy_water_on`; no new key. Every other PFT
+  is bit for bit (docs/science/plant_hydraulics.md §1; docs/science/leaf_gas_exchange.md §3.4). (#108)
+- Snow in the crowns, with `[fast].canopy_water_on`: the leaves' and wood's surface water is water of
+  either phase, freezing and melting on a 0 °C plateau of its tissue's energy. The crowns catch snow by
+  the rain's law up to `[pft].leaf_surf_snow_max` and `wood_surf_snow_max` (6 kg/m2, CLM5's); it
+  sublimates, the wind unloads it (`[fast].canopy_snow_unload_length`) and it lends the crowns its
+  optics (`surf_snow_*`; docs/science/vegetation_energy_dynamics.md). (#112)
 
 ### Changed
 
@@ -387,6 +464,28 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   less wall time in example 06's regions when the archive is not cached, about 1 % when it is. The
   log's forcing lines give the seconds the polygons waited and the seconds spent reading ahead. Bit
   for bit; the run holds one more month of forcing, about 24 kB per cell. (#75)
+- The soil's water and heat are one record per patch, `soil_state_t` (`theta`, `energy`, `temp`,
+  `fliq` by layer), with one mix, `blend_soil`, as the ground's surface layers are; the patch holds
+  `patch%soil`. A patch mix reads the temperatures, liquid fractions and depths off its mixed amounts
+  once (`settle_patch_stores`), and the fast loop reads them as stored. Bit for bit. The kernels lint
+  lists the new type and mix in place of the old. (#105)
+- Three values the code held are keys: the snow-cover law's reference density,
+  `[ground_surface_layer.water].cover_density_ref` (100 kg m⁻³); the snow conductivity law's
+  coefficients, `conductivity_coeffs`, a quadratic in density (Calonne et al. 2011's); and the canopy
+  wetted fraction's power, `[fast].surf_water_cover_exponent` (2/3, Deardorff 1978). A config reads a
+  fixed-length list with `toml_real_list`. Bit for bit with gfortran; with ifx the snow sites move at
+  round-off, a constant now read at run time. (#110)
+- The snow is a pack of up to twelve layers in CLM5's layering, each step's snowfall a new top layer at
+  new snow's density (Anderson 1976; van Kampenhout et al. 2017). Each layer settles by metamorphism,
+  the weight above it and wind drift (Vionnet et al. 2012), and its grains grow dry and wet (Flanner and
+  Zender 2006; Brun 1989); snow's albedo per band follows the top layer's grains and the sun (Kokhanovsky
+  and Zege 2004), from two files in `data/snow/` (docs/science/ground_surface_layers.md §1-2). (#111)
+- Canopy interception's extinction is each PFT's, per unit of leaf and of wood area
+  (`[pft].leaf_intercept_k`, `wood_intercept_k`), where one `[fast].intercept_k` of 0.5 took the plant
+  area. `scripts/prepare_input/pft_traits` computes it as Omega G(1) from the tissue's angles and
+  clumping, the area vertical rain and snow meet: 0.53 for leaves at 45 +- 20 degrees clumped at 0.8,
+  0.12 for wood (docs/science/vegetation_energy_dynamics.md). calibrate_fast computes it again when a
+  fit moves a leaf angle. (#114)
 
 ### Fixed
 
@@ -399,6 +498,20 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   unless `[calibrated]` says otherwise: without it every cohort kept the traits its state held, and the
   fitted `vcmax25`, `stomatal_g1` and `capacity_low_temp` never reached the calibrated run. Census bases
   are unchanged. (#102)
+- Under a leafless canopy a snow pack exchanged with the canopy air as on a neutral day: only the
+  dense-canopy share of the ground's conductance was damped by the stable air under the canopy, read
+  from the soil beneath the pack. The damping now acts on the whole conductance, from the surface the
+  canopy air meets, over the canopy's height above the pack, and the in-canopy wind slows through the
+  wood as through the leaves (canopy_aerodynamics eqs. (7)-(9)). (#113)
+- ESDIRK2's second stage is evaluated at its extrapolated base clamped to a physical range, but its
+  stores start from the base itself, so the step's fluxes account for its whole change. The clamped
+  base was also the stores' start, so a canopy air the extrapolation drew below dry kept the water
+  the clamp gave it: 5 g/m2 once in six years at the tundra site, when snow off buried shrubs made a
+  thin layer whose frost took more vapour than the canopy air held. (#112)
+- The water solve no longer filters a sub-step's error through a factorisation it never made: a
+  sub-step whose start balances once a group of nodes is detached, at its first iteration, took no
+  Newton step, so its error is zero. It read a stale matrix, or stopped the run when there was none.
+  (#108)
 - `calibrate_fast` with `[closure].shares = "none"` no longer stops at the closure alternative: with H and LE
   scored as measured there is no closure factor, and the alternative is skipped with that reason. (#96)
 - Cohort output under daily growth: the stand is re-sorted every day, so a monthly cohort record could
@@ -425,6 +538,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   parameter record by the configs alone, so a run after a rebuild reused the old build's results. Each
   name now hashes the model's compiled code too, and `calibrate_fast.py check` finds the trials it ran.
   (#100)
+- A cohort whose leaves have decayed to round-off no longer takes the two-stream's round-off as its
+  absorbed light. Each layer's absorption now comes from its own absorptances, so it scales with the
+  area like every other term, down to an area index of 10⁻²⁰. A grass cohort at Tonzi, at 10⁻¹⁸, had
+  gone below absolute zero and stopped the run with gfortran. A tissue at 0 K or NaN now stops the
+  run and names its cohort. Examples 02, 04 and 05 are refit after #100's soil water faces; their
+  READMEs give the results. (#104)
+- Example 02's `fetch_phenology_data.py` downloads the two Harvard Forest files part 2 reads, HF003's
+  spring record and HF069's LAI-2000 surveys; from a fresh download part 2 stopped in
+  `prepare_observations.py`. (#104)
 
 ## [0.4.1] - 2026-10-26
 

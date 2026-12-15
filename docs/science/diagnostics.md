@@ -314,7 +314,8 @@ per patch (`mean_skin_temp_pa`), and both are written sub-daily as well as daily
   or a satellite land-surface temperature sees, and over a forest it is mostly the canopy.
 - **What it is not.** It is not the soil. ED-MORE has no skin layer of its own: where no layer lies on it, the
   ground surface is the top soil layer, `mean_soil_temp_top_py`, and under litter it is the
-  litter's top, `mean_ground_top_temp_py`. That layer's node sits at its midpoint (2.5 cm
+  litter's and the top soil node's by their exposed shares, `mean_ground_top_temp_py`. The top soil
+  layer's node sits at its midpoint (2.5 cm
   down for the default 5 cm top layer), so its diurnal swing is damped and lagged against the air's.
 - **Why it is formed inside the step.** Because of the fourth root, the skin temperature of the mean
   longwave is not the mean skin temperature.
@@ -469,7 +470,9 @@ infiltration (the pond's into the ground: into the litter where there is one, el
 into the top soil layer), the water layer's meltwater and vapour (`mean_infiltration_py`, `mean_ice_melt_py`,
 `mean_water_layer_evap_py`), and the stores themselves (`mean_veg_surface_water_py`, `mean_soil_water_total_py`,
 `mean_plant_water_py`) with the leaves' wet fraction (`mean_wet_fraction_py`, per cohort
-`mean_wet_fraction_co`).
+`mean_wet_fraction_co`). The crowns' snow, the ice in the leaves' and wood's surface water, is written as
+its store (`mean_canopy_snow_py`), the vapour it gives (`mean_canopy_sublimation_py`, deposition negative;
+part of `mean_veg_surface_evap_py`) and what the wind unloads to the ground (`mean_canopy_unload_py`).
 
 Energy [W m⁻²]:
 

@@ -13,7 +13,7 @@
 !      (docs/science/coupled_biophysics.md, principle 1).
 !   3. CLAUSIUS-CLAPEYRON (sat_vapor_pressure_temp_deriv): the slope of e_sat against a
 !      finite difference, and e L / (Rv T**2) with the model's latent heat, over both phases.
-!   4. ICE SATURATION (sat_vapor_pressure; docs/science/ground_surface_layers.md eq. (11)): an
+!   4. ICE SATURATION (sat_vapor_pressure; docs/science/ground_surface_layers.md eq. (19)): an
 !      absent liquid fraction is the liquid curve to the bit; the branches meet at the
 !      triple point, at es_3ple; both phases agree with Murphy & Koop (2005); at 268 K the air saturated
 !      over ice holds 3-8 % less vapour than over liquid.
@@ -41,6 +41,10 @@
 !      docs/science/vegetation_energy_dynamics.md eqs. (9)-(10)): it is
 !      temp_to_internal_energy with liquid water, tissue_energy_to_temp inverts it, and
 !      water that comes or goes at the tissue's temperature leaves the temperature there.
+!      9b. With surface water of either phase (tissue_surface_energy, tissue_surface_state;
+!      eq. (10)): the surface water is ice below t_3ple and liquid above it, the plateau's
+!      liquid share carries the energy at t_3ple, and without surface water the inverter is
+!      tissue_energy_to_temp, bit for bit.
 !  10. THE CANOPY AIR'S SPECIFIC HEAT (cas_heat_capacity, cas_temp_to_enthalpy,
 !      cas_enthalpy_to_temp; docs/science/canopy_air_space_biophysics.md): it is the slope of
 !      the canopy air's enthalpy in temperature at fixed humidity, the dry air's at q = 0 and
@@ -58,6 +62,7 @@ program test_therm_lib
                                 soil_thermal_conductivity, soil_texture_to_thermal, rh_to_specific_humidity,      &
                                 precip_phase, lapse_air_temperature, lapse_pressure, lapse_specific_humidity,     &
                                 specific_humidity_to_vpd, tissue_temp_to_energy, tissue_energy_to_temp,          &
+                                tissue_surface_energy, tissue_surface_state, surface_water_energy,               &
                                 internal_energy_liquid, latent_heat_vap, enthalpy_vapor, air_vpd,                 &
                                 vpd_to_vapor_pressure, dry_air_pressure, air_density,                             &
                                 specific_humidity_to_vapor_pressure, cas_heat_capacity, cas_temp_to_enthalpy,    &
@@ -76,6 +81,7 @@ program test_therm_lib
    call test_lapse()
    call test_moist_lapse()
    call test_tissue_energy()
+   call test_tissue_surface_water()
    call test_cas_heat_capacity()
 
    call test_report('test_therm_lib')
@@ -217,7 +223,7 @@ contains
    end subroutine test_clausius
 
    !---~---
-   !   4. SATURATION OVER ICE (docs/science/ground_surface_layers.md eq. (11)). The liquid curve over a
+   !   4. SATURATION OVER ICE (docs/science/ground_surface_layers.md eq. (19)). The liquid curve over a
    ! frozen surface overstates e_sat by 10 % at -10 C and 34 % at -30 C, which would overdrive
    ! sublimation from the snow pack and from frozen soil. Three things must hold:
    !   (a) an ABSENT fliq gives the liquid curve (fliq = 1) BIT-IDENTICALLY;
@@ -490,6 +496,51 @@ contains
                       abs(tissue_energy_to_temp(e - DW * internal_energy_liquid(T_TISSUE), WATER - DW, DRY)      &
                           - T_TISSUE) < 1.0e-10_wp)
    end subroutine test_tissue_energy
+
+   !---~---
+   !   9b. test_tissue_energy's tissue carrying 3 kg of surface water: at 268 K and 285 K, and on
+   ! the plateau with a quarter of it liquid. Each energy inverts to its temperature and liquid
+   ! share; the plateau's ends are the two lines' values at t_3ple; a kilogram of surface water
+   ! holds surface_water_energy; and with no surface water the inverter is tissue_energy_to_temp,
+   ! at 260 K and 300 K.
+   !---~---
+   subroutine test_tissue_surface_water()
+      real(wp), parameter :: DRY = 5.0e4_wp, WATER = 12.0_wp, SURF = 3.0_wp
+      real(wp), parameter :: T_COLD = 268.0_wp, T_WARM = 285.0_wp, F_MID = 0.25_wp
+      real(wp) :: e, t, f, worst
+      print '(a)', 'test_tissue_surface_water:'
+      e = tissue_surface_energy(DRY, WATER, SURF, T_COLD, 0.0_wp)
+      call tissue_surface_state(e, WATER, SURF, DRY, t, f)
+      call check('below t_3ple the surface water is ice, and the energy inverts to its temperature', t, T_COLD, 1.0e-10_wp)
+      call check('... with no liquid', f, 0.0_wp, 0.0_wp)
+      e = tissue_surface_energy(DRY, WATER, SURF, T_WARM, 1.0_wp)
+      call tissue_surface_state(e, WATER, SURF, DRY, t, f)
+      call check('above t_3ple the surface water is liquid, and the energy inverts to its temperature', t, T_WARM,  &
+                 1.0e-10_wp)
+      call check('... all of it liquid', f, 1.0_wp, 0.0_wp)
+      call check('above t_3ple the tissue is tissue_energy_to_temp with all its water', t,                         &
+                 tissue_energy_to_temp(e, WATER + SURF, DRY), 0.0_wp)
+      e = tissue_surface_energy(DRY, WATER, SURF, t_3ple, F_MID)
+      call tissue_surface_state(e, WATER, SURF, DRY, t, f)
+      call check('on the plateau the tissue sits at t_3ple', t, t_3ple, 0.0_wp)
+      call check('... its surface water''s liquid share carrying the energy', f, F_MID, 1.0e-10_wp)
+      call check('the plateau spans the surface water''s latent heat',                                             &
+                 tissue_surface_energy(DRY, WATER, SURF, t_3ple, 1.0_wp)                                          &
+                 - tissue_surface_energy(DRY, WATER, SURF, t_3ple, 0.0_wp), SURF * latent_heat_fusion, 1.0e-6_wp)
+      call check('a kilogram of surface water holds surface_water_energy',                                         &
+                 tissue_surface_energy(DRY, WATER, SURF + 1.0_wp, T_COLD, 0.4_wp)                                 &
+                 - tissue_surface_energy(DRY, WATER, SURF, T_COLD, 0.4_wp), surface_water_energy(T_COLD, 0.4_wp),  &
+                 1.0e-6_wp)
+      worst = 0.0_wp
+      e = tissue_temp_to_energy(DRY, WATER, 260.0_wp)
+      call tissue_surface_state(e, WATER, 0.0_wp, DRY, t, f)
+      worst = max(worst, abs(t - tissue_energy_to_temp(e, WATER, DRY)))
+      call check('with no surface water below t_3ple, its phase would be ice', f, 0.0_wp, 0.0_wp)
+      e = tissue_temp_to_energy(DRY, WATER, 300.0_wp)
+      call tissue_surface_state(e, WATER, 0.0_wp, DRY, t, f)
+      worst = max(worst, abs(t - tissue_energy_to_temp(e, WATER, DRY)))
+      call check('without surface water the inverter is tissue_energy_to_temp, bit for bit', worst, 0.0_wp, 0.0_wp)
+   end subroutine test_tissue_surface_water
 
    !---~---
    !   10. The canopy air's specific heat, against a central difference of its enthalpy over

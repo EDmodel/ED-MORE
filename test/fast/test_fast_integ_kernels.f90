@@ -17,7 +17,9 @@
 !      physical at 900 s; close to the explicit RK45 reference at 4 s; its surface Newton
 !      keeps the canopy air physical and below saturation under a harsh noon and from a
 !      99 %-saturated start; its reported H is g_ah c_p,cas (T_cas - theta_atm) at its committed
-!      canopy air, with the canopy air's own specific heat.
+!      canopy air, with the canopy air's own specific heat; from a base below dry, evaluated at
+!      the clamped canopy air, its vapour still balances from the base itself, and an evaluation
+!      point at the base's own canopy air changes nothing.
 !   5. THE STATE VECTOR (state_init, state_sub, zero_like, state_err_diff, state_accum,
 !      state_extrap, unpack_column_state, state_to_array, state_entry_rules): every field,
 !      every layer and every cohort, through every operation; what each leaves out on
@@ -47,20 +49,21 @@ program test_fast_integ_kernels
                                       temp_to_internal_energy, internal_energy_liquid, cas_heat_capacity
    use ed_soil_heat,           only : soil_heat_env_t, soil_energy_time_deriv
    use ed_ground_surface_lib,  only : porous_layer_temp
-   use ed_patch_state_vars,    only : soil_energy_state_t, surface_layer_t, ground_store_t
+   use ed_ground_surface_params, only : WATER_LAYER
+   use ed_patch_state_vars,    only : soil_state_t, surface_layer_t, ground_store_t
    use ed_site_state_vars,     only : site_surface_t
    use ed_fast_integ_types,    only : surface_state_t, surface_tend_t, march_state_t, march_tend_t, frozen_t,      &
                                       error_control_t, tol_set_t, fast_dynamic_state_t, GRP_ENTH, GRP_SHV,         &
                                       GRP_CO2, GRP_SE, GRP_THETA, state_init, state_sub, state_err_diff,           &
                                       zero_like, state_accum, state_extrap, state_to_array, state_entry_rules,     &
                                       ensure_output_capacity, ensure_forcing_capacity, WOOD, LEAF,                 &
-                                      surface_source_slopes_t, stage_bflux_t
+                                      surface_source_slopes_t, stage_bflux_t, clamp_cas_point
    use ed_fast_integ_derivs,   only : surface_derivs, march_derivs, set_water_state, water_derivs
    use ed_fast_integ_backward_euler, only : backward_euler_stage, advance_plant_water, newton_surface_solve,        &
                                             surface_source_slopes, surface_jacobian, surface_residual_scaled,     &
                                             SURFACE_NEWTON_MAX
    use ed_surface,             only : surface_env_t, ground_surface_exchange, water_layer_commit,          &
-                                      water_layer_ice, store_exchange_t, STORE_WATER
+                                      water_layer_ice, store_exchange_t
    use ed_fast_integ_rk45,   only : rk45_step, RK45_P_ORDER
    use ed_fast_integ_control, only : build_tol_set, build_error_control, state_wrms_grouped, step_control_factor
    use ed_fast_integ_update,   only : unpack_column_state
@@ -86,6 +89,7 @@ program test_fast_integ_kernels
    call test_be_coupled()
    call test_be_near_saturation()
    call test_be_reported_h()
+   call test_be_base_below_dry()
    call test_state_vector()
    call test_tolerance_set()
    call test_error_norm()
@@ -207,7 +211,7 @@ contains
       frozen%veg_surface%intercept_leaf(1) = -1.07e-12_wp            ! all the leaf's surface water, passed on
       frozen%veg_surface%transfer_lw(1)    =  1.07e-12_wp
       frozen%veg_surface%intercept_wood(1) =  1.07e-12_wp
-      frozen%veg_surface%rain_liquid_enthalpy = internal_energy_liquid(297.0_wp)
+      frozen%veg_surface%capture_h(1)      = internal_energy_liquid(297.0_wp)   ! it catches nothing
       ys%cas_enthalpy = cas_temp_to_enthalpy(299.0_wp, 0.010_wp)
       ys%cas_shv      = 0.010_wp
       call surface_derivs(ys, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, 297.0_wp, 1_ik, f)
@@ -234,7 +238,7 @@ contains
       type(surface_state_t)     :: y_stage
       type(surface_tend_t)      :: surf_tend
       type(soil_heat_env_t)     :: eforc
-      type(soil_energy_state_t) :: se
+      type(soil_state_t) :: se
       real(wp)    :: dedt(n_soil_layer_max), canopy_to_cas, tcas, t_ground, fliq
       integer(ik) :: k, nsl
       logical     :: finite
@@ -287,7 +291,7 @@ contains
       ! water crossing the top included) and the water network's flows: the enthalpy leaving each
       ! layer with the uptake, the time-mean faces and the drainage at the bottom's.
       !---~---
-      se%soil_energy(1:nsl) = y%soil_energy(1:nsl)
+      se%energy(1:nsl) = y%soil_energy(1:nsl)
       eforc%g_top = surf_tend%g_top
       do k = 1_ik, nsl
          eforc%soil_water(k)     = y%theta(k)
@@ -526,6 +530,58 @@ contains
       call check_true('backward_euler_stage: a sensible flux to report', abs(h_expect) > 1.0_wp, h_expect)
    end subroutine test_be_reported_h
 
+   !---~---
+   !   ESDIRK2's second stage starts from an extrapolated base, which a stiff sink can carry below
+   ! dry (docs/science/numerical_scheme.md §3). The stage is then evaluated at the base's canopy
+   ! air clamped (clamp_cas_point), and its stores start from the base itself: the canopy air's
+   ! vapour change from the base is the stage's own fluxes, as the ledgers book them. Handed the
+   ! base's own canopy air as its evaluation point, the stage is the one without it, bit for bit.
+   !---~---
+   subroutine test_be_base_below_dry()
+      integer(ik), parameter :: N = 2_ik
+      real(wp),    parameter :: DT = 900.0_wp
+      type(march_state_t)  :: y, base, y_out, y_ref
+      type(frozen_t)       :: frozen
+      type(surface_tend_t) :: surf_tend
+      type(surface_source_slopes_t) :: slopes, slopes_ref, slopes_e   ! none held: each stage takes its own
+      type(stage_bflux_t)  :: bf
+      real(wp)    :: enth_e, shv_e, m, change, booked
+      integer(ik) :: nsl, nfire
+      print '(a)', 'test_be_base_below_dry:'
+      nsl = col%site%soil_profile%n_active
+      call kernel_record(col%site, col%cfg%pft%hydraulics, N, y, frozen)
+      m = frozen%cas%box%air_mass_capacity
+      !--- A base 2 g/kg below dry, at the record's canopy-air enthalpy.
+      call state_init(y, N, nsl, base)
+      base%cas_shv = -0.002_wp
+      enth_e = base%cas_enthalpy
+      shv_e  = base%cas_shv
+      nfire  = 0_ik
+      call clamp_cas_point(enth_e, shv_e, nfire=nfire)
+      call check_true('clamp_cas_point: a canopy air below dry is moved into range', nfire == 1_ik .and.         &
+                      shv_e > 0.0_wp, shv_e)
+      call state_init(base, N, nsl, y_out)
+      call backward_euler_stage(base, frozen, col%site, ec_default, N, nsl, DT, slopes, y_out, surf_tend, bf,    &
+                                eval_enthalpy=enth_e, eval_shv=shv_e)
+      change = m * (y_out%cas_shv - base%cas_shv)
+      booked = (bf%cas_vap_in - bf%cas_vap_out) * DT
+      print '(a,2es13.5)', '   vapour change from the base, and the stage''s fluxes [kg/m2]:', change, booked
+      call check('backward_euler_stage: from a base below dry, the vapour change is the stage''s fluxes',          &
+                 change, booked, 1.0e-10_wp * (abs(change) + abs(booked)))
+      call check_true('backward_euler_stage: from a base below dry, the canopy air ends finite',                  &
+                      y_out%cas_shv == y_out%cas_shv .and. y_out%cas_enthalpy == y_out%cas_enthalpy, y_out%cas_shv)
+      !--- In range, the evaluation point at the base's own canopy air is no change.
+      call state_init(y, N, nsl, y_ref)
+      call backward_euler_stage(y, frozen, col%site, ec_default, N, nsl, DT, slopes_ref, y_ref, surf_tend)
+      call state_init(y, N, nsl, y_out)
+      call backward_euler_stage(y, frozen, col%site, ec_default, N, nsl, DT, slopes_e, y_out, surf_tend,          &
+                                eval_enthalpy=y%cas_enthalpy, eval_shv=y%cas_shv)
+      call check_true('backward_euler_stage: evaluated at the base''s own canopy air, the same stage, bit for bit', &
+                      y_out%cas_enthalpy == y_ref%cas_enthalpy .and. y_out%cas_shv == y_ref%cas_shv              &
+                      .and. all(y_out%soil_energy(1:nsl) == y_ref%soil_energy(1:nsl)),                            &
+                      y_out%cas_shv - y_ref%cas_shv)
+   end subroutine test_be_base_below_dry
+
    !--- One first-order backward-Euler column step (see section 4's header).
    subroutine be_euler_step(y, frozen, n, nsl, dt, y_out)
       type(march_state_t), intent(in)    :: y
@@ -666,8 +722,8 @@ contains
       call check('unpack: cas_shv committed', dyn%cas%can_shv, a%cas_shv, 0.0_wp)
       call check('unpack: cas_co2 committed', dyn%cas%can_co2, a%cas_co2, 0.0_wp)
       call check('unpack: soil_energy committed, every layer',                                                    &
-                 maxval(abs(dyn%soil_energy%soil_energy(1:NL) - a%soil_energy(1:NL))), 0.0_wp, 0.0_wp)
-      call check('unpack: theta committed, every layer', maxval(abs(dyn%soil_water%theta(1:NL) - a%theta(1:NL))),  &
+                 maxval(abs(dyn%soil%energy(1:NL) - a%soil_energy(1:NL))), 0.0_wp, 0.0_wp)
+      call check('unpack: theta committed, every layer', maxval(abs(dyn%soil%theta(1:NL) - a%theta(1:NL))),  &
                  0.0_wp, 0.0_wp)
       call check('unpack: leaf_water_mass committed, every cohort',                                                &
                  maxval(abs(dyn%leaf_water_mass - a%leaf_water_mass)), 0.0_wp, 0.0_wp)
@@ -974,7 +1030,7 @@ contains
             wood_w(i) = tissue_psi_to_water(PSI_WOOD, hyd%pft(PFTS(i))%wood_curve, s%bwood_water(i))
             leaf_w(i) = tissue_psi_to_water(PSI_LEAF, hyd%pft(PFTS(i))%leaf_curve, s%bleaf(i))
          end do
-         call set_water_state(s, two%site%soil_profile, hyd, two%dynamic%soil_water%theta(1:nsl),                    &
+         call set_water_state(s, two%site%soil_profile, hyd, two%dynamic%soil%theta(1:nsl),                    &
                               fz%water_drive%ice(1:nsl), 0.0_wp, leaf_w, wood_w, water)
          call water_derivs(s, two%site%soil_profile, two%site%soil, hyd, fz%water_drive, water%state%tau_soil,       &
                            water%state%tau_coh, water%ev(1), water%sys, .false.)
@@ -1155,17 +1211,17 @@ contains
       associate (g => frozen%ground)
          g%rnet_soil   = 10.0_wp
          g%soil_evap   = 0.0_wp
-         g%sw_snow     = 30.0_wp
+         g%sw_surface(WATER_LAYER) = 30.0_wp
          g%lw_down     = stefan_boltzmann * (T_AIR(b) - 8.0_wp) ** 4
          g%r_soil_top  = 0.05_wp / 1.5_wp
          g%snowfac     = 0.6_wp
          g%dt          = 900.0_wp
          if (b == 3_ik) g%ggnet = 0.05_wp
-         g%pack%water        = SWE(b)
-         g%pack%energy       = temp_to_internal_energy(0.0_wp, SWE(b), T_PACK(b), FLIQ(b))
-         g%pack%depth        = SWE(b) / g%params%fresh_density
-         g%pack%temp         = T_PACK(b)
-         g%pack%fliq         = FLIQ(b)
+         g%pack(1)%water        = SWE(b)
+         g%pack(1)%energy       = temp_to_internal_energy(0.0_wp, SWE(b), T_PACK(b), FLIQ(b))
+         g%pack(1)%depth        = SWE(b) / 250.0_wp   ! [kg/m3] a settled pack's density
+         g%pack(1)%temp         = T_PACK(b)
+         g%pack(1)%fliq         = FLIQ(b)
       end associate
       t_ground = T_SOIL(b)
    end subroutine snow_problem
@@ -1191,8 +1247,8 @@ contains
       env%press      = frozen%cas%press
       env%t_soil_top = t_ground
       call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
-      pack = env%pack
-      call water_layer_commit(pack, env%dt * stores%energy_in(STORE_WATER), env%dt * stores%vapour_out(STORE_WATER), &
+      pack = env%pack(1)
+      call water_layer_commit(pack, env%dt * stores%energy_in(WATER_LAYER), env%dt * stores%vapour_out(WATER_LAYER), &
                               ground_store_t(), 0.0_wp, ground_store_t(), water_layer_ice(pack), env%params)
       select case (k - SNOW_FIRST)
       case (0_ik)

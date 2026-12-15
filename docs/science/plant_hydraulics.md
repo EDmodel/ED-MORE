@@ -1,6 +1,6 @@
 # Plant hydraulics
 
-ED-MORE resolves water transport per individual as two water stores per cohort, the leaves and the wood (sapwood and fine roots; a grass, with no stem, has its fine roots alone). The xylem joins the two, the roots connect the wood to the soil layers, transpiration drives the top and soil water the bottom. The prognostic state is each tissue's water mass, carried in the cohort state; its potential is read off the tissue's pressure–volume curve. Everything is in **MPa** (never metres of head), matching the leaf gas-exchange input `psi_leaf` and the `[pft].wstress_psi_*` traits of each plant functional type (PFT). The physical reference is Xu et al. (2016, X16), revised for coupled stores, a nonlinear pressure–volume curve and a Kirchhoff-integrated conductance.
+ED-MORE resolves water transport per individual as two water stores per cohort, the leaves and the wood (sapwood and fine roots; a grass, with no stem, has its fine roots alone; a moss, with neither, none, §1). The xylem joins the two, the roots connect the wood to the soil layers, transpiration drives the top and soil water the bottom. The prognostic state is each tissue's water mass, carried in the cohort state; its potential is read off the tissue's pressure–volume curve. Everything is in **MPa** (never metres of head), matching the leaf gas-exchange input `psi_leaf` and the `[pft].wstress_psi_*` traits of each plant functional type (PFT). The physical reference is Xu et al. (2016, X16), revised for coupled stores, a nonlinear pressure–volume curve and a Kirchhoff-integrated conductance.
 
 This page gives the plant's curves and flow laws. Each fast step solves them together with the soil's, as one network: [soil_plant_water](soil_plant_water.md).
 
@@ -26,6 +26,8 @@ C_W\,\dot\psi_W = K_{LW}\big(\psi_L-\psi_W-g_{WL}\big) + Q_{\text{root}} \qquad(
 where $`g_{WL}=-\rho g\,H`$ (leaf sits a height $H$ above the wood datum), $E$ is transpiration
 [kg s⁻¹], and $Q_{\text{root}}$ is root water uptake (§4), the sum of the uptake from every layer the
 cohort roots in.
+
+**A moss.** A moss has no stem, no xylem and no roots. Most mosses (the ectohydric ones, Sphagnum and the feather mosses among them) carry and hold their water outside their cells, on their shoots: in the capillary spaces between their leaves, along their stems and in their tomentum, from which their cells draw it (Proctor 2000). That water is the moss's surface water, the leaves' surface-water store any canopy has ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), "The canopy's surface water"), filled by the rain and dew its shoots catch, up to `[pft].leaf_surf_water_max` per unit of leaf area: several kilograms of water per square metre of leaf, several grams per gram dry (Williams & Flanagan 1996), against a tenth of a kilogram for a vascular leaf. It evaporates and drips as any canopy's surface water. The leaves L are the moss's cells, its only store: it has no sapwood or fine roots, so its wood store W holds no water, and its wood node rests at its leaves' potential (§2, "An empty store"). A moss has no roots, so $Q_{\text{root}}=0$. Each fast step begins with its cells taking in the water on its shoots, up to their saturation (`absorb_surface_water`); what they cannot hold stays on the shoots. Both waters are the leaf's, at its temperature, so the leaf's energy and temperature are unchanged. Once the water on its shoots is gone, the cells dry along their curve until their water is in equilibrium with the air ([leaf_gas_exchange](leaf_gas_exchange.md) §3.4, eq. (8a)). A moss needs the canopy's surface water on (`[fast].canopy_water_on`). This is a feather moss's regime: Sphagnum on a high water table also wicks water up from it, which is not represented.
 
 ## 2. Pressure–volume curves and capacitance
 
@@ -64,7 +66,7 @@ At full turgor ($R=1$) the turgid branch gives $`dR/d\psi = 1/(\varepsilon+|\pi_
 capacitance equals the pure-elastic (X16-style) linear value
 $`C_{\text{lin}}=(1-a_f)\,W_{sat}/(\varepsilon+|\pi_0|)`$.
 
-**A leafless cohort's leaf node.** A cohort with no leaves has an empty leaf store and no curve to read: eq. (4) would put its leaves at the floor of the relative water content, about −15,000 MPa. Its leaf node sits instead at the wood potential less the gravity head to the crown, $`\psi_L = \psi_W - \rho g\,H`$ (`leaf_node_psi`). This is the value the leaf node relaxes to with no transpiration and the one Xu et al. (2016) give a leafless cohort. A bare cohort's predawn potential, which the stomata and the phenology water cue read, therefore follows its stem and roots.
+**An empty store.** *A leafless cohort's leaf node.* A cohort with no leaves has an empty leaf store and no curve to read: eq. (4) would put its leaves at the floor of the relative water content, about −15,000 MPa. Its leaf node sits instead at the wood potential less the gravity head to the crown, $`\psi_L = \psi_W - \rho g\,H`$ (`leaf_node_psi`). This is the value the leaf node relaxes to with no transpiration and the one Xu et al. (2016) give a leafless cohort. A bare cohort's predawn potential, which the stomata and the phenology water cue read, therefore follows its stem and roots. *A moss's wood node* is the mirror: a moss has no sapwood or fine roots, so its wood store holds no water, and its wood node sits at its leaves' potential plus the gravity head, $`\psi_W = \psi_L + \rho g\,H`$, where it carries no flow; that is where the water network starts it, and the network's commit keeps its water at nil ([soil_plant_water](soil_plant_water.md) §3).
 
 ## 3. Xylem vulnerability and the Kirchhoff conductance law
 
@@ -188,6 +190,7 @@ These are the PFT file's `[hydraulics]` keys (record `plant_hydraulics_t`). Each
 | Kirchhoff potential and mean | `ed_plant_hydraulics`: `kirchhoff_potential` (closed forms, or the PFT's table); the Kirchhoff mean conductance inside `xylem_sapflow`, from `kirchhoff_difference` |
 | Kirchhoff table | `kirchhoff_table_t` (`ed_pft_params`), built at load by `build_kirchhoff_table` (`ed_pft_derive`: one 7-point Gauss–Legendre panel per interval, written out in `kirchhoff_panel`); `kirchhoff_tail` past the table (`ed_plant_hydraulics`) |
 | wood-to-leaf and root conductances | `ed_plant_hydr_lib`: `plant_max_conductance` (`xylem_max_conductance` and `leaf_max_conductance` in series), `rhizosphere_conductance`, `root_fraction_profile`; per cohort in `derive_cohort_terms` (`ed_fast_state`) |
+| a moss's water | its cells' uptake of the water on its leaves, `absorb_surface_water` (`ed_canopy_water`), called by `fast_step`; its empty wood store in `unknowns_from_water` (`ed_fast_integ_derivs`) and `water_commit_substep` (`ed_fast_integ_backward_euler`) |
 | xylem and root flows | `ed_plant_hydraulics`: `xylem_sapflow`, `root_water_uptake`, `root_water_uptake_profile`, and the leaves' supply limit `supply_limited_transpiration` |
 | rooting depth and profile | `ed_plant_hydraulics`: `cohort_root_depth`, `cohort_root_profile`; `crown_gravity_head`, `leaf_node_psi` |
 | the solve | `ed_fast_integ_backward_euler`: `water_step` ([soil_plant_water](soil_plant_water.md)) |
@@ -197,6 +200,8 @@ These are the PFT file's `[hydraulics]` keys (record `plant_hydraulics_t`). Each
 - Xu, Medvigy, Powers, Becknell & Guan (2016), *New Phytologist* — X16 hydraulics.
 - Sack & Holbrook (2006), *Annual Review of Plant Biology* 57:361–381 — leaf hydraulics.
 - Sack, Tyree & Holbrook (2005), *New Phytologist* 167:403–413, doi:10.1111/j.1469-8137.2005.01432.x — leaf hydraulic conductance of 10 BCI tree species.
+- Proctor (2000), *Plant Ecology* 151:41–49 — the bryophyte paradox: ectohydric mosses carry external capillary water.
+- Williams & Flanagan (1996), *Oecologia* 108:38–46, doi:10.1007/BF00333212 — photosynthesis and conductance against water content in Pleurozium and Sphagnum.
 - Sack, Melcher, Zwieniecki & Holbrook (2002), *Journal of Experimental Botany* 53:2177–2184, doi:10.1093/jxb/erf069 — lamina conductance of Harvard Forest trees.
 - Sack, Cowan, Jaikumar & Holbrook (2003), *Plant, Cell & Environment* 26:1343–1356 — leaf hydraulics of temperate woody species.
 - Bartlett, Scoffoni & Sack (2012); Tyree & Hammel (1972) — pressure–volume theory.

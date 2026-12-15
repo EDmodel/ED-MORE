@@ -165,6 +165,12 @@ theta_res   = 0.10
 curve_par_a = 2.0
 curve_par_n = 1.23
 ksat        = 1.0e-5
+# The bare soil's colour: CLM5's soil colour class 16 at the site's 0.25-degree cell (its colour map,
+# after Lawrence & Chase 2007), whose dry and saturated albedos the top layer's water sets it between.
+albedo_vis_dry       = 0.16
+albedo_nir_dry       = 0.27
+albedo_vis_saturated = 0.08
+albedo_nir_saturated = 0.16
 thermal_bottom_bc = "dirichlet"
 deep_temp  = 298.65
 deep_depth = 3.145

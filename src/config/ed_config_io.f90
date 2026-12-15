@@ -10,7 +10,7 @@
 module ed_config_io
    use ed_kinds,      only : wp, ik
    use ed_constants,  only : n_soil_layer_max
-   use ed_allometry_lib, only : HEIGHT_POWER, HEIGHT_CHAVE, GROWTH_TREE, GROWTH_GRASS
+   use ed_allometry_lib, only : HEIGHT_POWER, HEIGHT_CHAVE, GROWTH_TREE, GROWTH_GRASS, GROWTH_MOSS
    use ed_config,       only : ed_config_t, init_params_t, derive_parameters, alloc_pft_table,       &
                                INIT_CENSUS, INIT_RESTART
    use ed_pft_derive,   only : pft_stomata_psi_onset, pft_wstress_psi_open, pft_wstress_psi_close
@@ -40,7 +40,8 @@ module ed_config_io
    use ed_demography_params,     only : demography_params_t
    use ed_toml,       only : toml_table_t, toml_parse_file, toml_has, toml_has_section,    &
                               toml_int, toml_real, toml_table_count,                        &
-                               toml_logical, toml_string, toml_real_array, toml_record_reset,  &
+                               toml_logical, toml_string, toml_real_array, toml_real_list, toml_real_list_var, &
+                               toml_record_reset,                                                             &
                                toml_is_array, toml_string_array
    use ed_config_check,   only : key_report_t, check_config_keys, check_key_use, validate_config,     &
                                  MAIN_KEYS, PFT_KEYS, SITE_GROUND_KEYS
@@ -291,7 +292,13 @@ contains
       type(keymiss_t), optional, intent(inout) :: m
       cfg%canopy_water_on     = toml_logical(tm, 'fast.canopy_water_on', .false.)
       cfg%intercept_alpha     = toml_real(tm, 'fast.intercept_alpha', cfg%intercept_alpha)
-      cfg%intercept_k         = toml_real(tm, 'fast.intercept_k',     cfg%intercept_k)
+      cfg%surf_water_cover_exponent = toml_real(tm, 'fast.surf_water_cover_exponent', cfg%surf_water_cover_exponent)
+      cfg%surf_snow_cover_exponent   = toml_real(tm, 'fast.surf_snow_cover_exponent', cfg%surf_snow_cover_exponent)
+      cfg%canopy_snow_unload_length  = toml_real(tm, 'fast.canopy_snow_unload_length', cfg%canopy_snow_unload_length)
+      cfg%surf_snow_reflect_vis      = toml_real(tm, 'fast.surf_snow_reflect_vis', cfg%surf_snow_reflect_vis)
+      cfg%surf_snow_transmit_vis     = toml_real(tm, 'fast.surf_snow_transmit_vis', cfg%surf_snow_transmit_vis)
+      cfg%surf_snow_reflect_nir      = toml_real(tm, 'fast.surf_snow_reflect_nir', cfg%surf_snow_reflect_nir)
+      cfg%surf_snow_transmit_nir     = toml_real(tm, 'fast.surf_snow_transmit_nir', cfg%surf_snow_transmit_nir)
       !---~---
       !   The fast-loop time integrator: ESDIRK2 when absent
       ! (docs/science/numerical_scheme.md §3).
@@ -325,8 +332,12 @@ contains
       call load_soil_ground(tm, s)
       s%dsl_dmax          = toml_real(tm, 'soil.dsl_dmax',          s%dsl_dmax)
       s%dsl_theta_init    = toml_real(tm, 'soil.dsl_theta_init',    s%dsl_theta_init)
-      s%ground_albedo_vis = toml_real(tm, 'soil.ground_albedo_vis', s%ground_albedo_vis)
-      s%ground_albedo_nir = toml_real(tm, 'soil.ground_albedo_nir', s%ground_albedo_nir)
+      s%albedo_vis_dry    = toml_real(tm, 'soil.albedo_vis_dry',    s%albedo_vis_dry)
+      s%albedo_nir_dry    = toml_real(tm, 'soil.albedo_nir_dry',    s%albedo_nir_dry)
+      s%albedo_vis_saturated = toml_real(tm, 'soil.albedo_vis_saturated', s%albedo_vis_saturated)
+      s%albedo_nir_saturated = toml_real(tm, 'soil.albedo_nir_saturated', s%albedo_nir_saturated)
+      s%albedo_moisture_offset = toml_real(tm, 'soil.albedo_moisture_offset', s%albedo_moisture_offset)
+      s%albedo_moisture_slope  = toml_real(tm, 'soil.albedo_moisture_slope',  s%albedo_moisture_slope)
       s%ground_emissivity = toml_real(tm, 'soil.ground_emissivity', s%ground_emissivity)
       call opt_choice(tm, 'soil.thermal_bottom_bc', [character(len=NAME_LEN) :: 'geothermal', 'dirichlet'], &
                       [ENERGY_BC_GEOTHERMAL, ENERGY_BC_DIRICHLET], s%thermal_bottom_bc)
@@ -497,12 +508,55 @@ contains
       integer(ik),             parameter :: RETENTION_CODE(2) = [SOIL_RETENTION_VG, SOIL_RETENTION_CAMPBELL]
       g%min_depth = toml_real(tm, 'ground_surface_layer.min_depth', g%min_depth)
       associate (w => g%water)
-         w%fresh_density = toml_real(tm, 'ground_surface_layer.water.fresh_density', w%fresh_density)
-         w%conductivity_at_fresh = toml_real(tm, 'ground_surface_layer.water.conductivity_at_fresh', w%conductivity_at_fresh)
-         w%albedo_vis_fresh = toml_real(tm, 'ground_surface_layer.water.albedo_vis_fresh', w%albedo_vis_fresh)
-         w%albedo_nir_fresh = toml_real(tm, 'ground_surface_layer.water.albedo_nir_fresh', w%albedo_nir_fresh)
-         w%albedo_vis_aged = toml_real(tm, 'ground_surface_layer.water.albedo_vis_aged', w%albedo_vis_aged)
-         w%albedo_nir_aged = toml_real(tm, 'ground_surface_layer.water.albedo_nir_aged', w%albedo_nir_aged)
+         call toml_real_list_var(tm, 'ground_surface_layer.water.layer_bottoms', w%layer_bottoms, w%n_layer_bottoms)
+         w%split_ratio = toml_real(tm, 'ground_surface_layer.water.split_ratio', w%split_ratio)
+         w%merge_ratio = toml_real(tm, 'ground_surface_layer.water.merge_ratio', w%merge_ratio)
+         w%new_snow_radius_cold = toml_real(tm, 'ground_surface_layer.water.new_snow_radius_cold', w%new_snow_radius_cold)
+         w%new_snow_radius_warm = toml_real(tm, 'ground_surface_layer.water.new_snow_radius_warm', w%new_snow_radius_warm)
+         w%new_snow_radius_temp_cold = toml_real(tm, 'ground_surface_layer.water.new_snow_radius_temp_cold',          &
+                                                 w%new_snow_radius_temp_cold)
+         w%new_snow_density_min = toml_real(tm, 'ground_surface_layer.water.new_snow_density_min', w%new_snow_density_min)
+         w%new_snow_density_coef = toml_real(tm, 'ground_surface_layer.water.new_snow_density_coef', w%new_snow_density_coef)
+         w%new_snow_density_exponent = toml_real(tm, 'ground_surface_layer.water.new_snow_density_exponent',          &
+                    w%new_snow_density_exponent)
+         w%new_snow_temp_low = toml_real(tm, 'ground_surface_layer.water.new_snow_temp_low', w%new_snow_temp_low)
+         w%new_snow_temp_high = toml_real(tm, 'ground_surface_layer.water.new_snow_temp_high', w%new_snow_temp_high)
+         w%new_snow_density_cold_curvature = toml_real(tm, 'ground_surface_layer.water.new_snow_density_cold_curvature',          &
+                    w%new_snow_density_cold_curvature)
+         w%new_snow_wind_density = toml_real(tm, 'ground_surface_layer.water.new_snow_wind_density', w%new_snow_wind_density)
+         w%new_snow_wind_exponent = toml_real(tm, 'ground_surface_layer.water.new_snow_wind_exponent', w%new_snow_wind_exponent)
+         w%new_snow_wind_scale = toml_real(tm, 'ground_surface_layer.water.new_snow_wind_scale', w%new_snow_wind_scale)
+         w%metamorphism_rate = toml_real(tm, 'ground_surface_layer.water.metamorphism_rate', w%metamorphism_rate)
+         w%metamorphism_temp_coef = toml_real(tm, 'ground_surface_layer.water.metamorphism_temp_coef', w%metamorphism_temp_coef)
+         w%metamorphism_density_limit = toml_real(tm, 'ground_surface_layer.water.metamorphism_density_limit',          &
+                    w%metamorphism_density_limit)
+         w%metamorphism_density_decay = toml_real(tm, 'ground_surface_layer.water.metamorphism_density_decay',          &
+                    w%metamorphism_density_decay)
+         w%metamorphism_wet_factor = toml_real(tm, 'ground_surface_layer.water.metamorphism_wet_factor', w%metamorphism_wet_factor)
+         w%overburden_viscosity = toml_real(tm, 'ground_surface_layer.water.overburden_viscosity', w%overburden_viscosity)
+         w%overburden_density_scale = toml_real(tm, 'ground_surface_layer.water.overburden_density_scale',          &
+                    w%overburden_density_scale)
+         w%overburden_temp_coef = toml_real(tm, 'ground_surface_layer.water.overburden_temp_coef', w%overburden_temp_coef)
+         w%overburden_density_coef = toml_real(tm, 'ground_surface_layer.water.overburden_density_coef', w%overburden_density_coef)
+         w%overburden_liquid_coef = toml_real(tm, 'ground_surface_layer.water.overburden_liquid_coef', w%overburden_liquid_coef)
+         w%drift_mobility_const = toml_real(tm, 'ground_surface_layer.water.drift_mobility_const', w%drift_mobility_const)
+         w%drift_grain_coef = toml_real(tm, 'ground_surface_layer.water.drift_grain_coef', w%drift_grain_coef)
+         w%drift_density_coef = toml_real(tm, 'ground_surface_layer.water.drift_density_coef', w%drift_density_coef)
+         w%drift_wind_coef = toml_real(tm, 'ground_surface_layer.water.drift_wind_coef', w%drift_wind_coef)
+         w%drift_wind_decay = toml_real(tm, 'ground_surface_layer.water.drift_wind_decay', w%drift_wind_decay)
+         w%drift_index_max = toml_real(tm, 'ground_surface_layer.water.drift_index_max', w%drift_index_max)
+         w%drift_decay_depth = toml_real(tm, 'ground_surface_layer.water.drift_decay_depth', w%drift_decay_depth)
+         w%drift_time_scale = toml_real(tm, 'ground_surface_layer.water.drift_time_scale', w%drift_time_scale)
+         w%drift_density_max = toml_real(tm, 'ground_surface_layer.water.drift_density_max', w%drift_density_max)
+         call toml_real_list(tm, 'ground_surface_layer.water.conductivity_coeffs', w%conductivity_coeffs)
+         w%grain_growth_file = toml_string(tm, 'ground_surface_layer.water.grain_growth_file', w%grain_growth_file)
+         w%snow_optics_file = toml_string(tm, 'ground_surface_layer.water.snow_optics_file', w%snow_optics_file)
+         w%grain_wet_growth_coef = toml_real(tm, 'ground_surface_layer.water.grain_wet_growth_coef', w%grain_wet_growth_coef)
+         w%grain_wet_liquid_max = toml_real(tm, 'ground_surface_layer.water.grain_wet_liquid_max', w%grain_wet_liquid_max)
+         w%refrozen_radius = toml_real(tm, 'ground_surface_layer.water.refrozen_radius', w%refrozen_radius)
+         w%grain_shape_ratio = toml_real(tm, 'ground_surface_layer.water.grain_shape_ratio', w%grain_shape_ratio)
+         w%firn_density = toml_real(tm, 'ground_surface_layer.water.firn_density', w%firn_density)
+         w%ice_closeoff_density = toml_real(tm, 'ground_surface_layer.water.ice_closeoff_density', w%ice_closeoff_density)
          w%albedo_vis_ice = toml_real(tm, 'ground_surface_layer.water.albedo_vis_ice', w%albedo_vis_ice)
          w%albedo_nir_ice = toml_real(tm, 'ground_surface_layer.water.albedo_nir_ice', w%albedo_nir_ice)
          w%albedo_vis_liquid = toml_real(tm, 'ground_surface_layer.water.albedo_vis_liquid', w%albedo_vis_liquid)
@@ -511,6 +565,7 @@ contains
          w%liquid_holding_frac = toml_real(tm, 'ground_surface_layer.water.liquid_holding_frac', w%liquid_holding_frac)
          w%cover_scale_factor = toml_real(tm, 'ground_surface_layer.water.cover_scale_factor', w%cover_scale_factor)
          w%cover_density_exponent = toml_real(tm, 'ground_surface_layer.water.cover_density_exponent', w%cover_density_exponent)
+         w%cover_density_ref = toml_real(tm, 'ground_surface_layer.water.cover_density_ref', w%cover_density_ref)
          w%pond_capacity = toml_real(tm, 'ground_surface_layer.water.pond_capacity', w%pond_capacity)
          w%initial_mass = toml_real(tm, 'ground_surface_layer.water.initial_mass', w%initial_mass)
          w%initial_temp = toml_real(tm, 'ground_surface_layer.water.initial_temp', w%initial_temp)
@@ -526,6 +581,11 @@ contains
          m%curve_par_a = toml_real(tm, 'ground_surface_layer.litter.curve_par_a', m%curve_par_a)
          m%curve_par_n = toml_real(tm, 'ground_surface_layer.litter.curve_par_n', m%curve_par_n)
          m%ksat = toml_real(tm, 'ground_surface_layer.litter.ksat', m%ksat)
+         m%area_per_mass = toml_real(tm, 'ground_surface_layer.litter.area_per_mass', m%area_per_mass)
+         m%clumping = toml_real(tm, 'ground_surface_layer.litter.clumping', m%clumping)
+         m%albedo_vis = toml_real(tm, 'ground_surface_layer.litter.albedo_vis', m%albedo_vis)
+         m%albedo_nir = toml_real(tm, 'ground_surface_layer.litter.albedo_nir', m%albedo_nir)
+         m%emissivity = toml_real(tm, 'ground_surface_layer.litter.emissivity', m%emissivity)
       end associate
    end subroutine load_ground_surface_params
 
@@ -700,7 +760,7 @@ contains
 
 
    !---~---
-   !   [pft].growth_form, one name for every PFT or one per PFT: "tree" or "grass"
+   !   [pft].growth_form, one name for every PFT or one per PFT: "tree", "grass" or "moss"
    ! (docs/configuration.md, "The PFT file").
    !---~---
    subroutine req_growth_form(t, cfg, npft, m)
@@ -708,6 +768,8 @@ contains
       type(ed_config_t), intent(inout) :: cfg
       integer(ik), intent(in) :: npft
       type(keymiss_t), intent(inout) :: m
+      character(len=16), parameter :: FORM_NAMES(3) = [character(len=16) :: 'tree', 'grass', 'moss']
+      integer(ik),       parameter :: FORM_CODES(3) = [GROWTH_TREE, GROWTH_GRASS, GROWTH_MOSS]
       character(len=16) :: forms(MAXPFT)
       integer(ik) :: nform, pf, k
       call toml_string_array(t, 'pft.growth_form', forms, nform)
@@ -717,12 +779,12 @@ contains
          return
       end if
       do pf = 1_ik, npft
-         k = int(findloc([character(len=16) :: 'tree', 'grass'], forms(pf), dim=1), ik)
+         k = int(findloc(FORM_NAMES, forms(pf), dim=1), ik)
          if (k == 0_ik) then
-            call note_missing(m, 'pft.growth_form = "'//trim(forms(pf))//'" is not one of tree | grass')
+            call note_missing(m, 'pft.growth_form = "'//trim(forms(pf))//'" is not one of tree | grass | moss')
             return
          end if
-         cfg%pft%allom(pf)%growth_form = merge(GROWTH_TREE, GROWTH_GRASS, k == 1_ik)
+         cfg%pft%allom(pf)%growth_form = FORM_CODES(k)
       end do
    end subroutine req_growth_form
 
@@ -1369,6 +1431,8 @@ contains
       call req_pa(tp, 'pft.leaf_angle_std',    cfg%pft%leaf_angle_std,    npft, miss)
       call req_pa(tp, 'pft.wood_angle_mean',   cfg%pft%wood_angle_mean,   npft, miss)
       call req_pa(tp, 'pft.wood_angle_std',    cfg%pft%wood_angle_std,    npft, miss)
+      call req_pa(tp, 'pft.leaf_intercept_k',  cfg%pft%leaf_intercept_k,  npft, miss)
+      call req_pa(tp, 'pft.wood_intercept_k',  cfg%pft%wood_intercept_k,  npft, miss)
       call req_pa(tp, 'pft.vcmax25',          cfg%pft%vcmax25,          npft, miss)
       call req_pa(tp, 'pft.jmax_vcmax_ratio', cfg%pft%jmax_vcmax_ratio, npft, miss)
       call req_pa(tp, 'pft.tpu_vcmax_ratio',  cfg%pft%tpu_vcmax_ratio,  npft, miss)
@@ -1391,6 +1455,8 @@ contains
       call opt_pa(tp, 'pft.wstress_psi_close',   cfg%pft%wstress_psi_close,   npft, miss)
       call opt_pa(tp, 'pft.leaf_surf_water_max', cfg%pft%leaf_surf_water_max, npft, miss)
       call opt_pa(tp, 'pft.wood_surf_water_max', cfg%pft%wood_surf_water_max, npft, miss)
+      call opt_pa(tp, 'pft.leaf_surf_snow_max',  cfg%pft%leaf_surf_snow_max,  npft, miss)
+      call opt_pa(tp, 'pft.wood_surf_snow_max',  cfg%pft%wood_surf_snow_max,  npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp',       cfg%pft%capacity_low_temp,       npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp_slope', cfg%pft%capacity_low_temp_slope, npft, miss)
 
@@ -1516,7 +1582,8 @@ contains
            //'stomatal_g0,stomatal_g1,stomatal_d0,quantum_yield_c4,theta_j,theta_cj_c3,theta_ip_c3,'   &
            //'theta_cj_c4,theta_ic_c4,capacity_low_temp,capacity_low_temp_slope,'                     &
            //'katul_lambda25,wstress_psi_open,wstress_psi_close,wstress_lambda_exp,wstress_sref_stomata,' &
-           //'stomata_psi_onset,leaf_surf_water_max,wood_surf_water_max,'                                &
+           //'stomata_psi_onset,leaf_surf_water_max,wood_surf_water_max,leaf_surf_snow_max,wood_surf_snow_max,' &
+           //'leaf_intercept_k,wood_intercept_k,'                                                     &
            //'sla,root_to_leaf_ratio,aboveground_frac,storage_cushion,growth_resp_factor,'      &
            //'retained_carbon_fraction,'                                                           &
            //'leaf_turnover_rate_toc,fineroot_turnover_rate,'                                &
@@ -1532,11 +1599,11 @@ contains
       associate (p => cfg%pft)
          do pf = 1_ik, p%n
             !---~---
-            !   95 items: 2 i0 + 9 + i0 + 2 + i0 + 47 + i0 + 32. Keep the format in step with
+            !   97 items: 2 i0 + 9 + i0 + 2 + i0 + 49 + i0 + 32. Keep the format in step with
             ! the header and the list: a shorter format reuses its last group, printing a
             ! real into an integer slot and dropping the trailing columns.
             !---~---
-            write(u,'(i0,",",i0,9(",",es15.8),",",i0,2(",",es15.8),",",i0,47(",",es15.8),",",i0,32(",",es15.8))') &
+            write(u,'(i0,",",i0,9(",",es15.8),",",i0,2(",",es15.8),",",i0,51(",",es15.8),",",i0,32(",",es15.8))') &
                  pf, p%allom(pf)%growth_form, p%wood_density(pf), p%allom(pf)%hgt_max, p%allom(pf)%diameter_height,             &
                  p%reproduction_investment_fraction(pf), p%recruit_carbon_efficiency(pf),                &
                  p%mort_gamma(pf), p%mort_alpha(pf), p%mort_beta(pf), p%seed_rain_recruits(pf),         &
@@ -1548,6 +1615,8 @@ contains
                  p%katul_lambda25(pf), pft_wstress_psi_open(p, pf), pft_wstress_psi_close(p, pf),       &
                  p%wstress_lambda_exp(pf), p%wstress_sref_stomata(pf), pft_stomata_psi_onset(p, pf),     &
                  p%leaf_surf_water_max(pf), p%wood_surf_water_max(pf),                                &
+                 p%leaf_surf_snow_max(pf), p%wood_surf_snow_max(pf),                                  &
+                 p%leaf_intercept_k(pf), p%wood_intercept_k(pf),                                      &
                  p%sla(pf), p%root_to_leaf_ratio(pf), p%allom(pf)%aboveground_frac,                     &
                  p%storage_cushion(pf), p%growth_resp_factor(pf),                                     &
                  p%retained_carbon_fraction(pf),                                                     &

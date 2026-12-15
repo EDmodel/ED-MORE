@@ -43,8 +43,9 @@ program test_init
    use ed_init,                 only : init_fast_state, init_polygon
    use ed_met_types,            only : met_forcing_t
    use ed_time,                 only : ed_time_t
-   use ed_allometry_lib,        only : GROWTH_GRASS
+   use ed_allometry_lib,        only : GROWTH_GRASS, GROWTH_MOSS
    use ed_test_support,         only : banner, build_test_config, check, check_close
+   use ed_snow_physics,         only : fresh_snow_density
    implicit none
 
    call test_census()
@@ -187,6 +188,7 @@ contains
       ! cells of one tree size and one grass row, the grass's LAI about 3, three times the
       ! cohort cap, restructure to one patch holding one tree cohort and ONE grass cohort:
       ! a grass is not split and fuses whatever the cap. A grass row with a diameter is refused.
+      ! A moss row loads as a grass row does, with no roots.
       !---~---
       cfg%demography%demography_on = .false.
       cfg%pft%allom(1)%growth_form = GROWTH_GRASS
@@ -220,8 +222,21 @@ contains
       write(u,'(a)') '1,5.0,1,30.0'
       close(u, status='keep')
       call init_from_census(poly, cfg, 'test_census_grass.csv', found, why=why)
-      call check(.not. found .and. why == 'has a tree row with diameter 0, or a grass row with a diameter other than 0', &
-                 'a grass row with a diameter is refused')
+      call check(.not. found .and. why == 'has a tree row with diameter 0, or a grass or moss row with a diameter '   &
+                 //'other than 0', 'a grass row with a diameter is refused')
+      !--- A moss (PFT 1 made one): its row has diameter 0 too, and it starts with no wood and no roots.
+      cfg%pft%allom(1)%growth_form   = GROWTH_MOSS
+      cfg%pft%allom(1)%hgt_max       = 0.04_wp
+      cfg%pft%root_to_leaf_ratio(1)  = 0.0_wp
+      open(newunit=u, file='test_census_grass.csv', status='replace', action='write')
+      write(u,'(a)') 'patch_id,diameter,pft,nplant'
+      write(u,'(a)') '1,0.0,1,5000.0'
+      close(u, status='keep')
+      call init_from_census(poly, cfg, 'test_census_grass.csv', found)
+      call check(found .and. poly%cohort%n == 1_ik, 'the moss census did not load')
+      call check(poly%cohort%diameter(1) == 0.0_wp .and. poly%cohort%wood_carbon(1) == 0.0_wp                &
+                 .and. poly%cohort%fineroot_carbon(1) == 0.0_wp .and. poly%cohort%height(1) == 0.04_wp,          &
+                 'a moss row starts with no wood and no roots, at its PFT''s height')
       open(newunit=u, file='test_census_grass.csv', status='old', action='read')
       close(u, status='delete')
       cfg = build_test_config()
@@ -292,7 +307,7 @@ contains
       row1(11)  = '1,10.0,99,0.01'                                     ! the fixture has 3 PFTs
       expect(11) = 'has a pft index out of range'
       row1(12)  = '1,0.0,1,0.01'                                      ! the fixture's PFTs are trees
-      expect(12) = 'has a tree row with diameter 0, or a grass row with a diameter other than 0'
+      expect(12) = 'has a tree row with diameter 0, or a grass or moss row with a diameter other than 0'
       header(13) = 'patch_id,dbh,pft,nplant'
       row1(13) = '1,10.0,1,0.01'
       expect(13) = 'has a "dbh" column: the stem diameter [cm] is the "diameter" column'
@@ -344,9 +359,9 @@ contains
       call init_fast_state(poly, cfg)
       nsl = prof%n_active
       do ip = 1_ik, poly%patch%n
-         call check(all(abs(poly%patch%soil_energy(ip)%soil_temp(1:nsl) - 298.65_wp) < 1.0e-12_wp),         &
+         call check(all(abs(poly%patch%soil(ip)%temp(1:nsl) - 298.65_wp) < 1.0e-12_wp),         &
                     'a soil layer did not start at [init].soil_temp')
-         call check(all(abs(poly%patch%soil_water(ip)%theta(1:nsl) - 0.25_wp) < 1.0e-12_wp),              &
+         call check(all(abs(poly%patch%soil(ip)%theta(1:nsl) - 0.25_wp) < 1.0e-12_wp),              &
                     'a soil layer did not start at [init].soil_theta')
          call check(poly%patch%cas(ip)%can_temp == ref%air_temp .and. poly%patch%cas(ip)%can_shv == ref%air_shv, &
                     'a laid-out patch''s canopy air is not at the reference climate')
@@ -358,15 +373,15 @@ contains
       !---~---
       cfg%init%soil_temp = 260.0_wp
       call init_bare_ground(poly, cfg, 3_ik)
-      associate (se => poly%patch%soil_energy(2), surf => poly%site%surface(1))
+      associate (se => poly%patch%soil(2), surf => poly%site%surface(1))
          do k = 1_ik, nsl
-            call porous_layer_temp(se%soil_energy(k), surf%theta_start(k), surf%soil_profile%dry_heat_capacity(k),   &
+            call porous_layer_temp(se%energy(k), surf%theta_start(k), surf%soil_profile%dry_heat_capacity(k),   &
                                  surf%soil_profile%layer_curve(k), tdiag, fdiag)
             call check_close(tdiag, 260.0_wp, 1.0e-10_wp, 'a frozen start does not give back its temperature')
             call soil_liquid_capacity(surf%soil_profile%layer_curve(k), 260.0_wp, theta_liq, dtheta)
-            call check_close(se%soil_fliq(k), theta_liq / surf%theta_start(k), 1.0e-10_wp,                        &
+            call check_close(se%fliq(k), theta_liq / surf%theta_start(k), 1.0e-10_wp,                        &
                              'a frozen start does not hold its freezing curve''s liquid')
-            call check(fdiag == se%soil_fliq(k) .and. fdiag < 0.5_wp, 'a frozen start is not mostly ice')
+            call check(fdiag == se%fliq(k) .and. fdiag < 0.5_wp, 'a frozen start is not mostly ice')
          end do
       end associate
       cfg%init%soil_temp = 298.65_wp
@@ -402,7 +417,7 @@ contains
       end associate
       call finalize_init(poly)
       call init_fast_state(poly, cfg)
-      call check(all(poly%patch%soil_water(2)%theta(1:n) == prof%theta_fc(1:n)),                                          &
+      call check(all(poly%patch%soil(2)%theta(1:n) == prof%theta_fc(1:n)),                                          &
                  'a patch''s soil did not start at field capacity')
 
       !--- 3b. A temperature per layer, top down: each layer starts at its own, thawed or frozen.
@@ -411,10 +426,10 @@ contains
          cfg%init%soil_temp(k) = 280.0_wp - 25.0_wp * real(k - 1_ik, wp) / real(max(n - 1_ik, 1_ik), wp)
       end do
       call init_bare_ground(poly, cfg, 3_ik)
-      call check(all(abs(poly%patch%soil_energy(2)%soil_temp(1:n) - cfg%init%soil_temp(1:n)) < 1.0e-10_wp), &
+      call check(all(abs(poly%patch%soil(2)%temp(1:n) - cfg%init%soil_temp(1:n)) < 1.0e-10_wp), &
                  'a soil layer did not start at its own [init].soil_temp')
-      call check(poly%patch%soil_energy(2)%soil_fliq(1) == 1.0_wp .and.                                      &
-                 poly%patch%soil_energy(2)%soil_fliq(n) < 0.5_wp, 'a thawed top over a frozen bottom did not start so')
+      call check(poly%patch%soil(2)%fliq(1) == 1.0_wp .and.                                      &
+                 poly%patch%soil(2)%fliq(n) < 0.5_wp, 'a thawed top over a frozen bottom did not start so')
       cfg%init%n_soil_temp = 0_ik
       cfg%init%soil_temp   = 298.65_wp
 
@@ -464,22 +479,22 @@ contains
             call check_close(snow%water, SWE, 1.0e-15_wp, 'a seeded pack does not hold its initial_mass')
             call check_close(snow%temp, T_PACK, 1.0e-10_wp, 'a seeded pack''s energy does not give back its temperature')
             call check(snow%fliq == 0.0_wp, 'a seeded pack below freezing holds liquid')
-            call check_close(snow%depth, SWE / cfg%ground_surface%water%fresh_density, 1.0e-12_wp,      &
-                             'a seeded pack is not as deep as its water over the snow density')
+            call check_close(snow%depth, SWE / fresh_snow_density(T_PACK, 0.0_wp, cfg%ground_surface%water),     &
+                             1.0e-12_wp, 'a seeded pack is not as deep as its water over new snow''s density')
          end associate
       end do
       !---~---
-      !   At another density: a seed at the default density's depth would disagree with its water
+      !   At another density: a seed at the default law's depth would disagree with its water
       ! until the pack's first exchange, and the first window's canopy burial and snow cover
       ! would read the wrong depth.
       !---~---
-      cfg%ground_surface%water%fresh_density = 350.0_wp
+      cfg%ground_surface%water%new_snow_density_min = 80.0_wp
       call init_bare_ground(poly, cfg, 3_ik)
       call finalize_init(poly)
       call init_fast_state(poly, cfg)
       call check_close(poly%patch%ground_surface(1)%depth(WATER_LAYER),                                          &
-                       SWE / cfg%ground_surface%water%fresh_density, 1.0e-12_wp,     &
-                       'a pack seeded at a fresh_density of 350 is as deep as its water over 350 kg/m3')
+                       SWE / fresh_snow_density(T_PACK, 0.0_wp, cfg%ground_surface%water), 1.0e-12_wp,     &
+                       'a pack seeded with new snow 30 kg/m3 denser is as deep as its water over that density')
    end subroutine test_initial_snowpack
 
    !---~---

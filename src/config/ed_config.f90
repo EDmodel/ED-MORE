@@ -24,6 +24,7 @@ module ed_config
    use ed_pft_derive,           only : derive_leaf_params, derive_pft_tables
    use ed_soil_hydr_lib,        only : soil_texture_t, soil_texture_to_hydraulics, SOIL_RETENTION_VG,           &
                                        build_kirchhoff_curve
+   use ed_snow_tables,          only : load_snow_tables
    use ed_therm_lib,            only : soil_texture_to_thermal
    use ed_fast_params,          only : INTEG_ESDIRK2
    use ed_soil_params,          only : soil_params_t, soil_profile_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER, &
@@ -93,7 +94,13 @@ module ed_config
       real(wp)    :: forcing_sample_frac = 0.5_wp         ! [-] where in the sub-step the forcing is sampled
       logical     :: canopy_water_on     = .false.        ! the canopy's surface water
       real(wp)    :: intercept_alpha     = 1.0_wp         ! [-] Beer interception efficiency
-      real(wp)    :: intercept_k         = 0.5_wp         ! [1/PAI] Beer interception extinction
+      real(wp)    :: surf_water_cover_exponent = 2.0_wp / 3.0_wp   ! [-] the wetted fraction's power of the fill
+      !--- The crowns' snow, all their frozen surface water: its cover's power and its unloading.
+      real(wp)    :: surf_snow_cover_exponent  = 0.15_wp     ! [-] the same for snow (CLM5's fcansno)
+      real(wp)    :: canopy_snow_unload_length = 1.56e5_wp   ! [m] the run of wind that unloads the crowns' snow
+      !--- The crowns' snow: its reflectance and transmittance, visible and near infrared (CLM5).
+      real(wp)    :: surf_snow_reflect_vis  = 0.4_wp, surf_snow_transmit_vis = 0.4_wp   ! [-]
+      real(wp)    :: surf_snow_reflect_nir  = 0.2_wp, surf_snow_transmit_nir = 0.2_wp   ! [-]
       integer(ik) :: n_fast_per_slow                      ! DERIVED nint(dt_slow / dt_fast), at least 1
 
       !--- [soil]: the ground: its column, surface and bottom boundaries.
@@ -167,8 +174,9 @@ contains
    !---~---
    !   Every derived value, in one place for the loader and the test builder: the run's
    ! (derive_config), the leaf capacities from their ratios to Vcmax25, the PFT tables
-   ! the fast loop reads, and each porous material's Kirchhoff table. A caller that changes a
-   ! PFT trait, a [leaf_physiology] key or a porous material afterwards calls it again.
+   ! the fast loop reads, each porous material's Kirchhoff table, and the snow's tables from
+   ! their files (load_snow_tables). A caller that changes a PFT trait, a [leaf_physiology] key,
+   ! a porous material or a snow file afterwards calls it again.
    ! Callers validate after this returns.
    !---~---
    subroutine derive_parameters(cfg)
@@ -181,6 +189,7 @@ contains
                                        cfg%ground_surface%porous_kirchhoff(k))
          end associate
       end do
+      call load_snow_tables(cfg%ground_surface%water, cfg%ground_surface%snow_tables)
       call derive_leaf_params(cfg%pft)
       associate (lp => cfg%leaf_physiology)
          call derive_pft_tables(cfg%pft, leaf_photo_shared(lp), lp%stomatal_model, lp%temp_response_form,   &
@@ -276,6 +285,7 @@ contains
       allocate(pft%katul_lambda25(n), pft%wstress_psi_open(n), pft%wstress_psi_close(n),     &
                pft%wstress_lambda_exp(n), pft%wstress_sref_stomata(n), pft%stomata_psi_onset(n))
       allocate(pft%leaf_surf_water_max(n), pft%wood_surf_water_max(n))
+      allocate(pft%leaf_surf_snow_max(n), pft%wood_surf_snow_max(n))
       allocate(pft%capacity_low_temp(n), pft%capacity_low_temp_slope(n))
       pft%capacity_low_temp       = 277.8637_wp   ! optional keys: ED2's Vm_low_temp (4.7137 degC) and
       pft%capacity_low_temp_slope = 0.4_wp        !   Vm_decay_elow, its temperate and conifer PFTs'
@@ -292,6 +302,7 @@ contains
                pft%leaf_clumping(n), pft%wood_clumping(n),                                   &
                pft%leaf_angle_mean(n), pft%leaf_angle_std(n),                                &
                pft%wood_angle_mean(n), pft%wood_angle_std(n),                                &
+               pft%leaf_intercept_k(n), pft%wood_intercept_k(n),                             &
                pft%leaf_turnover_rate_toc(n), pft%fineroot_turnover_rate(n))
       allocate(pft%max_relative_growth_rate(n), pft%max_absolute_growth_rate(n),                     &
                pft%max_absolute_growth_exponent(n))
@@ -309,6 +320,8 @@ contains
       pft%wstress_psi_close = HYD_UNSET   ! twice it
       pft%leaf_surf_water_max = 0.1_wp
       pft%wood_surf_water_max = 0.1_wp   ! optional keys: CLM5's dewmx
+      pft%leaf_surf_snow_max  = 6.0_wp
+      pft%wood_surf_snow_max  = 6.0_wp   ! optional keys: CLM5's snow_canopy_storage_scalar
       allocate(pft%f_labile_leaf(n), pft%f_labile_stem(n), pft%struct_lignin_frac(n))
       allocate(pft%kplastic_sla(n), pft%kplastic_vcmax(n), pft%kplastic_rd(n), pft%kplastic_leaf_turnover(n))
       allocate(pft%pheno(n))                ! a PFT without a [phenology] block keeps the defaults

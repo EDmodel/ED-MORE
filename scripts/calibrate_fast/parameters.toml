@@ -256,6 +256,18 @@ state = "optional"
 reason = "it sets only soil evaporation, a small part of LE under a closed canopy"
 source = "maximum dry surface layer [m]; plan §4.3"
 
+[litter_area_per_mass]
+file = "main"
+key = "ground_surface_layer.litter.area_per_mass"
+scope = "site"
+kind = "trait"
+range = [2.0, 40.0]
+transform = "log"
+state = "optional"
+reason = "it sets only how much of the ground the litter covers, 1 - exp(-clumping x area_per_mass x matter): a forest floor's litter covers nearly all of it at any value in the range, and a tower sees the rest only through the ground's albedo and the bare soil's evaporation"
+prior = { log_sd = 0.7, source = "the base value, x2 at one sd: 10 m2/kg, fallen broadleaf leaves at a leaf mass per area of 100 g/m2; a site's own litter mass per area sets it. Crop residues, thicker pieces, cover less per mass (Gregory 1982)" }
+source = "the litter pieces' one-sided area per dry mass [m2/kg], which sets the litter's cover of the ground (docs/science/ground_surface_layers.md, The ground's radiation)"
+
 [leaf_surf_water_max]
 file = "pft"
 key = "pft.leaf_surf_water_max"
@@ -277,17 +289,6 @@ state = "fixed"
 process = "wet_canopy"
 reason = "as leaf_surf_water_max; the tower cannot tell the wood's surface water from the leaf's"
 source = "woody-surface water capacity [kg m-2 wood] (the old soil.dewmx, CLM5 0.1)"
-
-[intercept_k]
-file = "main"
-key = "fast.intercept_k"
-scope = "site"
-kind = "effective"
-range = [0.3, 0.8]
-state = "optional"
-process = "wet_canopy"
-reason = "it acts only through the wet canopy, which a tower that gap-fills its rain hours never samples, and its response can be rough"
-source = "interception extinction coefficient; plan §4.3 (interception on)"
 
 # ----- 4 WATER STRESS: the seasonal runs' LE ----------------------------
 [wstress_sref_stomata]

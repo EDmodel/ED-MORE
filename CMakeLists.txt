@@ -218,6 +218,10 @@ ed_write_config_keys(${CMAKE_CURRENT_SOURCE_DIR}/ed_config_main.toml
                      ${CMAKE_CURRENT_BINARY_DIR}/generated/ed_config_keys.inc)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              ${CMAKE_CURRENT_SOURCE_DIR}/ed_config_main.toml ${CMAKE_CURRENT_SOURCE_DIR}/ed_config_pft.toml)
+#      ED-MORE's own data files (data/): the directory a key that names no file reads from          #
+#      (ed_config_io), written into an include as ED_DATA_DIR. Set ED_DATA_DIR to move it.          #
+set(ED_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data" CACHE PATH "the directory of ED-MORE's own data files")
+ed_write_data_dir("${ED_DATA_DIR}" ${CMAKE_CURRENT_BINARY_DIR}/generated/ed_data_dir.inc)
 target_include_directories(ed_config PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(ed_config PUBLIC ed_share)
 ed_fortran_flags(ed_config)

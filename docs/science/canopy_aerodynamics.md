@@ -39,7 +39,7 @@ lies on the canopy, its height is its tallest top bent by the pack, $`\max h\,(1
 their crowns' burial reads it (eq. (1b)), so a pack that buries a crown's top buries the canopy's
 roughness too. It is taken
 from the pack at the start of the forcing window, and the roughness is fixed for the window. It is
-distinct from the water layer's cover of the ground ([ground_surface_layers](ground_surface_layers.md) eq. (5)). The height
+distinct from the water layer's cover of the ground ([ground_surface_layers](ground_surface_layers.md) eq. (11)). The height
 above the displacement, $`z_{ldis}=\max(z_{ref}-d,\,2z_{0m})`$, is the surface-layer thickness the
 Monin–Obukhov solve integrates over. The CAS depth is
 $`\max(\text{min\_canopy\_depth},\,h+\text{canopy\_freeboard})`$, the tallest cohort plus a freeboard
@@ -191,12 +191,13 @@ heights.
 
 The ground-to-CAS scalar conductance blends CLM5's bare-soil term with CLM4's dense-canopy form
 (`ggbare`/`ggveg`/`ggnet`), weighted by the patch's open fraction $W$ as CLM weighs them
-(Zeng et al. 2005; the stability factor is Sakaguchi and Zeng 2009's):
+(Zeng et al. 2005), and lowers the blend by the stability of the air between the ground and the
+canopy top (Sakaguchi and Zeng 2009's factor):
 
 ```math
 g_{g,bare} = \frac{\kappa\,u_*}{a\,(z_{0g}\,u_*/\nu)^{b}}, \qquad
-g_{g,veg} = \frac{c_s\,u_*}{1+\gamma_g\,\mathrm{stab}}, \qquad
-g_{g,net} = W\,g_{g,bare} + (1-W)\,g_{g,veg}, \qquad
+g_{g,veg} = c_s\,u_*, \qquad
+g_{g,net} = \frac{W\,g_{g,bare} + (1-W)\,g_{g,veg}}{1+\gamma_g\,\mathrm{stab}}, \qquad
 W = e^{-(\mathrm{LAI}+\mathrm{WAI})} \qquad(7)
 ```
 
@@ -210,9 +211,28 @@ cohorts, or only shorter ones, takes the canopy height whose roughness is the so
 here, the canopy air's own factor, which counts the surface layer twice
 ([ED2 comparison](../ed2_comparison.md) §4.9).
 
-In the dense term, `stab` is a buoyancy factor built from the CAS↔ground temperature difference and
-bounded to $[0,10]$, $`c_s=`$ `cs_dense`, $`\gamma_g=`$ `gamma_g`, and LAI and WAI are the patch's leaf and
-wood area indices (`open_canopy_fraction`; the kernel takes $W$ as `opencan_frac`). A patch with no
+The stability is a bulk Richardson number of that layer,
+
+```math
+\mathrm{stab} = \min\!\left(10,\ \max\!\left(0,\ \frac{2\,g\,h_a\,(T_{CAS}-T_g)}{(T_{CAS}+T_g)\,u_*^2}\right)\right),
+\qquad h_a = h\,(1-\mathrm{snowfac}) \qquad(7b)
+```
+
+with $`T_g`$ the temperature of the surface the canopy air meets: the water layer's top layer where the
+layer covers the ground and the ground's top beneath it elsewhere, mixed by the layer's cover
+([ground_surface_layers](ground_surface_layers.md) eq. (11)), so a pack's own cold surface sets the
+stability, not the soil the pack keeps near freezing. It is zero when that surface is warmer than the
+canopy air. $`c_s=`$ `cs_dense`, $`\gamma_g=`$ `gamma_g`, and LAI and
+WAI are the patch's leaf and wood area indices (`open_canopy_fraction`; the kernel takes $W$ as
+`opencan_frac`). CLM damps only the dense term. Here the factor lowers the whole leg: under a leafless
+canopy, where the wood leaves much of the ground open ($W \approx 0.5$ at a WAI of 0.7), a cold pack
+lies under the same stable layer as the ground beneath the leaves; undamped, the open share would let
+the pack sublimate through a stable winter night as through a neutral one. The layer is the canopy's height
+above the pack, $`h_a`$, the height the displacement scales with (eq. (1)): a canopy the pack buries leaves
+no layer between, and its exchange is damped once, by the surface layer of eq. (6). A patch with no
+cohorts has the soil's canopy height of 7.7 cm, a layer thin enough that the factor is 0.97 at
+$`u_*`$ = 0.3 m s⁻¹ and a ground 2 K colder; only on a calm night, at the $`u_*`$ floor and 3 K, does
+it fall to about 0.7. A patch with no
 cohorts ($W=1$) couples its ground as bare soil; under a closed canopy the dense form sets the
 conductance ($W=0.0025$ at LAI + WAI = 6). CLM blends the transfer coefficients that multiply one
 velocity scale; with both terms on $`u_*`$, that is this linear blend of the conductances. A pack that
@@ -239,15 +259,18 @@ $`z_{ldis}`$, so $`u_h<u_m`$; on a calm night with $`u_*=u_{*,min}`$ it lies abo
 From the top cohort down, the wind attenuates through each cohort's crowns by ED2's per-cohort
 extinction, here with **closed crowns**: every cohort's crowns cover its patch (crown area 1, as in the
 two-stream radiation, [canopy_radiation_transfer](canopy_radiation_transfer.md) §3), so the wind meets
-all of the cohort's leaf area. Cohorts of one height are one layer, as they are in the radiation
-([canopy_radiation_transfer](canopy_radiation_transfer.md) §4): LAI below is the layer's summed leaf
-area, every member meets the layer's wind, and a cohort split into two of half the density meets the
-same wind as the whole one. The wind at a layer's mid-crown (also floored at `ugbmin`) and the value
-handed to the layer below are
+all of the cohort's leaf and wood area. The wood drags on the wind as the leaves do, as in ED2's Massman
+scheme, whose drag reads the leaf and wood area together, and as the interception and the radiation
+read them; a leafless crown slows the wind by its branches. Cohorts of one height are one layer, as they
+are in the radiation ([canopy_radiation_transfer](canopy_radiation_transfer.md) §4): PAI below is the
+layer's summed leaf and wood area (LAI + WAI, their exposed shares under a snow pack), every member
+meets the layer's wind, and a cohort split into two of half the density meets the same wind as the
+whole one. The wind at a layer's mid-crown (also floored at `ugbmin`) and the value handed to the layer
+below are
 
 ```math
-u_{ico} = u_h\,e^{-0.25\,\mathrm{LAI}}, \qquad
-u_h \leftarrow u_h\,e^{-0.50\,\mathrm{LAI}} \qquad(9)
+u_{ico} = u_h\,e^{-0.25\,\mathrm{PAI}}, \qquad
+u_h \leftarrow u_h\,e^{-0.50\,\mathrm{PAI}} \qquad(9)
 ```
 
 so the cascade walks from the top down. The kernel's cohort arrays run bottom to top (the radiation
@@ -303,7 +326,7 @@ The `[aerodynamics]` block, held in `aero_params_t`; every key is optional.
 | $`c_{z0}`$ | `z0m_ratio` | roughness length over canopy height (0.13) |
 | $`c_d`$ | `d_ratio` | displacement height over canopy height (0.63) |
 | $`z_{0,snow}`$ | `snow_rough` | snow-surface roughness, a buried canopy's $`z_{0m}`$ and the $`z_{0m}`$ floor (0.001 m) |
-| $`z_{0g}`$ | `soil_rough` | bare soil's roughness length (0.01 m, CLM's `zlnd`): the soil coefficient of eq. (7), a bare patch's $`z_{0m}`$ and the length scale of the water layer's cover ([ground_surface_layers](ground_surface_layers.md) eq. (5)) |
+| $`z_{0g}`$ | `soil_rough` | bare soil's roughness length (0.01 m, CLM's `zlnd`): the soil coefficient of eq. (7), a bare patch's $`z_{0m}`$ and the length scale of the water layer's cover ([ground_surface_layers](ground_surface_layers.md) eq. (11)) |
 | none | `n_iter_mo` | the most Monin–Obukhov sweeps (20); they stop when $`u_*\cdot\mathrm{temp1}`$ settles to $`10^{-4}`$ |
 | $`\zeta_m,\zeta_t`$ | `zeta_m`, `zeta_t` | momentum and scalar range transitions of CLM5 (1.574, 0.465) |
 | none | `zeta_max_stable` | cap on the stable $\zeta$, of the first guess and of each sweep (0.5) |
@@ -311,7 +334,7 @@ The `[aerodynamics]` block, held in `aero_params_t`; every key is optional.
 | $`u_{*,min}`$ | `ustmin` | friction-velocity floor (0.10 m s⁻¹) |
 | $`u_{b,min}`$ | `ubmin` | reference-wind floor in eq. (2) (0.65 m s⁻¹) |
 | none | `ugbmin` | floor on the canopy-top and in-canopy wind (0.25 m s⁻¹) |
-| $`c_s,\gamma_g`$ | `cs_dense`, `gamma_g` | CLM4 dense-canopy ground conductance (0.004, 0.5); its stability parameter is capped at 10 |
+| $`c_s,\gamma_g`$ | `cs_dense`, `gamma_g` | CLM4's dense-canopy ground conductance (0.004) and the ground leg's stability factor (0.5), eqs. (7), (7b); the stability parameter is capped at 10 |
 | none | `gbh_2_gbw` | boundary-layer heat-to-vapour conductance ratio (1.075) |
 | $`g_{bh,min}`$ | `gbhmos_min` | boundary-layer conductance floor (10⁻⁹ m s⁻¹) |
 | none | `kin_visc0`, `dkin_visc`, `th_diff0`, `dth_diff`, `t_ref_air` | the air's kinematic viscosity and thermal diffusivity, linear in temperature about `t_ref_air` (273.15 K) |

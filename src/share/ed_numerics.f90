@@ -16,7 +16,7 @@ module ed_numerics
    public :: quadratic_smaller_root, adaptive_step_update, smooth_max0, smooth_step
    public :: sufficient_decrease, fraction_to_boundary
    public :: root_bracket_t, regula_falsi_point, illinois_narrow
-   public :: logistic, clamp01, clamp, cbrt, linear_interpolate, weighted_mean
+   public :: logistic, clamp01, clamp, cbrt, linear_interpolate, weighted_mean, exp_minus_one
    public :: ascending_order, equal_height_layers
    public :: conserved, pair_mean, within_roundoff
 
@@ -249,6 +249,27 @@ contains
       real(wp)             :: y
       y = min(1.0_wp, max(0.0_wp, x))
    end function clamp01
+
+   !---~---
+   !   exp(x) - 1, without the cancellation that loses all of it as x goes to 0 (Fortran has no
+   ! expm1). Below |x| = 0.1 it is the Taylor series to x**10, whose next term is under 3e-18
+   ! of it; beyond, exp(x) - 1 loses at most one digit. A quantity that vanishes with a layer's
+   ! depth, 1 - exp(-k L), is -exp_minus_one(-k L), exact to round-off however thin the layer.
+   !---~---
+   elemental pure function exp_minus_one(x) result(y)
+      real(wp), intent(in) :: x
+      real(wp)             :: y
+      integer(ik)          :: n
+      if (abs(x) < 0.1_wp) then
+         y = 1.0_wp
+         do n = 10_ik, 2_ik, -1_ik
+            y = 1.0_wp + x * y / real(n, wp)
+         end do
+         y = x * y
+      else
+         y = exp(x) - 1.0_wp
+      end if
+   end function exp_minus_one
 
    !--- The real cube root of x, with the sign of x (x ** (1/3) is undefined for x < 0).
    elemental pure function cbrt(x) result(y)

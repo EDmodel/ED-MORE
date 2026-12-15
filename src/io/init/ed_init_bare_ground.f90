@@ -93,18 +93,18 @@ contains
       integer(ik) :: ip, k, nsl
       ref = met_forcing_t()
       do ip = 1_ik, poly%patch%n
-         associate (cas => poly%patch%cas(ip), se => poly%patch%soil_energy(ip), sw => poly%patch%soil_water(ip), &
+         associate (cas => poly%patch%cas(ip), soil => poly%patch%soil(ip),                           &
                     surf => poly%site%surface(poly%patch%owner_site(ip)))
             nsl = surf%soil_profile%n_active
             if (cfg%init%n_soil_temp /= 0_ik .and. cfg%init%n_soil_temp /= nsl)                                 &
                error stop 'seed_patch_stores: [init].soil_temp lists another number of layers than the column has'
-            sw%theta(1:nsl)     = surf%theta_start(1:nsl)
+            soil%theta(1:nsl)     = surf%theta_start(1:nsl)
             do k = 1_ik, nsl
-               se%soil_energy(k) = porous_layer_energy(cfg%init%soil_temp(k), surf%theta_start(k),               &
+               soil%energy(k) = porous_layer_energy(cfg%init%soil_temp(k), surf%theta_start(k),               &
                                                      surf%soil_profile%dry_heat_capacity(k),                    &
                                                      surf%soil_profile%layer_curve(k))
-               call porous_layer_temp(se%soil_energy(k), surf%theta_start(k), surf%soil_profile%dry_heat_capacity(k), &
-                                    surf%soil_profile%layer_curve(k), se%soil_temp(k), se%soil_fliq(k))
+               call porous_layer_temp(soil%energy(k), surf%theta_start(k), surf%soil_profile%dry_heat_capacity(k), &
+                                    surf%soil_profile%layer_curve(k), soil%temp(k), soil%fliq(k))
             end do
             cas%can_shv      = ref%air_shv
             cas%can_co2      = cfg%forcing%co2_const
@@ -146,7 +146,7 @@ contains
       call expand_cohort_block(poly%cohort, poly%cohort%n + 1_ik)
       m = poly%cohort%n + 1_ik
       !--- Born in its patch's state (patch_physical_state), which init_bare_sites seeded.
-      call patch_physical_state(poly%patch%cas(ip), poly%patch%soil_water(ip),                         &
+      call patch_physical_state(poly%patch%cas(ip), poly%patch%soil(ip),                         &
                                 poly%site%surface(poly%patch%owner_site(ip)), t_birth, psi_birth)
       call init_cohort(poly%cohort, m, cfg%pft, ipft, ip, nplant, diameter, t_birth, psi_birth)
       call assign_cohort_id(poly, m)

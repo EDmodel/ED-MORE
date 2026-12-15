@@ -81,8 +81,8 @@ program test_slow_ledger
    !   Give every reservoir a non-zero value, so a perturbation below is a change to a store
    ! that already exists rather than the creation of one.
    !---~---
-   poly%patch%soil_water(1)%theta(1:soil%n_active)      = 0.30_wp
-   poly%patch%soil_energy(1)%soil_energy(1:soil%n_active) = 5.0e7_wp
+   poly%patch%soil(1)%theta(1:soil%n_active)      = 0.30_wp
+   poly%patch%soil(1)%energy(1:soil%n_active) = 5.0e7_wp
    poly%patch%ground_surface(1)%water(WATER_LAYER)  = 5.0_wp
    poly%patch%ground_surface(1)%energy(WATER_LAYER) = -1.0e6_wp
    poly%patch%cas(1)%can_shv      = 0.008_wp
@@ -571,7 +571,7 @@ contains
       call check(abs(d) > 0.0_wp, 'store: '//name//' reaches the '//currency//' total')
    end subroutine moves
    subroutine perturb_theta()
-   poly%patch%soil_water(1)%theta(1) = poly%patch%soil_water(1)%theta(1) + 0.01_wp
+   poly%patch%soil(1)%theta(1) = poly%patch%soil(1)%theta(1) + 0.01_wp
    end subroutine perturb_theta
    subroutine perturb_swe()
    poly%patch%ground_surface(1)%water(WATER_LAYER) = poly%patch%ground_surface(1)%water(WATER_LAYER) + 1.0_wp
@@ -597,7 +597,7 @@ contains
       end select
    end subroutine perturb_surf_water
    subroutine perturb_soil_energy()
-      poly%patch%soil_energy(1)%soil_energy(1) = poly%patch%soil_energy(1)%soil_energy(1) + 1.0e6_wp
+      poly%patch%soil(1)%energy(1) = poly%patch%soil(1)%energy(1) + 1.0e6_wp
    end subroutine perturb_soil_energy
    subroutine perturb_snow_energy()
       poly%patch%ground_surface(1)%energy(WATER_LAYER) = poly%patch%ground_surface(1)%energy(WATER_LAYER) + 1.0e5_wp

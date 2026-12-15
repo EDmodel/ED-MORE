@@ -39,14 +39,15 @@ module ed_canopy_aerodynamics
    real(wp), parameter :: CONVECTIVE_BETA   = 1.0_wp      ! [-]
    real(wp), parameter :: MIXED_LAYER_DEPTH = 1000.0_wp   ! [m]
    !---~---
-   !   Cap on the under-canopy stability parameter stab of CLM4's dense-canopy ground
-   ! conductance (whose cs_dense and gamma_g it uses): at 10, its factor 1/(1+gamma_g*stab)
+   !   Cap on the under-canopy stability parameter stab of the ground conductance (Sakaguchi
+   ! & Zeng 2009's, as CLM caps it; its gamma_g is a key): at 10, its factor 1/(1+gamma_g*stab)
    ! is 1/6.
    !---~---
    real(wp), parameter :: GROUND_STAB_MAX = 10.0_wp               ! [-]
    !---~---
-   !   The in-canopy wind's extinction per unit leaf area of a layer of closed crowns, through
-   ! the whole layer and to its mid-depth (ED2's canopy_struct_dynamics, crown area 1).
+   !   The in-canopy wind's extinction per unit plant area (leaf and wood) of a layer of closed
+   ! crowns, through the whole layer and to its mid-depth (ED2's canopy_struct_dynamics, crown
+   ! area 1; its leaf and wood drag together as in ED2's Massman scheme).
    !---~---
    real(wp), parameter :: WIND_EXTINCTION_LAYER = 0.50_wp   ! [-]
    real(wp), parameter :: WIND_EXTINCTION_MID   = 0.25_wp   ! [-]
@@ -86,7 +87,7 @@ module ed_canopy_aerodynamics
       real(wp) :: shv_atm   = 0.010_wp              ! [kg/kg]    specific humidity at zref
       real(wp) :: can_temp  = 298.15_wp             ! [K]        CAS temperature, which at zref is also its potential temperature
       real(wp) :: can_shv   = 0.010_wp              ! [kg/kg]    CAS specific humidity
-      real(wp) :: t_ground  = 298.15_wp             ! [K]        ground skin temp (ground-conductance stability)
+      real(wp) :: t_ground  = 298.15_wp             ! [K]        the ground surface the canopy air meets (its stability)
    end type aero_env_t
 
    !--- Per-patch canopy geometry.
@@ -103,7 +104,8 @@ module ed_canopy_aerodynamics
       real(wp) :: heat_transfer_factor   = 0.0_wp   ! [-] scalar profile factor for heat (CLM's temp1): g_atm_heat = rho ustar this
       real(wp) :: vapour_transfer_factor = 0.0_wp   ! [-] the same for vapour and CO2 (CLM's temp2)
       real(wp) :: zeta = 0.0_wp, rib = 0.0_wp, obu = 0.0_wp   ! [-],[-],[m] stability, bulk Richardson number, Obukhov length
-      real(wp) :: ggbare = 0.0_wp, ggveg = 0.0_wp, ggnet = 0.0_wp   ! [m/s] ground conductances (r_aero = 1/ggnet)
+      real(wp) :: ggbare = 0.0_wp, ggveg = 0.0_wp   ! [m/s] the bare and dense ground conductances, before the stability
+      real(wp) :: ggnet = 0.0_wp                    ! [m/s] the ground conductance (r_aero = 1/ggnet), eq. (7)
       real(wp) :: rough = 0.0_wp, displace = 0.0_wp   ! [m]
       real(wp) :: uh = 0.0_wp                        ! [m/s] canopy-top wind (diagnostic)
       real(wp), allocatable :: wind(:)               ! [m/s] per-cohort in-canopy wind
@@ -170,7 +172,7 @@ contains
    ! bottom to top, solved, and their outputs put back. The reordering is an identity for
    ! n <= 1.
    !---~---
-   pure subroutine canopy_aerodynamics(cfg, env, geom, n, order, height, lai, leaf_temp, wood_temp, &
+   pure subroutine canopy_aerodynamics(cfg, env, geom, n, order, height, lai, wai, leaf_temp, wood_temp, &
                                        leaf_width, branch_diam, out)
       type(aero_params_t), intent(in)    :: cfg               ! aerodynamic parameters
       type(aero_env_t),    intent(in)    :: env               ! reference-level forcing, canopy-air and ground state
@@ -179,6 +181,7 @@ contains
       integer(ik),         intent(in)    :: order(:)          ! the cohorts from the ground up
       real(wp),            intent(in)    :: height(:)         ! [m]  cohort height
       real(wp),            intent(in)    :: lai(:)            ! [m2/m2] leaf area index
+      real(wp),            intent(in)    :: wai(:)            ! [m2/m2] wood area index
       real(wp),            intent(in)    :: leaf_temp(:)      ! [K]  leaf temperature
       !--- Wood has its own temperature, which lags the leaves', for its free convection.
       real(wp),            intent(in)    :: wood_temp(:)      ! [K]  wood temperature
@@ -186,20 +189,20 @@ contains
       real(wp),            intent(in)    :: branch_diam(:)    ! [m]  branch diameter (wood boundary layer)
       type(aero_out_t),    intent(inout) :: out               ! the patch's winds, conductances and boundary layers
       integer(ik) :: k, i
-      real(wp)    :: h_bt(n), lai_bt(n), lt_bt(n), wt_bt(n), lw_bt(n), bd_bt(n)
+      real(wp)    :: h_bt(n), pai_bt(n), lt_bt(n), wt_bt(n), lw_bt(n), bd_bt(n)
       real(wp)    :: wind_bt(n), lgbh_bt(n), lgbw_bt(n), wgbh_bt(n), wgbw_bt(n)
 
       do k = 1_ik, n
          i = order(k)
          h_bt(k)   = height(i)
-         lai_bt(k) = lai(i)
+         pai_bt(k) = lai(i) + wai(i)
          lt_bt(k)  = leaf_temp(i)
          wt_bt(k)  = wood_temp(i)
          lw_bt(k)  = leaf_width(i)
          bd_bt(k)  = branch_diam(i)
       end do
 
-      call aerodynamics_bottom_to_top(cfg, env, geom, n, h_bt, lai_bt, lt_bt, wt_bt, lw_bt, bd_bt, out)
+      call aerodynamics_bottom_to_top(cfg, env, geom, n, h_bt, pai_bt, lt_bt, wt_bt, lw_bt, bd_bt, out)
 
       !--- out%*(k) runs bottom to top; copy out, then put back in the callers' order.
       do k = 1_ik, n
@@ -223,17 +226,17 @@ contains
    ! of docs/science/canopy_aerodynamics.md §1-§4: roughness, the surface layer, the
    ! ground conductance, the in-canopy wind and the leaf and wood boundary layers.
    !---~---
-   pure subroutine aerodynamics_bottom_to_top(cfg, env, geom, n, height, lai, leaf_temp, wood_temp,  &
+   pure subroutine aerodynamics_bottom_to_top(cfg, env, geom, n, height, pai, leaf_temp, wood_temp,  &
                                               leaf_width, branch_diam, out)
       type(aero_params_t), intent(in)    :: cfg     ! aerodynamic parameters
       type(aero_env_t),    intent(in)    :: env     ! reference-level forcing, canopy-air and ground state
       type(aero_args_t),   intent(in)    :: geom    ! canopy height, open fraction, snow burial
       integer(ik),         intent(in)    :: n       ! number of cohorts
-      real(wp),            intent(in)    :: height(n), lai(n)   ! [m], [m2/m2]
+      real(wp),            intent(in)    :: height(n), pai(n)   ! [m], [m2/m2] height, plant (leaf and wood) area
       real(wp),            intent(in)    :: leaf_temp(n), wood_temp(n), leaf_width(n), branch_diam(n)   ! [K], [K], [m], [m]
       type(aero_out_t),    intent(inout) :: out     ! the patch's winds, conductances and boundary layers
 
-      real(wp)    :: rough, displace, zldis, uh, stab, denom, lai_layer
+      real(wp)    :: rough, displace, zldis, uh, stab, denom, pai_layer
       integer(ik) :: ico, ico0, il, n_layer, layer(n)
 
       !--- 1. Roughness + displacement from canopy height (snow blend).
@@ -252,23 +255,28 @@ contains
 
       !---~---
       !   3. Ground <-> canopy-air conductance: the bare-ground value and CLM4's dense-canopy
-      ! one, blended by the open fraction W. The under-canopy stability stab = g h (T_cas
-      ! T_ground) / (T_mean ustar^2), kept in [0, GROUND_STAB_MAX], lowers the dense-canopy
-      ! value when the ground is colder than the canopy air.
+      ! one, blended by the open fraction W, then lowered by the stability of the air between
+      ! the ground and the canopy top, stab = g h_a (T_cas - T_ground) / (T_mean ustar^2), kept
+      ! in [0, GROUND_STAB_MAX], when the ground is colder than the canopy air. The layer h_a is
+      ! the canopy's height above the snow pack, h (1 - snowfac): a cold layer under a leafless
+      ! canopy damps the exchange with the ground the wood leaves open as much as with the
+      ! ground under the leaves, and a canopy the pack buries leaves no layer between, its
+      ! stability being the surface layer's (canopy_air_conductances).
       !---~---
       out%ggbare = soil_conductance(cfg, out%ustar, env%can_temp)                 ! [m/s] bare-ground scalar conductance
+      out%ggveg  = cfg%cs_dense * out%ustar                                        ! [m/s] dense-canopy scalar conductance
       denom      = (env%can_temp + env%t_ground) * out%ustar ** 2
       stab       = 0.0_wp
       if (denom > tiny_num) then
-         stab = max(0.0_wp, min(GROUND_STAB_MAX, 2.0_wp * grav * geom%veg_height               &
+         stab = max(0.0_wp, min(GROUND_STAB_MAX, 2.0_wp * grav * geom%veg_height * (1.0_wp - geom%snowfac) &
                     * (env%can_temp - env%t_ground) / denom))
       end if
-      out%ggveg = cfg%cs_dense * out%ustar / (1.0_wp + cfg%gamma_g * stab)
-      out%ggnet = geom%opencan_frac * out%ggbare + (1.0_wp - geom%opencan_frac) * out%ggveg
+      out%ggnet = (geom%opencan_frac * out%ggbare + (1.0_wp - geom%opencan_frac) * out%ggveg)        &
+                  / (1.0_wp + cfg%gamma_g * stab)
 
       !---~---
       !   4. In-canopy wind, top -> bottom through each layer's closed crowns, a layer being
-      ! the cohorts of one height (equal_height_layers).
+      ! the cohorts of one height (equal_height_layers), by the leaf and wood area the wind meets.
       !---~---
       uh     = reduced_wind(cfg, out%ustar, out%zeta, geom%veg_height, displace, rough, zldis)
       out%uh = uh
@@ -276,14 +284,14 @@ contains
       ico = n
       do il = n_layer, 1_ik, -1_ik
          ico0 = ico
-         lai_layer = lai(ico)
+         pai_layer = pai(ico)
          do while (ico0 > 1_ik)
             if (layer(ico0 - 1_ik) /= il) exit
             ico0 = ico0 - 1_ik
-            lai_layer = lai_layer + lai(ico0)
+            pai_layer = pai_layer + pai(ico0)
          end do
-         out%wind(ico0:ico) = max(cfg%ugbmin, uh * safe_exp(-WIND_EXTINCTION_MID * lai_layer))   ! wind at crown mid-depth
-         uh                 = uh * safe_exp(-WIND_EXTINCTION_LAYER * lai_layer)                    ! attenuate for the layer below
+         out%wind(ico0:ico) = max(cfg%ugbmin, uh * safe_exp(-WIND_EXTINCTION_MID * pai_layer))   ! wind at crown mid-depth
+         uh                 = uh * safe_exp(-WIND_EXTINCTION_LAYER * pai_layer)                    ! attenuate for the layer below
          ico = ico0 - 1_ik
       end do
 

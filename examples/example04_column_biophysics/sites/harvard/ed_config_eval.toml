@@ -164,6 +164,12 @@ theta_res   = 0.079              # [m3/m3]
 curve_par_a = 3.26               # [1/m]  van Genuchten alpha
 curve_par_n = 1.553              # [-]    van Genuchten n
 ksat        = 1.35e-5            # [m/s]
+# The bare soil's colour: CLM5's soil colour class 17 at the site's 0.25-degree cell (its colour map,
+# after Lawrence & Chase 2007), whose dry and saturated albedos the top layer's water sets it between.
+albedo_vis_dry       = 0.14
+albedo_nir_dry       = 0.25
+albedo_vis_saturated = 0.07
+albedo_nir_saturated = 0.14
 thermal_bottom_bc = "dirichlet"
 deep_temp  = 282.15              # [K] the tower's mean air temperature, 2019-2024 (its soil at 46 cm: 282.3)
 deep_depth = 2.645               # [m] the bottom node (1.25 m) + 1.973 / sqrt(2), the default's rule

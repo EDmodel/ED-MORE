@@ -25,6 +25,14 @@
 !  11. WOOD ANGLE           : the wood's own G(mu) sets its beam extinction.
 !  12. BEAM SPLIT           : leaves and wood take the beam's first hit by the area each shows the
 !                             sun, and tied cohorts of different leaf-to-wood ratios are their merger.
+!  13. THIN LAYERS          : a layer far thinner than one absorbs, scatters and emits in proportion
+!                             to its area, down to an area index of 1e-20: its scattered beam is the
+!                             single-scatter split of what it intercepts, and a woodless cohort's
+!                             leaves, below or above a tree, absorb per unit area what a 1e-8 layer
+!                             does, never less than nothing in the shortwave.
+!  14. CROWN SNOW           : no snow cover is no snow, bit for bit; crowns all snow are crowns of
+!                             the snow's optics, leaves and wood alike, in the shortwave only; half
+!                             covered, they reflect between the two.
 ! The leaf-angle distribution and its moments are test_optics_lib's.
 !---~---
 program test_canopy_radiation
@@ -36,6 +44,7 @@ program test_canopy_radiation
    use ed_optics_lib,       only : gfun_direct
    use ed_pft_derive,       only : derive_rad_optics, moments_to_beta_params
    use ed_canopy_radiation, only : canopy_radiation, ground_optics, layer_beam_sources
+   use ed_numerics,         only : exp_minus_one
    implicit none
 
    real(wp), parameter :: TOL = 1.0e-9_wp
@@ -52,6 +61,8 @@ program test_canopy_radiation
    call test_no_cohorts()
    call test_wood_angle()
    call test_beam_split()
+   call test_thin_layers()
+   call test_crown_snow()
 
    call test_report('test_canopy_radiation')
 
@@ -59,10 +70,11 @@ contains
 
    !--- Build a 2-PFT, 3-band optics table (VIS/NIR/LW) with a chosen leaf-angle mean, and a
    !    wood-surface angle mean (the leaves' when absent).
-   subroutine build_optics(mean_deg, opt, wood_deg)
+   subroutine build_optics(mean_deg, opt, wood_deg, snow_rho, snow_tau)
       real(wp),               intent(in)  :: mean_deg
       type(rad_pft_optics_t), intent(out) :: opt
       real(wp), optional,     intent(in)  :: wood_deg
+      real(wp), optional,     intent(in)  :: snow_rho(2), snow_tau(2)   ! (VIS, NIR) leaves and wood all of these
       integer(ik), parameter :: NB = N_RAD_BAND_DEFAULT, NP = 2_ik
       real(wp) :: rl(NB,NP), tl(NB,NP), rw(NB,NP), tw(NB,NP)
       real(wp) :: cl(NP), cw(NP), bp(NP), bq(NP), bpw(NP), bqw(NP)
@@ -85,6 +97,14 @@ contains
       emiss_wood = 0.90_wp
       rw(RAD_LW,:)  = 1.0_wp - emiss_wood
       tw(RAD_LW,:) = 0.0_wp
+      if (present(snow_rho)) then
+         do p = RAD_VIS, RAD_NIR
+            rl(p,:) = snow_rho(p)
+            tl(p,:) = snow_tau(p)
+            rw(p,:) = snow_rho(p)
+            tw(p,:) = snow_tau(p)
+         end do
+      end if
       cl = [0.80_wp, 0.85_wp]
       cw = [0.50_wp, 0.50_wp]
       do p = 1_ik, NP
@@ -196,7 +216,7 @@ contains
 
    !---~---
    !   EXACTLY-TIED cohorts are CO-DOMINANT, not stacked: cohorts of equal height share one RT
-   ! layer (docs/science/canopy_radiation_transfer.md §4, eq. (14)), as `update_overtopping_lai`
+   ! layer (docs/science/canopy_radiation_transfer.md §4, eq. (15)), as `update_overtopping_lai`
    ! treats them. Recruits tie BIT-EXACTLY -- one scalar `recruit_diameter` for every PFT -- and the
    ! sort is stable, so stacking them would put the lower PFT INDEX on top: the lower slot then
    ! absorbs 12.6 % less shortwave at zero overstory, rising to 15.1 % under LAI 6.
@@ -445,7 +465,7 @@ contains
    !---~---
    !   TISSUE LONGWAVE: a cohort's leaves and wood meet the same radiation, share what it takes
    ! in by leaf_frac and are each charged their own emission, as tied cohorts share their
-   ! layer's (docs/science/canopy_radiation_transfer.md §4, eqs. (14)-(15)). With sky and
+   ! layer's (docs/science/canopy_radiation_transfer.md §4, eqs. (15)-(16)). With sky and
    ! ground at the leaves' temperature, wood 10 K warmer warms the leaves, and by reciprocity
    ! it gives them exactly what leaves 10 K warmer give the wood; likewise between two tied
    ! cohorts. Charged a share of the cohort's net instead, the cool leaves lost to the warm
@@ -646,5 +666,118 @@ contains
          call check('tied cohorts = their merger: albedo', two%albedo(b), one%albedo(b), 1.0e-12_wp)
       end do
    end subroutine test_beam_split
+
+   !---~---
+   !   13. THIN LAYERS. A cohort whose leaves have decayed to round-off, an area index of 1e-18,
+   ! is a layer the two-stream must still resolve: everything it absorbs, scatters and emits is
+   ! proportional to its area, and its leaves' balance takes it with a coupling as small. Taken
+   ! as the difference of the column's fluxes, hundreds of W/m2, a thin layer's absorption is
+   ! that difference's round-off, ~1e-13 W/m2 whatever its area, a thousand times what such a
+   ! leaf absorbs; its temperature then runs away. The scattered beam is checked against the
+   ! single-scatter split, and a woodless cohort's leaves, below and above a tree, against what a
+   ! layer of 1e-8 absorbs per unit area.
+   !---~---
+   subroutine test_thin_layers()
+      type(rad_pft_optics_t) :: opt
+      type(rad_env_t)        :: f
+      type(rad_out_t)        :: flux
+      real(wp), parameter    :: THIN(4) = [1.0e-20_wp, 1.0e-16_wp, 1.0e-12_wp, 1.0e-8_wp]
+      real(wp), parameter    :: REL = 1.0e-6_wp     ! the next order in the area is below 1e-8
+      integer(ik) :: pft(2), b, k, pos, ithin
+      real(wp)    :: hgt(2), lai(2), wai(2), t(2), up, dn, intercept, per_area(RAD_VIS:RAD_LW, 4), worst
+      logical     :: nonneg
+      print '(a)', '[13] thin layers (down to an area index of 1e-20)'
+      !--- The scattered beam: omega_beam beta0 up and omega_beam (1 - beta0) down of what it intercepts.
+      worst = 0.0_wp
+      do k = 1_ik, size(THIN)
+         call layer_beam_sources(0.15_wp, 0.5_wp, 0.25_wp, 0.4_wp, 0.6_wp, THIN(k), 100.0_wp, up, dn)
+         intercept = -100.0_wp * exp_minus_one(-0.6_wp * THIN(k))
+         worst = max(worst, abs(up / (0.25_wp * 0.4_wp * intercept) - 1.0_wp),                          &
+                     abs(dn / (0.25_wp * 0.6_wp * intercept) - 1.0_wp))
+      end do
+      print '(a,es10.3)', '   scattered beam against the single-scatter split, worst relative difference ', worst
+      call check_true('thin layer: its scattered beam is the single-scatter split, down to 1e-20', worst <= REL, worst)
+      !--- A woodless cohort below a tree (pos 1) and above one (pos 2).
+      call build_optics(45.0_wp, opt)
+      call build_forcing(0.87_wp, 290.0_wp, 298.0_wp, f)
+      pft = [1_ik, 2_ik]
+      t = [298.0_wp, 296.0_wp]
+      do pos = 1_ik, 2_ik
+         nonneg = .true.
+         do k = 1_ik, size(THIN)
+            if (pos == 1_ik) then
+               ithin = 1_ik
+               hgt = [0.5_wp, 20.0_wp]
+               lai = [THIN(k), 3.0_wp]
+               wai = [0.0_wp, 0.5_wp]
+            else
+               ithin = 2_ik
+               hgt = [20.0_wp, 30.0_wp]
+               lai = [3.0_wp, THIN(k)]
+               wai = [0.5_wp, 0.0_wp]
+            end if
+            call canopy_radiation(opt, f, 2_ik, pft, hgt, lai, wai, t, t, flux)
+            do b = RAD_VIS, RAD_LW
+               per_area(b,k) = flux%abs_leaf(b,ithin) / THIN(k)
+               if (b /= RAD_LW) nonneg = nonneg .and. flux%abs_leaf(b,ithin) >= 0.0_wp
+            end do
+         end do
+         worst = 0.0_wp
+         do b = RAD_VIS, RAD_LW
+            do k = 1_ik, size(THIN) - 1_ik
+               worst = max(worst, abs(per_area(b,k) / per_area(b,size(THIN)) - 1.0_wp))
+            end do
+         end do
+         print '(a,i0,a,3es12.4,a,es10.3)', '   position ', pos, ': absorbed per unit leaf area (VIS NIR LW) ',  &
+               per_area(:,size(THIN)), ' W/m2; worst relative difference ', worst
+         call check_true('thin cohort: its leaves absorb no less than nothing in the shortwave', nonneg)
+         call check_true('thin cohort: its leaves absorb in proportion to their area, down to 1e-20', worst <= REL, &
+                         worst)
+      end do
+   end subroutine test_thin_layers
+
+   !---~---
+   !   14. CROWN SNOW: two cohorts of leaves and wood, the snow's optics Sellers et al.'s (VIS
+   ! 0.4/0.4, NIR 0.2/0.2). A cover of zero is the call without snow, bit for bit; a whole cover is
+   ! the canopy whose leaves and wood have the snow's reflectance and transmittance, its longwave
+   ! untouched; half a cover reflects between the two (brighter in the visible, darker in the near
+   ! infrared, where the snow scatters less than the leaves).
+   !---~---
+   subroutine test_crown_snow()
+      type(rad_pft_optics_t) :: opt, white
+      type(rad_env_t)        :: f
+      type(rad_out_t)        :: none, zero, full, half, ref
+      real(wp), parameter :: RHO(3) = [0.4_wp, 0.2_wp, 0.0_wp], TAU(3) = [0.4_wp, 0.2_wp, 0.0_wp]
+      real(wp) :: hgt(2), lai(2), wai(2), tc(2)
+      integer(ik) :: b, pft(2)
+      print '(a)', '[14] crown snow: the snow''s optics in the shortwave'
+      call build_optics(45.0_wp, opt, wood_deg=70.0_wp)
+      call build_optics(45.0_wp, white, wood_deg=70.0_wp, snow_rho=RHO(1:2), snow_tau=TAU(1:2))
+      call build_forcing(0.5_wp, 260.0_wp, 265.0_wp, f)
+      pft = [1_ik, 2_ik]
+      hgt = [5.0_wp, 15.0_wp]
+      lai = [1.0_wp, 2.0_wp]
+      wai = [0.5_wp, 1.0_wp]
+      tc  = 265.0_wp
+      call canopy_radiation(opt, f, 2_ik, pft, hgt, lai, wai, tc, tc, none)
+      call canopy_radiation(opt, f, 2_ik, pft, hgt, lai, wai, tc, tc, zero, [0.0_wp, 0.0_wp], RHO, TAU)
+      call canopy_radiation(opt, f, 2_ik, pft, hgt, lai, wai, tc, tc, full, [1.0_wp, 1.0_wp], RHO, TAU)
+      call canopy_radiation(opt, f, 2_ik, pft, hgt, lai, wai, tc, tc, half, [0.5_wp, 0.5_wp], RHO, TAU)
+      call canopy_radiation(white, f, 2_ik, pft, hgt, lai, wai, tc, tc, ref)
+      call check_true('crown snow: no cover is no snow, bit for bit',                                              &
+                      all(zero%albedo == none%albedo) .and. all(zero%abs_leaf == none%abs_leaf)                    &
+                      .and. all(zero%abs_wood == none%abs_wood) .and. all(zero%dn_ground == none%dn_ground))
+      do b = RAD_VIS, RAD_NIR
+         call check('crown snow: all snow is the snow''s optics, albedo', full%albedo(b), ref%albedo(b), 1.0e-12_wp)
+         call check('crown snow: all snow is the snow''s optics, leaves', sum(full%abs_leaf(b,:)),                  &
+                    sum(ref%abs_leaf(b,:)), 1.0e-9_wp)
+         call check('crown snow: all snow is the snow''s optics, wood', sum(full%abs_wood(b,:)),                    &
+                    sum(ref%abs_wood(b,:)), 1.0e-9_wp)
+         call check_true('crown snow: half a cover reflects between none and all',                                 &
+                         (half%albedo(b) - none%albedo(b)) * (full%albedo(b) - half%albedo(b)) > 0.0_wp, half%albedo(b))
+      end do
+      call check_true('crown snow: the longwave is untouched', all(full%abs_leaf(RAD_LW,:) == none%abs_leaf(RAD_LW,:)) &
+                      .and. all(full%abs_wood(RAD_LW,:) == none%abs_wood(RAD_LW,:)))
+   end subroutine test_crown_snow
 
 end program test_canopy_radiation

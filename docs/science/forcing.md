@@ -437,7 +437,7 @@ form, whose saturation pressure is 4.4 Pa below the model's at 25 °C). With `RH
 saturation in the model.
 
 Both conversions go through the **same** Ambaum (2020) saturation vapour pressure the rest of ED-MORE
-uses (`sat_vapor_pressure` in `ed_therm_lib`, [ground surface layers](ground_surface_layers.md) eq. (11) with
+uses (`sat_vapor_pressure` in `ed_therm_lib`, [ground surface layers](ground_surface_layers.md) eq. (19) with
 $`f_{liq}=1`$), taken over **liquid** water, deliberately. Dewpoint
 is *defined* as the temperature at which the liquid saturation vapour pressure equals the actual one,
 and a relative-humidity sensor reports against liquid water (the WMO convention) even below freezing,

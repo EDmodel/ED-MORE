@@ -3,7 +3,7 @@
 
 The argument lists below must match the bind(c) signatures there, argument for argument.
 """
-from ctypes import c_char_p, c_int
+from ctypes import c_char_p, c_double, c_int
 
 import numpy as np
 from numpy.ctypeslib import ndpointer
@@ -28,7 +28,7 @@ def _lib():
         lib.ed_canopy_leaf.restype = None
         lib.ed_canopy_leaf.argtypes = [c_int, _I] + [_D] * 14
         lib.ed_canopy_two_stream.restype = None
-        lib.ed_canopy_two_stream.argtypes = [c_int] + [_D] * 5 + [c_int, _I] + [_D] * 3 + [_D] * 7
+        lib.ed_canopy_two_stream.argtypes = [c_int] + [_D] * 5 + [c_int, _I] + [_D] * 3 + [c_double] * 2 + [_D] * 7
         _LIB = lib
     return _LIB
 
@@ -68,7 +68,7 @@ def leaf(pft, vcmax25, rd25, par, leaf_temp, vpd, ca, pressure, psi_leaf, gb, ps
     return out
 
 
-def radiation(cosz, vis_beam, vis_diff, nir_beam, nir_diff, pft, height, lai, wai):
+def radiation(cosz, vis_beam, vis_diff, nir_beam, nir_diff, pft, height, lai, wai, ground_albedo):
     cosz = np.asarray(cosz, dtype=np.float64)
     nh = cosz.size
     nc = int(np.asarray(height).size)
@@ -77,7 +77,8 @@ def radiation(cosz, vis_beam, vis_diff, nir_beam, nir_diff, pft, height, lai, wa
     inc = np.full((nc, nh), np.nan)
     _lib().ed_canopy_two_stream(nh, _d(cosz.ravel(), nh), _d(vis_beam, nh), _d(vis_diff, nh),
                                  _d(nir_beam, nh), _d(nir_diff, nh), nc, _i(pft, nc), _d(height, nc),
-                                 _d(lai, nc), _d(wai, nc), out["up_vis"], out["up_nir"], out["leaf_vis"],
+                                 _d(lai, nc), _d(wai, nc), float(ground_albedo[0]), float(ground_albedo[1]),
+                                 out["up_vis"], out["up_nir"], out["leaf_vis"],
                                  out["wood_vis"], out["ground_vis"], coh, inc)
     out["cohort_leaf_vis"] = coh.T
     out["cohort_incid_vis"] = inc.T

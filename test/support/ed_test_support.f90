@@ -183,6 +183,8 @@ contains
          p%leaf_angle_std    = [ 20.0_wp, 20.0_wp, 20.0_wp ]
          p%wood_angle_mean   = [ 75.0_wp, 75.0_wp, 75.0_wp ]
          p%wood_angle_std    = [ 20.0_wp, 20.0_wp, 20.0_wp ]
+         p%leaf_intercept_k  = [ 0.5320157154220795_wp, 0.5320157154220795_wp, 0.5320157154220795_wp ]   ! pft_traits.py
+         p%wood_intercept_k  = [ 0.11978294813160786_wp, 0.11978294813160786_wp, 0.11978294813160786_wp ]
          p%storage_cushion        = [ 3.0_wp, 3.0_wp, 3.0_wp ]
          p%growth_resp_factor     = [ 0.3_wp, 0.3_wp, 0.3_wp ]
          p%leaf_turnover_rate_toc = [ 1.0_wp, 0.5_wp, 0.33_wp ]          ! [1/yr]

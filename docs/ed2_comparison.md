@@ -60,7 +60,7 @@ decomposition pools, the `IALLOM = 3` pan-tropical height curve, ED2's negative-
   has none). Soil and plant water are solved together as one implicit network, with van Genuchten
   retention by default (ED2's default is Campbell with Cosby's pedotransfer function, inside its RK4).
   Phenology has no switch and is rate-based, with per-PFT cues.
-- **Some parts are simpler.** Snow is one bulk layer. Soil freeze/thaw is inherent to a column carried in
+- **Some parts are simpler.** Soil freeze/thaw is inherent to a column carried in
   internal energy, not an option.
 - **Configuration and output are rebuilt.** TOML instead of `ED2IN` plus XML. netCDF instead of HDF5, with
   every variable switchable per timescale.
@@ -130,10 +130,10 @@ either on is a decision to leave the shipped baseline.
 | `SOIL_DATABASE`, `SOILDEPTH_DB`, texture classes, pedotransfer functions | Without maps, the column's hydraulic and thermal parameters are given directly. With the `[maps]` soil maps, each layer's curve is Hodnett and Tomasella's (2002) van Genuchten fit (ED2's `SOIL_HYDRO_SCHEME = 2`) with Ottoni et al. (2019) conductivity, from texture and chemistry. Layers follow the SoilGrids depths | `[soil]`, `[maps]` | [soil_biophysics](science/soil_biophysics.md), "Hydraulic parameters from soil texture" |
 | `ISOILBC` 0–3; 1, `SLDRAIN` | Drainage `q = f·K` (free drainage `f = 1`, bedrock `f = 0`, a soil map's leaky base at its `f_leak`) or an aquifer, a head-driven two-way boundary. No slope-scaled lateral drainage | `[soil].water_bottom_bc` | [soil_biophysics](science/soil_biophysics.md) |
 | soil heat in the RK4 state | Implicit backward-Euler heat diffusion on internal energy; freeze/thaw and ice-aware conductivity and heat capacity always on. The bottom is no-flux (`geothermal`) or an optional Dirichlet anchor below the column. A shallow column reflects the annual wave off a no-flux base; the anchor is the alternative to deepening it | `[soil].thermal_bottom_bc`, `deep_temp`, `deep_depth` | [soil_biophysics](science/soil_biophysics.md), "The bottom thermal boundary" |
-| `NZS` (4), `IPERCOL` | One bulk snow layer: Niu–Yang cover fraction, accumulation, meltwater percolation, surface balance. The clearest resolution loss | `[ground_surface_layer.water]` | [ground_surface_layers](science/ground_surface_layers.md) |
+| `NZS` (4), `IPERCOL` | A pack of up to 12 layers in CLM5's layering, five at the defaults: Niu–Yang cover fraction, new snow's density in the air temperature and the wind, settling and wind drift, grain growth and an albedo from the grains' radius, meltwater percolation through the layers, surface balance | `[ground_surface_layer.water]` | [ground_surface_layers](science/ground_surface_layers.md) |
 | `therm_lib8` saturation vapour pressure (Murphy–Koop family) | Ambaum (2020) over liquid and over ice, blended on the liquid fraction; its slope is Clausius–Clapeyron with the model's latent heat | | [ground_surface_layers](science/ground_surface_layers.md), "Vapour saturates over ice" |
 | `IED_GRNDVAP` 0–5; 0 (modified Lee–Pielke) | Dry-surface-layer resistance | `[soil].dsl_dmax`, `dsl_theta_init` | [soil_biophysics](science/soil_biophysics.md) |
-| `LEAF_MAXWHC` | Optional canopy interception into surface water with a Beer-law catch and a per-PFT storage capacity. Off by default | `[fast].canopy_water_on`, `intercept_*`; `[pft].*_surf_water_max` | [vegetation_energy_dynamics](science/vegetation_energy_dynamics.md) |
+| `LEAF_MAXWHC` | Optional canopy interception into surface water with a Beer-law catch and a per-PFT storage capacity. Off by default | `[fast].canopy_water_on`, `intercept_alpha`; `[pft].*_intercept_k`, `*_surf_water_max` | [vegetation_energy_dynamics](science/vegetation_energy_dynamics.md) |
 | `DECOMP_SCHEME` 0–5; 2 | A seven-pool CENTURY carbon matrix (metabolic and structural litter above and below ground, microbial, slow, passive; lignin tracer). `"ed2"` has the topology of ED2's schemes 0–4 (three active pools) and the capped temperature and moisture responses of ED2's default; `"century5"` is ED2's scheme 5 (five active pools). Daily forward-Euler or matrix-exponential step; an optional semi-analytic steady-state spin-up that ED2 does not have. On by default | `[soil_carbon]` | [soil_carbon](science/soil_carbon.md) |
 | `N_PLANT_LIM`, `N_DECOMP_LIM` | Not implemented (carbon only) | | |
 
@@ -373,8 +373,7 @@ what they take from ED2 is listed here.
 The reference config, `ed_config_main.toml`, gives each key's default and meaning; what the defaults take
 from ED2 and the models ED2 builds on is listed here.
 
-- **Snow** (`[ground_surface_layer.water]`). The aged-snow albedos, 0.518 visible and 0.435 near infrared, are ED2's, and
-  `[ground_surface_layer].min_depth`, the depth from which water is a layer, stands in for ED2's `tiny_sfcwater_mass`. The liquid-holding fraction 0.10 is LEAF-3's 1:9 ratio
+- **Snow** (`[ground_surface_layer.water]`). `[ground_surface_layer].min_depth`, the depth from which water is a layer, stands in for ED2's `tiny_sfcwater_mass`. The liquid-holding fraction 0.10 is LEAF-3's 1:9 ratio
   of liquid to ice.
 - **Canopy aerodynamics** (`[aerodynamics]`). The roughness and displacement ratios are ED2's `vh2vr` and
   `vh2dh`; the Monin–Obukhov constants and the convective velocity scale `wc` are CLM5's, and the
@@ -422,7 +421,9 @@ integrators of §3.1–3.2 and the biophysics of §2.3, is listed here.
   surface layer twice. ED-MORE takes CLM5's soil coefficient,
   $`\kappa u_*/(0.13\,(z_{0g}u_*/\nu)^{0.45})`$, which spans only the layer between the soil and its
   roughness height, so bare ground's resistance to the reference height is CLM5's. A patch without cohorts
-  has ED2's bare roughness, `soil_rough` 0.01 m.
+  has ED2's bare roughness, `soil_rough` 0.01 m. Sakaguchi and Zeng's stability factor, which CLM puts on
+  the dense-canopy term alone, lowers the whole blend, over the canopy's height above the snow pack
+  ([canopy_aerodynamics](science/canopy_aerodynamics.md) eq. (7b)).
 - **Tissue and soil energy** (`ed_fast_integ_derivs`, `ed_fast_integ_frozen`, `ed_soil_heat`). The leaf
   pays the full vapour enthalpy of what it transpires and the soil the liquid internal energy of what the
   roots draw, each once, as ED2's `rk4_derivs` charges `tq2enthalpy(T_leaf)` and `uint_water`. The

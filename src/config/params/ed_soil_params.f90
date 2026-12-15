@@ -60,13 +60,19 @@ module ed_soil_params
       real(wp)    :: dry_conductivity   = 0.15_wp   ! [W/m/K]  dry-matrix conductivity
       real(wp)    :: dry_heat_capacity  = 2.0e6_wp  ! [J/m3/K] dry-matrix volumetric heat capacity
       !---~---
-      !   The surface: the dry surface layer (soil evaporation), and the bare-soil optics,
-      ! blended with snow where there is snow.
+      !   The surface: the dry surface layer (soil evaporation), and the bare soil's optics: its
+      ! albedo per band dry and saturated, its colour class's (CLM5's 20 classes; class 9 by
+      ! default), between which its top layer's water sets it (soil_surface_albedo), the law's
+      ! offset and slope in that water, and its emissivity.
       !---~---
       real(wp)    :: dsl_dmax          = 0.015_wp   ! [m] DSL max thickness (soil evap)
       real(wp)    :: dsl_theta_init    = 0.8_wp     ! DSL initiation theta_1/theta_sat
-      real(wp)    :: ground_albedo_vis = 0.15_wp    ! [-] soil albedo, visible
-      real(wp)    :: ground_albedo_nir = 0.30_wp    ! [-] soil albedo, near infrared
+      real(wp)    :: albedo_vis_dry    = 0.26_wp    ! [-] dry, visible
+      real(wp)    :: albedo_nir_dry    = 0.41_wp    ! [-] dry, near infrared
+      real(wp)    :: albedo_vis_saturated = 0.15_wp ! [-] saturated, visible
+      real(wp)    :: albedo_nir_saturated = 0.30_wp ! [-] saturated, near infrared
+      real(wp)    :: albedo_moisture_offset = 0.11_wp   ! [-]            above saturated, at no water
+      real(wp)    :: albedo_moisture_slope  = 0.40_wp   ! [-/(m3/m3)]    its fall with the top layer's water
       real(wp)    :: ground_emissivity = 0.96_wp    ! [-] soil longwave emissivity (CLM5's)
       !--- The water bottom boundary, with drainage's factor f of q = f K.
       integer(ik) :: water_bottom_bc = SOIL_BC_DRAIN    ! SOIL_BC_DRAIN | SOIL_BC_AQUIFER

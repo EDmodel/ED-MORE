@@ -34,7 +34,7 @@ program test_soil_heat
    use ed_constants,        only : rho_h2o, t_3ple, pi, n_soil_layer_max
    use ed_soil_heat,        only : soil_heat_env_t, soil_heat_out_t, soil_energy_step_implicit, soil_energy_time_deriv
    use ed_ground_surface_lib, only : porous_layer_energy, porous_energy_at_temp, porous_layer_temp
-   use ed_patch_state_vars,   only : soil_energy_state_t
+   use ed_patch_state_vars,   only : soil_state_t
    use ed_test_soil_grid,   only : geometric_layer_bottoms
    use ed_soil_params,      only : soil_profile_t, soil_params_t, ENERGY_BC_DIRICHLET
    use ed_soil_derive,      only : build_profile_hydraulics, build_profile_thermal
@@ -74,22 +74,22 @@ contains
    end subroutine soil_setup
 
    subroutine init_col(col, soil, forcing, t_init)
-      type(soil_energy_state_t), intent(out) :: col
+      type(soil_state_t), intent(out) :: col
       type(soil_profile_t),      intent(in)  :: soil
       type(soil_heat_env_t),     intent(in)  :: forcing
       real(wp),                  intent(in)  :: t_init
       integer(ik) :: k
       do k = 1_ik, 10_ik
-         col%soil_energy(k) = temp_to_internal_energy(soil%dry_heat_capacity(k),                    &
+         col%energy(k) = temp_to_internal_energy(soil%dry_heat_capacity(k),                    &
                               forcing%soil_water(k) * rho_h2o, t_init, 1.0_wp)
       end do
    end subroutine init_col
 
    !--- The column's energy [J/m2], from its layers' state.
    real(wp) function column_energy(col, soil)
-      type(soil_energy_state_t), intent(in) :: col
+      type(soil_state_t), intent(in) :: col
       type(soil_profile_t),      intent(in) :: soil
-      column_energy = sum(col%soil_energy(1:10) * soil%dz(1:10))
+      column_energy = sum(col%energy(1:10) * soil%dz(1:10))
    end function column_energy
 
    !---~---
@@ -100,7 +100,7 @@ contains
    subroutine test_soil_conserve()
       type(soil_profile_t)      :: soil
       type(soil_heat_env_t)     :: forcing
-      type(soil_energy_state_t) :: col
+      type(soil_state_t) :: col
       type(soil_params_t)       :: opts
       type(soil_heat_out_t)     :: flux
       real(wp), parameter :: G_TOP = 100.0_wp, DT = 1800.0_wp
@@ -116,7 +116,7 @@ contains
       end do
       call check('the column gains the heat let in at its top', column_energy(col, soil) - e0, 20.0_wp * DT * G_TOP, &
                  1.0e-9_wp * abs(e0))
-      call check_true('top layer warmed by G_top', col%soil_temp(1) > 285.0_wp, col%soil_temp(1))
+      call check_true('top layer warmed by G_top', col%temp(1) > 285.0_wp, col%temp(1))
       call init_col(col, soil, forcing, 285.0_wp)
       forcing%w_flux(1:9) = -1.0e-7_wp                            ! gentle downward flow
       do step = 1_ik, 20_ik
@@ -129,7 +129,7 @@ contains
    subroutine test_soil_steady()
       type(soil_profile_t)      :: soil
       type(soil_heat_env_t)     :: forcing
-      type(soil_energy_state_t) :: col
+      type(soil_state_t) :: col
       type(soil_params_t)       :: opts
       type(soil_heat_out_t)     :: flux
       integer(ik) :: step, k
@@ -143,7 +143,7 @@ contains
       end do
       drift = 0.0_wp
       do k = 1_ik, 10_ik
-         drift = max(drift, abs(col%soil_temp(k) - 285.0_wp))
+         drift = max(drift, abs(col%temp(k) - 285.0_wp))
       end do
       call check_true('sealed isothermal column steady', drift < 1.0e-6_wp, drift)
    end subroutine test_soil_steady
@@ -177,7 +177,7 @@ contains
    subroutine test_freeze_curve()
       type(soil_profile_t)      :: soil
       type(soil_heat_env_t)     :: forcing
-      type(soil_energy_state_t) :: col
+      type(soil_state_t) :: col
       type(soil_params_t)       :: opts
       type(soil_heat_out_t)     :: flux
       real(wp), parameter :: THETA = 0.40_wp, DEPTH = 0.05_wp, DT = 1800.0_wp, G = -100.0_wp
@@ -186,8 +186,8 @@ contains
       logical :: monotone
       print '(a)', 'test_freeze_curve:'
       call setup_1layer(soil, forcing, THETA, DEPTH)
-      col%soil_energy(1) = porous_layer_energy(t_3ple + 0.2_wp, THETA, soil%dry_heat_capacity(1), soil%layer_curve(1))
-      e0 = col%soil_energy(1)
+      col%energy(1) = porous_layer_energy(t_3ple + 0.2_wp, THETA, soil%dry_heat_capacity(1), soil%layer_curve(1))
+      e0 = col%energy(1)
       forcing%g_top = G
       t_prev = t_3ple + 0.2_wp
       worst_curve = 0.0_wp
@@ -198,28 +198,28 @@ contains
       do step = 1_ik, 200_ik
          call soil_energy_step_implicit(col, forcing, soil, opts, DT, flux)
          iters_max = max(iters_max, flux%iterations)
-         if (col%soil_temp(1) > t_prev + 1.0e-12_wp) monotone = .false.
-         t_prev = col%soil_temp(1)
-         if (col%soil_temp(1) > t_3ple - 1.0_wp .and. col%soil_fliq(1) < 1.0_wp) n_curtain = n_curtain + 1_ik
-         if (col%soil_fliq(1) < 1.0_wp) then
-            call soil_liquid_capacity(soil%layer_curve(1), col%soil_temp(1), theta_liq, dtheta)
-            worst_curve = max(worst_curve, abs(col%soil_fliq(1) * THETA - theta_liq))
+         if (col%temp(1) > t_prev + 1.0e-12_wp) monotone = .false.
+         t_prev = col%temp(1)
+         if (col%temp(1) > t_3ple - 1.0_wp .and. col%fliq(1) < 1.0_wp) n_curtain = n_curtain + 1_ik
+         if (col%fliq(1) < 1.0_wp) then
+            call soil_liquid_capacity(soil%layer_curve(1), col%temp(1), theta_liq, dtheta)
+            worst_curve = max(worst_curve, abs(col%fliq(1) * THETA - theta_liq))
          end if
-         call porous_energy_at_temp(col%soil_temp(1), THETA, soil%dry_heat_capacity(1), soil%layer_curve(1),   &
+         call porous_energy_at_temp(col%temp(1), THETA, soil%dry_heat_capacity(1), soil%layer_curve(1),   &
                                       e_back, de, fl_back)
-         worst_e = max(worst_e, abs(e_back - col%soil_energy(1)) / de)
-         if (col%soil_temp(1) < t_3ple - 5.0_wp) exit
+         worst_e = max(worst_e, abs(e_back - col%energy(1)) / de)
+         if (col%temp(1) < t_3ple - 5.0_wp) exit
       end do
       t_curtain = n_curtain * DT / 3600.0_wp
-      call check('freeze: energy drawn out = heat flux x time', (col%soil_energy(1) - e0) * soil%dz(1),        &
+      call check('freeze: energy drawn out = heat flux x time', (col%energy(1) - e0) * soil%dz(1),        &
                  G * DT * real(step, wp), 1.0e-9_wp * abs(e0 * soil%dz(1)))
       call check_true('freeze: cools monotonically, no step',             monotone, t_prev)
       call check_true('freeze: liquid on the freezing curve',             worst_curve < 1.0e-9_wp, worst_curve)
       call check_true('freeze: temperature is what the energy gives [K]', worst_e < 1.0e-9_wp, worst_e)
       call check_true('freeze: zero curtain, over 10 h within 1 K of t_3ple', t_curtain > 10.0_wp, t_curtain)
       call check_true('freeze: Newton converges in 4 iterations or fewer', iters_max <= 4_ik, real(iters_max, wp))
-      call check_true('freeze: the curve still holds liquid at -5 C',     col%soil_fliq(1) > 0.05_wp .and.       &
-                      col%soil_fliq(1) < 0.5_wp, col%soil_fliq(1))
+      call check_true('freeze: the curve still holds liquid at -5 C',     col%fliq(1) > 0.05_wp .and.       &
+                      col%fliq(1) < 0.5_wp, col%fliq(1))
    end subroutine test_freeze_curve
 
    !---~---
@@ -229,7 +229,7 @@ contains
    subroutine test_thaw_curve()
       type(soil_profile_t)      :: soil
       type(soil_heat_env_t)     :: forcing
-      type(soil_energy_state_t) :: col
+      type(soil_state_t) :: col
       type(soil_params_t)       :: opts
       type(soil_heat_out_t)     :: flux
       real(wp), parameter :: THETA = 0.40_wp, DEPTH = 0.05_wp, DT = 1800.0_wp, G = 100.0_wp
@@ -238,28 +238,28 @@ contains
       logical :: monotone
       print '(a)', 'test_thaw_curve:'
       call setup_1layer(soil, forcing, THETA, DEPTH)
-      col%soil_energy(1) = porous_layer_energy(t_3ple - 5.0_wp, THETA, soil%dry_heat_capacity(1), soil%layer_curve(1))
-      e0 = col%soil_energy(1)
+      col%energy(1) = porous_layer_energy(t_3ple - 5.0_wp, THETA, soil%dry_heat_capacity(1), soil%layer_curve(1))
+      e0 = col%energy(1)
       forcing%g_top = G
       t_prev = t_3ple - 5.0_wp
       worst_curve = 0.0_wp
       monotone = .true.
       do step = 1_ik, 200_ik
          call soil_energy_step_implicit(col, forcing, soil, opts, DT, flux)
-         if (col%soil_temp(1) < t_prev - 1.0e-12_wp) monotone = .false.
-         t_prev = col%soil_temp(1)
-         if (col%soil_fliq(1) < 1.0_wp) then
-            call soil_liquid_capacity(soil%layer_curve(1), col%soil_temp(1), theta_liq, dtheta)
-            worst_curve = max(worst_curve, abs(col%soil_fliq(1) * THETA - theta_liq))
+         if (col%temp(1) < t_prev - 1.0e-12_wp) monotone = .false.
+         t_prev = col%temp(1)
+         if (col%fliq(1) < 1.0_wp) then
+            call soil_liquid_capacity(soil%layer_curve(1), col%temp(1), theta_liq, dtheta)
+            worst_curve = max(worst_curve, abs(col%fliq(1) * THETA - theta_liq))
          end if
-         if (col%soil_temp(1) > t_3ple + 1.0_wp) exit
+         if (col%temp(1) > t_3ple + 1.0_wp) exit
       end do
-      call check('thaw: energy added = heat flux x time', (col%soil_energy(1) - e0) * soil%dz(1),             &
+      call check('thaw: energy added = heat flux x time', (col%energy(1) - e0) * soil%dz(1),             &
                  G * DT * real(step, wp), 1.0e-9_wp * abs(e0 * soil%dz(1)))
       call check_true('thaw: warms monotonically, no step',          monotone, t_prev)
       call check_true('thaw: liquid on the freezing curve',          worst_curve < 1.0e-9_wp, worst_curve)
-      call check_true('thaw: the layer warms past t_3ple, all liquid', col%soil_temp(1) > t_3ple + 1.0_wp .and.  &
-                      col%soil_fliq(1) == 1.0_wp, t_prev)
+      call check_true('thaw: the layer warms past t_3ple, all liquid', col%temp(1) > t_3ple + 1.0_wp .and.  &
+                      col%fliq(1) == 1.0_wp, t_prev)
    end subroutine test_thaw_curve
 
    !---~---
@@ -271,7 +271,7 @@ contains
    subroutine test_freeze_step_independence()
       type(soil_profile_t)      :: soil
       type(soil_heat_env_t)     :: forcing
-      type(soil_energy_state_t) :: col
+      type(soil_state_t) :: col
       type(soil_params_t)       :: opts
       type(soil_heat_out_t)     :: flux
       real(wp) :: t_end(5, 2), dt(2), worst
@@ -290,7 +290,7 @@ contains
          forcing%g_top = -60.0_wp
          forcing%geothermal = 0.0_wp
          do k = 1_ik, 5_ik
-            col%soil_energy(k) = porous_layer_energy(t_3ple + 1.0_wp, 0.38_wp, soil%dry_heat_capacity(k),   &
+            col%energy(k) = porous_layer_energy(t_3ple + 1.0_wp, 0.38_wp, soil%dry_heat_capacity(k),   &
                                                    soil%layer_curve(k))
          end do
          nstep = nint(2.0_wp * 86400.0_wp / dt(idt), ik)
@@ -298,7 +298,7 @@ contains
             call soil_energy_step_implicit(col, forcing, soil, opts, dt(idt), flux)
             iters_max = max(iters_max, flux%iterations)
          end do
-         t_end(:, idt) = col%soil_temp(1:5)
+         t_end(:, idt) = col%temp(1:5)
       end do
       worst = maxval(abs(t_end(:, 1) - t_end(:, 2)))
       call check_true('freeze front: 30 min and 1 min steps agree within 0.1 K', worst < 0.1_wp, worst)
@@ -459,7 +459,7 @@ contains
       type(soil_heat_env_t)     :: forcing
       type(soil_params_t)       :: opts
       type(soil_heat_out_t)     :: eflux
-      type(soil_energy_state_t) :: col
+      type(soil_state_t) :: col
       real(wp)    :: tmin(n_soil_layer_max), tmax(n_soil_layer_max), tnow, kap, cef
       integer(ik) :: k, istep, nstep_yr, iyr
 
@@ -478,7 +478,7 @@ contains
          opts%deep_depth = ddeep
       end if
       do k = 1_ik, nl
-         col%soil_energy(k) = temp_to_internal_energy(soil%dry_heat_capacity(k),            &
+         col%energy(k) = temp_to_internal_energy(soil%dry_heat_capacity(k),            &
                                  theta * rho_h2o, tmean, 1.0_wp)
       end do
       kap = soil_thermal_conductivity(theta, 1.0_wp, soil%theta_sat(1),                                   &
@@ -496,8 +496,8 @@ contains
             call soil_energy_step_implicit(col, forcing, soil, opts, dts, eflux)
             if (iyr == nyr) then
                do k = 1_ik, nl
-                  tmin(k) = min(tmin(k), col%soil_temp(k))
-                  tmax(k) = max(tmax(k), col%soil_temp(k))
+                  tmin(k) = min(tmin(k), col%temp(k))
+                  tmax(k) = max(tmax(k), col%temp(k))
                end do
             end if
          end do
@@ -518,7 +518,7 @@ contains
       real(wp), parameter :: DT = 1.0e-2_wp
       type(soil_profile_t)      :: soil
       type(soil_heat_env_t)     :: forcing
-      type(soil_energy_state_t) :: col, col0
+      type(soil_state_t) :: col, col0
       type(soil_params_t)       :: opts
       type(soil_heat_out_t)     :: flux
       real(wp)    :: dedt(n_soil_layer_max), worst
@@ -528,7 +528,7 @@ contains
       forcing%g_top = 120.0_wp
       forcing%water_heat_out(1:10) = 3.0_wp
       do k = 1_ik, 10_ik
-         col%soil_energy(k) = temp_to_internal_energy(soil%dry_heat_capacity(k), forcing%soil_water(k) * rho_h2o,     &
+         col%energy(k) = temp_to_internal_energy(soil%dry_heat_capacity(k), forcing%soil_water(k) * rho_h2o,     &
                                                       291.0_wp - 0.6_wp * real(k - 1_ik, wp), 1.0_wp)
       end do
       col0 = col
@@ -536,7 +536,7 @@ contains
       call soil_energy_step_implicit(col, forcing, soil, opts, DT, flux)
       worst = 0.0_wp
       do k = 1_ik, 10_ik
-         worst = max(worst, abs((col%soil_energy(k) - col0%soil_energy(k)) / DT - dedt(k)) / max(abs(dedt(k)), 1.0_wp))
+         worst = max(worst, abs((col%energy(k) - col0%energy(k)) / DT - dedt(k)) / max(abs(dedt(k)), 1.0_wp))
       end do
       call check_true('the tendency is the backward-Euler step''s dt -> 0 limit (O(dt))', worst < 1.0e-2_wp, worst)
    end subroutine test_soil_tendency
