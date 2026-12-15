@@ -127,7 +127,8 @@ contains
       t_soil_top = dynamic%soil%temp(1)
       t_surface  = surface_layer_top_temp(dynamic%ground_surface, t_soil_top, frozen%ground%porous_cover)
       call refresh_canopy_aerodynamics(cfg%aero, frozen%cas%env, static, forcing, dynamic%cas,               &
-                                       t_surface, dynamic%leaf_temp, dynamic%wood_temp,                       &
+                                       t_surface, frozen%ground%snowfac, frozen%ground%exposed%temp,          &
+                                       dynamic%leaf_temp, dynamic%wood_temp,                                  &
                                        out%aero, tcas, qcas, press, rho, cp_cas, t_ground)
       call root_zone_environment(site%soil_profile, static%root_frac_patch(1:nsl), dynamic%soil%temp, &
                                  dynamic%soil%theta, soil_temp_root, theta_mean)
@@ -436,16 +437,21 @@ contains
    ! canopy air diagnosed from the CAS state; then the whole-canopy aerodynamics solve (friction
    ! velocity, scalar profile factors, ground conductance, per-cohort boundary layers;
    ! docs/science/canopy_aerodynamics.md §2-§4). The canopy air's density and specific heat
-   ! are held for the step, at its start state.
+   ! are held for the step, at its start state. The ground's stability reads the surface the
+   ! canopy air meets: the water layer's top where the layer covers the ground, the ground's top
+   ! beneath it elsewhere, by the layer's cover.
    !---~---
    subroutine refresh_canopy_aerodynamics(aero_cfg, aenv, static, forcing, cas, soil_temp_top,    &
-                                          leaf_temp, wood_temp, aero, tcas, qcas, press, rho, cp_cas, t_ground)
+                                          water_cover, water_top_temp, leaf_temp, wood_temp, aero,  &
+                                          tcas, qcas, press, rho, cp_cas, t_ground)
       type(aero_params_t),       intent(in)    :: aero_cfg
       type(aero_env_t),          intent(inout) :: aenv
       type(fast_static_state_t), intent(in)    :: static     ! the cohorts, the canopy geometry and its top
       type(fast_forcing_t),      intent(in)    :: forcing
       type(cas_state_t),         intent(in)    :: cas
-      real(wp),                  intent(in)    :: soil_temp_top    ! [K] top soil-node temperature (ground skin)
+      real(wp),                  intent(in)    :: soil_temp_top    ! [K] the ground's top beneath the water layer
+      real(wp),                  intent(in)    :: water_cover      ! [-] the water layer's cover of the ground
+      real(wp),                  intent(in)    :: water_top_temp   ! [K] the water layer's top layer's temperature
       real(wp),                  intent(in)    :: leaf_temp(:)     ! [K] per-cohort leaf temperature
       real(wp),                  intent(in)    :: wood_temp(:)     ! [K] per-cohort wood temperature
       type(aero_out_t),          intent(inout) :: aero
@@ -461,9 +467,9 @@ contains
       rho = air_density(tcas, press, qcas)
       cp_cas = cas_heat_capacity(qcas)
       t_ground = soil_temp_top
-      call set_aero_env_canopy(aenv, tcas, qcas, t_ground)
+      call set_aero_env_canopy(aenv, tcas, qcas, water_cover * water_top_temp + (1.0_wp - water_cover) * soil_temp_top)
       call canopy_aerodynamics(aero_cfg, aenv, static%geom, static%n, static%order, static%height, static%lai, &
-                               leaf_temp, wood_temp, static%leaf_width, static%branch_diam, aero)
+                               static%wai, leaf_temp, wood_temp, static%leaf_width, static%branch_diam, aero)
    end subroutine refresh_canopy_aerodynamics
 
    !---~---
