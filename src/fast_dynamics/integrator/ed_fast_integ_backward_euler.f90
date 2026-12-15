@@ -163,9 +163,14 @@ contains
    ! block (each ESDIRK2 stage, dt = gamma*h, is one call): the CAS twins, implicit in the
    ! atmospheric exchange through the coupled 2x2 Newton, and soil heat (implicit,
    ! Thomas). Soil water moves at the water network's steady rate; plant water is passed
-   ! through and advanced once (advance_plant_water).
+   ! through and advanced once (advance_plant_water). The base y is where the stage's stores
+   ! start; a base outside the physical range (ESDIRK2's extrapolated one) is evaluated at the
+   ! canopy air eval_enthalpy, eval_shv instead (clamp_cas_point): the conductances to the
+   ! atmosphere and the Newton's first iterate, while the stores still start from y, so the
+   ! stage's fluxes account for all of its change.
    !---~---
-   subroutine backward_euler_stage(y, frozen, site, ec, n, nsl, dt, slopes, y_out, surf_tend, bf)
+   subroutine backward_euler_stage(y, frozen, site, ec, n, nsl, dt, slopes, y_out, surf_tend, bf,             &
+                                   eval_enthalpy, eval_shv)
       type(march_state_t),  intent(in)  :: y
       type(frozen_t), intent(in)  :: frozen
       type(site_surface_t),  intent(in)  :: site
@@ -181,6 +186,7 @@ contains
       type(march_state_t),  intent(inout) :: y_out
       type(surface_tend_t),  intent(inout) :: surf_tend
       type(stage_bflux_t), optional, intent(out) :: bf  ! per-stage boundary-flux rates for the ESDIRK2 ledger
+      real(wp),            optional, intent(in)  :: eval_enthalpy, eval_shv   ! [J/kg], [kg/kg] (default y's)
 
       type(surface_state_t)      :: y_stage
       type(cas_boundary_t)       :: cas_stage   ! the CAS boundary with this stage's conductances
@@ -190,10 +196,15 @@ contains
       real(wp)    :: t_ground, fliq1, cas_mass_capacity, cas_molar_capacity, g_atm_heat, g_atm_vapour, g_atm_co2
       real(wp)    :: enth1, shv1, e_drain, t_cas1, water_heat(nsl)
       real(wp)    :: co21, enth_newton, shv_newton
+      real(wp)    :: enth_e, shv_e   ! [J/kg], [kg/kg] the canopy air the stage is evaluated from
       integer(ik) :: newton_steps
       logical     :: converged
 
       call state_init(y, n, nsl, y_out)
+      enth_e = y%cas_enthalpy
+      shv_e  = y%cas_shv
+      if (present(eval_enthalpy)) enth_e = eval_enthalpy
+      if (present(eval_shv))      shv_e  = eval_shv
 
       !--- diagnose the soil-top temperature so the ground skin sees the current state.
       call porous_layer_temp(y%soil_energy(1), y%theta(1), site%soil_profile%dry_heat_capacity(1),                &
@@ -209,7 +220,7 @@ contains
       ! the Newton and the ledger all read these values. cas_stage carries them with mo_live cleared,
       ! so surface_derivs does not re-solve on each Newton residual evaluation.
       !---~---
-      call cas_conductances(frozen%cas, y%cas_enthalpy, y%cas_shv, g_atm_heat, g_atm_vapour, g_atm_co2)
+      call cas_conductances(frozen%cas, enth_e, shv_e, g_atm_heat, g_atm_vapour, g_atm_co2)
       cas_stage%box%atm_conductance_enthalpy = g_atm_heat
       cas_stage%box%atm_conductance_vapor = g_atm_vapour
       cas_stage%box%atm_conductance_co2 = g_atm_co2
@@ -221,7 +232,8 @@ contains
       ! tests'; the box commit reads surf_tend.
       !---~---
       call newton_surface_solve(y, cas_stage, frozen, t_ground, n, dt, cas_mass_capacity, g_atm_heat, g_atm_vapour, &
-                                slopes, surf_tend, enth_newton, shv_newton, newton_steps, converged)
+                                slopes, surf_tend, enth_newton, shv_newton, newton_steps, converged,          &
+                                first_enthalpy=enth_e, first_shv=shv_e)
       !---~---
       !   One box commit for all three twins, in flux form, so the budgets close for any surf_tend:
       ! CO2 rides the same box as enthalpy and humidity.
@@ -331,10 +343,11 @@ contains
    ! (docs/science/numerical_scheme.md §3, "The stage Newton"). A singular-Jacobian fallback, a
    ! line search and an evaluation cap; it never stops the run. Returns surf_tend at the solution,
    ! from which backward_euler_stage commits the box, the solution itself, the steps taken and
-   ! whether it converged.
+   ! whether it converged. The balance's stores start from y; its first iterate is y's canopy air,
+   ! or first_enthalpy, first_shv when given (a base outside the physical range, clamped).
    !---~---
    subroutine newton_surface_solve(y, cas, frozen, t_ground, n, dt, cas_mass_capacity, g_atm_heat, g_atm_vapour, &
-                                   slopes, surf_tend, cas_enthalpy, cas_shv, steps, ok)
+                                   slopes, surf_tend, cas_enthalpy, cas_shv, steps, ok, first_enthalpy, first_shv)
       type(march_state_t),   intent(in)    :: y
       type(cas_boundary_t),   intent(in)    :: cas      ! the stage's CAS boundary (its own conductances)
       type(frozen_t),  intent(in)    :: frozen   ! tissue / veg_surface / ground / snow for surface_derivs
@@ -346,6 +359,7 @@ contains
       real(wp),               intent(out)   :: cas_enthalpy, cas_shv   ! [J/kg], [kg/kg] the solution
       integer(ik),            intent(out)   :: steps      ! the Newton steps taken
       logical,                intent(out)   :: ok         ! the balance is solved
+      real(wp),     optional, intent(in)    :: first_enthalpy, first_shv   ! [J/kg], [kg/kg] the first iterate
 
       type(surface_state_t) :: y_stage
       real(wp)    :: H0, q0, Hk, qk, R_H, R_q, J11, J12, J21, J22, detJ, delH, delq
@@ -358,6 +372,8 @@ contains
       q0 = y%cas_shv
       Hk = H0
       qk = q0
+      if (present(first_enthalpy)) Hk = first_enthalpy
+      if (present(first_shv))      qk = first_shv
       steps = 0_ik
       fresh = 0_ik
       ok = .false.

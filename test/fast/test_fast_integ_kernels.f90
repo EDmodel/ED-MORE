@@ -17,7 +17,9 @@
 !      physical at 900 s; close to the explicit RK45 reference at 4 s; its surface Newton
 !      keeps the canopy air physical and below saturation under a harsh noon and from a
 !      99 %-saturated start; its reported H is g_ah c_p,cas (T_cas - theta_atm) at its committed
-!      canopy air, with the canopy air's own specific heat.
+!      canopy air, with the canopy air's own specific heat; from a base below dry, evaluated at
+!      the clamped canopy air, its vapour still balances from the base itself, and an evaluation
+!      point at the base's own canopy air changes nothing.
 !   5. THE STATE VECTOR (state_init, state_sub, zero_like, state_err_diff, state_accum,
 !      state_extrap, unpack_column_state, state_to_array, state_entry_rules): every field,
 !      every layer and every cohort, through every operation; what each leaves out on
@@ -55,7 +57,7 @@ program test_fast_integ_kernels
                                       GRP_CO2, GRP_SE, GRP_THETA, state_init, state_sub, state_err_diff,           &
                                       zero_like, state_accum, state_extrap, state_to_array, state_entry_rules,     &
                                       ensure_output_capacity, ensure_forcing_capacity, WOOD, LEAF,                 &
-                                      surface_source_slopes_t, stage_bflux_t
+                                      surface_source_slopes_t, stage_bflux_t, clamp_cas_point
    use ed_fast_integ_derivs,   only : surface_derivs, march_derivs, set_water_state, water_derivs
    use ed_fast_integ_backward_euler, only : backward_euler_stage, advance_plant_water, newton_surface_solve,        &
                                             surface_source_slopes, surface_jacobian, surface_residual_scaled,     &
@@ -87,6 +89,7 @@ program test_fast_integ_kernels
    call test_be_coupled()
    call test_be_near_saturation()
    call test_be_reported_h()
+   call test_be_base_below_dry()
    call test_state_vector()
    call test_tolerance_set()
    call test_error_norm()
@@ -526,6 +529,58 @@ contains
                  h_expect, 1.0e-12_wp * abs(h_expect))
       call check_true('backward_euler_stage: a sensible flux to report', abs(h_expect) > 1.0_wp, h_expect)
    end subroutine test_be_reported_h
+
+   !---~---
+   !   ESDIRK2's second stage starts from an extrapolated base, which a stiff sink can carry below
+   ! dry (docs/science/numerical_scheme.md §3). The stage is then evaluated at the base's canopy
+   ! air clamped (clamp_cas_point), and its stores start from the base itself: the canopy air's
+   ! vapour change from the base is the stage's own fluxes, as the ledgers book them. Handed the
+   ! base's own canopy air as its evaluation point, the stage is the one without it, bit for bit.
+   !---~---
+   subroutine test_be_base_below_dry()
+      integer(ik), parameter :: N = 2_ik
+      real(wp),    parameter :: DT = 900.0_wp
+      type(march_state_t)  :: y, base, y_out, y_ref
+      type(frozen_t)       :: frozen
+      type(surface_tend_t) :: surf_tend
+      type(surface_source_slopes_t) :: slopes, slopes_ref, slopes_e   ! none held: each stage takes its own
+      type(stage_bflux_t)  :: bf
+      real(wp)    :: enth_e, shv_e, m, change, booked
+      integer(ik) :: nsl, nfire
+      print '(a)', 'test_be_base_below_dry:'
+      nsl = col%site%soil_profile%n_active
+      call kernel_record(col%site, col%cfg%pft%hydraulics, N, y, frozen)
+      m = frozen%cas%box%air_mass_capacity
+      !--- A base 2 g/kg below dry, at the record's canopy-air enthalpy.
+      call state_init(y, N, nsl, base)
+      base%cas_shv = -0.002_wp
+      enth_e = base%cas_enthalpy
+      shv_e  = base%cas_shv
+      nfire  = 0_ik
+      call clamp_cas_point(enth_e, shv_e, nfire=nfire)
+      call check_true('clamp_cas_point: a canopy air below dry is moved into range', nfire == 1_ik .and.         &
+                      shv_e > 0.0_wp, shv_e)
+      call state_init(base, N, nsl, y_out)
+      call backward_euler_stage(base, frozen, col%site, ec_default, N, nsl, DT, slopes, y_out, surf_tend, bf,    &
+                                eval_enthalpy=enth_e, eval_shv=shv_e)
+      change = m * (y_out%cas_shv - base%cas_shv)
+      booked = (bf%cas_vap_in - bf%cas_vap_out) * DT
+      print '(a,2es13.5)', '   vapour change from the base, and the stage''s fluxes [kg/m2]:', change, booked
+      call check('backward_euler_stage: from a base below dry, the vapour change is the stage''s fluxes',          &
+                 change, booked, 1.0e-10_wp * (abs(change) + abs(booked)))
+      call check_true('backward_euler_stage: from a base below dry, the canopy air ends finite',                  &
+                      y_out%cas_shv == y_out%cas_shv .and. y_out%cas_enthalpy == y_out%cas_enthalpy, y_out%cas_shv)
+      !--- In range, the evaluation point at the base's own canopy air is no change.
+      call state_init(y, N, nsl, y_ref)
+      call backward_euler_stage(y, frozen, col%site, ec_default, N, nsl, DT, slopes_ref, y_ref, surf_tend)
+      call state_init(y, N, nsl, y_out)
+      call backward_euler_stage(y, frozen, col%site, ec_default, N, nsl, DT, slopes_e, y_out, surf_tend,          &
+                                eval_enthalpy=y%cas_enthalpy, eval_shv=y%cas_shv)
+      call check_true('backward_euler_stage: evaluated at the base''s own canopy air, the same stage, bit for bit', &
+                      y_out%cas_enthalpy == y_ref%cas_enthalpy .and. y_out%cas_shv == y_ref%cas_shv              &
+                      .and. all(y_out%soil_energy(1:nsl) == y_ref%soil_energy(1:nsl)),                            &
+                      y_out%cas_shv - y_ref%cas_shv)
+   end subroutine test_be_base_below_dry
 
    !--- One first-order backward-Euler column step (see section 4's header).
    subroutine be_euler_step(y, frozen, n, nsl, dt, y_out)

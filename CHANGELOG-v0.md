@@ -446,6 +446,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- ESDIRK2's second stage is evaluated at its extrapolated base clamped to a physical range, but its
+  stores start from the base itself, so the step's fluxes account for its whole change. The clamped
+  base was also the stores' start, so a canopy air the extrapolation drew below dry kept the water
+  the clamp gave it: 5 g/m2 once in six years at the tundra site, when snow off buried shrubs made a
+  thin layer whose frost took more vapour than the canopy air held. (#112)
 - The water solve no longer filters a sub-step's error through a factorisation it never made: a
   sub-step whose start balances once a group of nodes is detached, at its first iteration, took no
   Newton step, so its error is zero. It read a stale matrix, or stopped the run when there was none.

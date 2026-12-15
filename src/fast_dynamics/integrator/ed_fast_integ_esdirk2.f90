@@ -10,7 +10,7 @@ module ed_fast_integ_esdirk2
    use ed_kinds, only : wp, ik
    use ed_site_state_vars, only : site_surface_t
    use ed_fast_integ_types, only : march_state_t, frozen_t, stage_bflux_t, boundary_flux_t, error_control_t,   &
-                               esdirk2_stages_t, state_init, state_extrap, state_err_diff, bflux_bweight, clamp_cas
+                               esdirk2_stages_t, state_init, state_extrap, state_err_diff, bflux_bweight, clamp_cas_point
    use ed_fast_integ_backward_euler, only : backward_euler_stage, advance_plant_water, advance_surf_water_full
    implicit none
    private
@@ -42,6 +42,7 @@ contains
       real(wp), parameter :: GAMMA = 0.2928932188134524_wp   ! 1 - 1/sqrt(2)
       real(wp), parameter :: BETA  = 2.4142135623730951_wp   ! (1-gamma)/gamma = 1 + sqrt(2)
       type(stage_bflux_t)   :: bf2, bf3
+      real(wp)              :: enth_e, shv_e   ! [J/kg], [kg/kg] the canopy air stage 3 is evaluated from
       real(wp)              :: transp_bw(n)
       real(wp)              :: leaf_surface_evap_bw(n), wood_surface_evap_bw(n)
       associate (Y2 => stages%y2, base3 => stages%base3, Y3 => stages%y3, sf2 => stages%sf2, sf3 => stages%sf3)
@@ -49,13 +50,19 @@ contains
          call backward_euler_stage(y, frozen, site, ec, n, nsl, GAMMA*dt, stages%slopes, Y2, sf2, bf=bf2)
          !---~---
          !   Stage 3 from the extrapolated base. Extrapolating by BETA can carry the canopy-air
-         ! enthalpy to a temperature where qsat overflows, so the base's canopy air is clamped to a
-         ! physical range: an identity in range, and an oversized step is rejected anyway. Soil
-         ! water needs no clamp: it moves at a steady rate, so the base stays between its ends.
+         ! enthalpy to a temperature where qsat overflows, and a stiff sink (frost on a thin, cold
+         ! snow layer) its humidity below dry, so the stage is evaluated at the base's canopy air
+         ! clamped to a physical range, an identity in range. Its stores still start from the base
+         ! itself, which is no state the march passes through, so the stage's fluxes account for
+         ! the whole step's change and the ledgers close. Soil water needs no clamp: it moves at a
+         ! steady rate, so the base stays between its ends.
          !---~---
          call state_extrap(y, BETA, Y2, n, nsl, base3)
-         call clamp_cas(base3, nfire=clamp_n)
-         call backward_euler_stage(base3, frozen, site, ec, n, nsl, GAMMA*dt, stages%slopes, Y3, sf3, bf=bf3)
+         enth_e = base3%cas_enthalpy
+         shv_e  = base3%cas_shv
+         call clamp_cas_point(enth_e, shv_e, nfire=clamp_n)
+         call backward_euler_stage(base3, frozen, site, ec, n, nsl, GAMMA*dt, stages%slopes, Y3, sf3, bf=bf3,     &
+                                   eval_enthalpy=enth_e, eval_shv=shv_e)
          call state_init(Y3, n, nsl, y_out)
          !---~---
          !   Plant water over the full dt at the network's rates, debited the same b-weighted

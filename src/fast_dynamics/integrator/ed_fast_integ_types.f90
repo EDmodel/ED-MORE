@@ -63,7 +63,7 @@ module ed_fast_integ_types
    public :: state_to_array, state_entry_rules
    public :: state_init, state_accum, state_extrap, state_sub, state_err_diff, zero_like
    public :: bflux_zero, bflux_add, bflux_bweight
-   public :: clamp_cas, diagnose_soil_temps, at_temp_bound, STATE_TEMP_MIN, STATE_TEMP_MAX
+   public :: clamp_cas, clamp_cas_point, diagnose_soil_temps, at_temp_bound, STATE_TEMP_MIN, STATE_TEMP_MAX
 
    !---~---
    !   The temperature bounds of a march state [K]: clamp_cas holds a stage's canopy air inside
@@ -1394,24 +1394,32 @@ contains
    end subroutine state_extrap
 
    !---~---
-   !   Clamp the extrapolated CAS enthalpy and humidity into a wide physical range, so an overshoot
-   ! of the ARS base (b = 1 + sqrt(2)) cannot reach a temperature where qsat overflows. A state
-   ! in range is left as it is, bit for bit; one out of range keeps its temperature (clamped)
-   ! at its clamped humidity. nfire counts the calls that moved the state (WORK_CLAMP_STAGE).
+   !   Clamp a stage input's CAS enthalpy and humidity into a wide physical range, so an
+   ! overshoot (RK45's stages, ESDIRK2's extrapolated base) cannot reach a temperature where qsat
+   ! overflows. A state in range is left as it is, bit for bit; one out of range keeps its
+   ! temperature (clamped) at its clamped humidity. nfire counts the calls that moved the state
+   ! (WORK_CLAMP_STAGE).
    !---~---
    pure subroutine clamp_cas(s, nfire)
       type(march_state_t), intent(inout) :: s
       integer(ik), optional, intent(inout) :: nfire
+      call clamp_cas_point(s%cas_enthalpy, s%cas_shv, nfire)
+   end subroutine clamp_cas
+
+   !--- clamp_cas on a canopy air alone, its enthalpy [J/kg] and humidity [kg/kg].
+   pure subroutine clamp_cas_point(enthalpy, shv, nfire)
+      real(wp),              intent(inout) :: enthalpy, shv
+      integer(ik), optional, intent(inout) :: nfire
       real(wp) :: t, shv_c
       real(wp), parameter :: SHV_LO = 1.0e-8_wp, SHV_HI = 0.06_wp
-      shv_c = min(max(s%cas_shv, SHV_LO), SHV_HI)
-      t     = cas_enthalpy_to_temp(s%cas_enthalpy, shv_c)
-      if (shv_c == s%cas_shv .and. t >= STATE_TEMP_MIN .and. t <= STATE_TEMP_MAX) return
-      t     = min(max(t, STATE_TEMP_MIN), STATE_TEMP_MAX)
-      s%cas_shv      = shv_c
-      s%cas_enthalpy = cas_temp_to_enthalpy(t, shv_c)
+      shv_c = min(max(shv, SHV_LO), SHV_HI)
+      t     = cas_enthalpy_to_temp(enthalpy, shv_c)
+      if (shv_c == shv .and. t >= STATE_TEMP_MIN .and. t <= STATE_TEMP_MAX) return
+      t        = min(max(t, STATE_TEMP_MIN), STATE_TEMP_MAX)
+      shv      = shv_c
+      enthalpy = cas_temp_to_enthalpy(t, shv_c)
       if (present(nfire)) nfire = nfire + 1_ik
-   end subroutine clamp_cas
+   end subroutine clamp_cas_point
 
    !---~---
    !   Is a temperature at or beyond a state bound? Within a microkelvin counts as at it, since a
