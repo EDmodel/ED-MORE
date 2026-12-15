@@ -45,6 +45,7 @@ program test_init
    use ed_time,                 only : ed_time_t
    use ed_allometry_lib,        only : GROWTH_GRASS, GROWTH_MOSS
    use ed_test_support,         only : banner, build_test_config, check, check_close
+   use ed_snow_physics,         only : fresh_snow_density
    implicit none
 
    call test_census()
@@ -478,22 +479,22 @@ contains
             call check_close(snow%water, SWE, 1.0e-15_wp, 'a seeded pack does not hold its initial_mass')
             call check_close(snow%temp, T_PACK, 1.0e-10_wp, 'a seeded pack''s energy does not give back its temperature')
             call check(snow%fliq == 0.0_wp, 'a seeded pack below freezing holds liquid')
-            call check_close(snow%depth, SWE / cfg%ground_surface%water%fresh_density, 1.0e-12_wp,      &
-                             'a seeded pack is not as deep as its water over the snow density')
+            call check_close(snow%depth, SWE / fresh_snow_density(T_PACK, 0.0_wp, cfg%ground_surface%water),     &
+                             1.0e-12_wp, 'a seeded pack is not as deep as its water over new snow''s density')
          end associate
       end do
       !---~---
-      !   At another density: a seed at the default density's depth would disagree with its water
+      !   At another density: a seed at the default law's depth would disagree with its water
       ! until the pack's first exchange, and the first window's canopy burial and snow cover
       ! would read the wrong depth.
       !---~---
-      cfg%ground_surface%water%fresh_density = 350.0_wp
+      cfg%ground_surface%water%new_snow_density_min = 80.0_wp
       call init_bare_ground(poly, cfg, 3_ik)
       call finalize_init(poly)
       call init_fast_state(poly, cfg)
       call check_close(poly%patch%ground_surface(1)%depth(WATER_LAYER),                                          &
-                       SWE / cfg%ground_surface%water%fresh_density, 1.0e-12_wp,     &
-                       'a pack seeded at a fresh_density of 350 is as deep as its water over 350 kg/m3')
+                       SWE / fresh_snow_density(T_PACK, 0.0_wp, cfg%ground_surface%water), 1.0e-12_wp,     &
+                       'a pack seeded with new snow 30 kg/m3 denser is as deep as its water over that density')
    end subroutine test_initial_snowpack
 
    !---~---

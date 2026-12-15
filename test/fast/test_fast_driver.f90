@@ -794,7 +794,7 @@ program test_fast_driver
          call gather_patch(poly, cfg, 1_ik, static, dynamic)
          lai_open = static%lai(1)
          associate (gs => poly%patch%ground_surface(1))
-            gs%water(WATER_LAYER)  = cfg%ground_surface%water%fresh_density * DEPTHS(icase)
+            gs%water(WATER_LAYER)  = 250.0_wp * DEPTHS(icase)   ! [kg/m2] at a settled pack's density
             gs%energy(WATER_LAYER) = temp_to_internal_energy(0.0_wp, gs%water(WATER_LAYER), T_PACK, 0.0_wp)
             gs%depth(WATER_LAYER)  = DEPTHS(icase)
             gs%temp(WATER_LAYER)   = T_PACK

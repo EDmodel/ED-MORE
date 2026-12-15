@@ -14,7 +14,7 @@ module ed_fast_integ_radiation
                                     ground_optics
    use ed_surface,           only : ground_exposed_shares, ground_optics_mix, surface_shortwave, snow_albedos
    use ed_patch_state_vars,  only : surface_layer_t
-   use ed_ground_surface_params, only : N_POROUS, WATER_LAYER, N_SURFACE_LAYER_MAX
+   use ed_ground_surface_params, only : N_POROUS, WATER_LAYER, N_SURFACE, BAND_VIS, BAND_NIR
    use ed_ground_surface_lib, only : soil_surface_albedo
    use ed_fast_integ_types,  only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t
    implicit none
@@ -27,8 +27,8 @@ contains
    !---~---
    !   Run the patch's two-stream canopy radiation and fill each cohort's absorbed SW,
    ! incident-equivalent PAR and net LW, the ground's SW and LW, each ground surface's own, and
-   ! the top-of-canopy fluxes. The ground is its surfaces top down, the water layer, the porous
-   ! layers and the bare soil, each exposed over its share (ground_exposed_shares) at its own
+   ! the top-of-canopy fluxes. The ground is its surfaces top down, the pack (its top layer's), the
+   ! porous layers and the bare soil, each exposed over its share (ground_exposed_shares) at its own
    ! optics and temperature; the two-stream's lower boundary is their mix (ground_optics_mix).
    ! Cohorts arrive tallest first and the solver takes them bottom to top, in static%order, so
    ! outputs go back through it.
@@ -37,19 +37,20 @@ contains
       type(ed_config_t),          intent(in)    :: cfg
       type(fast_static_state_t),  intent(in)    :: static     ! the cohorts (gather order, top first)
       type(fast_dynamic_state_t), intent(in)    :: dynamic    ! the tissues' and the ground's temperatures
-      type(surface_layer_t),      intent(in)    :: pack       ! the pack after the ground's stage
+      type(surface_layer_t),      intent(in)    :: pack       ! the pack's top layer after the ground's stage
       real(wp),                   intent(in)    :: cover      ! [-] its cover of the ground
       real(wp),                   intent(in)    :: porous_cover(N_POROUS)   ! [-] each porous layer's, where present
       type(fast_forcing_t),       intent(inout) :: forcing    ! the sky in; the absorbed radiation out
       !--- The ground's surfaces top down: the water layer, the porous layers, the bare soil.
-      integer(ik), parameter :: N_GROUND = N_SURFACE_LAYER_MAX + 1_ik, BARE = N_GROUND
+      integer(ik), parameter :: N_GROUND = N_SURFACE + 1_ik, BARE = N_GROUND
       integer(ik) :: j, i, ig, ncoh, k
       integer(ik) :: pft_bt(static%n)
       real(wp)    :: lai_bt(static%n), wai_bt(static%n), hgt_bt(static%n)
       real(wp)    :: tleaf_bt(static%n), twood_bt(static%n)
       real(wp)    :: soil_albedo(N_RAD_BAND_DEFAULT)
-      real(wp)    :: share(N_SURFACE_LAYER_MAX), share_soil
+      real(wp)    :: share(N_SURFACE), share_soil
       real(wp)    :: g_share(N_GROUND), g_vis(N_GROUND), g_nir(N_GROUND), g_emiss(N_GROUND), g_temp(N_GROUND)
+      real(wp)    :: beam_share(2)   ! [-] the sky's direct beam's share of each band's light (BAND_VIS, BAND_NIR)
       type(rad_env_t)           :: rf
       type(rad_out_t)           :: flux
       type(ground_optics_env_t) :: surf
@@ -71,7 +72,13 @@ contains
       call ground_exposed_shares(cover, dynamic%ground_surface%dry_mass(1:N_POROUS) > 0.0_wp, porous_cover,   &
                                  share, share_soil)
       g_share(1) = share(WATER_LAYER)
-      call snow_albedos(pack, cfg%ground_surface%water, g_vis(1), g_nir(1))
+      beam_share = 0.0_wp
+      if (forcing%par_beam + forcing%par_diffuse > 0.0_wp)                                                  &
+         beam_share(BAND_VIS) = forcing%par_beam / (forcing%par_beam + forcing%par_diffuse)
+      if (forcing%nir_beam + forcing%nir_diffuse > 0.0_wp)                                                  &
+         beam_share(BAND_NIR) = forcing%nir_beam / (forcing%nir_beam + forcing%nir_diffuse)
+      call snow_albedos(pack, cfg%ground_surface%water, cfg%ground_surface%snow_tables, beam_share, forcing%cosz, &
+                        g_vis(1), g_nir(1))
       g_emiss(1) = cfg%ground_surface%water%emissivity
       g_temp(1)  = pack%temp
       do k = N_POROUS, 1_ik, -1_ik

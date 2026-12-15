@@ -17,7 +17,7 @@
 module ed_fast_integ_types
    use ed_kinds, only : wp, ik
    use ed_constants, only : n_soil_layer_max
-   use ed_ground_surface_params, only : N_POROUS, N_SURFACE_LAYER_MAX
+   use ed_ground_surface_params, only : N_POROUS, N_SURFACE
    use ed_pft_params, only : leaf_photo_table_t
    use ed_patch_state_vars,   only : cas_state_t, soil_state_t, soil_carbon_state_t,      &
                                      ground_surface_state_t, ground_store_t
@@ -273,7 +273,7 @@ module ed_fast_integ_types
       real(wp)              :: abs_lw_ground = 0.0_wp   ! [W/m2] net longwave at the ground, snow and soil
       !--- Each ground surface's radiation per unit of its exposed share (surface_shortwave).
       real(wp)              :: rnet_soil     = 0.0_wp   ! [W/m2] the bare soil's net all-wave radiation
-      real(wp)              :: sw_surface(N_SURFACE_LAYER_MAX) = 0.0_wp   ! [W/m2] the shortwave each layer absorbs
+      real(wp)              :: sw_surface(N_SURFACE) = 0.0_wp   ! [W/m2] the shortwave each layer absorbs
       real(wp)              :: lw_down_ground = 0.0_wp  ! [W/m2] the longwave reaching the ground
       real(wp)              :: rainfall      = 0.0_wp   ! [kg/m2/s] reference-level rainfall (intercepted downstream)
       real(wp)              :: snowfall      = 0.0_wp   ! [kg/m2/s] snowfall (drives snow accumulation)

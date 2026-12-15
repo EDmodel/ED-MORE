@@ -61,7 +61,7 @@ program test_fast_integ_kernels
                                             surface_source_slopes, surface_jacobian, surface_residual_scaled,     &
                                             SURFACE_NEWTON_MAX
    use ed_surface,             only : surface_env_t, ground_surface_exchange, water_layer_commit,          &
-                                      water_layer_ice, store_exchange_t, STORE_WATER
+                                      water_layer_ice, store_exchange_t
    use ed_fast_integ_rk45,   only : rk45_step, RK45_P_ORDER
    use ed_fast_integ_control, only : build_tol_set, build_error_control, state_wrms_grouped, step_control_factor
    use ed_fast_integ_update,   only : unpack_column_state
@@ -1162,11 +1162,11 @@ contains
          g%snowfac     = 0.6_wp
          g%dt          = 900.0_wp
          if (b == 3_ik) g%ggnet = 0.05_wp
-         g%pack%water        = SWE(b)
-         g%pack%energy       = temp_to_internal_energy(0.0_wp, SWE(b), T_PACK(b), FLIQ(b))
-         g%pack%depth        = SWE(b) / g%params%fresh_density
-         g%pack%temp         = T_PACK(b)
-         g%pack%fliq         = FLIQ(b)
+         g%pack(1)%water        = SWE(b)
+         g%pack(1)%energy       = temp_to_internal_energy(0.0_wp, SWE(b), T_PACK(b), FLIQ(b))
+         g%pack(1)%depth        = SWE(b) / 250.0_wp   ! [kg/m3] a settled pack's density
+         g%pack(1)%temp         = T_PACK(b)
+         g%pack(1)%fliq         = FLIQ(b)
       end associate
       t_ground = T_SOIL(b)
    end subroutine snow_problem
@@ -1192,8 +1192,8 @@ contains
       env%press      = frozen%cas%press
       env%t_soil_top = t_ground
       call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
-      pack = env%pack
-      call water_layer_commit(pack, env%dt * stores%energy_in(STORE_WATER), env%dt * stores%vapour_out(STORE_WATER), &
+      pack = env%pack(1)
+      call water_layer_commit(pack, env%dt * stores%energy_in(WATER_LAYER), env%dt * stores%vapour_out(WATER_LAYER), &
                               ground_store_t(), 0.0_wp, ground_store_t(), water_layer_ice(pack), env%params)
       select case (k - SNOW_FIRST)
       case (0_ik)

@@ -109,6 +109,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `ground_albedo_nir`, after `wai`, and `edmore.canopy.Canopy.radiation` takes `ground_albedo=(vis,
   nir)`: the caller's ground, no longer the configuration's bare soil. The daily, monthly and yearly
   files carry `mean_litter_cover_py` by default. (#107)
+- `[ground_surface_layer.water]`'s `fresh_density`, `conductivity_at_fresh` and the four snow albedos
+  `albedo_{vis,nir}_{fresh,aged}` are removed and stop the run, naming what replaced them: new snow's
+  density follows the air and the wind (`new_snow_density_*`), and snow's albedo its grains
+  (`grain_*`). A state file holds the pack's layers and their grains (`surface_layer_grain_pa`); an
+  older file's water layer is one layer of new snow's grains, which the first step lays out. (#111)
 
 ### Answer changes
 
@@ -257,6 +262,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   radiation 87.2 to 86.6, H 45.2 to 44.9 and LE 46.2 to 45.8 W/m² (GPP +0.8 %); Harvard H 31.3 to 31.6
   and LE 59.3 to 58.7 W/m²; BCI within 0.3 W/m². Examples 02, 04, 05 and 07 are refit and rerun on
   this release; their READMEs give the results. (#107)
+- The snow pack's layers, new snow's density, settling and grains (below, Added) move example 04's
+  snow sites, against beta with gfortran. At Toolik snow's February-April albedo rises from 0.77-0.78
+  to 0.79-0.84 (the tower's 0.70-0.80), peak SWE moves by -0.4 to +4.6 kg/m2 and melt-out 0 to 4 days
+  earlier; the years' net radiation moves by -1.5 to +0.8 W/m2, H by -1.7 to +0.3 and LE by -0.5 to
+  +0.4. Harvard's lighter pack peaks at 0.32 m against 0.24 (LE +0.2, H -0.4 W/m2); BCI is bit for
+  bit and Tonzi moves at 1e-7. (#111)
 
 ### Added
 
@@ -418,6 +429,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   wetted fraction's power, `[fast].surf_water_cover_exponent` (2/3, Deardorff 1978). A config reads a
   fixed-length list with `toml_real_list`. Bit for bit with gfortran; with ifx the snow sites move at
   round-off, a constant now read at run time. (#110)
+- The snow is a pack of up to twelve layers in CLM5's layering, each step's snowfall a new top layer at
+  new snow's density (Anderson 1976; van Kampenhout et al. 2017). Each layer settles by metamorphism,
+  the weight above it and wind drift (Vionnet et al. 2012), and its grains grow dry and wet (Flanner and
+  Zender 2006; Brun 1989); snow's albedo per band follows the top layer's grains and the sun (Kokhanovsky
+  and Zege 2004), from two files in `data/snow/` (docs/science/ground_surface_layers.md §1-2). (#111)
 
 ### Fixed
 

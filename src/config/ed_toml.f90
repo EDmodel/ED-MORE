@@ -15,7 +15,7 @@ module ed_toml
 
    public :: toml_table_t, toml_parse_file
    public :: toml_has, toml_has_section, toml_int, toml_real, toml_logical, toml_string, toml_real_array
-   public :: toml_real_list
+   public :: toml_real_list, toml_real_list_var
    public :: toml_is_array, toml_string_array
    public :: toml_table_count
    public :: toml_write_record, toml_record_reset
@@ -392,6 +392,27 @@ contains
                                                                 'real list (wrong number of entries)')
       values = read_values
    end subroutine toml_real_list
+
+   !---~---
+   !   A list of up to size(values) reals whose length is the config's, such as a grid's bottoms:
+   ! read when the key is present, [] a list of none; the first n values, the defaults, kept
+   ! when it is absent; recorded either way.
+   !---~---
+   subroutine toml_real_list_var(t, key, values, n)
+      type(toml_table_t), intent(in)    :: t
+      character(len=*),   intent(in)    :: key
+      real(wp),           intent(inout) :: values(:)
+      integer(ik),        intent(inout) :: n
+      integer(ik) :: k
+      if (find_key(t, key) == 0_ik) then
+         do k = 1_ik, n
+            call record_value(t, key, k, .false., real_text(values(k)))
+         end do
+         return
+      end if
+      call toml_real_array(t, key, values, n)
+      values(n + 1_ik:) = 0.0_wp
+   end subroutine toml_real_list_var
 
    !--- The parameter record (see the module-level note).
    subroutine record_value(t, key, index, present, text)

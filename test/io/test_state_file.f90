@@ -29,7 +29,7 @@ program test_state_file
    use ed_biogeochem_params,    only : N_SOIL_POOL
    use ed_config,               only : ed_config_t, growth_window_steps
    use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid
-   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER
+   use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER, SURFACE_LAYER_KINDS
    use ed_patch_state_vars,     only : set_surface_layer_depth
    use ed_polygon_state_vars,   only : polygon_t, alloc_polygon
    use ed_site_state_vars,      only : make_site_surface
@@ -213,7 +213,8 @@ contains
       call write_other_slots('test_sf_k', FILE_K)
       call read_restart_file(back, cfg, FILE_K, rt, found, polygon=1_ik, why=why)
       call check_true('other surface-layer slots: refused, naming both', .not. found .and.               &
-                      index(why, 'holds the surface layers ''litter moss water'' and the run ''litter water''') > 0)
+                      index(why, 'holds the surface layers ''litter moss water'' and the run '''                   &
+                                 // SURFACE_LAYER_KINDS // '''') > 0)
       !--- A region's file in a site run, and a site's file (FILE_A, polygon 0) in a region.
       call write_region_state('test_sf_r', [35_ik, 18_ik, 53_ik])
       call restart_file_slots(FILE_R, [0_ik], slot, why)
@@ -443,6 +444,7 @@ contains
                gs%depth(WATER_LAYER)     = 0.02_wp + x
                gs%temp(WATER_LAYER)      = 270.0_wp + x
                gs%fliq(WATER_LAYER)      = 0.05_wp + x
+               gs%grain(WATER_LAYER)     = 1.5e-4_wp * (1.0_wp + x)
                !--- The litter's depth its matter gives, as the reader derives it.
                call set_surface_layer_depth(gs, cfg%ground_surface)
             end associate

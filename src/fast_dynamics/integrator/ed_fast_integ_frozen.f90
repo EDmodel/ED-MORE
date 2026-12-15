@@ -47,8 +47,7 @@ module ed_fast_integ_frozen
                                    ground_surface_state_t, surface_layer_t, surface_layer_of, put_surface_layer,  &
                                    surface_layer_curve, set_surface_layer_temps, spill_surface_layer_water,       &
                                    surface_layer_top_temp, surface_layer_totals
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, LITTER_LAYER,  &
-                                        WATER_LAYER
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, LITTER_LAYER
    use ed_biogeochem_params, only : N_SOIL_POOL
    use ed_canopy_aerodynamics, only : canopy_aerodynamics, cas_atm_conductances
    use ed_plant_energy,   only : plant_energy_env_t, sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff, &
@@ -57,7 +56,8 @@ module ed_fast_integ_frozen
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
                                 decomposition_env_scalar, decomposition_transfer_matrix, heterotrophic_respiration
-   use ed_surface, only : surface_env_t, porous_node_env_t, water_layer_stage, water_layer_cover_of, water_layer_exposed
+   use ed_surface, only : surface_env_t, porous_node_env_t, water_layer_stage, water_layer_cover_of, water_layer_exposed, &
+                          pack_of
    use ed_soil_water, only : porous_cover_path, slot_evaporation_setup
    use ed_therm_lib,          only : internal_energy_liquid,                                                     &
                                      cas_enthalpy_to_temp, cas_heat_capacity, air_vpd, air_density,             &
@@ -226,16 +226,16 @@ contains
       call intercept_rain(dt_fast, cfg, static, forcing, dynamic, frozen%veg_surface, rain_through)
       frozen%surface = dynamic%ground_surface
       call spill_surface_layer_water(frozen%surface, cfg%ground_surface)
-      frozen%ground%pack   = surface_layer_of(frozen%surface, WATER_LAYER)
+      call pack_of(frozen%surface, frozen%ground%pack, frozen%ground%n_snow)
       frozen%ground%params = cfg%ground_surface%water
       frozen%ground%dt     = dt_fast
       if (frozen%surface%dry_mass(LITTER_LAYER) > 0.0_wp) then
          litter = surface_layer_of(frozen%surface, LITTER_LAYER)
-         call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, static%shed_water_rate,           &
-                                static%shed_water_enth, dt_fast, cfg%ground_surface%water,                         &
-                                cfg%ground_surface%min_depth, litter%temp, litter%fliq, frozen%ground%pack,         &
-                                frozen%stage, below=litter%ground_store_t, below_dry_cap=cp_organic * litter%dry_mass, &
-                                below_depth=litter%depth,                                                          &
+         call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, forcing%wind,                      &
+                                static%shed_water_rate, static%shed_water_enth, dt_fast, cfg%ground_surface%water, &
+                                cfg%ground_surface%snow_tables, cfg%ground_surface%min_depth, litter%temp,          &
+                                litter%fliq, litter%depth, frozen%ground%pack, frozen%ground%n_snow, frozen%stage, &
+                                below=litter%ground_store_t, below_dry_cap=cp_organic * litter%dry_mass,           &
                                 below_curve=surface_layer_curve(cfg%ground_surface%porous(LITTER_LAYER), litter))
          !--- A film's heat comes from the litter.
          litter%energy = litter%energy - frozen%stage%film_heat
@@ -243,20 +243,24 @@ contains
          call set_surface_layer_temps(frozen%surface, cfg%ground_surface)
          frozen%stage_soil_heat = 0.0_wp
       else
-         call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, static%shed_water_rate,           &
-                                static%shed_water_enth, dt_fast, cfg%ground_surface%water,                         &
-                                cfg%ground_surface%min_depth, dynamic%soil%temp(1),                     &
-                                dynamic%soil%fliq(1), frozen%ground%pack, frozen%stage)
+         call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, forcing%wind,                      &
+                                static%shed_water_rate, static%shed_water_enth, dt_fast, cfg%ground_surface%water, &
+                                cfg%ground_surface%snow_tables, cfg%ground_surface%min_depth, dynamic%soil%temp(1), &
+                                dynamic%soil%fliq(1), site%soil_profile%dz(1), frozen%ground%pack,                 &
+                                frozen%ground%n_snow, frozen%stage)
          !--- A film's heat comes from the top soil layer, at the march's start.
          frozen%stage_soil_heat = frozen%stage%film_heat
       end if
       !---~---
-      !   The layer exposed, what it holds and its free water together, sets its cover of the
-      ! ground and its optics (water_layer_exposed).
+      !   The pack as it lies exposed, each layer what it holds and the bottom one its free water
+      ! too (water_layer_exposed), sets its cover of the ground, and its top layer its optics.
       !---~---
-      frozen%ground%exposed = water_layer_exposed(frozen%ground%pack, frozen%stage%free)
-      frozen%ground%snowfac = water_layer_cover_of(frozen%ground%exposed, frozen%stage%is_layer,                  &
-                                                   cfg%ground_surface%water, cfg%aero%soil_rough)
+      associate (g => frozen%ground)
+         g%exposed = g%pack(1)
+         if (g%n_snow == 1_ik) g%exposed = water_layer_exposed(g%pack(1), frozen%stage%free)
+         g%snowfac = water_layer_cover_of(g%pack, g%n_snow, frozen%stage%free, frozen%stage%is_layer,             &
+                                          cfg%ground_surface%water, cfg%aero%soil_rough)
+      end associate
       !--- Each porous layer's cover of what lies beneath it, by its matter (none without), which the step does not change.
       frozen%ground%porous_cover = porous_layer_cover(dynamic%ground_surface%dry_mass(1:N_POROUS),                     &
                                                       cfg%ground_surface%porous%area_per_mass,                       &

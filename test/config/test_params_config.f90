@@ -67,7 +67,7 @@ contains
       write(u,'(a)') 'soil_energy_budget_atol = 0.05'
       write(u,'(a)') ''
       write(u,'(a)') '[ground_surface_layer.water]'
-      write(u,'(a)') 'fresh_density = 300.0'
+      write(u,'(a)') 'new_snow_density_min = 60.0'
       write(u,'(a)') 'emissivity    = 0.95'
       write(u,'(a)') 'pond_capacity = 9.0'
       write(u,'(a)') ''
@@ -112,10 +112,10 @@ contains
       call check('soil.deep_depth absent -> derived default 3.145', s%deep_depth, 3.145_wp, 1.0e-12_wp)
 
       !--- [ground_surface_layer.water]: overrides + default.
-      call check('water.fresh_density overridden', g%water%fresh_density, 300.0_wp, 1.0e-9_wp)
+      call check('water.new_snow_density_min overridden', g%water%new_snow_density_min, 60.0_wp, 1.0e-9_wp)
       call check('water.emissivity overridden',    g%water%emissivity,    0.95_wp,  1.0e-12_wp)
       call check('water.pond_capacity overridden', g%water%pond_capacity, 9.0_wp,   0.0_wp)
-      call check('water.conductivity_at_fresh absent -> default', g%water%conductivity_at_fresh, 0.15_wp, 1.0e-12_wp)
+      call check('water.drift_time_scale absent -> default', g%water%drift_time_scale, 172800.0_wp, 0.0_wp)
 
       !--- [aerodynamics]: override (real + int) + default.
       call check('aero.z0m_ratio overridden',   a%z0m_ratio, 0.10_wp, 1.0e-12_wp)

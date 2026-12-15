@@ -9,7 +9,8 @@
 !     its thermal resistance as it dries from its top;
 !   * the water layer (snow, ice and ponded water): the liquid its ice holds and the free water
 !     beyond, its depth over its ice matrix, its matrix's depth as snow falls, water freezes and
-!     ice leaves, its cover of the ground, its albedo, and its thermal resistance;
+!     ice leaves, its cover of the ground, its albedo, and its thermal resistance; its ice
+!     grains' radius as snow falls, as layers mix and as water freezes in them;
 !   * the layers together: the share of the ground each one is exposed over, from their covers;
 !   * the bare soil: its albedo, by its colour and its top layer's water.
 ! Laws only: every routine takes its parameters as numbers, so the configuration, the state,
@@ -18,7 +19,7 @@
 module ed_ground_surface_lib
    use ed_kinds,         only : wp, ik
    use ed_constants,     only : rho_h2o, rho_ice, cp_liq, cp_ice, tsupercool_liq, t_3ple, tiny_num, k_water,     &
-                               latent_heat_fusion
+                               latent_heat_fusion, t_kelvin
    use ed_therm_lib,     only : internal_energy_liquid
    use ed_soil_hydr_lib, only : soil_layer_curve_t, soil_liquid_capacity, soil_head_to_theta, PSI_AIR_DRY
    use ed_numerics,      only : exp_minus_one
@@ -35,7 +36,7 @@ module ed_ground_surface_lib
    public :: water_layer_free_water, surface_layer_total_depth, matrix_depth_update
    public :: water_layer_bulk_density
    public :: water_layer_cover, water_layer_albedo, water_layer_optics_shares, water_layer_resistance
-   public :: snow_matrix_conductivity
+   public :: snow_matrix_conductivity, new_snow_radius, grain_radius_mix, refrozen_grain_radius, new_snow_density
    !--- The layers together.
    public :: exposed_shares, porous_layer_cover
    !--- The bare soil.
@@ -324,23 +325,18 @@ contains
    end function surface_layer_total_depth
 
    !---~---
-   !   [m] The ice matrix's depth after a step in which snowfall [kg/m2] fell at its fresh density
-   ! [kg/m3] and the layer's ice went from ice_old to ice_new [kg/m2] besides that snowfall. Snow
-   ! adds its own volume. Ice that forms fills the matrix's pores first, so the matrix grows only
-   ! once they are full; ice lost to melt or vapour leaves at the matrix's density, so the matrix
-   ! shrinks in proportion.
+   !   [m] A water layer's ice matrix's depth once its ice went from ice_old to ice_new [kg/m2]
+   ! (snow that falls is a layer of its own). Ice that forms fills the matrix's pores first, so
+   ! the matrix grows only once they are full; ice lost to melt or vapour leaves at the matrix's
+   ! density, so the matrix shrinks in proportion.
    !---~---
-   elemental real(wp) function matrix_depth_update(matrix_depth, ice_old, ice_new, snowfall, fresh_density) &
-      result(depth)
+   elemental real(wp) function matrix_depth_update(matrix_depth, ice_old, ice_new) result(depth)
       real(wp), intent(in) :: matrix_depth, ice_old, ice_new   ! [m], [kg/m2], [kg/m2]
-      real(wp), intent(in) :: snowfall, fresh_density         ! [kg/m2], [kg/m3]
-      real(wp) :: ice_before
-      depth      = matrix_depth + snowfall / fresh_density
-      ice_before = ice_old + snowfall
-      if (ice_new >= ice_before) then
+      depth = matrix_depth
+      if (ice_new >= ice_old) then
          depth = max(depth, ice_new / rho_ice)
-      else if (ice_before > 0.0_wp) then
-         depth = depth * (ice_new / ice_before)
+      else if (ice_old > 0.0_wp) then
+         depth = depth * (ice_new / ice_old)
       end if
    end function matrix_depth_update
 
@@ -372,28 +368,29 @@ contains
 
    !---~---
    !   [-] A water layer's albedo in one band: the water standing above its ice matrix (its share
-   ! standing) at standing water's, the rest at its matrix's: snow's, fresh to aged by the layer's
-   ! liquid fraction, over the matrix's porous share, solid ice's over the rest.
+   ! standing) at standing water's, the rest at its matrix's: snow's over the matrix's porous
+   ! share, solid ice's over the rest.
    !---~---
-   elemental real(wp) function water_layer_albedo(standing, porous_share, fliq, albedo_fresh, albedo_aged,       &
-                                                  albedo_ice, albedo_liquid) result(albedo)
-      real(wp), intent(in) :: standing, porous_share, fliq           ! [-] (water_layer_optics_shares), [-]
-      real(wp), intent(in) :: albedo_fresh, albedo_aged, albedo_ice, albedo_liquid
-      real(wp) :: snow
-      snow   = (1.0_wp - fliq) * albedo_fresh + fliq * albedo_aged
-      albedo = standing * albedo_liquid + (1.0_wp - standing) * (porous_share * snow + (1.0_wp - porous_share) * albedo_ice)
+   elemental real(wp) function water_layer_albedo(standing, porous_share, albedo_snow, albedo_ice, albedo_liquid) &
+                                                  result(albedo)
+      real(wp), intent(in) :: standing, porous_share                 ! [-] (water_layer_optics_shares)
+      real(wp), intent(in) :: albedo_snow, albedo_ice, albedo_liquid
+      albedo = standing * albedo_liquid                                                                       &
+               + (1.0_wp - standing) * (porous_share * albedo_snow + (1.0_wp - porous_share) * albedo_ice)
    end function water_layer_albedo
 
    !---~---
    !   The shares a water layer's optics weigh (water_layer_albedo), from its ice matrix's depth
    ! [m], its ice and its liquid [kg/m2]: standing, the share of its depth that its ice and liquid
    ! fill beyond the matrix, water standing over it (none in snow whose pores are not full, all of
-   ! a pond); and porous_share, how far the matrix's density lies from solid ice's towards the
-   ! fresh density [kg/m3] (one for fresh snow, none for ice).
+   ! a pond); and porous_share, snow's share of the matrix: one up to firn's density [kg/m3], none
+   ! from the density at which ice closes its pores, linear between.
    !---~---
-   elemental subroutine water_layer_optics_shares(matrix_depth, ice, liquid, fresh_density, standing, porous_share)
-      real(wp), intent(in)  :: matrix_depth, ice, liquid, fresh_density   ! [m], [kg/m2], [kg/m2], [kg/m3]
-      real(wp), intent(out) :: standing, porous_share                     ! [-]
+   elemental subroutine water_layer_optics_shares(matrix_depth, ice, liquid, rho_firn, rho_closeoff, standing,     &
+                                                  porous_share)
+      real(wp), intent(in)  :: matrix_depth, ice, liquid    ! [m], [kg/m2], [kg/m2]
+      real(wp), intent(in)  :: rho_firn, rho_closeoff       ! [kg/m3]
+      real(wp), intent(out) :: standing, porous_share       ! [-]
       real(wp) :: depth, rho_matrix
       depth = surface_layer_total_depth(matrix_depth, ice, liquid)
       standing     = 0.0_wp
@@ -402,26 +399,93 @@ contains
       standing = min(1.0_wp, max(0.0_wp, ice / rho_ice + liquid / rho_h2o - matrix_depth) / depth)
       if (.not. (matrix_depth > 0.0_wp)) return
       rho_matrix   = ice / matrix_depth
-      porous_share = min(1.0_wp, max(0.0_wp, (rho_ice - rho_matrix) / (rho_ice - fresh_density)))
+      porous_share = min(1.0_wp, max(0.0_wp, (rho_closeoff - rho_matrix) / (rho_closeoff - rho_firn)))
    end subroutine water_layer_optics_shares
+
+   !---~---
+   !   [m] The radius of new snow's grains at the air temperature t_air [K] it falls through: r_cold
+   ! at and below t_cold, rising linearly to r_warm at 0 C and above (CLM5's ramp).
+   !---~---
+   elemental real(wp) function new_snow_radius(t_air, r_cold, r_warm, t_cold) result(r)
+      real(wp), intent(in) :: t_air, r_cold, r_warm, t_cold   ! [K], [m], [m], [K]
+      real(wp) :: x
+      x = min(1.0_wp, max(0.0_wp, (t_air - t_cold) / (t_kelvin - t_cold)))
+      r = r_cold + (r_warm - r_cold) * x
+   end function new_snow_radius
+
+   !---~---
+   !   [kg/m3] The density snow falls at, from the air temperature t_air [K] it falls through and
+   ! the wind [m/s]. Between t_low and t_high it is rho_min plus coef times the degrees above
+   ! t_low to the power expo, and above t_high what it is there (Anderson 1976). Below t_low it
+   ! is a quadratic in the degrees below 0 C, x: b x - curvature x^2, zero at 0 C and rho_min at
+   ! t_low, which sets b (van Kampenhout et al. 2017, eq. 3), held at its peak, x = b / (2
+   ! curvature), from there down (as CLM5's code holds it, about -57.55 C; with no curvature a
+   ! line, rising without a peak). The wind packs it by wind_density ((1 + tanh(wind /
+   ! wind_scale)) / 2)^wind_exponent (van Kampenhout et al. 2017, eq. 4).
+   !---~---
+   elemental real(wp) function new_snow_density(t_air, wind, rho_min, coef, expo, t_low, t_high, curvature,      &
+                                                wind_density, wind_exponent, wind_scale) result(rho)
+      real(wp), intent(in) :: t_air, wind                        ! [K], [m/s]
+      real(wp), intent(in) :: rho_min, coef, expo, t_low, t_high ! [kg/m3], [kg/m3/K^expo], [-], [K], [K]
+      real(wp), intent(in) :: curvature                          ! [kg/m3/K2]
+      real(wp), intent(in) :: wind_density, wind_exponent, wind_scale   ! [kg/m3], [-], [m/s]
+      real(wp) :: x, x_low, b
+      if (t_air > t_low) then
+         rho = rho_min + coef * (min(t_air, t_high) - t_low) ** expo
+      else
+         x_low = t_kelvin - t_low
+         b     = rho_min / x_low + curvature * x_low
+         x     = t_kelvin - t_air
+         if (curvature > 0.0_wp) x = min(x, b / (2.0_wp * curvature))
+         rho = b * x - curvature * x * x
+      end if
+      rho = rho + wind_density * (0.5_wp * (1.0_wp + tanh(max(wind, 0.0_wp) / wind_scale))) ** wind_exponent
+   end function new_snow_density
+
+   !---~---
+   !   [m] The grain radius of two water layers' ice mixed, ice_a [kg/m2] of radius r_a and ice_b of
+   ! r_b [m]: the mix keeps both one's surface, so its specific surface area, 3 / (rho_ice r), is
+   ! their mean by ice mass, and its radius their ice mass over their summed ice-over-radius. Ice
+   ! without grains (radius 0) and grains without ice take no part; with no part at all the
+   ! radius is the larger one.
+   !---~---
+   elemental real(wp) function grain_radius_mix(ice_a, r_a, ice_b, r_b) result(r)
+      real(wp), intent(in) :: ice_a, r_a, ice_b, r_b
+      real(wp) :: mass, surface   ! [kg/m2], [kg/m2/m]: the ice and its surface over 3/rho_ice
+      mass    = 0.0_wp
+      surface = 0.0_wp
+      if (ice_a > 0.0_wp .and. r_a > 0.0_wp) then
+         mass    = mass + ice_a
+         surface = surface + ice_a / r_a
+      end if
+      if (ice_b > 0.0_wp .and. r_b > 0.0_wp) then
+         mass    = mass + ice_b
+         surface = surface + ice_b / r_b
+      end if
+      r = max(r_a, r_b)
+      if (surface > 0.0_wp) r = mass / surface
+   end function grain_radius_mix
+
+   !---~---
+   !   [m] A water layer's grain radius, grain [m], once its ice went from ice_old to ice_new
+   ! [kg/m2]: ice that forms in it, from its liquid or from vapour, has grains of r_refrozen [m],
+   ! which mix with its own (grain_radius_mix); ice that melts or sublimates leaves them as they are.
+   !---~---
+   elemental real(wp) function refrozen_grain_radius(grain, ice_old, ice_new, r_refrozen) result(r)
+      real(wp), intent(in) :: grain, ice_old, ice_new, r_refrozen
+      r = grain_radius_mix(ice_old, grain, max(ice_new - ice_old, 0.0_wp), r_refrozen)
+   end function refrozen_grain_radius
 
    !---~---
    !   [W/m/K] The thermal conductivity of a water layer's ice matrix at its density [kg/m3]: a
    ! quadratic law in density, k = c(1) + c(2) rho + c(3) rho^2 (Calonne et al. 2011's by
-   ! default, fitted from about 100 to 550 kg/m3), as a shape, scaled so the matrix conducts
-   ! k_fresh at the fresh density. A denser matrix, up to solid ice, takes the law's shape beyond
-   ! its range, still scaled by k_fresh, so from 0.15 W/m/K in fresh snow it reaches about 2 at
-   ! solid ice's.
+   ! default, fitted from about 100 to 550 kg/m3, 0.15 W/m/K at 250). A denser matrix, up to solid
+   ! ice, takes the law beyond its range: about 2.0 at solid ice's density with Calonne's.
    !---~---
-   pure real(wp) function snow_matrix_conductivity(rho_matrix, k_fresh, fresh_density, coeffs) result(k)
-      real(wp), intent(in) :: rho_matrix, k_fresh, fresh_density   ! [kg/m3], [W/m/K], [kg/m3]
-      real(wp), intent(in) :: coeffs(3)                            ! the law's coefficients, constant term first
-      k = k_fresh * quadratic(rho_matrix) / quadratic(fresh_density)
-   contains
-      pure real(wp) function quadratic(rho) result(kc)
-         real(wp), intent(in) :: rho
-         kc = (coeffs(3) * rho + coeffs(2)) * rho + coeffs(1)
-      end function quadratic
+   pure real(wp) function snow_matrix_conductivity(rho_matrix, coeffs) result(k)
+      real(wp), intent(in) :: rho_matrix   ! [kg/m3]
+      real(wp), intent(in) :: coeffs(3)    ! the law's coefficients, constant term first
+      k = (coeffs(3) * rho_matrix + coeffs(2)) * rho_matrix + coeffs(1)
    end function snow_matrix_conductivity
 
    !---~---

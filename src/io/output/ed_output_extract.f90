@@ -20,8 +20,7 @@ module ed_output_extract
    use ed_state_defaults,       only : is_unset_positive
    use ed_constants,     only : n_soil_layer_max
    use ed_soil_hydr_lib,      only : soil_matric_potential, soil_theta_to_saturation
-   use ed_ground_surface_lib, only : surface_layer_total_depth
-   use ed_ground_surface_params, only : WATER_LAYER
+   use ed_patch_state_vars,   only : pack_water, pack_ice, pack_total_depth
    use ed_output_reduce,  only : reduce_cohort_to_polygon, reduce_cohort_to_patch,             &
                                        reduce_cohort_to_pft, reduce_cohort_to_size,               &
                                        reduce_patch_to_polygon, reduce_patch_columns_to_sites,       &
@@ -397,21 +396,15 @@ contains
          end do
       case (FLD_P_WATER_LAYER_MASS)
          do ip = 1_ik, n
-            x(ip) = poly%patch%ground_surface(ip)%water(WATER_LAYER)
+            x(ip) = pack_water(poly%patch%ground_surface(ip))
          end do
       case (FLD_P_WATER_LAYER_DEPTH)
          do ip = 1_ik, n
-            associate (w => poly%patch%ground_surface(ip)%water(WATER_LAYER),                                   &
-                       fl => poly%patch%ground_surface(ip)%fliq(WATER_LAYER))
-               x(ip) = surface_layer_total_depth(poly%patch%ground_surface(ip)%depth(WATER_LAYER), (1.0_wp - fl) * w, &
-                                                 fl * w)
-            end associate
+            x(ip) = pack_total_depth(poly%patch%ground_surface(ip))
          end do
       case (FLD_P_WATER_LAYER_ICE)
          do ip = 1_ik, n
-            associate (gs => poly%patch%ground_surface(ip))
-               x(ip) = (1.0_wp - gs%fliq(WATER_LAYER)) * gs%water(WATER_LAYER)
-            end associate
+            x(ip) = pack_ice(poly%patch%ground_surface(ip))
          end do
       case (FLD_P_SOILC_FAST_GRND)
          do ip = 1_ik, n

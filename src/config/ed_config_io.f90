@@ -40,7 +40,8 @@ module ed_config_io
    use ed_demography_params,     only : demography_params_t
    use ed_toml,       only : toml_table_t, toml_parse_file, toml_has, toml_has_section,    &
                               toml_int, toml_real, toml_table_count,                        &
-                               toml_logical, toml_string, toml_real_array, toml_real_list, toml_record_reset,  &
+                               toml_logical, toml_string, toml_real_array, toml_real_list, toml_real_list_var, &
+                               toml_record_reset,                                                             &
                                toml_is_array, toml_string_array
    use ed_config_check,   only : key_report_t, check_config_keys, check_key_use, validate_config,     &
                                  MAIN_KEYS, PFT_KEYS, SITE_GROUND_KEYS
@@ -502,13 +503,55 @@ contains
       integer(ik),             parameter :: RETENTION_CODE(2) = [SOIL_RETENTION_VG, SOIL_RETENTION_CAMPBELL]
       g%min_depth = toml_real(tm, 'ground_surface_layer.min_depth', g%min_depth)
       associate (w => g%water)
-         w%fresh_density = toml_real(tm, 'ground_surface_layer.water.fresh_density', w%fresh_density)
-         w%conductivity_at_fresh = toml_real(tm, 'ground_surface_layer.water.conductivity_at_fresh', w%conductivity_at_fresh)
+         call toml_real_list_var(tm, 'ground_surface_layer.water.layer_bottoms', w%layer_bottoms, w%n_layer_bottoms)
+         w%split_ratio = toml_real(tm, 'ground_surface_layer.water.split_ratio', w%split_ratio)
+         w%merge_ratio = toml_real(tm, 'ground_surface_layer.water.merge_ratio', w%merge_ratio)
+         w%new_snow_radius_cold = toml_real(tm, 'ground_surface_layer.water.new_snow_radius_cold', w%new_snow_radius_cold)
+         w%new_snow_radius_warm = toml_real(tm, 'ground_surface_layer.water.new_snow_radius_warm', w%new_snow_radius_warm)
+         w%new_snow_radius_temp_cold = toml_real(tm, 'ground_surface_layer.water.new_snow_radius_temp_cold',          &
+                                                 w%new_snow_radius_temp_cold)
+         w%new_snow_density_min = toml_real(tm, 'ground_surface_layer.water.new_snow_density_min', w%new_snow_density_min)
+         w%new_snow_density_coef = toml_real(tm, 'ground_surface_layer.water.new_snow_density_coef', w%new_snow_density_coef)
+         w%new_snow_density_exponent = toml_real(tm, 'ground_surface_layer.water.new_snow_density_exponent',          &
+                    w%new_snow_density_exponent)
+         w%new_snow_temp_low = toml_real(tm, 'ground_surface_layer.water.new_snow_temp_low', w%new_snow_temp_low)
+         w%new_snow_temp_high = toml_real(tm, 'ground_surface_layer.water.new_snow_temp_high', w%new_snow_temp_high)
+         w%new_snow_density_cold_curvature = toml_real(tm, 'ground_surface_layer.water.new_snow_density_cold_curvature',          &
+                    w%new_snow_density_cold_curvature)
+         w%new_snow_wind_density = toml_real(tm, 'ground_surface_layer.water.new_snow_wind_density', w%new_snow_wind_density)
+         w%new_snow_wind_exponent = toml_real(tm, 'ground_surface_layer.water.new_snow_wind_exponent', w%new_snow_wind_exponent)
+         w%new_snow_wind_scale = toml_real(tm, 'ground_surface_layer.water.new_snow_wind_scale', w%new_snow_wind_scale)
+         w%metamorphism_rate = toml_real(tm, 'ground_surface_layer.water.metamorphism_rate', w%metamorphism_rate)
+         w%metamorphism_temp_coef = toml_real(tm, 'ground_surface_layer.water.metamorphism_temp_coef', w%metamorphism_temp_coef)
+         w%metamorphism_density_limit = toml_real(tm, 'ground_surface_layer.water.metamorphism_density_limit',          &
+                    w%metamorphism_density_limit)
+         w%metamorphism_density_decay = toml_real(tm, 'ground_surface_layer.water.metamorphism_density_decay',          &
+                    w%metamorphism_density_decay)
+         w%metamorphism_wet_factor = toml_real(tm, 'ground_surface_layer.water.metamorphism_wet_factor', w%metamorphism_wet_factor)
+         w%overburden_viscosity = toml_real(tm, 'ground_surface_layer.water.overburden_viscosity', w%overburden_viscosity)
+         w%overburden_density_scale = toml_real(tm, 'ground_surface_layer.water.overburden_density_scale',          &
+                    w%overburden_density_scale)
+         w%overburden_temp_coef = toml_real(tm, 'ground_surface_layer.water.overburden_temp_coef', w%overburden_temp_coef)
+         w%overburden_density_coef = toml_real(tm, 'ground_surface_layer.water.overburden_density_coef', w%overburden_density_coef)
+         w%overburden_liquid_coef = toml_real(tm, 'ground_surface_layer.water.overburden_liquid_coef', w%overburden_liquid_coef)
+         w%drift_mobility_const = toml_real(tm, 'ground_surface_layer.water.drift_mobility_const', w%drift_mobility_const)
+         w%drift_grain_coef = toml_real(tm, 'ground_surface_layer.water.drift_grain_coef', w%drift_grain_coef)
+         w%drift_density_coef = toml_real(tm, 'ground_surface_layer.water.drift_density_coef', w%drift_density_coef)
+         w%drift_wind_coef = toml_real(tm, 'ground_surface_layer.water.drift_wind_coef', w%drift_wind_coef)
+         w%drift_wind_decay = toml_real(tm, 'ground_surface_layer.water.drift_wind_decay', w%drift_wind_decay)
+         w%drift_index_max = toml_real(tm, 'ground_surface_layer.water.drift_index_max', w%drift_index_max)
+         w%drift_decay_depth = toml_real(tm, 'ground_surface_layer.water.drift_decay_depth', w%drift_decay_depth)
+         w%drift_time_scale = toml_real(tm, 'ground_surface_layer.water.drift_time_scale', w%drift_time_scale)
+         w%drift_density_max = toml_real(tm, 'ground_surface_layer.water.drift_density_max', w%drift_density_max)
          call toml_real_list(tm, 'ground_surface_layer.water.conductivity_coeffs', w%conductivity_coeffs)
-         w%albedo_vis_fresh = toml_real(tm, 'ground_surface_layer.water.albedo_vis_fresh', w%albedo_vis_fresh)
-         w%albedo_nir_fresh = toml_real(tm, 'ground_surface_layer.water.albedo_nir_fresh', w%albedo_nir_fresh)
-         w%albedo_vis_aged = toml_real(tm, 'ground_surface_layer.water.albedo_vis_aged', w%albedo_vis_aged)
-         w%albedo_nir_aged = toml_real(tm, 'ground_surface_layer.water.albedo_nir_aged', w%albedo_nir_aged)
+         w%grain_growth_file = toml_string(tm, 'ground_surface_layer.water.grain_growth_file', w%grain_growth_file)
+         w%snow_optics_file = toml_string(tm, 'ground_surface_layer.water.snow_optics_file', w%snow_optics_file)
+         w%grain_wet_growth_coef = toml_real(tm, 'ground_surface_layer.water.grain_wet_growth_coef', w%grain_wet_growth_coef)
+         w%grain_wet_liquid_max = toml_real(tm, 'ground_surface_layer.water.grain_wet_liquid_max', w%grain_wet_liquid_max)
+         w%refrozen_radius = toml_real(tm, 'ground_surface_layer.water.refrozen_radius', w%refrozen_radius)
+         w%grain_shape_ratio = toml_real(tm, 'ground_surface_layer.water.grain_shape_ratio', w%grain_shape_ratio)
+         w%firn_density = toml_real(tm, 'ground_surface_layer.water.firn_density', w%firn_density)
+         w%ice_closeoff_density = toml_real(tm, 'ground_surface_layer.water.ice_closeoff_density', w%ice_closeoff_density)
          w%albedo_vis_ice = toml_real(tm, 'ground_surface_layer.water.albedo_vis_ice', w%albedo_vis_ice)
          w%albedo_nir_ice = toml_real(tm, 'ground_surface_layer.water.albedo_nir_ice', w%albedo_nir_ice)
          w%albedo_vis_liquid = toml_real(tm, 'ground_surface_layer.water.albedo_vis_liquid', w%albedo_vis_liquid)

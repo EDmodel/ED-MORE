@@ -12,7 +12,7 @@
 module ed_config_check
    use ed_kinds,              only : wp, ik
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-   use ed_constants,            only : n_soil_layer_max, day_sec, breast_height, rho_ice
+   use ed_constants,            only : n_soil_layer_max, day_sec, breast_height, rho_ice, t_3ple, t_kelvin
    use ed_ground_surface_params, only : water_material_t, porous_material_t, LITTER_LAYER
    use ed_output_params,        only : STATE_DAYS, FC_DAY, FC_MONTH, TIER_MONTHLY, TIER_ANNUAL
    use ed_time,                 only : time_lt, time_valid, time_to_string, whole_years_between
@@ -65,17 +65,21 @@ module ed_config_check
    ! one is told which. The [snow] keys' values are [ground_surface_layer]'s.
    !---~---
    character(len=*), parameter :: GS = 'ground_surface_layer.'
-   character(len=*), parameter :: MOVED_KEYS(2, 17) = reshape([character(len=64) ::                     &
-      'snow.rho_snow', GS//'water.fresh_density', 'snow.k_snow', GS//'water.conductivity_at_fresh',            &
-      'snow.albedo_vis_fresh', GS//'water.albedo_vis_fresh', 'snow.albedo_nir_fresh', GS//'water.albedo_nir_fresh', &
-      'snow.albedo_vis_aged', GS//'water.albedo_vis_aged', 'snow.albedo_nir_aged', GS//'water.albedo_nir_aged',     &
+   character(len=*), parameter :: MOVED_KEYS(2, 23) = reshape([character(len=64) ::                     &
+      'snow.rho_snow', GS//'water.new_snow_density_*', 'snow.k_snow', GS//'water.conductivity_coeffs',          &
+      GS//'water.fresh_density', GS//'water.new_snow_density_*',                                             &
+      GS//'water.conductivity_at_fresh', GS//'water.conductivity_coeffs',                                    &
+      'snow.albedo_vis_fresh', GS//'water.grain_*', 'snow.albedo_nir_fresh', GS//'water.grain_*',                &
+      'snow.albedo_vis_aged', GS//'water.grain_*', 'snow.albedo_nir_aged', GS//'water.grain_*',                  &
+      GS//'water.albedo_vis_fresh', GS//'water.grain_*', GS//'water.albedo_nir_fresh', GS//'water.grain_*',      &
+      GS//'water.albedo_vis_aged', GS//'water.grain_*', GS//'water.albedo_nir_aged', GS//'water.grain_*',        &
       'snow.snow_emiss', GS//'water.emissivity', 'snow.liquid_holding_frac', GS//'water.liquid_holding_frac',       &
       'snow.min_new_snow_mass', GS//'min_depth', 'snow.tiny_snow_mass', GS//'min_depth',                           &
       'snow.ny07_a', GS//'water.cover_scale_factor', 'snow.ny07_m', GS//'water.cover_density_exponent',            &
       'soil.w_pond_max', GS//'water.pond_capacity', 'fast.snow_init_swe', GS//'water.initial_mass',                &
       'fast.snow_init_temp', GS//'water.initial_temp',                                                      &
       'soil.ground_albedo_vis', 'soil.albedo_vis_dry and soil.albedo_vis_saturated',                         &
-      'soil.ground_albedo_nir', 'soil.albedo_nir_dry and soil.albedo_nir_saturated'], [2, 17])
+      'soil.ground_albedo_nir', 'soil.albedo_nir_dry and soil.albedo_nir_saturated'], [2, 23])
 
    !--- What the key checks found, one line per key, reported with the missing required keys.
    integer, parameter :: MAX_REPORT = 256
@@ -461,22 +465,71 @@ contains
    end subroutine check_ground_surface_layer
 
    !---~---
-   !   The water layer's material: densities, conductivity and holding share positive, the
-   ! albedos and the emissivity fractions, the thresholds ordered, and a start of no mass or
-   ! at a temperature.
+   !   The water layer's material: its layers' bottoms rising and the split and merge ratios such
+   ! that what a split leaves below a layer is not thin enough to merge back; densities,
+   ! conductivity, grain radii and holding share positive, the albedos and the emissivity
+   ! fractions, the thresholds ordered, and a start of no mass or at a temperature.
    !---~---
    subroutine check_water_material(w)
       type(water_material_t), intent(in) :: w
       character(len=*), parameter :: PRE = TAG//'ground_surface_layer.water.'
-      if (.not. (w%fresh_density > 0.0_wp)) error stop PRE//'fresh_density must be > 0 [kg/m3]'
-      if (.not. (w%conductivity_at_fresh > 0.0_wp)) error stop PRE//'conductivity_at_fresh must be > 0 [W/m/K]'
+      associate (b => w%layer_bottoms(1:w%n_layer_bottoms))
+         if (w%n_layer_bottoms > 0_ik) then
+            if (.not. (b(1) > 0.0_wp .and. all(b(2:) > b(:w%n_layer_bottoms - 1_ik))))                       &
+               error stop PRE//'layer_bottoms must be positive and rising [m]'
+         end if
+         if (w%n_layer_bottoms > 1_ik) then
+            associate (t => b(2:) - b(:w%n_layer_bottoms - 1_ik))   ! the targets below the top one
+               if (.not. (t(1) >= w%merge_ratio * b(1) .and. all(t(2:) >= w%merge_ratio * t(:w%n_layer_bottoms - 2_ik)))) &
+                  error stop PRE//'each layer''s target (bottoms'' step) must be at least merge_ratio times the one above'
+            end associate
+         end if
+      end associate
+      if (.not. (w%merge_ratio > 0.0_wp)) error stop PRE//'merge_ratio must be > 0'
+      if (.not. (w%split_ratio - 1.0_wp >= w%merge_ratio))                                                  &
+         error stop PRE//'split_ratio must be at least 1 + merge_ratio, so a split''s remainder does not merge back'
+      if (.not. (w%new_snow_radius_cold > 0.0_wp .and. w%new_snow_radius_warm >= w%new_snow_radius_cold))   &
+         error stop PRE//'new_snow_radius_cold must be > 0 and new_snow_radius_warm no smaller [m]'
+      if (.not. (w%new_snow_radius_temp_cold < t_kelvin))                                                     &
+         error stop PRE//'new_snow_radius_temp_cold must be below 0 C [K]'
+      if (.not. (w%new_snow_density_min > 0.0_wp .and. w%new_snow_density_coef >= 0.0_wp                    &
+                 .and. w%new_snow_density_exponent > 0.0_wp))                                                &
+         error stop PRE//'new_snow_density_min must be > 0, new_snow_density_coef >= 0 and its exponent > 0'
+      if (.not. (w%new_snow_temp_low < t_kelvin .and. w%new_snow_temp_high > w%new_snow_temp_low))           &
+         error stop PRE//'new_snow_temp_low must be below 0 C and new_snow_temp_high above new_snow_temp_low [K]'
+      if (.not. (w%new_snow_density_cold_curvature > 0.0_wp))                                                &
+         error stop PRE//'new_snow_density_cold_curvature must be > 0, so the cold branch has a peak'
+      if (.not. (w%new_snow_wind_density >= 0.0_wp .and. w%new_snow_wind_exponent > 0.0_wp                   &
+                 .and. w%new_snow_wind_scale > 0.0_wp))                                                      &
+         error stop PRE//'new_snow_wind_density must be >= 0, its exponent and scale > 0'
+      if (.not. (new_snow_density_peak(w) < rho_ice))                                                        &
+         error stop PRE//'the new_snow_density law must stay below solid ice''s density'
+      associate (rates => [w%metamorphism_rate, w%metamorphism_temp_coef, w%metamorphism_density_decay,       &
+                           w%overburden_temp_coef, w%overburden_density_coef, w%overburden_liquid_coef,      &
+                           w%drift_grain_coef, w%drift_density_coef, w%drift_wind_coef, w%drift_wind_decay])
+         if (.not. all(rates >= 0.0_wp)) error stop PRE//'the settling and drift coefficients must be >= 0'
+      end associate
+      associate (scales => [w%metamorphism_wet_factor, w%overburden_viscosity, w%overburden_density_scale,    &
+                            w%drift_decay_depth, w%drift_time_scale])
+         if (.not. all(scales > 0.0_wp)) error stop PRE//'the settling and drift scales must be > 0'
+      end associate
+      if (.not. (w%drift_index_max >= 1.0_wp + w%drift_mobility_const))                                     &
+         error stop PRE//'drift_index_max must be at least 1 + drift_mobility_const, the largest drift index'
+      if (.not. (w%metamorphism_density_limit >= 0.0_wp .and. w%drift_density_max >= 0.0_wp))               &
+         error stop PRE//'metamorphism_density_limit and drift_density_max must be >= 0 [kg/m3]'
       if (.not. quadratic_positive(w%conductivity_coeffs, rho_ice))                                         &
          error stop PRE//'conductivity_coeffs must give a positive conductivity from 0 to solid ice''s density'
-      associate (albedos => [w%albedo_vis_fresh, w%albedo_nir_fresh, w%albedo_vis_aged, w%albedo_nir_aged,        &
-                             w%albedo_vis_ice, w%albedo_nir_ice, w%albedo_vis_liquid, w%albedo_nir_liquid])
+      if (.not. (w%grain_wet_growth_coef >= 0.0_wp .and. w%refrozen_radius > 0.0_wp                          &
+                 .and. w%grain_shape_ratio > 0.0_wp))                                                        &
+         error stop PRE//'grain_wet_growth_coef must be >= 0, refrozen_radius and grain_shape_ratio > 0'
+      if (.not. (w%grain_wet_liquid_max > 0.0_wp .and. w%grain_wet_liquid_max <= 1.0_wp))                   &
+         error stop PRE//'grain_wet_liquid_max must lie in (0, 1]'
+      associate (albedos => [w%albedo_vis_ice, w%albedo_nir_ice, w%albedo_vis_liquid, w%albedo_nir_liquid])
          if (.not. all(albedos >= 0.0_wp .and. albedos < 1.0_wp)) error stop PRE//'the albedos must lie in [0, 1)'
       end associate
-      if (.not. (w%fresh_density < rho_ice)) error stop PRE//'fresh_density must be below solid ice''s [kg/m3]'
+      if (.not. (w%firn_density > 0.0_wp .and. w%ice_closeoff_density > w%firn_density                     &
+                 .and. w%ice_closeoff_density <= rho_ice))                                                   &
+         error stop PRE//'firn_density must be > 0, below ice_closeoff_density, itself no denser than solid ice'
       if (.not. (w%emissivity > 0.0_wp .and. w%emissivity <= 1.0_wp)) error stop PRE//'emissivity must lie in (0, 1]'
       if (.not. (w%liquid_holding_frac >= 0.0_wp .and. w%liquid_holding_frac < 1.0_wp))                     &
          error stop PRE//'liquid_holding_frac must lie in [0, 1)'
@@ -486,6 +539,17 @@ contains
       if (.not. (w%initial_mass >= 0.0_wp)) error stop PRE//'initial_mass must be >= 0 [kg/m2]'
       if (.not. (w%initial_temp > 0.0_wp)) error stop PRE//'initial_temp must be > 0 [K]'
    end subroutine check_water_material
+
+   !--- [kg/m3] The densest new snow the law gives (new_snow_density): its warm end or its cold peak, the wind's most added.
+   pure real(wp) function new_snow_density_peak(w) result(rho)
+      type(water_material_t), intent(in) :: w
+      real(wp) :: x_low, b
+      rho = w%new_snow_density_min + w%new_snow_density_coef                                                 &
+            * (w%new_snow_temp_high - w%new_snow_temp_low) ** w%new_snow_density_exponent
+      x_low = t_kelvin - w%new_snow_temp_low
+      b     = w%new_snow_density_min / x_low + w%new_snow_density_cold_curvature * x_low
+      rho   = max(rho, b * b / (4.0_wp * w%new_snow_density_cold_curvature)) + w%new_snow_wind_density
+   end function new_snow_density_peak
 
    !---~---
    !   Whether c(1) + c(2) x + c(3) x^2 is positive over [0, x_max]: at both ends, and at its

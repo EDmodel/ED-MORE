@@ -15,8 +15,8 @@ module ed_init_restart
    use ed_biogeochem_params, only : N_SOIL_POOL, SOIL_POOL_NAME
    use ed_constants,        only : n_soil_layer_max
    use ed_therm_lib,        only : internal_energy_to_temp
-   use ed_ground_surface_params, only : WATER_LAYER, N_SURFACE_LAYER_MAX, SURFACE_LAYER_KINDS
-   use ed_ground_surface_lib,    only : matrix_depth_update
+   use ed_ground_surface_params, only : WATER_LAYER, N_WATER_MAX, N_SURFACE_LAYER_MAX, SURFACE_LAYER_KINDS
+   use ed_ground_surface_lib,    only : matrix_depth_update, new_snow_radius
    use ed_state_defaults,   only : is_unset_positive
    use ed_config,           only : ed_config_t, growth_window_steps
    use ed_time,             only : ed_time_t, time_to_stamp, time_to_decimal_year
@@ -28,7 +28,8 @@ module ed_init_restart
    use ed_netcdf_write,     only : define_var, put_global_text, define_polygon_axis, write_polygon_axis,             &
                                    define_site_statics, write_site_statics, RESTART_DEFLATE
    use ed_polygon_state_vars,           only : polygon_t, alloc_polygon, rebuild_patch_map, rebuild_cohort_map
-   use ed_patch_state_vars,             only : patch_block, set_surface_layer_depth, water_layer_ice, surface_layer_of
+   use ed_patch_state_vars,             only : patch_block, set_surface_layer_depth, water_layer_ice, surface_layer_of, &
+                                              ground_surface_state_t
    use ed_site_state_vars,              only : make_site_surface
    use ed_cohort_state_vars,            only : set_cohort_size_from_carbon
    use ed_slow_update, only : sort_cohorts
@@ -360,6 +361,20 @@ contains
       call nc_check(nc_get_vara_int(r%ncid, var_id(r%ncid, name), st(1:nd), ct(1:nd), x), 'get '//name)
    end subroutine get_int
 
+   !---~---
+   !   Whether a file's surface layers, as its surface_layers attribute names them, fit the run's
+   ! slots: the run's porous layers, then a pack of one to N_WATER_MAX layers.
+   !---~---
+   pure logical function surface_kinds_fit(kinds)
+      character(len=*), intent(in) :: kinds
+      integer(ik) :: m, n_porous_text
+      n_porous_text = len(SURFACE_LAYER_KINDS) - len(' water') * N_WATER_MAX
+      surface_kinds_fit = .false.
+      do m = 1_ik, N_WATER_MAX
+         if (trim(kinds) == SURFACE_LAYER_KINDS(1:n_porous_text + len(' water') * m)) surface_kinds_fit = .true.
+      end do
+   end function surface_kinds_fit
+
    !--- Whether the state file holds a variable (a later version may write ones an older did not).
    logical function has_var(ncid, name)
       integer(c_int),   intent(in) :: ncid
@@ -482,16 +497,20 @@ contains
       character(len=:), allocatable, intent(out) :: why
       type(ed_config_t), intent(in), optional :: site_cfg(:)
       character(len=16)  :: pending
-      character(len=64)  :: kinds
+      character(len=2 * len(SURFACE_LAYER_KINDS)) :: kinds   ! room for a longer list, which does not fit
       character(len=160) :: msg
       integer(ik) :: meta_i(N_META_INT), ns, is
 
       why = ''
-      !--- The surface layers' slots, when the file holds them by slot (a v0.4.1 file does not).
+      !---~---
+      !   The surface layers' slots, when the file holds them by slot (a v0.4.1 file does not): the
+      ! run's porous layers, then a pack of no more layers than the run's slots hold (a file from
+      ! before the pack had layers holds one).
+      !---~---
       if (has_var(r%ncid, 'surface_layer_water_pa')) then
          kinds = ''
          call nc_check(nc_get_att_text_f(r%ncid, NC_GLOBAL, 'surface_layers', kinds), 'state surface_layers')
-         if (trim(kinds) /= SURFACE_LAYER_KINDS) then
+         if (.not. surface_kinds_fit(kinds)) then
             why = 'holds the surface layers '''//trim(kinds)//''' and the run '''//SURFACE_LAYER_KINDS//''''
             return
          end if
@@ -787,6 +806,8 @@ contains
                    'each surface layer''s temperature [K] (diagnosed twin)')
       call def_var(d, 'surface_layer_fliq_pa',     NC_DOUBLE, [d%patch, d%surface_layer],                       &
                    'each surface layer''s liquid fraction [-] (diagnosed twin)')
+      call def_var(d, 'surface_layer_grain_pa',    NC_DOUBLE, [d%patch, d%surface_layer],                       &
+                   'each water layer''s ice grains'' radius [m], 0 for a porous layer (prognostic)')
       call def_var(d, 'soil_theta_layer_pa',  NC_DOUBLE, [d%patch, d%soil_layer], 'soil volumetric moisture [m3/m3] (prognostic)')
       call def_var(d, 'soil_energy_layer_pa', NC_DOUBLE, [d%patch, d%soil_layer],                                   &
                    'soil volumetric internal energy [J/m3] (prognostic)')
@@ -859,6 +880,8 @@ contains
             call put_dbl(r, 'surface_layer_temp_pa',     sbuf, item=ip)
             sbuf = p%ground_surface(ip)%fliq
             call put_dbl(r, 'surface_layer_fliq_pa',     sbuf, item=ip)
+            sbuf = p%ground_surface(ip)%grain
+            call put_dbl(r, 'surface_layer_grain_pa',    sbuf, item=ip)
          end do
          !--- 6. Soil water and heat.
          do ip = 1_ik, npat
@@ -894,7 +917,8 @@ contains
       type(polygon_t),   intent(inout) :: poly
       type(ed_config_t), intent(in)    :: cfg
       real(wp)    :: buf(poly%patch%n), sbuf(N_SURFACE_LAYER_MAX), ice_before(poly%patch%n)
-      integer(ik) :: ibuf(poly%patch%n), npat, npft, ip, kp
+      integer(ik) :: ibuf(poly%patch%n), npat, npft, ip, kp, ns
+      integer(c_size_t) :: ns_file
       npat = poly%patch%n
       npft = poly%n_pft
       associate (p => poly%patch)
@@ -924,21 +948,31 @@ contains
             call get_dbl(r, 'cas_air_molar_capacity_pa', buf)
             p%cas(1:npat)%air_molar_capacity = buf
          end if
-         !--- 5. The ground's surface layers, each patch's slots (or a v0.4.1 file's snow pack).
+         !---~---
+         !   5. The ground's surface layers, each patch's slots (or a v0.4.1 file's snow pack): the
+         ! file's, a pack of fewer layers leaving the slots above its top empty.
+         !---~---
          if (has_var(r%ncid, 'surface_layer_water_pa')) then
+            call nc_check(nc_inq_dimlen_f(r%ncid, 'surface_layer', ns_file), 'inq surface_layer')
+            ns = int(ns_file, ik)
             do ip = 1_ik, npat
-               call get_dbl(r, 'surface_layer_dry_mass_pa', sbuf, item=ip)
-               p%ground_surface(ip)%dry_mass = sbuf
-               call get_dbl(r, 'surface_layer_water_pa',    sbuf, item=ip)
-               p%ground_surface(ip)%water = sbuf
-               call get_dbl(r, 'surface_layer_energy_pa',   sbuf, item=ip)
-               p%ground_surface(ip)%energy = sbuf
-               call get_dbl(r, 'surface_layer_depth_pa',    sbuf, item=ip)
-               p%ground_surface(ip)%depth = sbuf
-               call get_dbl(r, 'surface_layer_temp_pa',     sbuf, item=ip)
-               p%ground_surface(ip)%temp = sbuf
-               call get_dbl(r, 'surface_layer_fliq_pa',     sbuf, item=ip)
-               p%ground_surface(ip)%fliq = sbuf
+               p%ground_surface(ip) = ground_surface_state_t()
+               call get_dbl(r, 'surface_layer_dry_mass_pa', sbuf(1:ns), item=ip)
+               p%ground_surface(ip)%dry_mass(1:ns) = sbuf(1:ns)
+               call get_dbl(r, 'surface_layer_water_pa',    sbuf(1:ns), item=ip)
+               p%ground_surface(ip)%water(1:ns) = sbuf(1:ns)
+               call get_dbl(r, 'surface_layer_energy_pa',   sbuf(1:ns), item=ip)
+               p%ground_surface(ip)%energy(1:ns) = sbuf(1:ns)
+               call get_dbl(r, 'surface_layer_depth_pa',    sbuf(1:ns), item=ip)
+               p%ground_surface(ip)%depth(1:ns) = sbuf(1:ns)
+               call get_dbl(r, 'surface_layer_temp_pa',     sbuf(1:ns), item=ip)
+               p%ground_surface(ip)%temp(1:ns) = sbuf(1:ns)
+               call get_dbl(r, 'surface_layer_fliq_pa',     sbuf(1:ns), item=ip)
+               p%ground_surface(ip)%fliq(1:ns) = sbuf(1:ns)
+               if (has_var(r%ncid, 'surface_layer_grain_pa')) then
+                  call get_dbl(r, 'surface_layer_grain_pa', sbuf(1:ns), item=ip)
+                  p%ground_surface(ip)%grain(1:ns) = sbuf(1:ns)
+               end if
             end do
          else
             call read_snow_pack(r, p, npat)
@@ -969,10 +1003,21 @@ contains
                      call internal_energy_to_temp(gs%energy(WATER_LAYER), gs%water(WATER_LAYER), 0.0_wp,        &
                                                   gs%temp(WATER_LAYER), gs%fliq(WATER_LAYER))
                   gs%depth(WATER_LAYER) = matrix_depth_update(gs%depth(WATER_LAYER), ice_before(ip),            &
-                                                              water_layer_ice(surface_layer_of(gs, WATER_LAYER)), &
-                                                              0.0_wp, cfg%ground_surface%water%fresh_density)
+                                                              water_layer_ice(surface_layer_of(gs, WATER_LAYER)))
                end associate
             end do
+         end if
+         !--- A file from before the grains were written: each water layer's are new snow's at its temperature.
+         if (.not. has_var(r%ncid, 'surface_layer_grain_pa')) then
+            associate (w => cfg%ground_surface%water)
+               do ip = 1_ik, npat
+                  associate (gs => p%ground_surface(ip))
+                     where (gs%water(WATER_LAYER:) > 0.0_wp)                                                        &
+                        gs%grain(WATER_LAYER:) = new_snow_radius(gs%temp(WATER_LAYER:), w%new_snow_radius_cold,    &
+                                                                 w%new_snow_radius_warm, w%new_snow_radius_temp_cold)
+                  end associate
+               end do
+            end associate
          end if
          !--- 7. Soil carbon: each pool by its name, then the structural pools' lignin.
          do kp = 1_ik, N_SOIL_POOL

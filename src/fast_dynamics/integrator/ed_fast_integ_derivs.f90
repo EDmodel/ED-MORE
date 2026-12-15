@@ -155,7 +155,7 @@ contains
 
       f%src_enth   = coh_h + coh_qw + f%h_ground + f%le_ground
       f%src_vap    = coh_transp + coh_surface_evap + ground%soil_evap
-      do k = 1_ik, N_SURFACE_STORE
+      do k = N_SURFACE_STORE, 1_ik, -1_ik   ! the surface layers top down, the pack's then the porous layers'
          f%src_vap = f%src_vap + f%stores%vapour_out(k)
       end do
       f%coh_rnet   = coh_rnet
