@@ -421,7 +421,9 @@ integrators of §3.1–3.2 and the biophysics of §2.3, is listed here.
   surface layer twice. ED-MORE takes CLM5's soil coefficient,
   $`\kappa u_*/(0.13\,(z_{0g}u_*/\nu)^{0.45})`$, which spans only the layer between the soil and its
   roughness height, so bare ground's resistance to the reference height is CLM5's. A patch without cohorts
-  has ED2's bare roughness, `soil_rough` 0.01 m.
+  has ED2's bare roughness, `soil_rough` 0.01 m. Sakaguchi and Zeng's stability factor, which CLM puts on
+  the dense-canopy term alone, lowers the whole blend, over the canopy's height above the snow pack
+  ([canopy_aerodynamics](science/canopy_aerodynamics.md) eq. (7b)).
 - **Tissue and soil energy** (`ed_fast_integ_derivs`, `ed_fast_integ_frozen`, `ed_soil_heat`). The leaf
   pays the full vapour enthalpy of what it transpires and the soil the liquid internal energy of what the
   roots draw, each once, as ED2's `rk4_derivs` charges `tq2enthalpy(T_leaf)` and `uint_water`. The

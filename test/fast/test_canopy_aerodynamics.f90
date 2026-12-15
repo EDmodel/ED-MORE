@@ -22,7 +22,9 @@
 !      falls top to bottom by each closed crown's extinction.
 !   6. OPEN CANOPY (canopy_aerodynamics, eq. (7)): the ground conductance is the bare
 !      value at W = 1, the dense-canopy value at W = 0, and rises monotonically between;
-!      W = exp(-(LAI + WAI)); a bare patch couples as CLM5 couples bare soil.
+!      W = exp(-(LAI + WAI)); a bare patch couples as CLM5 couples bare soil. A ground colder
+!      than the canopy air lowers the whole blend by 1/(1 + gamma_g stab), the open ground's
+!      share too, over the canopy's height above the pack, so a buried canopy damps less.
 !   7. TIED COHORTS (canopy_aerodynamics, eq. (9)): a crown split into two cohorts of half
 !      the leaf area meets the wind the whole crown does, and so does the cohort below.
 !   8. CALLER ORDER (canopy_aerodynamics): cohorts handed over tallest first, with the
@@ -63,6 +65,7 @@ program test_canopy_aerodynamics
    call test_mixed_convection()
    call test_two_cohorts()
    call test_open_canopy()
+   call test_stable_ground()
    call test_tied_layer()
    call test_caller_order()
    call test_reference_level()
@@ -347,6 +350,55 @@ contains
                 + 0.13_wp * (out%rough * out%ustar / nu) ** 0.45_wp) / (von_karman * out%ustar)
       call check('a bare patch is coupled as CLM5 couples bare soil', r_edmore, r_clm, 1.0e-10_wp * r_clm)
    end subroutine test_open_canopy
+
+   !---~---
+   !   6b. A ground colder than the canopy air (eq. (7)): the stability of the air between the
+   ! ground and the canopy top lowers the whole leg, the ground the wood leaves open as well as
+   ! the ground under the leaves; a pack that buries most of the canopy leaves a thinner layer.
+   !---~---
+   subroutine test_stable_ground()
+      type(aero_params_t) :: cfg
+      type(aero_env_t)    :: env
+      type(aero_args_t)   :: geom
+      type(aero_out_t)    :: warm, cold, buried
+      integer(ik), parameter :: N = 2_ik
+      integer(ik), parameter :: ORDER(N) = [1_ik, 2_ik]   ! the arrays are bottom to top already
+      real(wp), parameter :: HEIGHT(N) = [8.0_wp, 18.0_wp], LAI(N) = [0.0_wp, 0.0_wp]
+      real(wp), parameter :: TL(N) = [270.0_wp, 270.0_wp], TW(N) = [270.0_wp, 270.0_wp]
+      real(wp), parameter :: LW(N) = [0.04_wp, 0.04_wp], BD(N) = [0.02_wp, 0.02_wp]
+      real(wp) :: stab, blend
+      geom%veg_height   = 18.0_wp
+      geom%opencan_frac = 0.5_wp        ! a leafless stand: its wood leaves half the ground open
+      geom%snowfac      = 0.0_wp
+      call ensure_aero_out_capacity(warm, N)
+      call ensure_aero_out_capacity(cold, N)
+      call ensure_aero_out_capacity(buried, N)
+
+      env%t_ground = env%can_temp + 2.0_wp
+      call canopy_aerodynamics(cfg, env, geom, N, ORDER, HEIGHT, LAI, TL, TW, LW, BD, warm)
+      call check('a warm ground: the blend itself', warm%ggnet,                                    &
+                 0.5_wp * warm%ggbare + 0.5_wp * warm%ggveg, 1.0e-15_wp)
+
+      env%t_ground = env%can_temp - 0.2_wp
+      call canopy_aerodynamics(cfg, env, geom, N, ORDER, HEIGHT, LAI, TL, TW, LW, BD, cold)
+      stab  = 2.0_wp * grav * geom%veg_height * (env%can_temp - env%t_ground)                      &
+              / ((env%can_temp + env%t_ground) * cold%ustar ** 2)
+      blend = 0.5_wp * cold%ggbare + 0.5_wp * cold%ggveg
+      call check_true('the stability is below its cap here', stab < 10.0_wp, stab)
+      call check('a cold ground: the blend over 1 + gamma_g stab', cold%ggnet,                     &
+                 blend / (1.0_wp + cfg%gamma_g * stab), 1.0e-14_wp * blend)
+      call check_true('the open ground is damped too', cold%ggnet < 0.5_wp * cold%ggbare, cold%ggnet)
+
+      geom%snowfac = 0.9_wp
+      call canopy_aerodynamics(cfg, env, geom, N, ORDER, HEIGHT, LAI, TL, TW, LW, BD, buried)
+      stab  = 2.0_wp * grav * geom%veg_height * 0.1_wp * (env%can_temp - env%t_ground)            &
+              / ((env%can_temp + env%t_ground) * buried%ustar ** 2)
+      blend = 0.5_wp * buried%ggbare + 0.5_wp * buried%ggveg
+      call check('a buried canopy: the layer above the pack, h (1 - snowfac)', buried%ggnet,       &
+                 blend / (1.0_wp + cfg%gamma_g * stab), 1.0e-14_wp * blend)
+      call check_true('a buried canopy damps less than a standing one', buried%ggnet / blend        &
+                      > cold%ggnet / (0.5_wp * cold%ggbare + 0.5_wp * cold%ggveg), buried%ggnet / blend)
+   end subroutine test_stable_ground
 
    !---~---
    !   7. Tied cohorts share one wind layer (docs/science/canopy_aerodynamics.md eq. (9)), as they

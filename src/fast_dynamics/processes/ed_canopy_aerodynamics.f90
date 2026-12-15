@@ -39,8 +39,8 @@ module ed_canopy_aerodynamics
    real(wp), parameter :: CONVECTIVE_BETA   = 1.0_wp      ! [-]
    real(wp), parameter :: MIXED_LAYER_DEPTH = 1000.0_wp   ! [m]
    !---~---
-   !   Cap on the under-canopy stability parameter stab of CLM4's dense-canopy ground
-   ! conductance (whose cs_dense and gamma_g it uses): at 10, its factor 1/(1+gamma_g*stab)
+   !   Cap on the under-canopy stability parameter stab of the ground conductance (Sakaguchi
+   ! & Zeng 2009's, as CLM caps it; its gamma_g is a key): at 10, its factor 1/(1+gamma_g*stab)
    ! is 1/6.
    !---~---
    real(wp), parameter :: GROUND_STAB_MAX = 10.0_wp               ! [-]
@@ -86,7 +86,7 @@ module ed_canopy_aerodynamics
       real(wp) :: shv_atm   = 0.010_wp              ! [kg/kg]    specific humidity at zref
       real(wp) :: can_temp  = 298.15_wp             ! [K]        CAS temperature, which at zref is also its potential temperature
       real(wp) :: can_shv   = 0.010_wp              ! [kg/kg]    CAS specific humidity
-      real(wp) :: t_ground  = 298.15_wp             ! [K]        ground skin temp (ground-conductance stability)
+      real(wp) :: t_ground  = 298.15_wp             ! [K]        the ground surface the canopy air meets (its stability)
    end type aero_env_t
 
    !--- Per-patch canopy geometry.
@@ -103,7 +103,8 @@ module ed_canopy_aerodynamics
       real(wp) :: heat_transfer_factor   = 0.0_wp   ! [-] scalar profile factor for heat (CLM's temp1): g_atm_heat = rho ustar this
       real(wp) :: vapour_transfer_factor = 0.0_wp   ! [-] the same for vapour and CO2 (CLM's temp2)
       real(wp) :: zeta = 0.0_wp, rib = 0.0_wp, obu = 0.0_wp   ! [-],[-],[m] stability, bulk Richardson number, Obukhov length
-      real(wp) :: ggbare = 0.0_wp, ggveg = 0.0_wp, ggnet = 0.0_wp   ! [m/s] ground conductances (r_aero = 1/ggnet)
+      real(wp) :: ggbare = 0.0_wp, ggveg = 0.0_wp   ! [m/s] the bare and dense ground conductances, before the stability
+      real(wp) :: ggnet = 0.0_wp                    ! [m/s] the ground conductance (r_aero = 1/ggnet), eq. (7)
       real(wp) :: rough = 0.0_wp, displace = 0.0_wp   ! [m]
       real(wp) :: uh = 0.0_wp                        ! [m/s] canopy-top wind (diagnostic)
       real(wp), allocatable :: wind(:)               ! [m/s] per-cohort in-canopy wind
@@ -252,19 +253,24 @@ contains
 
       !---~---
       !   3. Ground <-> canopy-air conductance: the bare-ground value and CLM4's dense-canopy
-      ! one, blended by the open fraction W. The under-canopy stability stab = g h (T_cas
-      ! T_ground) / (T_mean ustar^2), kept in [0, GROUND_STAB_MAX], lowers the dense-canopy
-      ! value when the ground is colder than the canopy air.
+      ! one, blended by the open fraction W, then lowered by the stability of the air between
+      ! the ground and the canopy top, stab = g h_a (T_cas - T_ground) / (T_mean ustar^2), kept
+      ! in [0, GROUND_STAB_MAX], when the ground is colder than the canopy air. The layer h_a is
+      ! the canopy's height above the snow pack, h (1 - snowfac): a cold layer under a leafless
+      ! canopy damps the exchange with the ground the wood leaves open as much as with the
+      ! ground under the leaves, and a canopy the pack buries leaves no layer between, its
+      ! stability being the surface layer's (canopy_air_conductances).
       !---~---
       out%ggbare = soil_conductance(cfg, out%ustar, env%can_temp)                 ! [m/s] bare-ground scalar conductance
+      out%ggveg  = cfg%cs_dense * out%ustar                                        ! [m/s] dense-canopy scalar conductance
       denom      = (env%can_temp + env%t_ground) * out%ustar ** 2
       stab       = 0.0_wp
       if (denom > tiny_num) then
-         stab = max(0.0_wp, min(GROUND_STAB_MAX, 2.0_wp * grav * geom%veg_height               &
+         stab = max(0.0_wp, min(GROUND_STAB_MAX, 2.0_wp * grav * geom%veg_height * (1.0_wp - geom%snowfac) &
                     * (env%can_temp - env%t_ground) / denom))
       end if
-      out%ggveg = cfg%cs_dense * out%ustar / (1.0_wp + cfg%gamma_g * stab)
-      out%ggnet = geom%opencan_frac * out%ggbare + (1.0_wp - geom%opencan_frac) * out%ggveg
+      out%ggnet = (geom%opencan_frac * out%ggbare + (1.0_wp - geom%opencan_frac) * out%ggveg)        &
+                  / (1.0_wp + cfg%gamma_g * stab)
 
       !---~---
       !   4. In-canopy wind, top -> bottom through each layer's closed crowns, a layer being
