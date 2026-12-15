@@ -24,6 +24,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "scripts" / "calibrate_phenology"))
 import calibrate_phenology  # noqa: E402,F401  (puts the source tree's edmore package on the path)
+import coupled              # noqa: E402
 import fit                  # noqa: E402
 import offline              # noqa: E402
 import settings             # noqa: E402
@@ -60,7 +61,9 @@ def main():
     it = json.loads((Path(a.work) / "iterations.json").read_text())
     run = Path(a.work) / (it.get("drivers_run") or it["history"][-1]["run"])   # the cues the kept values made
     cfg = RunConfig.load(run / "main.toml")
-    base = {p: offline.pft_params(cfg, p) for p in (SEDGE, EVERGREEN, DECIDUOUS)}
+    #--- every PFT in the stand, the moss among them, as the fit builds it
+    pfts = sorted(set(coupled.Drivers.load(run / "drivers.npz").pft.tolist()))
+    base = {p: offline.pft_params(cfg, p) for p in pfts}
     p = fit.Problem(fit.Spec(str(run / "drivers.npz"), base, s["keys"], s["targets"], s["run"]["score_from"]))
     cover = p.run(it["values"])[0].copy()
     d = p.stand.d
