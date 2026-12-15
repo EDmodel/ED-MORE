@@ -123,6 +123,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `scripts/prepare_input/pft_traits/pft_traits.py --pft-file <file>`, which computes them from the
   PFT's angles and clumping, and paste its two lines. The shipped PFT files carry them.
   calibrate_fast's registry no longer has `intercept_k`. (#114)
+- The daily, monthly and yearly files carry `mean_growth_water_py` by default, the soil water the
+  slow step gives new tissue (below, Fixed); switch it off in `[output].io_config`. The slow ledger's
+  report has a tenth phase, growth water. (#115)
 
 ### Answer changes
 
@@ -292,6 +295,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   69.8 mm of rain a year against 73.9 (LE -0.11 W/m2) and Toolik's 14.6 against 16.8 (LE -0.03).
   Harvard's catch 134.4 against 132.6 (2020-2021) and sublimate 28.4 mm of a winter's snow against
   27.6 (LE +0.12 W/m2); BCI's move by under 0.1 mm. (#114)
+- New tissue taking its water from the soil (below, Fixed) moves example 04's sites little, against
+  beta with gfortran. #102's Toolik case (2019-2024) has no unconverged soil-water solve against 460
+  (ifx 473), 351 of which held its water still to the end of a fast step; its transpiration rises
+  by 0.18 % and LE by 0.01 W/m2. BCI's root uptake falls to its transpiration (1.8751 to 1.8725
+  mm/d), its new tissue taking 0.98 kg/m2 a year from the soil; its fluxes, Harvard's and Tonzi's
+  move by under 0.01 %. (#115)
 
 ### Added
 
@@ -472,6 +481,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- Growth diluted each wood store, its carbon rising and its water not, and new leaves drew on it; the
+  next fast step refilled it from the soil in one stiff burst (#73), which a store relaxing in
+  microseconds (a sedge's roots over wet soil) left unconverged. Growth's and recruits' water now
+  comes from the soil layers the roots reach, by each layer's liquid above air-dry, with its
+  enthalpy: the store keeps its potential, and new leaves fill to it less the crown's head. (#115)
 - Under a leafless canopy a snow pack exchanged with the canopy air as on a neutral day: only the
   dense-canopy share of the ground's conductance was damped by the stable air under the canopy, read
   from the soil beneath the pack. The damping now acts on the whole conductance, from the surface the
