@@ -20,7 +20,7 @@
 module ed_fast_integ_frozen
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : tiny_num, rho_h2o, pi, r_gas, cp_organic,                            &
-                                     kgcday_2_umols, grav, grav_head, r_wv, safe_exp
+                                     kgcday_2_umols, grav, grav_head, r_wv, safe_exp, latent_heat_fusion
    use ed_diag_vars,          only : CO_ANET, CO_AGROSS, CO_GSW, CO_GBW, CO_CI, CO_CS, CO_RD, CO_BETA_STOM,     &
                                      CO_BETA_NONSTOM, CO_LEAF_TEMP, CO_WOOD_TEMP, CO_LEAF_VPD, CO_PSI_LEAF,      &
                                      CO_ABS_PAR, CO_ABS_SW, CO_ABS_LW, CO_WIND, CO_LEAF_WATER, CO_WOOD_WATER,    &
@@ -59,7 +59,7 @@ module ed_fast_integ_frozen
    use ed_surface, only : surface_env_t, porous_node_env_t, water_layer_stage, water_layer_cover_of, water_layer_exposed, &
                           pack_of
    use ed_soil_water, only : porous_cover_path, slot_evaporation_setup
-   use ed_therm_lib,          only : internal_energy_liquid,                                                     &
+   use ed_therm_lib,          only : internal_energy_liquid, surface_water_energy,                               &
                                      cas_enthalpy_to_temp, cas_heat_capacity, air_vpd, air_density,             &
                                      soil_thermal_conductivity, specific_humidity_to_vapor_pressure
    use ed_numerics,           only : weighted_mean
@@ -310,6 +310,12 @@ contains
       call fit(frozen%tissue%wood_hcap_per_dt, n)
       call fit(frozen%tissue%t_leaf0, n)
       call fit(frozen%tissue%t_wood0, n)
+      call fit(frozen%tissue%leaf_surf_u0, n)
+      call fit(frozen%tissue%wood_surf_u0, n)
+      call fit(frozen%tissue%leaf_melt_room, n)
+      call fit(frozen%tissue%leaf_freeze_room, n)
+      call fit(frozen%tissue%wood_melt_room, n)
+      call fit(frozen%tissue%wood_freeze_room, n)
       call fit(frozen%tissue%qwflux_wl, n)
       call fit(frozen%tissue%q_wood_net, n)
       call fit(frozen%tissue%leaf_water_enth, n)
@@ -360,6 +366,12 @@ contains
       call move_alloc(from%tissue%wood_hcap_per_dt, to%tissue%wood_hcap_per_dt)
       call move_alloc(from%tissue%t_leaf0, to%tissue%t_leaf0)
       call move_alloc(from%tissue%t_wood0, to%tissue%t_wood0)
+      call move_alloc(from%tissue%leaf_surf_u0, to%tissue%leaf_surf_u0)
+      call move_alloc(from%tissue%wood_surf_u0, to%tissue%wood_surf_u0)
+      call move_alloc(from%tissue%leaf_melt_room, to%tissue%leaf_melt_room)
+      call move_alloc(from%tissue%leaf_freeze_room, to%tissue%leaf_freeze_room)
+      call move_alloc(from%tissue%wood_melt_room, to%tissue%wood_melt_room)
+      call move_alloc(from%tissue%wood_freeze_room, to%tissue%wood_freeze_room)
       call move_alloc(from%tissue%qwflux_wl, to%tissue%qwflux_wl)
       call move_alloc(from%tissue%q_wood_net, to%tissue%q_wood_net)
       call move_alloc(from%tissue%leaf_water_enth, to%tissue%leaf_water_enth)
@@ -700,6 +712,7 @@ contains
       type(plant_energy_env_t),     intent(inout) :: tissue
       type(canopy_water_out_t),     intent(inout) :: veg_surface
       type(plant_water_t),          intent(inout) :: plant
+      real(wp)    :: w_leaf, w_wood   ! [kg/m2] the surface water each tissue holds over the step
       integer(ik) :: i
       do i = 1_ik, static%n
          tissue%lai(i)    = static%lai(i)
@@ -750,6 +763,20 @@ contains
                                                              cfg%pft%hydraulics%pft(static%pft(i)))              &
                                                / grav_head * grav / (r_wv * dynamic%leaf_temp(i)))
          tissue%t_wood0(i) = dynamic%wood_temp(i)
+         !---~---
+         !   Each tissue's surface water at the step's start, at its temperature and phase
+         ! (vegetation_energy_dynamics.md, "Surface water of either phase"): the energy a kilogram
+         ! of it holds, and the rooms of its plateau, from the water it holds over the step, its
+         ! start's and the step's net capture, at its start's phase.
+         !---~---
+         tissue%leaf_surf_u0(i) = surface_water_energy(tissue%t_leaf0(i), dynamic%leaf_surf_fliq(i))
+         tissue%wood_surf_u0(i) = surface_water_energy(tissue%t_wood0(i), dynamic%wood_surf_fliq(i))
+         w_leaf = max(dynamic%leaf_surf_water(i) + veg_surface%intercept_leaf(i) * dt_fast, 0.0_wp)
+         w_wood = max(dynamic%wood_surf_water(i) + veg_surface%intercept_wood(i) * dt_fast, 0.0_wp)
+         tissue%leaf_melt_room(i)   = latent_heat_fusion * (1.0_wp - dynamic%leaf_surf_fliq(i)) * w_leaf / dt_fast
+         tissue%leaf_freeze_room(i) = latent_heat_fusion * dynamic%leaf_surf_fliq(i) * w_leaf / dt_fast
+         tissue%wood_melt_room(i)   = latent_heat_fusion * (1.0_wp - dynamic%wood_surf_fliq(i)) * w_wood / dt_fast
+         tissue%wood_freeze_room(i) = latent_heat_fusion * dynamic%wood_surf_fliq(i) * w_wood / dt_fast
          tissue%leaf_emiss(i) = static%leaf_emissivity(i)
          tissue%wood_emiss(i) = static%wood_emissivity(i)
          plant%nplant(i)   = static%nplant(i)

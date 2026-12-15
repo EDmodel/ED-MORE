@@ -86,8 +86,8 @@ contains
       if (cfg%canopy_water_on) then
          call clamp_surface_water(y_out%leaf_surf_water, y_out%wood_surf_water, static%lai, static%wai,             &
                                 cfg%pft%leaf_surf_water_max(static%pft(1:n)),                                  &
-                                cfg%pft%wood_surf_water_max(static%pft(1:n)), frozen%tissue%t_leaf0,           &
-                                frozen%tissue%t_wood0, n, moved%surf_overflow, moved%surf_deficit,             &
+                                cfg%pft%wood_surf_water_max(static%pft(1:n)), frozen%tissue%leaf_surf_u0,      &
+                                frozen%tissue%wood_surf_u0, n, moved%surf_overflow, moved%surf_deficit,        &
                                 moved%surf_net_enth)
       end if
       call unpack_column_state(y_out, n, nsl, dynamic)
@@ -102,11 +102,12 @@ contains
       t_buried = t_3ple
       if (frozen%ground%buried_cap > 0.0_wp)                                                                   &
          t_buried = (acc%stores%buried_heat + frozen%ground%buried_energy) / frozen%ground%buried_cap
-      call commit_tissue_energy(frozen%tissue, frozen%veg_surface, static%nplant, dt_fast, t_leaf_avg, t_wood_avg, n, &
-                                dynamic%leaf_water_mass, dynamic%wood_water_mass, leaf_surf_water0, wood_surf_water0,         &
+      call commit_tissue_energy(frozen%tissue, frozen%veg_surface, static%nplant, dt_fast, t_leaf_avg, t_wood_avg,   &
+                                acc%tissue_leaf_latent, acc%tissue_wood_latent, n, dynamic%leaf_water_mass,       &
+                                dynamic%wood_water_mass, leaf_surf_water0, wood_surf_water0,                      &
                                 dynamic%leaf_surf_water, dynamic%wood_surf_water, t_buried, dynamic%leaf_energy,  &
-                                dynamic%wood_energy, dynamic%leaf_temp, dynamic%wood_temp, moved%tissue_store0,   &
-                                moved%tissue_store1)
+                                dynamic%wood_energy, dynamic%leaf_temp, dynamic%wood_temp, dynamic%leaf_surf_fliq, &
+                                dynamic%wood_surf_fliq, moved%tissue_store0, moved%tissue_store1)
       !---~---
       !   Each cohort's transpiration over the step, as the leaf water was debited, per area of the
       ! leaves above the snow pack that transpire it, as their photosynthesis is reported.

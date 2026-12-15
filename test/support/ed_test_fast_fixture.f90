@@ -29,7 +29,7 @@ module ed_test_fast_fixture
    use ed_config,              only : ed_config_t
    use ed_time,                only : ed_time_t, solar_cosz
    use ed_therm_lib,           only : cas_temp_to_enthalpy, temp_to_internal_energy, tissue_temp_to_energy,       &
-                                      tissue_dry_heat_capacity, cas_heat_capacity
+                                      tissue_dry_heat_capacity, cas_heat_capacity, internal_energy_liquid
    use ed_soil_params,         only : soil_params_t
    use ed_soil_hydr_lib,       only : SOIL_RETENTION_VG
    use ed_site_state_vars,     only : site_surface_t, make_site_surface
@@ -357,6 +357,8 @@ contains
                frozen%tissue%t_wood0(n), frozen%tissue%qwflux_wl(n), frozen%tissue%q_wood_net(n),               &
                frozen%tissue%leaf_emiss(n), frozen%tissue%wood_emiss(n), frozen%tissue%transp_net(n),           &
                frozen%tissue%buried(n), frozen%tissue%leaf_humidity(n))
+      allocate(frozen%tissue%leaf_surf_u0(n), frozen%tissue%wood_surf_u0(n), frozen%tissue%leaf_melt_room(n),    &
+               frozen%tissue%leaf_freeze_room(n), frozen%tissue%wood_melt_room(n), frozen%tissue%wood_freeze_room(n))
       frozen%tissue%leaf_humidity = 1.0_wp
       do i = 1_ik, n
          frozen%tissue%lai(i)    = 2.0_wp - 0.5_wp * real(i - 1_ik, wp)
@@ -373,6 +375,13 @@ contains
       frozen%tissue%wood_hcap_per_dt = 0.0_wp
       frozen%tissue%t_leaf0 = 298.5_wp
       frozen%tissue%t_wood0 = 298.5_wp
+      !--- Dry and warm: the surface water liquid, and no plateau.
+      frozen%tissue%leaf_surf_u0     = internal_energy_liquid(frozen%tissue%t_leaf0)
+      frozen%tissue%wood_surf_u0     = internal_energy_liquid(frozen%tissue%t_wood0)
+      frozen%tissue%leaf_melt_room   = 0.0_wp
+      frozen%tissue%leaf_freeze_room = 0.0_wp
+      frozen%tissue%wood_melt_room   = 0.0_wp
+      frozen%tissue%wood_freeze_room = 0.0_wp
       frozen%tissue%qwflux_wl  = 0.0_wp
       frozen%tissue%q_wood_net = 0.0_wp
       frozen%tissue%buried     = 0.0_wp

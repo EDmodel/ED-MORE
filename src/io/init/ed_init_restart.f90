@@ -31,7 +31,7 @@ module ed_init_restart
    use ed_patch_state_vars,             only : patch_block, set_surface_layer_depth, water_layer_ice, surface_layer_of, &
                                               ground_surface_state_t
    use ed_site_state_vars,              only : make_site_surface
-   use ed_cohort_state_vars,            only : set_cohort_size_from_carbon
+   use ed_cohort_state_vars,            only : set_cohort_size_from_carbon, cohort_tissue_state
    use ed_slow_update, only : sort_cohorts
    implicit none
    private
@@ -711,6 +711,7 @@ contains
       logical,             intent(out)   :: same_window
       integer(c_size_t) :: nwin_file
       integer(ik)       :: ncoh, nwin, i, gpos(1)
+      real(wp)          :: t_leaf, t_wood   ! [K] the temperatures the energies give
       ncoh = poly%cohort%n
       associate (c => poly%cohort)
          !--- 1. Identity and density.
@@ -739,6 +740,10 @@ contains
          call get_dbl(r, 'wood_energy_co', c%wood_energy(1:ncoh))
          call get_dbl(r, 'leaf_temp_co',   c%leaf_temp(1:ncoh))
          call get_dbl(r, 'wood_temp_co',   c%wood_temp(1:ncoh))
+         !--- The surface water's liquid shares, derived from the energies beside the temperatures.
+         do i = 1_ik, ncoh
+            call cohort_tissue_state(c, i, t_leaf, t_wood, c%leaf_surf_fliq(i), c%wood_surf_fliq(i))
+         end do
          !--- 6. Plastic leaf traits.
          call get_dbl(r, 'sla_co',                c%sla(1:ncoh))
          call get_dbl(r, 'vcmax25_co',            c%vcmax25(1:ncoh))

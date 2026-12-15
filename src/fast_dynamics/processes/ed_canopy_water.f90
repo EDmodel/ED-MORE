@@ -13,7 +13,6 @@
 module ed_canopy_water
    use ed_kinds,       only : wp, ik
    use ed_constants,   only : tiny_num
-   use ed_therm_lib,   only : internal_energy_liquid
    implicit none
    private
 
@@ -170,18 +169,18 @@ contains
    !   clamp_surface_water -- each cohort's leaf and wood surface water at the step's end,
    ! capped at leaf_max*LAI and wood_max*WAI and floored at 0. The excess cut (overflow) and the
    ! shortfall filled (deficit) are returned, so the column's water budget can count them,
-   ! and their net enthalpy at each tissue's start-of-step temperature, the temperature
-   ! the tissue's commit values its surface water's change at.
+   ! and their net enthalpy at the energy each tissue's surface water held at the step's start,
+   ! the energy the tissue's commit values its surface water's change at.
    !---~---
-   pure subroutine clamp_surface_water(leaf_water, wood_water, lai, wai, leaf_max, wood_max, t_leaf0, t_wood0, n,   &
+   pure subroutine clamp_surface_water(leaf_water, wood_water, lai, wai, leaf_max, wood_max, u_leaf0, u_wood0, n,   &
                                      surf_overflow, surf_deficit, surf_net_enth)
       real(wp),    intent(inout) :: leaf_water(:), wood_water(:)   ! [kg/m2 ground] the surface water
       real(wp),    intent(in)    :: lai(:), wai(:)                 ! [m2/m2] leaf and wood area index
       real(wp),    intent(in)    :: leaf_max(:), wood_max(:)       ! [kg/m2 leaf], [kg/m2 wood] per cohort
-      real(wp),    intent(in)    :: t_leaf0(:), t_wood0(:)         ! [K] the tissues' start-of-step temperatures
+      real(wp),    intent(in)    :: u_leaf0(:), u_wood0(:)         ! [J/kg] its specific energy at the step's start
       integer(ik), intent(in)    :: n                              ! [-] number of cohorts
       real(wp),    intent(inout) :: surf_overflow, surf_deficit    ! [kg/m2 ground] added to: the excess cut, the shortfall
-      real(wp),    intent(inout) :: surf_net_enth                  ! [J/m2 ground] added to: (overflow - deficit) x u_liq
+      real(wp),    intent(inout) :: surf_net_enth                  ! [J/m2 ground] added to: (overflow - deficit) x u
       real(wp)    :: leaf_cap_i, wood_cap_i, cut_leaf, cut_wood
       integer(ik) :: i
       do i = 1_ik, n
@@ -193,8 +192,7 @@ contains
                                        + max(0.0_wp, wood_water(i) - wood_cap_i)
          surf_deficit  = surf_deficit  + max(0.0_wp, -leaf_water(i))                                         &
                                        + max(0.0_wp, -wood_water(i))
-         surf_net_enth = surf_net_enth + cut_leaf * internal_energy_liquid(t_leaf0(i))                         &
-                                       + cut_wood * internal_energy_liquid(t_wood0(i))
+         surf_net_enth = surf_net_enth + cut_leaf * u_leaf0(i) + cut_wood * u_wood0(i)
          leaf_water(i) = min(max(leaf_water(i), 0.0_wp), leaf_cap_i)
          wood_water(i) = min(max(wood_water(i), 0.0_wp), wood_cap_i)
       end do
@@ -205,24 +203,28 @@ contains
    ! surface water: its cells take that water in, up to their saturation, and what they cannot
    ! hold stays on the shoots, to evaporate or drip as any canopy's surface water
    ! (docs/science/plant_hydraulics.md §1, "A moss"). Plants with roots draw from the soil and
-   ! take none. Both waters are the leaf's, at its temperature, so the leaf's energy and
-   ! temperature are unchanged.
+   ! take none. The cells take only the liquid, the ice staying on the shoots until it melts.
+   ! Both waters are the leaf's, at its temperature, so the leaf's energy and temperature are
+   ! unchanged, and the surface water's liquid share is what is left of its liquid.
    !---~---
-   pure subroutine absorb_surface_water(n, absorbs, nplant, cells_sat, leaf_water_mass, leaf_surf_water)
+   pure subroutine absorb_surface_water(n, absorbs, nplant, cells_sat, leaf_water_mass, leaf_surf_water, surf_fliq)
       integer(ik), intent(in)    :: n                    ! [-] number of cohorts
       logical,     intent(in)    :: absorbs(:)           ! the cohort takes up its surface water (a moss)
       real(wp),    intent(in)    :: nplant(:)            ! [plant/m2]
       real(wp),    intent(in)    :: cells_sat(:)         ! [kg/plant] the leaf cells' water at saturation
       real(wp),    intent(inout) :: leaf_water_mass(:)   ! [kg/plant] the leaf cells' water
       real(wp),    intent(inout) :: leaf_surf_water(:)   ! [kg/m2 ground] the water on the leaves
-      real(wp)    :: taken
+      real(wp),    intent(inout) :: surf_fliq(:)         ! [-] its liquid share
+      real(wp)    :: taken, liquid
       integer(ik) :: i
       do i = 1_ik, n
          if (.not. absorbs(i) .or. nplant(i) <= 0.0_wp) cycle
-         taken = min(leaf_surf_water(i), max(cells_sat(i) - leaf_water_mass(i), 0.0_wp) * nplant(i))
+         liquid = surf_fliq(i) * leaf_surf_water(i)
+         taken  = min(liquid, max(cells_sat(i) - leaf_water_mass(i), 0.0_wp) * nplant(i))
          if (taken <= 0.0_wp) cycle
          leaf_surf_water(i) = leaf_surf_water(i) - taken
          leaf_water_mass(i) = leaf_water_mass(i) + taken / nplant(i)
+         if (leaf_surf_water(i) > 0.0_wp) surf_fliq(i) = min(1.0_wp, max(0.0_wp, (liquid - taken) / leaf_surf_water(i)))
       end do
    end subroutine absorb_surface_water
 

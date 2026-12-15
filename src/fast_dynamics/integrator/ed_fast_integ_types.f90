@@ -229,6 +229,8 @@ module ed_fast_integ_types
       real(wp), allocatable      :: wood_energy(:)    ! [J/m2 ground] per-cohort wood internal energy
       real(wp), allocatable      :: leaf_temp(:)      ! [K] derived from leaf_energy
       real(wp), allocatable      :: wood_temp(:)      ! [K] derived from wood_energy
+      real(wp), allocatable      :: leaf_surf_fliq(:) ! [-] its surface water's liquid share, derived with leaf_temp
+      real(wp), allocatable      :: wood_surf_fliq(:) ! [-] its surface water's liquid share, derived with wood_temp
       !---~---
       !   Internal water mass, the prognostic hydraulic state; psi is diagnosed from it
       ! (tissue_water_to_psi) and never persisted (docs/science/soil_plant_water.md §2).
@@ -550,6 +552,11 @@ module ed_fast_integ_types
       integer(ik) :: stack_fallback = 0_ik    ! 1 if it fell back to Gauss-Seidel sweeps
       real(wp), allocatable :: leaf_temp(:)   ! [K]        diagnosed per-cohort leaf temperature
       real(wp), allocatable :: wood_temp(:)   ! [K]        diagnosed per-cohort wood temperature
+      !---~---
+      !   The heat that melted each cohort's leaf and wood surface water over the step, froze it if
+      ! negative (tissue_energy_balance's latent): its plateau's share of the tissue's energy.
+      !---~---
+      real(wp), allocatable :: leaf_latent(:), wood_latent(:)   ! [W/m2]
       real(wp), allocatable :: transp_c(:)    ! [kg/m2/s]  per-cohort transpiration demand
       !---~---
       !   Per-cohort surface-water evaporation (dew if negative), the surface water's analogue of
@@ -881,6 +888,7 @@ module ed_fast_integ_types
       ! complement of what the canopy air received (docs/science/numerical_scheme.md §5b).
       !---~---
       real(wp), allocatable :: tissue_leaf_int(:), tissue_wood_int(:)   ! [K*s]
+      real(wp), allocatable :: tissue_leaf_latent(:), tissue_wood_latent(:)   ! [J/m2] the same for the latent heat
       !---~---
       !   Each cohort's transpiration over the step [kg/m2 ground], b-weighted the same way: the
       ! water its leaves were debited and the canopy air credited, which the diagnostics report.
@@ -973,12 +981,15 @@ contains
       real(wp),                   intent(in)  :: can_temp0, can_shv0, can_co2, leaf_temp0
       allocate(dynamic%leaf_energy(n_coh), dynamic%wood_energy(n_coh))
       allocate(dynamic%leaf_temp(n_coh), dynamic%wood_temp(n_coh))
+      allocate(dynamic%leaf_surf_fliq(n_coh), dynamic%wood_surf_fliq(n_coh))
       allocate(dynamic%leaf_water_mass(n_coh), dynamic%wood_water_mass(n_coh))
       allocate(dynamic%leaf_surf_water(n_coh), dynamic%wood_surf_water(n_coh))
       dynamic%leaf_energy      = 0.0_wp    ! scratch seed: the gather sets it, a column fixture with tissue_temp_to_energy
       dynamic%wood_energy      = 0.0_wp
       dynamic%leaf_temp        = leaf_temp0
       dynamic%wood_temp        = leaf_temp0
+      dynamic%leaf_surf_fliq   = 1.0_wp
+      dynamic%wood_surf_fliq   = 1.0_wp
       dynamic%leaf_water_mass  = 0.0_wp    ! scratch seeds: the next gather overwrites them
       dynamic%wood_water_mass  = 0.0_wp
       dynamic%leaf_surf_water  = 0.0_wp
@@ -1047,10 +1058,12 @@ contains
          if (size(dynamic%leaf_temp) >= n_coh) return
          deallocate(dynamic%leaf_energy, dynamic%wood_energy, dynamic%leaf_temp, dynamic%wood_temp,             &
                     dynamic%leaf_water_mass, dynamic%wood_water_mass, dynamic%leaf_surf_water, dynamic%wood_surf_water)
+         deallocate(dynamic%leaf_surf_fliq, dynamic%wood_surf_fliq)
       end if
       allocate(dynamic%leaf_energy(n_coh), dynamic%wood_energy(n_coh), dynamic%leaf_temp(n_coh),               &
                dynamic%wood_temp(n_coh), dynamic%leaf_water_mass(n_coh), dynamic%wood_water_mass(n_coh),        &
                dynamic%leaf_surf_water(n_coh), dynamic%wood_surf_water(n_coh), source=0.0_wp)
+      allocate(dynamic%leaf_surf_fliq(n_coh), dynamic%wood_surf_fliq(n_coh), source=1.0_wp)
    end subroutine ensure_dynamic_capacity
 
    !---~---
@@ -1302,8 +1315,11 @@ contains
       !--- intent(out) zeroes the scalars; no empty structure constructor (docs/building.md traps).
       if (present(n)) then
          allocate(acc%tissue_leaf_int(n), acc%tissue_wood_int(n), acc%transp_coh(n))
+         allocate(acc%tissue_leaf_latent(n), acc%tissue_wood_latent(n))
          acc%tissue_leaf_int = 0.0_wp
          acc%tissue_wood_int = 0.0_wp
+         acc%tissue_leaf_latent = 0.0_wp
+         acc%tissue_wood_latent = 0.0_wp
          acc%transp_coh = 0.0_wp
       end if
    end subroutine bflux_zero
@@ -1345,6 +1361,10 @@ contains
       if (allocated(acc%tissue_leaf_int) .and. allocated(s%tissue_leaf_int)) then
          acc%tissue_leaf_int = acc%tissue_leaf_int + s%tissue_leaf_int
          acc%tissue_wood_int = acc%tissue_wood_int + s%tissue_wood_int
+      end if
+      if (allocated(acc%tissue_leaf_latent) .and. allocated(s%tissue_leaf_latent)) then
+         acc%tissue_leaf_latent = acc%tissue_leaf_latent + s%tissue_leaf_latent
+         acc%tissue_wood_latent = acc%tissue_wood_latent + s%tissue_wood_latent
       end if
       if (allocated(acc%transp_coh) .and. allocated(s%transp_coh)) acc%transp_coh = acc%transp_coh + s%transp_coh
    end subroutine bflux_add

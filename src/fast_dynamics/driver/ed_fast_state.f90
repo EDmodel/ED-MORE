@@ -206,6 +206,8 @@ contains
          dynamic%wood_energy(j) = poly%cohort%wood_energy(i) * poly%cohort%nplant(i)
          dynamic%leaf_temp(j)   = poly%cohort%leaf_temp(i)
          dynamic%wood_temp(j)   = poly%cohort%wood_temp(i)
+         dynamic%leaf_surf_fliq(j) = poly%cohort%leaf_surf_fliq(i)
+         dynamic%wood_surf_fliq(j) = poly%cohort%wood_surf_fliq(i)
          !---~---
          !   Tissue water is adopted as it is: fitting it to the capacity the biomass allows is
          ! the slow step's (docs/science/soil_plant_water.md §2).

@@ -230,24 +230,29 @@ contains
       qsat_c = sat_specific_humidity(tcas, cas%press)
       dqdt   = sat_specific_humidity_temp_deriv(tcas, cas%press)
       call canopy_tissue_energy(tissue, veg_surface, tcas, qcas, qsat_c, dqdt, cas%rho, n, f%leaf_temp, f%wood_temp,     &
-                                f%transp_c, f%leaf_surface_evap, f%wood_surface_evap, coh_h, coh_qw, coh_transp,        &
-                                coh_surface_evap, coh_rnet)
+                                f%leaf_latent, f%wood_latent, f%transp_c, f%leaf_surface_evap, f%wood_surface_evap,     &
+                                coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet)
    end subroutine canopy_tissue_part
 
    pure subroutine ensure_surface_tend(f, n)
       type(surface_tend_t), intent(inout) :: f
       integer(ik),          intent(in)    :: n
       if (allocated(f%leaf_temp) .and. allocated(f%wood_temp) .and. allocated(f%transp_c) .and.   &
-          allocated(f%leaf_surface_evap) .and. allocated(f%wood_surface_evap)) then
+          allocated(f%leaf_surface_evap) .and. allocated(f%wood_surface_evap) .and.                &
+          allocated(f%leaf_latent) .and. allocated(f%wood_latent)) then
          if (size(f%leaf_temp) == n .and. size(f%wood_temp) == n .and. size(f%transp_c) == n .and. &
-             size(f%leaf_surface_evap) == n .and. size(f%wood_surface_evap) == n) return
+             size(f%leaf_surface_evap) == n .and. size(f%wood_surface_evap) == n .and.             &
+             size(f%leaf_latent) == n .and. size(f%wood_latent) == n) return
       end if
+      if (allocated(f%leaf_latent))    deallocate(f%leaf_latent)
+      if (allocated(f%wood_latent))    deallocate(f%wood_latent)
       if (allocated(f%leaf_temp))      deallocate(f%leaf_temp)
       if (allocated(f%wood_temp))      deallocate(f%wood_temp)
       if (allocated(f%transp_c))       deallocate(f%transp_c)
       if (allocated(f%leaf_surface_evap)) deallocate(f%leaf_surface_evap)
       if (allocated(f%wood_surface_evap)) deallocate(f%wood_surface_evap)
       allocate(f%leaf_temp(n), f%wood_temp(n), f%transp_c(n), f%leaf_surface_evap(n), f%wood_surface_evap(n))
+      allocate(f%leaf_latent(n), f%wood_latent(n))
    end subroutine ensure_surface_tend
 
    !---~---

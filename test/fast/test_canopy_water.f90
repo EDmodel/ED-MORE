@@ -8,7 +8,8 @@
 !      excess, and throughfall plus the change in storage is still the rain.
 !   2. A MOSS'S UPTAKE (absorb_surface_water): a tree keeps the water on its leaves; a moss whose
 !      cells have room for part of it fills them to saturation and keeps the rest on its leaves,
-!      and one with room for all takes all; each keeps its water.
+!      and one with room for all takes all; each keeps its water. A moss's cells take only the
+!      liquid of water partly frozen on its leaves.
 !---~---
 program test_canopy_water
    use ed_test_assert,    only : check, check_true, test_report
@@ -68,7 +69,7 @@ contains
    subroutine test_moss_uptake()
       integer(ik), parameter :: N = 3_ik
       logical  :: absorbs(N)
-      real(wp) :: nplant(N), cells_sat(N), cells(N), surf(N), water0(N)
+      real(wp) :: nplant(N), cells_sat(N), cells(N), surf(N), water0(N), fliq(N)
       integer(ik) :: i
       print '(a)', 'test_moss_uptake:'
       absorbs   = [.false., .true., .true.]
@@ -77,7 +78,8 @@ contains
       cells     = [0.5_wp, 0.6e-4_wp, 0.2e-4_wp]
       surf      = [0.2_wp, 0.5_wp, 0.3_wp]
       water0    = cells * nplant + surf
-      call absorb_surface_water(N, absorbs, nplant, cells_sat, cells, surf)
+      fliq      = 1.0_wp
+      call absorb_surface_water(N, absorbs, nplant, cells_sat, cells, surf, fliq)
       call check('tree: it keeps the water on its leaves', surf(1), 0.2_wp, 0.0_wp)
       call check('tree: and its cells theirs', cells(1), 0.5_wp, 0.0_wp)
       call check('moss 1: its cells fill to saturation', cells(2), cells_sat(2), 1.0e-18_wp)
@@ -87,6 +89,14 @@ contains
       do i = 1_ik, N
          call check('each keeps its water', cells(i) * nplant(i) + surf(i), water0(i), 1.0e-14_wp)
       end do
+      !--- Moss 2 again, its 0.3 kg/m2 a third liquid: its cells take the 0.1 of liquid, the ice stays.
+      cells(3) = 0.2e-4_wp
+      surf(3)  = 0.3_wp
+      fliq(3)  = 1.0_wp / 3.0_wp
+      call absorb_surface_water(N, absorbs, nplant, cells_sat, cells, surf, fliq)
+      call check('frozen moss: its cells take only the liquid', cells(3) * nplant(3), 0.2_wp, 1.0e-14_wp)
+      call check('frozen moss: the ice stays on its leaves', surf(3), 0.2_wp, 1.0e-14_wp)
+      call check('frozen moss: all of it ice', fliq(3), 0.0_wp, 1.0e-14_wp)
    end subroutine test_moss_uptake
 
 end program test_canopy_water
