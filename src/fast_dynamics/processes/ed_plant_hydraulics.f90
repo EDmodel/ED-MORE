@@ -12,7 +12,7 @@
 module ed_plant_hydraulics
    use ed_kinds,            only : wp, ik
    use ed_constants,        only : grav_head, tiny_num
-   use ed_pft_params,       only : hydraulics_pft_t, kirchhoff_table_t, KIRCHHOFF_TABLE_NTAB
+   use ed_pft_params,       only : plant_hydraulics_t, hydraulics_pft_t, kirchhoff_table_t, KIRCHHOFF_TABLE_NTAB
    use ed_plant_hydr_lib,   only : root_fraction_profile, tissue_water_to_psi, conductance_retained_fraction,  &
                                    KEXP_TOL
    use ed_numerics,         only : smooth_max0
@@ -84,9 +84,9 @@ contains
    ! negative heights count as zero (docs/science/plant_hydraulics.md eq. (12)).
    !---~---
    pure real(wp) function cohort_root_depth(height, hp, soil_depth) result(depth)
-      real(wp),               intent(in) :: height      ! [m] cohort height
-      type(hydraulics_pft_t), intent(in) :: hp          ! the cohort's PFT
-      real(wp),               intent(in) :: soil_depth  ! [m] depth of the soil column's bottom
+      real(wp),                  intent(in) :: height      ! [m] cohort height
+      class(plant_hydraulics_t), intent(in) :: hp          ! the cohort's PFT
+      real(wp),                  intent(in) :: soil_depth  ! [m] depth of the soil column's bottom
       depth = min(hp%root_depth_b1 * max(height, 0.0_wp)**hp%root_depth_b2, soil_depth)
    end function cohort_root_depth
 
@@ -96,11 +96,11 @@ contains
    ! eq. (13)).
    !---~---
    pure subroutine cohort_root_profile(height, hp, z_top, z_bot, frac)
-      real(wp),               intent(in)  :: height      ! [m] cohort height
-      type(hydraulics_pft_t), intent(in)  :: hp          ! the cohort's PFT
-      real(wp),               intent(in)  :: z_top(:)    ! [m] depth of each layer's top (>= 0)
-      real(wp),               intent(in)  :: z_bot(:)    ! [m] depth of each layer's bottom (> z_top)
-      real(wp),               intent(out) :: frac(:)     ! [-] the cohort's fine roots in each layer
+      real(wp),                  intent(in)  :: height      ! [m] cohort height
+      class(plant_hydraulics_t), intent(in)  :: hp          ! the cohort's PFT
+      real(wp),                  intent(in)  :: z_top(:)    ! [m] depth of each layer's top (>= 0)
+      real(wp),                  intent(in)  :: z_bot(:)    ! [m] depth of each layer's bottom (> z_top)
+      real(wp),                  intent(out) :: frac(:)     ! [-] the cohort's fine roots in each layer
       real(wp) :: depth
       depth = cohort_root_depth(height, hp, z_bot(size(z_bot)))
       frac = root_fraction_profile(hp%root_beta, depth, z_top, z_bot) / (1.0_wp - hp%root_beta)

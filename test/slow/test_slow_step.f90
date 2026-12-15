@@ -431,23 +431,26 @@ end module test_slow_step_acclimation
 ! guards see the fast loop's states, the cached wood geometry follows the growth, a shaded
 ! cohort acclimates and resorbs, its fine roots turn over with its leaves when
 ! fineroot_turnover_plastic says so, the turnover sheds its water, a re-flushing cohort
-! fills its new leaves on its own PFT's water curves, and a restart's re-acclimation takes
-! only the storage there is.
+! fills its new leaves on its own PFT's water curves with water its roots take from the soil
+! layers they reach, and a restart's re-acclimation takes only the storage there is.
 !---~---
 module test_slow_step_carbon
    use ed_kinds,                    only : wp, ik
-   use ed_constants,                only : grav_head
+   use ed_constants,                only : grav_head, rho_h2o
    use ed_therm_lib,                only : internal_energy_liquid
+   use ed_soil_hydr_lib,            only : soil_head_to_theta, PSI_AIR_DRY
    use ed_plant_hydr_lib,           only : water_curve_t, tissue_water_to_psi, tissue_psi_to_water
    use ed_allometry_lib, only : diameter_to_wai, sapwood_fraction, carbon_to_structure
    use ed_config,                 only : ed_config_t, growth_window_steps
-   use ed_cohort_state_vars,   only : cohort_deriv_alloc, cohort_bad_field, cohort_field_finite, cohort_field_name
+   use ed_cohort_state_vars,   only : cohort_deriv_alloc, cohort_bad_field, cohort_field_finite, cohort_field_name, &
+                                      hold_cohort_tissue_temps
    use ed_patch_state_vars,    only : canopy_air_bad_field
    use ed_polygon_state_vars, only : polygon_t
    use ed_slow_update, only : update_cohort_states, terminate_cohorts, update_cohort_derivatives, commit_trait_carbon
    use ed_plant_carbon_allocation, only : plant_carbon_allocation
    use ed_slow_state,   only : kill_report_t, advance_plant_traits, shed_turnover_water, reacclimate_plant_traits,      &
-                               slow_step_data_t, compute_carbon_allocation, clear_litter, fill_new_leaf_water
+                               slow_step_data_t, compute_carbon_allocation, clear_litter, fill_growth_water,  &
+                               record_wood_potential, draw_root_zone_water
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_stepper,                only : advance_one_step, run_ledgers_t
    use ed_test_support, only : banner, build_test_config, check, check_close
@@ -676,11 +679,12 @@ contains
       end block
 
       !---~---
-      !   4b. fill_new_leaf_water reads the cohort's OWN water curves. A bare PFT 2 cohort re-flushes
+      !   4b. fill_growth_water reads the cohort's OWN water curves. A bare PFT 2 cohort re-flushes
       ! from a stem a tenth drier than at birth: its new leaves take the water that puts them at
-      ! the wood's potential less the crown's gravity head, the wood's potential and the leaves'
-      ! water both read on PFT 2's curves (docs/science/soil_plant_water.md §2). The fixture's PFTs
-      ! differ in every curve parameter, so PFT 1's curves give the leaves another amount.
+      ! the wood's potential less the crown's gravity head, and the store keeps that potential,
+      ! both read on PFT 2's curves, the water taken from the soil (docs/science/soil_plant_water.md
+      ! §2). The fixture's PFTs differ in every curve parameter, so PFT 1's curves give the leaves
+      ! another amount.
       !---~---
       block
          integer(ik), parameter :: PFT = 2_ik
@@ -699,21 +703,90 @@ contains
          step%leaf_carbon_before(1)     = 0.0_wp
          poly%cohort%leaf_water_mass(1) = 0.0_wp
          poly%cohort%wood_water_mass(1) = 0.9_wp * poly%cohort%wood_water_mass(1)
+         call hold_cohort_tissue_temps(poly%cohort, 1_ik)
          wood_water0 = poly%cohort%wood_water_mass(1)
          wood_store  = poly%cohort%sapwood_carbon(1) + poly%cohort%fineroot_carbon(1)
          head        = grav_head * poly%cohort%height(1)
-         call fill_new_leaf_water(poly, cfg, step)
+         call record_wood_potential(poly, step)
+         call fill_growth_water(poly, step)
          leaf_water = poly%cohort%leaf_water_mass(1)
-         call check(leaf_water > 0.0_wp, 'fill_new_leaf_water: the PFT 2 cohort''s new leaves take water')
+         call check(leaf_water > 0.0_wp, 'fill_growth_water: the PFT 2 cohort''s new leaves take water')
          psi_wood0 = tissue_water_to_psi(wood_water0, wood_own, wood_store)
          psi_leaf  = tissue_water_to_psi(leaf_water, leaf_own, poly%cohort%leaf_carbon(1))
          call check(abs(psi_leaf - (psi_wood0 - head)) <= 1.0e-9_wp,                                         &
-                    'fill_new_leaf_water: PFT 2''s new leaves sit at its wood''s potential less the head, on its curves')
+                    'fill_growth_water: PFT 2''s new leaves sit at its wood''s potential less the head, on its curves')
+         call check(abs(tissue_water_to_psi(poly%cohort%wood_water_mass(1), wood_own, wood_store) - psi_wood0)  &
+                    <= 1.0e-9_wp, 'fill_growth_water: the soil refills the wood store to its potential')
          !--- What PFT 1's curves would put in the same leaves: the check above tells the two apart.
          leaf_water_pft1 = tissue_psi_to_water(tissue_water_to_psi(wood_water0, wood_pft1, wood_store) - head,    &
                                                leaf_pft1, poly%cohort%leaf_carbon(1))
          call check(abs(leaf_water_pft1 - leaf_water) > 0.01_wp * leaf_water,                                 &
-                    'fill_new_leaf_water: PFT 1''s curves would give the leaves another amount')
+                    'fill_growth_water: PFT 1''s curves would give the leaves another amount')
+      end block
+
+      !---~---
+      !   4c. draw_root_zone_water takes a cohort's demand from the layers its fine roots reach,
+      ! each giving the same share of its spare liquid, with the liquid's enthalpy at the layer's
+      ! temperature; a demand beyond the spare takes the spare and no more, and a cohort without
+      ! fine roots takes nothing (docs/science/soil_plant_water.md §2).
+      !---~---
+      block
+         real(wp) :: demand(1), delivered(1), enthalpy(1), theta0(20), energy0(20), drawn(20), u0(20)
+         real(wp) :: share, n, dz(20), theta_dry(20), spare(20)
+         integer(ik) :: k, nsl, nrooted
+         call init_bare_ground(poly, cfg, 1_ik)
+         call add_cohort(poly, cfg, 1_ik, 1_ik, 0.3_wp, 20.0_wp)
+         call finalize_init(poly)
+         associate (soil => poly%patch%soil(1), prof => poly%site%surface(1)%soil_profile)
+            nsl = prof%n_active
+            dz(1:nsl)      = prof%dz(1:nsl)
+            theta0(1:nsl)  = soil%theta(1:nsl)
+            energy0(1:nsl) = soil%energy(1:nsl)
+            u0(1:nsl)      = internal_energy_liquid(soil%temp(1:nsl))
+            do k = 1_ik, nsl
+               associate (c => prof%layer_curve(k))
+                  theta_dry(k) = soil_head_to_theta(c%retention, PSI_AIR_DRY, c%theta_sat, c%theta_res, c%par_a, c%par_n)
+               end associate
+            end do
+            spare(1:nsl) = (soil%fliq(1:nsl) * theta0(1:nsl) - theta_dry(1:nsl)) * rho_h2o * dz(1:nsl)
+            n = poly%cohort%nplant(1)
+            demand = 1.0e-3_wp / n                                    ! 1 g per m2 of ground
+            call draw_root_zone_water(poly, demand, delivered, enthalpy)
+            call check_close(delivered(1), demand(1), 1.0e-14_wp, 'root-zone draw: moist soil gives the whole demand')
+            !--- Each a difference of the layers' stores, so closed to the stores' round-off.
+            drawn(1:nsl) = (theta0(1:nsl) - soil%theta(1:nsl)) * rho_h2o * dz(1:nsl)
+            call check(abs(sum(drawn(1:nsl)) - n * delivered(1))                                   &
+                       <= 1.0e-13_wp * sum(theta0(1:nsl) * rho_h2o * dz(1:nsl)),                   &
+                       'root-zone draw: the soil gives up what the cohort gets')
+            call check(abs(sum((energy0(1:nsl) - soil%energy(1:nsl)) * dz(1:nsl)) - n * enthalpy(1)) &
+                       <= 1.0e-13_wp * sum(abs(energy0(1:nsl)) * dz(1:nsl)),                       &
+                       'root-zone draw: and the enthalpy it carries')
+            call check(abs(sum(drawn(1:nsl) * u0(1:nsl)) - n * enthalpy(1))                        &
+                       <= 1.0e-13_wp * sum(theta0(1:nsl) * rho_h2o * dz(1:nsl) * abs(u0(1:nsl))),   &
+                       'root-zone draw: the water leaves each layer as liquid at its temperature')
+            !--- Every rooted layer gives the same share of its spare water.
+            nrooted = count(drawn(1:nsl) > 0.0_wp)
+            call check(nrooted > 1_ik, 'root-zone draw: the cohort reaches more than one layer')
+            share = drawn(1) / spare(1)
+            do k = 2_ik, nrooted
+               call check(abs(drawn(k) / spare(k) - share) <= 1.0e-9_wp * share,                    &
+                          'root-zone draw: each rooted layer gives the same share of its spare water')
+            end do
+            !--- A demand beyond what the layers spare takes what they spare and no more.
+            demand = 1.0e6_wp / n
+            call draw_root_zone_water(poly, demand, delivered, enthalpy)
+            call check(delivered(1) < demand(1) .and. delivered(1) > 0.0_wp,                        &
+                       'root-zone draw: a demand beyond the spare water is met in part')
+            call check(all(soil%fliq(1:nsl) * soil%theta(1:nsl) >= theta_dry(1:nsl) - 1.0e-12_wp), &
+                       'root-zone draw: no layer gives water below its air-dry content')
+            !--- No fine roots, no draw.
+            poly%cohort%fineroot_carbon(1) = 0.0_wp
+            theta0(1:nsl) = soil%theta(1:nsl)
+            demand = 1.0e-3_wp / n
+            call draw_root_zone_water(poly, demand, delivered, enthalpy)
+            call check(delivered(1) == 0.0_wp .and. all(soil%theta(1:nsl) == theta0(1:nsl)),         &
+                       'root-zone draw: a cohort without fine roots takes nothing')
+         end associate
       end block
 
       !---~---
@@ -782,7 +855,7 @@ module test_slow_step_ledger_paths
                                        litter_carbon_total, slow_ledger_failures
    use ed_allometry_lib,        only : GROWTH_GRASS, GROWTH_MOSS
    use ed_plant_hydr_lib,       only : water_curve_t, tissue_water_to_psi
-   use ed_constants,            only : grav_head, n_soil_layer_max, umol_2_kgc
+   use ed_constants,            only : grav_head, n_soil_layer_max, umol_2_kgc, rho_h2o
    use ed_test_support, only : banner, build_test_config, check, check_close
    use ed_constants,          only : rho_air_ref, day_sec
    use ed_diag_vars,          only : alloc_cohort_diag, CO_FROZEN_GROWTH, CO_PHENO_TEMP, CO_PHENO_LIGHT
@@ -972,7 +1045,7 @@ contains
    subroutine check_mortality_water()
       type(ed_config_t)   :: c
       type(polygon_t)     :: st
-      real(wp) :: tis0, tis1, shed0, shed1
+      real(wp) :: tis0, tis1, shed0, shed1, soil0, soil1
       c = build_test_config()
       c%fast_biophysics_on = .true.
       c%demography%demography_on      = .true.         ! the commit kills; the structural operators run at boundaries only
@@ -986,13 +1059,17 @@ contains
       st%cohort%leaf_water_mass(1:st%cohort%n) = 0.7_wp
       st%cohort%wood_water_mass(1:st%cohort%n) = 2.3_wp
       tis0  = tissue_water_total(st)
+      soil0 = soil_water_total(st)
       shed0 = shed_total(st, c)
       call vegetation_dynamics(st, c, no_ledger)
       tis1  = tissue_water_total(st)
+      soil1 = soil_water_total(st)
       shed1 = shed_total(st, c)
-      call check(tis1 < tis0, 'mortality water: the tissue store actually falls')
-      call check_close(shed1 - shed0, tis0 - tis1, 1.0e-12_wp,                                     &
-                       'every kg that leaves tissue must arrive in the patch shed channel')
+      call check(shed1 > shed0, 'mortality water: the dying plants'' water is shed')
+      call check(soil1 < soil0, 'mortality water: the survivors'' growth takes its water from the soil')
+      !--- The soil's change is a difference of its store: closed to that store's round-off.
+      call check(abs((shed1 - shed0) - ((tis0 + soil0) - (tis1 + soil1))) <= 1.0e-13_wp * soil0,      &
+                 'every kg that leaves the tissue and the soil must arrive in the patch shed channel')
    end subroutine check_mortality_water
    pure function tissue_water_total(st) result(w)
       type(polygon_t), intent(in) :: st
@@ -1008,6 +1085,20 @@ contains
          end do
       end do
    end function tissue_water_total
+   !--- The soil's water [kg/m2], the site's patches area-weighted.
+   pure function soil_water_total(st) result(w)
+      type(polygon_t), intent(in) :: st
+      real(wp)    :: w
+      integer(ik) :: ip, k
+      w = 0.0_wp
+      do ip = 1_ik, st%patch%n
+         associate (prof => st%site%surface(st%patch%owner_site(ip))%soil_profile)
+            do k = 1_ik, prof%n_active
+               w = w + st%patch%area(ip) * st%patch%soil(ip)%theta(k) * rho_h2o * prof%dz(k)
+            end do
+         end associate
+      end do
+   end function soil_water_total
    pure function shed_total(st, c) result(w)
       type(polygon_t),     intent(in) :: st
       type(ed_config_t),   intent(in) :: c

@@ -7,20 +7,22 @@
 !   * leaf: advance_leaf_phenology, advance_plant_traits, reacclimate_plant_traits,
 !     acclimate_site_leaf_tables;
 !   * carbon: compute_carbon_allocation, compute_vital_rates, accumulate_mortality_litter;
-!   * tissue water: shed_turnover_water, fill_new_leaf_water, shed_mortality_water,
-!     shed_excess_tissue_water;
+!   * tissue water: record_wood_potential, shed_turnover_water, fill_growth_water,
+!     draw_root_zone_water, shed_mortality_water, shed_excess_tissue_water;
 !   * soil carbon: advance_soil_carbon; the litter layer's water: fill_new_litter_water.
 !---~---
 module ed_slow_state
    use ed_kinds,                     only : wp, ik
-   use ed_constants,                 only : day_sec, tiny_num, grav_head, kgc_2_umol, rho_h2o, cp_ice
+   use ed_constants,                 only : day_sec, tiny_num, grav_head, kgc_2_umol, rho_h2o, cp_ice,    &
+                                            n_soil_layer_max
    use ed_config,                    only : ed_config_t, growth_window_steps
    use ed_plant_hydr_lib,            only : water_curve_t, tissue_psi_to_water, tissue_water_to_psi,     &
                                             tissue_capped_water
    use ed_therm_lib,                 only : internal_energy_liquid
    use ed_allometry_lib,             only : size_to_leaf_carbon, storage_carbon_target
    use ed_cohort_state_vars,         only : cohort_carbon_supply, cohort_wood_store_carbon,              &
-                                            hold_cohort_tissue_temps, cohort_water_enthalpy
+                                            hold_cohort_tissue_temps, set_cohort_tissue_temps,           &
+                                            cohort_water_enthalpy
    use ed_polygon_state_vars,        only : polygon_t, patch_polygon_area
    use ed_slow_ledger,               only : slow_ledger_t, slow_ledger_declare, slow_ledger_soil_check
    use ed_plant_carbon_allocation,   only : plant_carbon_allocation, cohort_carbon_demand,               &
@@ -28,7 +30,7 @@ module ed_slow_state
    use ed_diag_vars,                 only : CO_NPP_LEAF, CO_NPP_FINEROOT, CO_NPP_WOOD, CO_NPP_STORAGE,   &
                                             CO_NPP_REPRO, CO_GROWTH_RESP, CO_EXUDATE, CO_FROZEN_GROWTH,   &
                                             CO_PHENO_TEMP, CO_PHENO_LIGHT,                                &
-                                            PA_MORT_C_BACKGROUND
+                                            PA_MORT_C_BACKGROUND, PA_GROWTH_WATER
    use ed_leaf_params,               only : leaf_physiology_params_t
    use ed_patch_state_vars,          only : litter_input_t, add_shed_water, soil_carbon_state_t,         &
                                             surface_layer_curve, surface_layer_of, set_surface_layer_water
@@ -43,6 +45,7 @@ module ed_slow_state
                                             acclimate_leaf_photo_table
    use ed_soil_carbon,               only : add_necromass, build_litter_input, soil_carbon_step,         &
                                             soil_carbon_out_t
+   use ed_plant_hydraulics,          only : cohort_root_profile
    use ed_demography,                only : founds_cohort, disturbed_fraction, survives_treefall,        &
                                             recruit_efficiency, npp_to_growth, camac_mortality,          &
                                             decline_to_floor_mortality, npp_to_recruitment
@@ -52,7 +55,8 @@ module ed_slow_state
    public :: slow_step_data_t
    public :: advance_leaf_phenology, advance_plant_traits, reacclimate_plant_traits, acclimate_site_leaf_tables
    public :: compute_carbon_allocation, compute_vital_rates, accumulate_mortality_litter, hold_frozen_growth
-   public :: shed_turnover_water, fill_new_leaf_water, shed_mortality_water, shed_excess_tissue_water
+   public :: record_wood_potential, shed_turnover_water, fill_growth_water, draw_root_zone_water
+   public :: shed_mortality_water, shed_excess_tissue_water
    public :: advance_soil_carbon, fill_new_litter_water, decide_recruitment, decide_disturbance
    public :: kill_report_t, open_kill_report, report_kill, kill_litter, clear_litter
 
@@ -74,10 +78,12 @@ module ed_slow_state
       real(wp), allocatable :: recruitment(:,:)      ! [plant/m2/yr] (pft, patch)
       !---~---
       !   The density and leaf carbon before the commit, which the mortality litter and
-      ! the new leaves' water are measured against.
+      ! the new leaves' water are measured against, and the wood store's potential before
+      ! the turnover, which the growth's water refills the store to.
       !---~---
       real(wp), allocatable :: nplant_before(:)      ! [plant/m2]
       real(wp), allocatable :: leaf_carbon_before(:) ! [kgC/plant]
+      real(wp), allocatable :: wood_psi_before(:)    ! [MPa]
       !---~---
       !   The share of the reproduction carbon that becomes recruits, under the patch's
       ! shade (demography.md eq. (5)); the recruits and the seed lost to litter both read
@@ -681,36 +687,174 @@ contains
    end subroutine shed_turnover_water
 
    !---~---
-   !   New leaves take their water from the wood: the leaf tissue the commit added is filled,
-   ! with at most the water the wood holds, to the wood's potential less the crown's gravity
-   ! head. The plant's water is unchanged, and a canopy re-flushing from bare does not start
-   ! at the dry end of its pressure-volume curve. The wood ends a little drier than the
-   ! leaves at rest; the next fast step evens them out (docs/science/soil_plant_water.md §2).
+   !   Each cohort's wood-store potential before the step changes its pools [MPa], which the
+   ! growth's water refills the store to (fill_growth_water). It runs before the turnover's
+   ! shed, which keeps the store's water per unit carbon and so its potential.
    !---~---
-   subroutine fill_new_leaf_water(poly, cfg, step)
-      type(polygon_t),        intent(inout) :: poly
-      type(ed_config_t),      intent(in)    :: cfg
-      type(slow_step_data_t), intent(in)    :: step   ! reads leaf_carbon_before
-      type(water_curve_t) :: leaf_curve, wood_curve
-      real(wp)    :: grown, head, psi_wood, moved
+   subroutine record_wood_potential(poly, step)
+      type(polygon_t),        intent(in)    :: poly
+      type(slow_step_data_t), intent(inout) :: step   ! fills wood_psi_before
       integer(ik) :: i
 
       associate (cohort => poly%cohort)
+         if (allocated(step%wood_psi_before)) deallocate(step%wood_psi_before)
+         allocate(step%wood_psi_before(cohort%n))
          do i = 1_ik, cohort%n
-            grown = cohort%leaf_carbon(i) - step%leaf_carbon_before(i)
-            if (grown <= 0.0_wp) cycle
-            leaf_curve = cohort%pft_table%hydro(cohort%pft(i))%leaf_curve
-            wood_curve = cohort%pft_table%hydro(cohort%pft(i))%wood_curve
-            head     = grav_head * cohort%height(i)          ! the crown above the wood datum [MPa]
-            psi_wood = tissue_water_to_psi(cohort%wood_water_mass(i), wood_curve,                           &
-                          cohort_wood_store_carbon(cohort%sapwood_carbon(i), cohort%fineroot_carbon(i)))
-            moved    = min(tissue_psi_to_water(psi_wood - head, leaf_curve, grown), cohort%wood_water_mass(i))
-            cohort%leaf_water_mass(i) = cohort%leaf_water_mass(i) + moved
-            cohort%wood_water_mass(i) = cohort%wood_water_mass(i) - moved
-            call hold_cohort_tissue_temps(cohort, i)
+            step%wood_psi_before(i) = tissue_water_to_psi(cohort%wood_water_mass(i),                       &
+                                         cohort%pft_table%hydro(cohort%pft(i))%wood_curve,                 &
+                                         cohort_wood_store_carbon(cohort%sapwood_carbon(i),                &
+                                                                  cohort%fineroot_carbon(i)))
          end do
       end associate
-   end subroutine fill_new_leaf_water
+   end subroutine record_wood_potential
+
+   !---~---
+   !   The water the step's growth needs comes from the rooted soil (docs/science/soil_plant_water.md
+   ! §2). Each surviving plant's wood store (sapwood and fine roots) is refilled to the potential it
+   ! held before the step, and its new leaves to that potential less the crown's gravity head. The
+   ! soil's water enters the wood store with the enthalpy it left the soil with
+   ! (draw_root_zone_water), and the store passes the new leaves theirs at its own temperature, so
+   ! the site's water and energy are unchanged and the tissue temperatures are read again from their
+   ! energies. What the soil cannot give (frozen, dry, or no fine roots) the store does not get: the
+   ! new leaves then take their water from the wood, which ends drier. A moss, with no wood store,
+   ! fills nothing: its cells' water spreads over its new leaves.
+   !---~---
+   subroutine fill_growth_water(poly, step)
+      type(polygon_t),        intent(inout) :: poly
+      type(slow_step_data_t), intent(in)    :: step   ! reads leaf_carbon_before, wood_psi_before
+      type(water_curve_t)   :: leaf_curve, wood_curve
+      real(wp), allocatable :: leaf_need(:), demand(:), delivered(:), enthalpy(:)
+      real(wp)    :: grown, store, wood_need, moved, moved_enth
+      integer(ik) :: i
+
+      associate (cohort => poly%cohort)
+         allocate(leaf_need(cohort%n), demand(cohort%n), delivered(cohort%n), enthalpy(cohort%n))
+         do i = 1_ik, cohort%n
+            leaf_curve   = cohort%pft_table%hydro(cohort%pft(i))%leaf_curve
+            wood_curve   = cohort%pft_table%hydro(cohort%pft(i))%wood_curve
+            grown        = max(cohort%leaf_carbon(i) - step%leaf_carbon_before(i), 0.0_wp)
+            leaf_need(i) = tissue_psi_to_water(step%wood_psi_before(i) - grav_head * cohort%height(i),   &
+                                               leaf_curve, grown)
+            store        = cohort_wood_store_carbon(cohort%sapwood_carbon(i), cohort%fineroot_carbon(i))
+            wood_need    = max(tissue_psi_to_water(step%wood_psi_before(i), wood_curve, store)            &
+                               - cohort%wood_water_mass(i), 0.0_wp)
+            demand(i)    = leaf_need(i) + wood_need
+         end do
+         call draw_root_zone_water(poly, demand, delivered, enthalpy)
+         do i = 1_ik, cohort%n
+            if (demand(i) <= 0.0_wp) cycle
+            cohort%wood_water_mass(i) = cohort%wood_water_mass(i) + delivered(i)
+            cohort%wood_energy(i)     = cohort%wood_energy(i) + enthalpy(i)
+            call set_cohort_tissue_temps(cohort, i)
+            moved      = min(leaf_need(i), max(cohort%wood_water_mass(i), 0.0_wp))
+            moved_enth = moved * internal_energy_liquid(cohort%wood_temp(i))
+            cohort%wood_water_mass(i) = cohort%wood_water_mass(i) - moved
+            cohort%wood_energy(i)     = cohort%wood_energy(i) - moved_enth
+            cohort%leaf_water_mass(i) = cohort%leaf_water_mass(i) + moved
+            cohort%leaf_energy(i)     = cohort%leaf_energy(i) + moved_enth
+            call set_cohort_tissue_temps(cohort, i)
+         end do
+      end associate
+   end subroutine fill_growth_water
+
+   !---~---
+   !   Take each cohort's demand [kg/plant] from the soil layers its fine roots reach
+   ! (cohort_root_profile), each in proportion to its spare liquid water: the liquid above
+   ! the air-dry content (PSI_AIR_DRY), which a frozen or dry layer lacks. A layer asked
+   ! for more than it spares gives what it spares, cut evenly across the cohorts drawing on
+   ! it. The water leaves as liquid at the layer's temperature, and the layer's temperature
+   ! and liquid fraction are read again from its energy (porous_layer_temp). Returns what
+   ! each cohort got [kg/plant] with its enthalpy [J/plant], and books each patch's draw
+   ! in the growth-water row (PA_GROWTH_WATER; docs/science/soil_plant_water.md §2).
+   !---~---
+   subroutine draw_root_zone_water(poly, demand, delivered, enthalpy)
+      type(polygon_t), intent(inout) :: poly
+      real(wp),        intent(in)    :: demand(:)      ! [kg/plant] (cohort)
+      real(wp),        intent(out)   :: delivered(:)   ! [kg/plant] (cohort)
+      real(wp),        intent(out)   :: enthalpy(:)    ! [J/plant] (cohort)
+      real(wp), allocatable :: spare(:,:), asked(:,:), cut(:,:), u_liq(:,:), weight(:,:)
+      real(wp)    :: z_top(n_soil_layer_max), z_bot(n_soil_layer_max), frac(n_soil_layer_max)
+      real(wp)    :: th_liq, reach, drawn, patch_drawn
+      integer(ik) :: i, ip, k, nsl
+
+      delivered = 0.0_wp
+      enthalpy  = 0.0_wp
+      if (.not. any(demand > 0.0_wp)) return
+      allocate(spare(n_soil_layer_max, poly%patch%n), asked(n_soil_layer_max, poly%patch%n),          &
+               cut(n_soil_layer_max, poly%patch%n), u_liq(n_soil_layer_max, poly%patch%n),            &
+               weight(n_soil_layer_max, poly%cohort%n))
+      spare  = 0.0_wp
+      asked  = 0.0_wp
+      cut    = 0.0_wp
+      u_liq  = 0.0_wp
+      weight = 0.0_wp
+
+      !--- Each layer's spare liquid [kg/m2] and that liquid's specific enthalpy [J/kg].
+      do ip = 1_ik, poly%patch%n
+         associate (soil => poly%patch%soil(ip),                                                       &
+                    prof => poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
+            do k = 1_ik, prof%n_active
+               associate (c => prof%layer_curve(k))
+                  th_liq = soil%fliq(k) * soil%theta(k)
+                  spare(k, ip) = max(0.0_wp, th_liq - soil_head_to_theta(c%retention, PSI_AIR_DRY,       &
+                                                         c%theta_sat, c%theta_res, c%par_a, c%par_n))   &
+                               * rho_h2o * prof%dz(k)
+                  u_liq(k, ip) = internal_energy_liquid(soil%temp(k))
+               end associate
+            end do
+         end associate
+      end do
+
+      !--- Each cohort's share of each layer it reaches, and what the layers are asked for.
+      associate (cohort => poly%cohort)
+         do i = 1_ik, cohort%n
+            if (demand(i) <= 0.0_wp .or. cohort%fineroot_carbon(i) <= 0.0_wp) cycle
+            ip = cohort%owner_patch(i)
+            associate (prof => poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
+               nsl = prof%n_active
+               z_top(1:nsl) = -prof%soil_layer_z(1:nsl)
+               z_bot(1:nsl) = -prof%soil_layer_z(2:nsl+1)
+            end associate
+            call cohort_root_profile(cohort%height(i), cohort%pft_table%hydro(cohort%pft(i)),          &
+                                     z_top(1:nsl), z_bot(1:nsl), frac(1:nsl))
+            reach = sum(spare(1:nsl, ip), mask = frac(1:nsl) > 0.0_wp)
+            if (reach <= 0.0_wp) cycle
+            where (frac(1:nsl) > 0.0_wp) weight(1:nsl, i) = spare(1:nsl, ip) / reach
+            asked(1:nsl, ip) = asked(1:nsl, ip) + cohort%nplant(i) * demand(i) * weight(1:nsl, i)
+         end do
+      end associate
+
+      !--- The share of its request each layer gives, and the water it gives up.
+      where (asked > 0.0_wp) cut = min(1.0_wp, spare / asked)
+      do ip = 1_ik, poly%patch%n
+         patch_drawn = 0.0_wp
+         associate (soil => poly%patch%soil(ip),                                                       &
+                    prof => poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
+            do k = 1_ik, prof%n_active
+               if (asked(k, ip) <= 0.0_wp) cycle
+               drawn = asked(k, ip) * cut(k, ip)
+               soil%theta(k)  = soil%theta(k)  - drawn / (rho_h2o * prof%dz(k))
+               soil%energy(k) = soil%energy(k) - drawn * u_liq(k, ip) / prof%dz(k)
+               call porous_layer_temp(soil%energy(k), soil%theta(k), prof%dry_heat_capacity(k),        &
+                                      prof%layer_curve(k), soil%temp(k), soil%fliq(k))
+               patch_drawn = patch_drawn + drawn
+            end do
+         end associate
+         if (poly%patch%diag%active)                                                                   &
+            poly%patch%diag%v(PA_GROWTH_WATER, ip) = poly%patch%diag%v(PA_GROWTH_WATER, ip) + patch_drawn
+      end do
+
+      !---~---
+      !   What each cohort got, its demand less what the cut layers withheld (so the whole demand
+      ! when none is cut, whatever the weights' round-off), and the enthalpy it carries.
+      !---~---
+      do i = 1_ik, poly%cohort%n
+         if (all(weight(:, i) == 0.0_wp)) cycle
+         ip = poly%cohort%owner_patch(i)
+         delivered(i) = demand(i) - demand(i) * sum(weight(:, i) * (1.0_wp - cut(:, ip)))
+         enthalpy(i)  = demand(i) * sum(weight(:, i) * cut(:, ip) * u_liq(:, ip))
+      end do
+   end subroutine draw_root_zone_water
 
    !---~---
    !   New litter takes its water from the top soil layer, as new leaves take theirs from the wood

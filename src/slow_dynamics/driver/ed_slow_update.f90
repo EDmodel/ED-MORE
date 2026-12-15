@@ -39,7 +39,9 @@ module ed_slow_update
                                        inherit_patch_diag, PA_DISTURB_AREA, PA_MORT_C_DISTURB,           &
                                        CO_DDIAMETER_DT, CO_DAGB_DT, CO_MORT_RATE
    use ed_slow_ledger,          only : slow_ledger_t, slow_ledger_declare
-   use ed_slow_state,           only : slow_step_data_t, kill_report_t, open_kill_report, report_kill
+   use ed_slow_state,           only : slow_step_data_t, kill_report_t, open_kill_report, report_kill,   &
+                                       draw_root_zone_water
+   use ed_therm_lib,            only : internal_energy_liquid
    implicit none
    private
 
@@ -422,16 +424,18 @@ contains
       logical,             intent(in)    :: found(:,:)   ! (pft, patch) the pools that found a cohort
       !---~---
       !   What the recruits drew from outside the model, for the caller to declare to the
-      ! slow ledger: their carbon beyond the carbon_min per plant the pool paid for, and
-      ! their tissues' heat and water. Recruitment stands in for the sizes below
-      ! each PFT's min_recruit_height, which the model does not represent, so the draw comes from the
-      ! free atmosphere, not the canopy air (demography.md §3; conservation.md §3).
+      ! slow ledger: their carbon beyond the carbon_min per plant the pool paid for, their
+      ! tissues' heat, and the water the rooted soil could not give them. Recruitment stands
+      ! in for the sizes below each PFT's min_recruit_height, which the model does not
+      ! represent, so the draw comes from the free atmosphere, not the canopy air
+      ! (demography.md §3; conservation.md §3).
       !---~---
       real(wp),            intent(out)   :: carbon_drawn  ! [kgC/m2 site]
       real(wp),            intent(out)   :: heat_drawn    ! [J/m2 site]
       real(wp),            intent(out)   :: water_drawn   ! [kg/m2 site]
       integer(ik) :: ip, pf, np, m, nspawn, n_before, k
-      real(wp)    :: recruit_diameter, endow, t_birth, psi_birth, c_tot, e_tot, w_tot
+      real(wp)    :: recruit_diameter, endow, t_birth, psi_birth, c_tot, e_tot, w_tot, leaf_share, area
+      real(wp), allocatable :: demand(:), delivered(:), enthalpy(:)
 
       c_tot = 0.0_wp
       e_tot = 0.0_wp
@@ -481,13 +485,40 @@ contains
                      + cohort%wood_carbon(m) + cohort%nonstructural_carbon(m)
                c_tot = c_tot + patch_polygon_area(poly, ip) * patch%recruit_pool(pf, ip)            &
                              * (endow - pft%recruit_carbon(pf))
-               e_tot = e_tot + patch_polygon_area(poly, ip) * cohort%nplant(m)                       &
-                             * (cohort%leaf_energy(m) + cohort%wood_energy(m))
-               w_tot = w_tot + patch_polygon_area(poly, ip) * cohort_tissue_water(cohort, m)
                patch%recruit_pool(pf, ip) = 0.0_wp
             end do
          end do
          cohort%n = m
+      end associate
+
+      !---~---
+      !   The recruits' water comes from the rooted soil, as the growth's does: each keeps the
+      ! water it was born with, and the enthalpy the soil's water carries replaces that water's,
+      ! tissue by tissue in proportion to its water (soil_plant_water.md §2). What the soil
+      ! cannot give, the tissues' dry heat and that water's enthalpy at birth, is drawn from
+      ! outside.
+      !---~---
+      allocate(demand(poly%cohort%n), delivered(poly%cohort%n), enthalpy(poly%cohort%n))
+      demand = 0.0_wp
+      associate (cohort => poly%cohort)
+         do k = n_before + 1_ik, cohort%n
+            demand(k) = max(cohort%leaf_water_mass(k), 0.0_wp) + max(cohort%wood_water_mass(k), 0.0_wp)
+         end do
+         call draw_root_zone_water(poly, demand, delivered, enthalpy)
+         do k = n_before + 1_ik, cohort%n
+            if (delivered(k) > 0.0_wp) then
+               leaf_share = max(cohort%leaf_water_mass(k), 0.0_wp) / demand(k)
+               cohort%leaf_energy(k) = cohort%leaf_energy(k) + leaf_share * (enthalpy(k)                &
+                                     - delivered(k) * internal_energy_liquid(cohort%leaf_temp(k)))
+               cohort%wood_energy(k) = cohort%wood_energy(k) + (1.0_wp - leaf_share) * (enthalpy(k)     &
+                                     - delivered(k) * internal_energy_liquid(cohort%wood_temp(k)))
+               call set_cohort_tissue_temps(cohort, k)
+            end if
+            area  = patch_polygon_area(poly, cohort%owner_patch(k))
+            e_tot = e_tot + area * cohort%nplant(k)                                                     &
+                          * (cohort%leaf_energy(k) + cohort%wood_energy(k) - enthalpy(k))
+            w_tot = w_tot + area * (cohort_tissue_water(cohort, k) - cohort%nplant(k) * delivered(k))
+         end do
       end associate
 
       carbon_drawn = c_tot

@@ -198,8 +198,9 @@ which advances the cohorts by one slow step:
    day's recruitment. With the stand frozen (`[demography].demography_on = false`) nothing recruits,
    grows or dies: the wood growth and the recruits' share of the reproduction carbon are held out as
    frozen growth carbon instead ([demography](demography.md) §7).
-5. **Growth and mortality commit**: the cohorts' tendencies are applied, and new leaves are filled
-   with water. The dead plants' carbon goes to litter and their water to the ground.
+5. **Growth and mortality commit**: the cohorts' tendencies are applied. The dead plants' carbon goes
+   to litter and their water to the ground. The surviving plants' new tissue then takes its water
+   from the soil layers their roots reach ([soil_plant_water](soil_plant_water.md) §2).
 6. **Re-sort** the cohorts by height. Record the day's litterfall and recruitment diagnostics, and
    refresh the overtopping LAI.
 
