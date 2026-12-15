@@ -65,7 +65,7 @@ module ed_config_check
    ! one is told which. The [snow] keys' values are [ground_surface_layer]'s.
    !---~---
    character(len=*), parameter :: GS = 'ground_surface_layer.'
-   character(len=*), parameter :: MOVED_KEYS(2, 23) = reshape([character(len=64) ::                     &
+   character(len=*), parameter :: MOVED_KEYS(2, 24) = reshape([character(len=64) ::                     &
       'snow.rho_snow', GS//'water.new_snow_density_*', 'snow.k_snow', GS//'water.conductivity_coeffs',          &
       GS//'water.fresh_density', GS//'water.new_snow_density_*',                                             &
       GS//'water.conductivity_at_fresh', GS//'water.conductivity_coeffs',                                    &
@@ -79,7 +79,8 @@ module ed_config_check
       'soil.w_pond_max', GS//'water.pond_capacity', 'fast.snow_init_swe', GS//'water.initial_mass',                &
       'fast.snow_init_temp', GS//'water.initial_temp',                                                      &
       'soil.ground_albedo_vis', 'soil.albedo_vis_dry and soil.albedo_vis_saturated',                         &
-      'soil.ground_albedo_nir', 'soil.albedo_nir_dry and soil.albedo_nir_saturated'], [2, 23])
+      'soil.ground_albedo_nir', 'soil.albedo_nir_dry and soil.albedo_nir_saturated',                         &
+      'fast.intercept_k', 'pft.leaf_intercept_k and wood_intercept_k (pft_traits.py)'], [2, 24])
 
    !--- What the key checks found, one line per key, reported with the missing required keys.
    integer, parameter :: MAX_REPORT = 256
@@ -903,6 +904,8 @@ contains
             if (p%wood_angle_std(pf) < 0.0_wp) error stop TAG//'pft.wood_angle_std < 0'
             if (p%wood_angle_std(pf) >= sqrt(p%wood_angle_mean(pf) * (90.0_wp - p%wood_angle_mean(pf)))) &
                error stop TAG//'pft.wood_angle_std >= sqrt(mean (90 - mean)), too wide for a Beta'
+            if (p%leaf_intercept_k(pf) < 0.0_wp .or. p%wood_intercept_k(pf) < 0.0_wp)                   &
+               error stop TAG//'pft.leaf_intercept_k and wood_intercept_k must be >= 0'
             if (pft_wstress_psi_open(p, pf) > 0.0_wp) error stop TAG//'wstress_psi_open must be <= 0'
             if (pft_wstress_psi_close(p, pf) >= pft_wstress_psi_open(p, pf))                            &
                error stop TAG//'wstress_psi_close must be below wstress_psi_open'

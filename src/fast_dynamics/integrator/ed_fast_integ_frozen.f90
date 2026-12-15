@@ -732,12 +732,14 @@ contains
                             snow_h=precip_enthalpy(0.0_wp, 1.0_wp, forcing%air_temp))
       through = top
       if (cfg%canopy_water_on) then
-         law = canopy_water_law_t(k_int=cfg%intercept_k, alpha_pi=cfg%intercept_alpha,                          &
+         law = canopy_water_law_t(alpha_pi=cfg%intercept_alpha,                                                   &
                                   cover_liq=cfg%surf_water_cover_exponent, cover_ice=cfg%surf_snow_cover_exponent, &
                                   unload_length=cfg%canopy_snow_unload_length)
          call canopy_interception(n, top, dynamic%leaf_surf_water, dynamic%wood_surf_water,                     &
                                   dynamic%leaf_surf_fliq, dynamic%wood_surf_fliq, dynamic%leaf_temp,            &
                                   dynamic%wood_temp, static%lai, static%wai,                                    &
+                                  cfg%pft%leaf_intercept_k(static%pft(1:n)),                                    &
+                                  cfg%pft%wood_intercept_k(static%pft(1:n)),                                    &
                                   cfg%pft%leaf_surf_water_max(static%pft(1:n)),                                 &
                                   cfg%pft%wood_surf_water_max(static%pft(1:n)),                                 &
                                   cfg%pft%leaf_surf_snow_max(static%pft(1:n)),                                  &

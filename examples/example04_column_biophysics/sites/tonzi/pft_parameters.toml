@@ -97,6 +97,8 @@ leaf_angle_std     = [21.6, 18.5]     # [deg] the oak's G is "close to that of t
                                       #   spread this is; the erectophile distribution's
 wood_angle_mean    = [75.0, 75.0]     # [deg]
 wood_angle_std     = [20.0, 20.0]
+leaf_intercept_k   = [0.3359733000234894, 0.341448619529753]   # [1/(m2/m2)] the rain and snow a unit of leaf area meets: clumping x G(1) (pft_traits.py)
+wood_intercept_k   = [0.11978294813160785, 0.11978294813160785]   # [1/(m2/m2)] the same, a unit of wood area
 storage_cushion    = [3.0, 3.0]
 growth_resp_factor = [0.3, 0.3]
 leaf_turnover_rate_toc = [0.000106781, 0.000106781]   # [1/yr] the background loss while in leaf: Harvard's deciduous

@@ -2,12 +2,14 @@
 # CALIBRATED by scripts/calibrate_fast from pft_parameters.toml.
 # Every line is the base file's, comments included, except these keys the fit set
 # (calibrated value, the base file's value; EFFECTIVE: its value belongs to this model structure;
-# KATTGE & KNORR: fixed at the growth temperature's value, not fitted):
+# KATTGE & KNORR: fixed at the growth temperature's value, not fitted; DERIVED: computed from
+# the fitted values by scripts/prepare_input/pft_traits):
 #   pft.leaf_angle_mean            47.1889  (45)
 #   pft.vcmax25                    35.4351  (45)
 #   pft.stomatal_g1                2.87878  (3)
 #   pft.stomatal_g0                0.000310021  (0.01)
 #   pft.wstress_sref_stomata       3.18804  (2)  EFFECTIVE
+#   pft.leaf_intercept_k           0.511208  (0.532016)  DERIVED
 #   pft.jmax_vcmax_ratio           1.6983  (1.7)  KATTGE & KNORR
 # The PFT of example 04 at Barro Colorado Island: ONE evergreen broadleaf PFT at a mid-successional
 # wood density, for the whole census. Its fast parameters are the calibration's starting point
@@ -80,6 +82,8 @@ leaf_angle_mean    = [47.1889]   # [deg] mean leaf inclination (spherical: mean 
 leaf_angle_std     = [20.0]   # [deg] its standard deviation
 wood_angle_mean    = [75.0]   # [deg] mean inclination of the wood surface (unpublished TLS data: 72-76)
 wood_angle_std     = [20.0]   # [deg] its standard deviation
+leaf_intercept_k   = [0.5112077791791045]   # [1/(m2/m2)] the rain and snow a unit of leaf area meets: clumping x G(1) (pft_traits.py)
+wood_intercept_k   = [0.11978294813160785]   # [1/(m2/m2)] the same, a unit of wood area
 storage_cushion        = [0.5]  # [--] storage target, x (leaf + fine-root target):
                                 #      0.5 is the leaf carbon at root_to_leaf_ratio 1
 growth_resp_factor     = [0.3]

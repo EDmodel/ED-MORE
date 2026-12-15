@@ -3,7 +3,8 @@
 !   test_canopy_water -- the canopy's surface water (ed_canopy_water;
 ! docs/science/vegetation_energy_dynamics.md, "The canopy's surface water").
 !   1. INTERCEPTION (intercept_cohort): a dry canopy fills below its capacity with no drip
-!      and an exact water balance; a full one drips, holds its capacity and is wholly wet;
+!      and an exact water balance, its leaves and its wood each meeting the rain at their own
+!      extinction; a full one drips, holds its capacity and is wholly wet;
 !      surface water above its capacity, as leaves fall from under it, drips the excess, and
 !      throughfall plus the change in storage is still the rain.
 !   1b. SNOW IN THE CROWNS: a cold cohort catches the same share of snow as of rain, up to its
@@ -35,7 +36,7 @@ contains
    !---~---
    !   1. One cohort of LAI 2 and SAI 0.5 under 0.1 mm/s of rain for 10 minutes, its surface water holding
    ! 0.1 kg/m2 per unit of leaf and of wood area (0.25 kg/m2 in all), the interception fraction's
-   ! extinction 0.5 and scale 1; liquid at 290 K, no wind.
+   ! extinction 0.5 per unit of each and scale 1; liquid at 290 K, no wind.
    !---~---
    subroutine test_interception()
       type(precip_stream_t) :: above, below
@@ -51,6 +52,11 @@ contains
       call check('no drip below capacity', below%rain,                                                        &
                  above%rain * exp(-0.5_wp * 2.5_wp), 1.0e-16_wp)
       call check_true('leaf_water within capacity', sum(w + ch * dt) <= 0.25_wp + 1.0e-12_wp, sum(w + ch * dt))
+      !--- Leaves and wood each at their own extinction: 0.75 per unit of leaf area, 0.25 of wood.
+      call one_cohort(above, w, [1.0_wp, 1.0_wp], 290.0_wp, 0.0_wp, dt, below, ch, tr, cp, h, ul, cap, sw, fc, ein, &
+                      k_int=[0.75_wp, 0.25_wp])
+      call check('each tissue at its own extinction', below%rain,                                             &
+                 above%rain * exp(-(0.75_wp * 2.0_wp + 0.25_wp * 0.5_wp)), 1.0e-16_wp)
       !--- Saturated canopy overflows: drip appears, storage capped.
       w = [0.2_wp, 0.05_wp]                               ! = 0.1*LAI + 0.1*SAI (full)
       call one_cohort(above, w, [1.0_wp, 1.0_wp], 290.0_wp, 0.0_wp, dt, below, ch, tr, cp, h, ul, cap, sw, fc, ein)
@@ -131,17 +137,24 @@ contains
       end do
    end subroutine test_crown_snow
 
-   !--- intercept_cohort for the test cohort: LAI 2, SAI 0.5; leaf and wood at one temperature.
+   !---~---
+   !   intercept_cohort for the test cohort: LAI 2, SAI 0.5; leaf and wood at one temperature, each
+   ! at an extinction of 0.5 unless k_int gives theirs.
+   !---~---
    subroutine one_cohort(above, w, fliq, temp, wind, dt, below, change, transfer, capture, capture_h, unload, cap, &
-                         sigma, frozen_cover, enth_in)
+                         sigma, frozen_cover, enth_in, k_int)
       type(precip_stream_t), intent(in)  :: above
       real(wp),              intent(in)  :: w(2), fliq(2), temp, wind, dt
       type(precip_stream_t), intent(out) :: below
       real(wp),              intent(out) :: change(2), transfer, capture(2), capture_h, unload(2), cap(2), sigma
       real(wp),              intent(out) :: frozen_cover, enth_in
-      call intercept_cohort(above, w, fliq, [temp, temp], [2.0_wp, 0.5_wp], [0.1_wp, 0.1_wp], [6.0_wp, 6.0_wp],      &
-                            canopy_water_law_t(k_int=0.5_wp, alpha_pi=1.0_wp, cover_liq=2.0_wp / 3.0_wp,           &
-                                               cover_ice=0.15_wp, unload_length=1.56e5_wp),                        &
+      real(wp), optional,    intent(in)  :: k_int(2)
+      real(wp) :: k(2)
+      k = 0.5_wp
+      if (present(k_int)) k = k_int
+      call intercept_cohort(above, w, fliq, [temp, temp], [2.0_wp, 0.5_wp], k, [0.1_wp, 0.1_wp], [6.0_wp, 6.0_wp],   &
+                            canopy_water_law_t(alpha_pi=1.0_wp, cover_liq=2.0_wp / 3.0_wp, cover_ice=0.15_wp,      &
+                                               unload_length=1.56e5_wp),                                           &
                             wind, dt, below, change, transfer, capture, capture_h, unload, cap, sigma, frozen_cover, &
                             enth_in)
    end subroutine one_cohort

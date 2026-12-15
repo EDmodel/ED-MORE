@@ -49,7 +49,8 @@ Two kinds of value are not in the config:
   slow step, the fusion tolerance schedules, the height-layer edges, the leaf capacities from their
   ratios to Vcmax25, and the stomatal-stress points a PFT file leaves out. A PFT trait that follows a
   fitted relation to another (sapwood conductivity or the mortality hazard from wood density, the
-  plasticity slopes from Vcmax25) is computed outside ED-MORE, by
+  plasticity slopes from Vcmax25, the interception per unit of leaf and wood area from their angles
+  and clumping) is computed outside ED-MORE, by
   `scripts/prepare_input/pft_traits/README.md`, and written into the PFT file.
 - **Optional keys** read with a fallback to a default. They are the solver settings, process switches and
   whole blocks (`[soil]`, `[ground_surface_layer]`, `[aerodynamics]`, `[soil_carbon]`, `[trait_dynamics]`, most of

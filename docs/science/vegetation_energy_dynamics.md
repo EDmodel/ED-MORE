@@ -130,9 +130,21 @@ cohort's leaves and wood: one store, of water of either phase, whose liquid shar
 energy's (Surface water of either phase, below). **Canopy interception** is a top-to-bottom cascade
 (`intercept_cohort`, swept over the cohorts by `canopy_interception`, in `ed_canopy_water`): a
 capacity-limited bucket with a Beer interception fraction
-$`f = \alpha\,(1-e^{-k\,\mathrm{PAI}})`$ (`[fast].intercept_alpha`, `[fast].intercept_k`), one law for rain
-and snow, each cohort's throughfall feeding the next, so the rain and snow that pass the canopy are
-what the ground's water layer receives. A cohort's capacity is its leaves' and wood's,
+$`f = \alpha\,(1-e^{-(k_{leaf}\,\mathrm{LAI} + k_{wood}\,\mathrm{WAI})})`$ (`[fast].intercept_alpha`,
+`[pft].leaf_intercept_k`, `wood_intercept_k`), one law for rain and snow, each cohort's throughfall
+feeding the next, so the rain and snow that pass the canopy are what the ground's water layer
+receives. Falling vertically, precipitation meets each unit of leaf or wood area as its projection on
+the ground, the Ross G-function of a sun overhead, $`G(1) = \sum_c w_c \cos\theta_c`$ over the angle
+classes of [canopy_radiation_transfer](canopy_radiation_transfer.md) eq. (3), times its clumping:
+
+```math
+k = \Omega\,G(1)
+```
+
+`scripts/prepare_input/pft_traits` computes it from the PFT's angles and clumping and writes it into
+the PFT file; ED-MORE reads it. Spherical leaves at random give 0.50, CLM5's value for every PFT;
+leaves at 45° ± 20° clumped at 0.8 give 0.53, and wood at 75° ± 20° clumped at 0.5 gives 0.12. A
+cohort's capacity is its leaves' and wood's,
 
 ```math
 W_{max} = \sum_{k} \left[f_c\,W_{liq,k} + (1-f_c)\,W_{ice,k}\right] A_k

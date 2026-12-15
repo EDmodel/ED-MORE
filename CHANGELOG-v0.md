@@ -118,6 +118,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `mean_canopy_snow_py`, the vapour it gives `mean_canopy_sublimation_py` and what the wind unloads
   `mean_canopy_unload_py`; `mean_intercept_py` is now rain and snow. Switch them off in
   `[output].io_config`. (#112)
+- `[fast].intercept_k` is removed and stops the run. Each PFT file needs `[pft].leaf_intercept_k`
+  and `wood_intercept_k`, the rain and snow a unit of leaf and of wood area catches; run
+  `scripts/prepare_input/pft_traits/pft_traits.py --pft-file <file>`, which computes them from the
+  PFT's angles and clumping, and paste its two lines. The shipped PFT files carry them.
+  calibrate_fast's registry no longer has `intercept_k`. (#114)
 
 ### Answer changes
 
@@ -282,6 +287,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   the crowns falls from 40.0 to 28.8 W/m2 (tower 6.9), and the pack lies 96 and 99 days against 64 and
   91 (the pillow's 100 and 102); the years' LE falls from 55.1 to 53.2 W/m2. Toolik moves by under
   0.05 W/m2, and Tonzi's and BCI's LE by -0.2 and -0.3. (#113)
+- Each PFT's interception extinction (below, Changed) moves example 04's sites little, against beta
+  with gfortran: a canopy dense enough to fill its capacity catches the same. Tonzi's crowns catch
+  69.8 mm of rain a year against 73.9 (LE -0.11 W/m2) and Toolik's 14.6 against 16.8 (LE -0.03).
+  Harvard's catch 134.4 against 132.6 (2020-2021) and sublimate 28.4 mm of a winter's snow against
+  27.6 (LE +0.12 W/m2); BCI's move by under 0.1 mm. (#114)
 
 ### Added
 
@@ -453,6 +463,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   the weight above it and wind drift (Vionnet et al. 2012), and its grains grow dry and wet (Flanner and
   Zender 2006; Brun 1989); snow's albedo per band follows the top layer's grains and the sun (Kokhanovsky
   and Zege 2004), from two files in `data/snow/` (docs/science/ground_surface_layers.md §1-2). (#111)
+- Canopy interception's extinction is each PFT's, per unit of leaf and of wood area
+  (`[pft].leaf_intercept_k`, `wood_intercept_k`), where one `[fast].intercept_k` of 0.5 took the plant
+  area. `scripts/prepare_input/pft_traits` computes it as Omega G(1) from the tissue's angles and
+  clumping, the area vertical rain and snow meet: 0.53 for leaves at 45 +- 20 degrees clumped at 0.8,
+  0.12 for wood (docs/science/vegetation_energy_dynamics.md). calibrate_fast computes it again when a
+  fit moves a leaf angle. (#114)
 
 ### Fixed
 

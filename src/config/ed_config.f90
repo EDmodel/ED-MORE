@@ -94,7 +94,6 @@ module ed_config
       real(wp)    :: forcing_sample_frac = 0.5_wp         ! [-] where in the sub-step the forcing is sampled
       logical     :: canopy_water_on     = .false.        ! the canopy's surface water
       real(wp)    :: intercept_alpha     = 1.0_wp         ! [-] Beer interception efficiency
-      real(wp)    :: intercept_k         = 0.5_wp         ! [1/PAI] Beer interception extinction
       real(wp)    :: surf_water_cover_exponent = 2.0_wp / 3.0_wp   ! [-] the wetted fraction's power of the fill
       !--- The crowns' snow, all their frozen surface water: its cover's power and its unloading.
       real(wp)    :: surf_snow_cover_exponent  = 0.15_wp     ! [-] the same for snow (CLM5's fcansno)
@@ -303,6 +302,7 @@ contains
                pft%leaf_clumping(n), pft%wood_clumping(n),                                   &
                pft%leaf_angle_mean(n), pft%leaf_angle_std(n),                                &
                pft%wood_angle_mean(n), pft%wood_angle_std(n),                                &
+               pft%leaf_intercept_k(n), pft%wood_intercept_k(n),                             &
                pft%leaf_turnover_rate_toc(n), pft%fineroot_turnover_rate(n))
       allocate(pft%max_relative_growth_rate(n), pft%max_absolute_growth_rate(n),                     &
                pft%max_absolute_growth_exponent(n))

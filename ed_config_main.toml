@@ -47,7 +47,6 @@ gpp_ref             = 0.3      # [kgC/m2 leaf/yr] the GPP of a run without the l
 #                                    #   (docs/science/numerical_scheme.md §7)
 # canopy_water_on     = false        # the canopy's surface water and its evaporation
 # intercept_alpha     = 1.0          # [-]  Beer interception efficiency
-# intercept_k         = 0.5          # [1/PAI] Beer interception extinction
 # surf_water_cover_exponent = 0.6666666666666666  # [-] the wetted fraction's power of the fill,
 #                                    #   (W/W_max)^p: 2/3 (Deardorff 1978)
 # ---- Snow in the crowns (with canopy_water_on; the PFT keys leaf/wood_surf_snow_max hold it). These

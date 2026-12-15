@@ -292,7 +292,6 @@ contains
       type(keymiss_t), optional, intent(inout) :: m
       cfg%canopy_water_on     = toml_logical(tm, 'fast.canopy_water_on', .false.)
       cfg%intercept_alpha     = toml_real(tm, 'fast.intercept_alpha', cfg%intercept_alpha)
-      cfg%intercept_k         = toml_real(tm, 'fast.intercept_k',     cfg%intercept_k)
       cfg%surf_water_cover_exponent = toml_real(tm, 'fast.surf_water_cover_exponent', cfg%surf_water_cover_exponent)
       cfg%surf_snow_cover_exponent   = toml_real(tm, 'fast.surf_snow_cover_exponent', cfg%surf_snow_cover_exponent)
       cfg%canopy_snow_unload_length  = toml_real(tm, 'fast.canopy_snow_unload_length', cfg%canopy_snow_unload_length)
@@ -1432,6 +1431,8 @@ contains
       call req_pa(tp, 'pft.leaf_angle_std',    cfg%pft%leaf_angle_std,    npft, miss)
       call req_pa(tp, 'pft.wood_angle_mean',   cfg%pft%wood_angle_mean,   npft, miss)
       call req_pa(tp, 'pft.wood_angle_std',    cfg%pft%wood_angle_std,    npft, miss)
+      call req_pa(tp, 'pft.leaf_intercept_k',  cfg%pft%leaf_intercept_k,  npft, miss)
+      call req_pa(tp, 'pft.wood_intercept_k',  cfg%pft%wood_intercept_k,  npft, miss)
       call req_pa(tp, 'pft.vcmax25',          cfg%pft%vcmax25,          npft, miss)
       call req_pa(tp, 'pft.jmax_vcmax_ratio', cfg%pft%jmax_vcmax_ratio, npft, miss)
       call req_pa(tp, 'pft.tpu_vcmax_ratio',  cfg%pft%tpu_vcmax_ratio,  npft, miss)
@@ -1582,6 +1583,7 @@ contains
            //'theta_cj_c4,theta_ic_c4,capacity_low_temp,capacity_low_temp_slope,'                     &
            //'katul_lambda25,wstress_psi_open,wstress_psi_close,wstress_lambda_exp,wstress_sref_stomata,' &
            //'stomata_psi_onset,leaf_surf_water_max,wood_surf_water_max,leaf_surf_snow_max,wood_surf_snow_max,' &
+           //'leaf_intercept_k,wood_intercept_k,'                                                     &
            //'sla,root_to_leaf_ratio,aboveground_frac,storage_cushion,growth_resp_factor,'      &
            //'retained_carbon_fraction,'                                                           &
            //'leaf_turnover_rate_toc,fineroot_turnover_rate,'                                &
@@ -1601,7 +1603,7 @@ contains
             ! the header and the list: a shorter format reuses its last group, printing a
             ! real into an integer slot and dropping the trailing columns.
             !---~---
-            write(u,'(i0,",",i0,9(",",es15.8),",",i0,2(",",es15.8),",",i0,49(",",es15.8),",",i0,32(",",es15.8))') &
+            write(u,'(i0,",",i0,9(",",es15.8),",",i0,2(",",es15.8),",",i0,51(",",es15.8),",",i0,32(",",es15.8))') &
                  pf, p%allom(pf)%growth_form, p%wood_density(pf), p%allom(pf)%hgt_max, p%allom(pf)%diameter_height,             &
                  p%reproduction_investment_fraction(pf), p%recruit_carbon_efficiency(pf),                &
                  p%mort_gamma(pf), p%mort_alpha(pf), p%mort_beta(pf), p%seed_rain_recruits(pf),         &
@@ -1614,6 +1616,7 @@ contains
                  p%wstress_lambda_exp(pf), p%wstress_sref_stomata(pf), pft_stomata_psi_onset(p, pf),     &
                  p%leaf_surf_water_max(pf), p%wood_surf_water_max(pf),                                &
                  p%leaf_surf_snow_max(pf), p%wood_surf_snow_max(pf),                                  &
+                 p%leaf_intercept_k(pf), p%wood_intercept_k(pf),                                      &
                  p%sla(pf), p%root_to_leaf_ratio(pf), p%allom(pf)%aboveground_frac,                     &
                  p%storage_cushion(pf), p%growth_resp_factor(pf),                                     &
                  p%retained_carbon_fraction(pf),                                                     &
