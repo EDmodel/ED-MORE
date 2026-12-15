@@ -272,6 +272,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   earlier; the years' net radiation moves by -1.5 to +0.8 W/m2, H by -1.7 to +0.3 and LE by -0.5 to
   +0.4. Harvard's lighter pack peaks at 0.32 m against 0.24 (LE +0.2, H -0.4 W/m2); BCI is bit for
   bit and Tonzi moves at 1e-7. (#111)
+- Snow in the crowns (below, Added) moves example 04's sites, against #111 with gfortran. At Harvard
+  (2020-2021, the broadleaves bare in winter) the crowns sublimate 28 of a winter's 137 mm of snow:
+  LE rises from 53.2 to 55.1 W/m2, by 5 to 9 in December-February, H falls from 38.7 to 37.1 and the
+  ground's pack peaks at 50 kg/m2 against 66. At Toolik LE, H and net radiation move by under 0.1 W/m2
+  and peak SWE by under 1 kg/m2; BCI and Tonzi, without snow, by under 0.02 W/m2. (#112)
 
 ### Added
 
