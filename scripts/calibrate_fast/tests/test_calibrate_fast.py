@@ -274,7 +274,7 @@ def test_a_fitted_leaf_angle_carries_its_interception(tmp_path):
     (tmp_path / "pft.toml").write_text(text)
     (tmp_path / "main.toml").write_text("[fast]\ncanopy_water_on = true\n")
     cal = SimpleNamespace(main_path=tmp_path / "main.toml", pft_path=tmp_path / "pft.toml", kattge_knorr={},
-                          kattge_knorr_replaced={}, overrides={}, settings={"calibrated": {}}, variant="")
+                          kattge_knorr_replaced={}, overrides={}, settings={"calibrated": {}}, variant="", base=base)
     calibrated_files.write(cal, [g1, angle], [4.0, 30.0], tmp_path)
     out = (tmp_path / "pft_parameters_calibrated.toml").read_text()
     k = tomllib.loads(out)["pft"]["leaf_intercept_k"]
