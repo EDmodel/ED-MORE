@@ -3,7 +3,7 @@
 The leaf and wood energy balance of each cohort: how its canopy surfaces exchange radiation, sensible
 heat and water vapour with the canopy air space, and how their temperatures relax over a fast step
 toward their quasi-steady balance, with their own heat capacity. The page gives the balance, the
-intercepted surface water that is part of each tissue, the exact relaxation, and the tissue energy
+intercepted rain and snow that are part of each tissue, the exact relaxation, and the tissue energy
 that is the stored state.
 
 This page is one of the per-store pages under [coupled_biophysics](coupled_biophysics.md), which describes
@@ -125,15 +125,32 @@ radiation.
 
 ## The canopy's surface water
 
-With `[fast].canopy_water_on`, rain is intercepted and held as surface water on each
-cohort's leaves and wood. **Canopy interception** is a top-to-bottom cascade
-(`intercept_canopy_layer`, in `ed_canopy_water`): a
+With `[fast].canopy_water_on`, rain and snow are intercepted and held as surface water on each
+cohort's leaves and wood: one store, of water of either phase, whose liquid share is its tissue's
+energy's (Surface water of either phase, below). **Canopy interception** is a top-to-bottom cascade
+(`intercept_cohort`, swept over the cohorts by `canopy_interception`, in `ed_canopy_water`): a
 capacity-limited bucket with a Beer interception fraction
-$`f = \alpha\,(1-e^{-k\,\mathrm{PAI}})`$ (`[fast].intercept_alpha`, `[fast].intercept_k`) and a wetted fraction
-$`\sigma_w = (W/W_{max})^{p}`$, with $p$ = `[fast].surf_water_cover_exponent` (2/3, Deardorff 1978's), each
-cohort's throughfall feeding the next, so the net throughfall reaching the soil top is what the
-infiltration boundary sees. Surface water left above its capacity, when a cohort sheds leaf area
-while full, drips the excess to the layer below, so the water stays in the column. A cohort holds its
+$`f = \alpha\,(1-e^{-k\,\mathrm{PAI}})`$ (`[fast].intercept_alpha`, `[fast].intercept_k`), one law for rain
+and snow, each cohort's throughfall feeding the next, so the rain and snow that pass the canopy are
+what the ground's water layer receives. A cohort's capacity is its leaves' and wood's,
+
+```math
+W_{max} = \sum_{k} \left[f_c\,W_{liq,k} + (1-f_c)\,W_{ice,k}\right] A_k
+```
+
+with $`A_k`$ the leaf and wood area index, $`W_{liq}`$ the PFT's `leaf_surf_water_max` and
+`wood_surf_water_max` (0.1 kg m⁻² of surface, CLM5's dewmx), $`W_{ice}`$ its `leaf_surf_snow_max` and
+`wood_surf_snow_max` (6 kg m⁻², CLM5's snow storage; Pomeroy et al. 1998: values measured on snow, applied
+to all frozen surface water, which the crowns mostly catch as snow), and $`f_c`$ the liquid share of
+what the cohort holds and catches over the step. Its wetted fraction is
+$`\sigma_w = \min(1, (W/W_{max})^{p})`$, with $`p = f_c\,p_{liq} + (1-f_c)\,p_{ice}`$: $`p_{liq}`$ =
+`[fast].surf_water_cover_exponent` (2/3, Deardorff 1978's) and $`p_{ice}`$ = `[fast].surf_snow_cover_exponent`
+(0.15, CLM5's snow cover of the canopy); its frozen part, $`\sigma_w(1-f_c)`$, is the share of the crown
+the snow covers. Surface water above its capacity, when a cohort sheds leaf area while full or its ice
+melts to the smaller liquid capacity, drips the excess to the layer below, so the water stays in the
+column. The wind unloads the ice: each step it takes the share $`1-e^{-u\,\Delta t/L}`$ of each surface's
+ice to the layer below as snow, $u$ the wind at the top of the canopy air and $L$ =
+`[fast].canopy_snow_unload_length` (1.56×10⁵ m; Roesch et al. 2001). A cohort holds its
 surface water per plant, as it holds its tissue water, and the fast loop works with it per m² of
 ground. So a split, a patch fusion or a disturbance changes a cohort's density and leaves its surface
 water alone, and the plants that die take their surface water to the ground with their tissue water.
@@ -142,11 +159,11 @@ In the fast loop the cascade runs once per fast step, at the step's start, as ca
 surface water's evaporation is the energy stages' own flux. Each cohort holds one combined
 leaf-and-wood bucket, filled tallest first and shared between leaf and wood by capacity, and the
 update reaches both integrators as a constant rate whose Euler step over the fast step reproduces it.
-The canopy intercepts the rain whatever lies on the ground, and only the rain: the surface water is
-liquid, so snow it caught would evaporate as liquid, at a latent heat and from a store that snow on
-branches does not have. The snowfall passes through the canopy to the ground's water layer. Snow held
-on the branches, its sublimation, its unloading and its shading of the crowns are not represented; a
-canopy snow store of its own, with the ice phase, would add them.
+What passes a cohort carries its energy: the rain above the canopy at $`u_{liq}`$ of the air's
+temperature, the snow at $`u_{ice}`$ of it below 0 °C; a cohort lets its liquid go as rain and its ice,
+dripping or unloaded, as snow, each at its tissue's temperature. The crowns' snow sublimates through
+its tissue's balance (below) and shades the crowns: the two-stream gives the snow-covered share of a
+cohort's leaves and wood the snow's optics ([canopy_radiation_transfer](canopy_radiation_transfer.md) §2).
 
 **A moss takes in its surface water.** A moss has no roots, and the rain and dew its shoots catch are
 its only water, held as its leaves' surface water ([plant_hydraulics](plant_hydraulics.md) §1). Before
@@ -175,23 +192,44 @@ The surface water's evaporation is the wetted share's latent pathway of eqs. (1)
 **Surface water is part of its tissue** (ED2's form). It joins the tissue's water in the heat
 capacity, eq. (8), and in the energy, eqs. (9)–(10), so it sits at the tissue's temperature: rain that
 lands on a warm leaf cools it, and a wet leaf's heat capacity rises with what it holds. Over a step the
-tissue's energy gains the rain's liquid enthalpy for what its surface captures, $`u_{liq}(T_{rain})`$
-at the throughfall's temperature, and loses the vapour's, $`h_v`$, for what evaporates; the commit
-values the surface water's change at $`u_{liq}`$ of the tissue's start-of-step temperature, as it does
-the tissue's own water, and the balance's surface-water terms are taken relative to that, so the
+tissue's energy gains the enthalpy of what its surface captures, the rain's and the snow's in the mix
+it catches, and loses the vapour's, $`h_v`$, for what evaporates or sublimates; the commit values the
+surface water's change at its specific energy at the tissue's start-of-step temperature and phase,
+$`u_{s,0} = f_0\,u_{liq}(T_0) + (1-f_0)\,u_{ice}(T_0)`$, as it does the tissue's own water, and the
+balance's surface-water terms are taken relative to that, so the
 tissue, its surface water and the canopy air close exactly. Within a step the tissue's balance runs on
 the tissue's own heat capacity, and the commit reads the temperature back with the end-of-step surface
 water, so the surface water's share of the step's heat is a step behind. Surface water far heavier
 than its tissue that evaporates within the step (a falling leaf's, or a stem's at the first rains)
 would leave its sensible heat to the tissue alone if it were in the step's capacity; the step's balance
-therefore runs on the tissue's own water, and the surface water joins at the commit. A cohort's drip
-leaves at the rain's liquid enthalpy, the throughfall's temperature the pond values it at; the
-update's cut at capacity leaves at the tissue's. Surface water one tissue passes to the other within a
+therefore runs on the tissue's own water, and the surface water joins at the commit. A cohort's drip,
+and the update's cut at capacity, leave at the store's own energy, $`u_{s,0}`$, and cost the tissue
+nothing; its unloaded ice leaves as ice at the tissue's temperature, and the balance is charged its
+difference from $`u_{s,0}`$. Surface water one tissue passes to the other within a
 cohort, as the cohort's surface water is re-shared by capacity, leaves the giver at the giver's
 enthalpy and reaches the receiver at it, so the giver is charged nothing: a falling leaf hands its
-surface water to its wood, and a leaf with almost no area is not charged for it. The surface water
-stays liquid below 0 °C, as tissue water does. The fast loop stops a run whose tissue energies leave
-out the surface water a cohort holds, since the stored temperatures then disagree with the energies.
+surface water to its wood, and a leaf with almost no area is not charged for it. The fast loop stops a
+run whose tissue energies leave out the surface water a cohort holds, since the stored temperatures
+then disagree with the energies.
+
+### Surface water of either phase
+
+The surface water is water of either phase, as the ground's water layer is: ice below 0 °C
+(`t_3ple`), liquid above it, and on the plateau at `t_3ple` the liquid share $f$ its tissue's energy
+gives (eqs. (9)–(10), `tissue_surface_energy`, `tissue_surface_state`). The tissue's own water stays
+liquid. A tissue's balance meets the plateau when it heads across `t_3ple` holding the phase the
+crossing turns, ice to warm past it or liquid to cool past it. It relaxes exactly along its line until
+it reaches `t_3ple`, holds there while the net heat at `t_3ple` melts or freezes its surface water,
+$`L_f(1-f_0)\,W_s`$ melting it all and $`L_f f_0\,W_s`$ freezing it all, and relaxes along its other line
+once that phase is spent (`tissue_energy_balance`). Each piece is exact, so the step's average offset,
+which every reported flux uses, and its endpoint close eq. (7) with the latent heat, which joins the
+commit. The cohort keeps the liquid share beside its temperatures, so a step that ends on the plateau
+starts the next one there, and a change of mass in the slow step holds it.
+
+The wetted pathway evaporates or sublimates by the phase it holds: its saturation is the liquid's and
+the ice's by the liquid share, $`q_{sat} = f_0\,q_{sat,liq} + (1-f_0)\,q_{sat,ice}`$
+(`frozen_share_saturation`), and its vapour leaves at the canopy air's $`h_v`$, so ice pays the latent
+heat of sublimation through its energy. A moss's cells take in only the liquid.
 
 ## One formulation: the tissue relaxes exactly
 
@@ -343,16 +381,19 @@ datum, `temp_to_internal_energy` with the water liquid (`tissue_temp_to_energy`)
 every water flow:
 
 ```math
-E = D\,T + W\,c_{liq}\,(T - T_{sc}) \qquad(9)
+E = D\,T + W\,c_{liq}\,(T - T_{sc}) + W_s\left[f\,c_{liq}\,(T - T_{sc}) + (1-f)\,c_{ice}\,T\right] \qquad(9)
 ```
 
 ```math
-T = \frac{E + W\,c_{liq}\,T_{sc}}{D + W\,c_{liq}} \qquad(10)
+T = \frac{E + (W + W_s)\,c_{liq}\,T_{sc}}{D + (W + W_s)\,c_{liq}} \qquad(10)
 ```
 
-with $D$ the dry heat capacity and $W$ the water of eq. (8), per plant, and $`T_{sc}`$
-`tsupercool_liq`; $`dE/dT`$ at fixed water is eq. (8)'s capacity (`tissue_temp_to_energy`,
-`tissue_energy_to_temp`). The water stays liquid at any temperature: a live tissue is taken not to
+with $D$ the dry heat capacity, $W$ the tissue's water and $`W_s`$ its surface water of liquid share
+$f$, per plant, and $`T_{sc}`$ `tsupercool_liq`; $`dE/dT`$ at fixed water is eq. (8)'s capacity
+(`tissue_temp_to_energy`, `tissue_energy_to_temp`). Eq. (10) is the liquid line, for an energy at or
+above the tissue's at `t_3ple` with its surface water liquid; below it the surface water is on its
+plateau, at `t_3ple` with the liquid share the energy leaves, or frozen, on the ice line below
+(Surface water of either phase, above). The water stays liquid at any temperature: a live tissue is taken not to
 freeze, so a tissue below 0 °C is supercooled liquid. Water that comes or goes at the tissue's
 temperature carries
 $`u_{liq}(T)=c_{liq}(T-T_{sc})`$ with it, which leaves the temperature where it was.
@@ -410,7 +451,7 @@ and its share keeps its heat and its share of the water's.
 
 | Store | Type | Prognostic variable(s) | Diagnosed |
 |---|---|---|---|
-| Leaf / wood tissue | `cohort_block` (per plant); `fast_dynamic_state_t` (per m² of ground) | `leaf_energy`, `wood_energy` [J plant⁻¹], eq. (9) | `leaf_temp`, `wood_temp` [K], eq. (10) |
+| Leaf / wood tissue | `cohort_block` (per plant); `fast_dynamic_state_t` (per m² of ground) | `leaf_energy`, `wood_energy` [J plant⁻¹], eq. (9) | `leaf_temp`, `wood_temp` [K], eq. (10); the surface water's liquid share `leaf_surf_fliq`, `wood_surf_fliq` [-], kept beside them |
 
 ## Code map
 
@@ -421,12 +462,16 @@ and its share keeps its heat and its share of the water's.
 | a latent pathway, eq. (2) | `latent_pathway` (`latent_pathway_t`) |
 | every cohort's wood and leaf at one canopy-air state | `canopy_tissue_energy` |
 | tissue heat capacity, eq. (8), and $`a_{\rm store}`$ | `tissue_hcap_per_dt`, per cohort in `ed_fast_integ_frozen`'s `tissue_coefficients`; the dry part `derive_cohort_terms` (`ed_fast_state`) |
-| tissue energy and temperature, eqs. (9)–(10) | `ed_therm_lib`: `tissue_temp_to_energy`, `tissue_energy_to_temp` |
+| tissue energy and temperature, eqs. (9)–(10) | `ed_therm_lib`: `tissue_temp_to_energy`, `tissue_energy_to_temp`; with its surface water of either phase `tissue_surface_energy`, `tissue_surface_state`, `surface_water_energy` |
+| the wetted pathway's saturation over liquid and ice | `ed_plant_energy`: `frozen_share_saturation` |
 | the fast step's energy commit | `ed_plant_energy`: `commit_tissue_energy` |
 | a cohort's temperatures from its energies; holding them through a change of mass | `ed_cohort_state_vars`: `cohort_tissue_temps`, `set_cohort_tissue_temps`, `hold_cohort_tissue_temps` |
 | ground surface (the snow/bare blend) and skin fluxes | `ed_surface`: `ground_surface_exchange`, `ground_surface_fluxes` |
-| canopy interception | `ed_canopy_water`: `intercept_canopy_layer`, swept over the cohorts by `canopy_interception`; `limit_surface_evaporation`, `clamp_surface_water` |
+| canopy interception, rain and snow, and unloading | `ed_canopy_water`: `intercept_cohort`, swept over the cohorts by `canopy_interception`; `limit_surface_evaporation`, `clamp_surface_water` |
 
 ## References
 - Deardorff, J. W. (1978). Efficient prediction of ground surface temperature and moisture, with inclusion of a layer of vegetation. *Journal of Geophysical Research*, 83(C4), 1889–1903. doi:10.1029/JC083iC04p01889 — the wetted fraction's 2/3 power.
 - ED2 `../ED2/ED/src/dynamics/rk4_derivs.f90` — the leaf/wood energy budget in the reference model.
+- Lawrence, D. et al. (2018), *Technical Description of version 5.0 of the Community Land Model (CLM)*, NCAR, §2.7 — the canopy's snow: its capture (eq. 2.7.5), its storage of 6 kg m⁻² per unit of leaf and stem area (eq. 2.7.13), its cover's 0.15 power (eqs. 2.7.25–2.7.26) and its unloading by the wind.
+- Pomeroy, J. W., Gray, D. M., Shook, K. R., Toth, B., Essery, R. L. H., Pietroniro, A. & Hedstrom, N. (1998). An evaluation of snow accumulation and ablation processes for land surface modelling. *Hydrological Processes*, 12(15), 2339–2367. doi:10.1002/(SICI)1099-1085(199812)12:15<2339::AID-HYP800>3.0.CO;2-L — the canopy's snow storage CLM5 takes.
+- Roesch, A., Wild, M., Gilgen, H. & Ohmura, A. (2001). A new snow cover fraction parametrization for the ECHAM4 GCM. *Climate Dynamics*, 17(12), 933–946. doi:10.1007/s003820100153 — the wind's unloading of the canopy's snow, its run of 1.56×10⁵ m (as ECHAM5 takes it, Roeckner et al. 2003, MPI report 349, eq. 6.11).

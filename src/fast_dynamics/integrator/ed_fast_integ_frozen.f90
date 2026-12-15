@@ -20,7 +20,7 @@
 module ed_fast_integ_frozen
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : tiny_num, rho_h2o, pi, r_gas, cp_organic,                            &
-                                     kgcday_2_umols, grav, grav_head, r_wv, safe_exp
+                                     kgcday_2_umols, grav, grav_head, r_wv, safe_exp, latent_heat_fusion
    use ed_diag_vars,          only : CO_ANET, CO_AGROSS, CO_GSW, CO_GBW, CO_CI, CO_CS, CO_RD, CO_BETA_STOM,     &
                                      CO_BETA_NONSTOM, CO_LEAF_TEMP, CO_WOOD_TEMP, CO_LEAF_VPD, CO_PSI_LEAF,      &
                                      CO_ABS_PAR, CO_ABS_SW, CO_ABS_LW, CO_WIND, CO_LEAF_WATER, CO_WOOD_WATER,    &
@@ -52,14 +52,15 @@ module ed_fast_integ_frozen
    use ed_canopy_aerodynamics, only : canopy_aerodynamics, cas_atm_conductances
    use ed_plant_energy,   only : plant_energy_env_t, sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff, &
                                  tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_TRANSP, EFFAREA_EVAP
-   use ed_canopy_water,   only : canopy_water_out_t, canopy_interception, limit_surface_evaporation
+   use ed_canopy_water,   only : canopy_water_out_t, canopy_interception, limit_surface_evaporation,             &
+                                 precip_stream_t, canopy_water_law_t
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
                                 decomposition_env_scalar, decomposition_transfer_matrix, heterotrophic_respiration
    use ed_surface, only : surface_env_t, porous_node_env_t, water_layer_stage, water_layer_cover_of, water_layer_exposed, &
                           pack_of
    use ed_soil_water, only : porous_cover_path, slot_evaporation_setup
-   use ed_therm_lib,          only : internal_energy_liquid,                                                     &
+   use ed_therm_lib,          only : internal_energy_liquid, precip_enthalpy, surface_water_energy,              &
                                      cas_enthalpy_to_temp, cas_heat_capacity, air_vpd, air_density,             &
                                      soil_thermal_conductivity, specific_humidity_to_vapor_pressure
    use ed_numerics,           only : weighted_mean
@@ -115,7 +116,8 @@ contains
       !---~---
       call ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
       if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground%exposed,           &
-                                                         frozen%ground%snowfac, frozen%ground%porous_cover, forcing)
+                                                         frozen%ground%snowfac, frozen%ground%porous_cover,         &
+                                                         frozen%veg_surface%frozen_cover, forcing)
 
       !---~---
       !   The processes' rates at the start state. The ground's top beneath the water layer is the
@@ -187,7 +189,7 @@ contains
                                frozen%veg_surface, frozen%plant)
       call buried_tissue_store(frozen%tissue, static%n, dt_fast, frozen%ground%buried_cap, frozen%ground%buried_energy)
       call canopy_air_boundary(cfg%aero, static%geom, out%aero, forcing, rho, cp_cas, press, frozen%cas, frozen%ground)
-      call ground_inflow(site%soil_profile, forcing, dynamic, out%aero%ggnet, tcas, qcas, rho, &
+      call ground_inflow(site%soil_profile, forcing, dynamic, out%aero%ggnet, qcas, rho, &
                          t_soil_top, nsl, cfg%ground_surface, frozen)
       frozen%water_drive%pond_capacity = cfg%ground_surface%water%pond_capacity
       call transpiration_demand(dt_fast, cfg%canopy_water_on, n, dynamic, frozen)
@@ -204,9 +206,9 @@ contains
    !---~---
    !   ground_stage -- the ground's stores before the step's radiation and its march: their water
    ! and energy as the step finds them, which the whole-column ledgers start from; the canopy's
-   ! interception of the rain, which the ground does not change; the porous layers' spill, what a
+   ! catch of the rain and snow, which the ground does not change; the porous layers' spill, what a
    ! layer holds beyond its saturation joining the water layer; and the water layer's stage
-   ! (water_layer_stage): the rain through the canopy, all the snowfall, and the water the
+   ! (water_layer_stage): the rain and snow through the canopy, at their energy, and the water the
    ! tissues shed join it, its free water is set apart for the water network, a film takes the
    ! temperature of the node it lies on, the litter or the top soil layer, and its
    ! cover is set. The water layer's exchange with the canopy air and the soil is the march's.
@@ -220,10 +222,10 @@ contains
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       type(fast_output_t),        intent(inout) :: out
       type(frozen_t),             intent(inout) :: frozen
-      real(wp)    :: rain_through   ! [kg/m2/s] the rain through the canopy
+      type(precip_stream_t) :: through   ! the rain and snow through the canopy
       type(surface_layer_t) :: litter   ! the litter, which a film lies on where it lies
       frozen%surface0 = surface_layer_totals(dynamic%ground_surface)
-      call intercept_rain(dt_fast, cfg, static, forcing, dynamic, frozen%veg_surface, rain_through)
+      call intercept_precip(dt_fast, cfg, static, forcing, dynamic, frozen%veg_surface, through)
       frozen%surface = dynamic%ground_surface
       call spill_surface_layer_water(frozen%surface, cfg%ground_surface)
       call pack_of(frozen%surface, frozen%ground%pack, frozen%ground%n_snow)
@@ -231,9 +233,10 @@ contains
       frozen%ground%dt     = dt_fast
       if (frozen%surface%dry_mass(LITTER_LAYER) > 0.0_wp) then
          litter = surface_layer_of(frozen%surface, LITTER_LAYER)
-         call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, forcing%wind,                      &
-                                static%shed_water_rate, static%shed_water_enth, dt_fast, cfg%ground_surface%water, &
-                                cfg%ground_surface%snow_tables, cfg%ground_surface%min_depth, litter%temp,          &
+         call water_layer_stage(through%rain, through%snow, through%rain_h, through%snow_h, forcing%air_temp,       &
+                                forcing%wind, static%shed_water_rate, static%shed_water_enth, dt_fast,             &
+                                cfg%ground_surface%water, cfg%ground_surface%snow_tables,                          &
+                                cfg%ground_surface%min_depth, litter%temp,                                         &
                                 litter%fliq, litter%depth, frozen%ground%pack, frozen%ground%n_snow, frozen%stage, &
                                 below=litter%ground_store_t, below_dry_cap=cp_organic * litter%dry_mass,           &
                                 below_curve=surface_layer_curve(cfg%ground_surface%porous(LITTER_LAYER), litter))
@@ -243,9 +246,10 @@ contains
          call set_surface_layer_temps(frozen%surface, cfg%ground_surface)
          frozen%stage_soil_heat = 0.0_wp
       else
-         call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, forcing%wind,                      &
-                                static%shed_water_rate, static%shed_water_enth, dt_fast, cfg%ground_surface%water, &
-                                cfg%ground_surface%snow_tables, cfg%ground_surface%min_depth, dynamic%soil%temp(1), &
+         call water_layer_stage(through%rain, through%snow, through%rain_h, through%snow_h, forcing%air_temp,       &
+                                forcing%wind, static%shed_water_rate, static%shed_water_enth, dt_fast,             &
+                                cfg%ground_surface%water, cfg%ground_surface%snow_tables,                          &
+                                cfg%ground_surface%min_depth, dynamic%soil%temp(1),                                &
                                 dynamic%soil%fliq(1), site%soil_profile%dz(1), frozen%ground%pack,                 &
                                 frozen%ground%n_snow, frozen%stage)
          !--- A film's heat comes from the top soil layer, at the march's start.
@@ -310,6 +314,14 @@ contains
       call fit(frozen%tissue%wood_hcap_per_dt, n)
       call fit(frozen%tissue%t_leaf0, n)
       call fit(frozen%tissue%t_wood0, n)
+      call fit(frozen%tissue%leaf_surf_fliq0, n)
+      call fit(frozen%tissue%wood_surf_fliq0, n)
+      call fit(frozen%tissue%leaf_surf_u0, n)
+      call fit(frozen%tissue%wood_surf_u0, n)
+      call fit(frozen%tissue%leaf_melt_room, n)
+      call fit(frozen%tissue%leaf_freeze_room, n)
+      call fit(frozen%tissue%wood_melt_room, n)
+      call fit(frozen%tissue%wood_freeze_room, n)
       call fit(frozen%tissue%qwflux_wl, n)
       call fit(frozen%tissue%q_wood_net, n)
       call fit(frozen%tissue%leaf_water_enth, n)
@@ -323,6 +335,14 @@ contains
       call fit(frozen%veg_surface%intercept_leaf, n)
       call fit(frozen%veg_surface%intercept_wood, n)
       call fit(frozen%veg_surface%transfer_lw, n)
+      call fit(frozen%veg_surface%frozen_cover, n)
+      call fit(frozen%veg_surface%cap_leaf, n)
+      call fit(frozen%veg_surface%cap_wood, n)
+      call fit(frozen%veg_surface%capture_leaf, n)
+      call fit(frozen%veg_surface%capture_wood, n)
+      call fit(frozen%veg_surface%capture_h, n)
+      call fit(frozen%veg_surface%unload_leaf, n)
+      call fit(frozen%veg_surface%unload_wood, n)
       call fit(frozen%roots%root_share, nsl)
       call fit(frozen%roots%qloss_frozen, n)
       call fit(frozen%roots%root_heat, nsl)
@@ -360,6 +380,14 @@ contains
       call move_alloc(from%tissue%wood_hcap_per_dt, to%tissue%wood_hcap_per_dt)
       call move_alloc(from%tissue%t_leaf0, to%tissue%t_leaf0)
       call move_alloc(from%tissue%t_wood0, to%tissue%t_wood0)
+      call move_alloc(from%tissue%leaf_surf_fliq0, to%tissue%leaf_surf_fliq0)
+      call move_alloc(from%tissue%wood_surf_fliq0, to%tissue%wood_surf_fliq0)
+      call move_alloc(from%tissue%leaf_surf_u0, to%tissue%leaf_surf_u0)
+      call move_alloc(from%tissue%wood_surf_u0, to%tissue%wood_surf_u0)
+      call move_alloc(from%tissue%leaf_melt_room, to%tissue%leaf_melt_room)
+      call move_alloc(from%tissue%leaf_freeze_room, to%tissue%leaf_freeze_room)
+      call move_alloc(from%tissue%wood_melt_room, to%tissue%wood_melt_room)
+      call move_alloc(from%tissue%wood_freeze_room, to%tissue%wood_freeze_room)
       call move_alloc(from%tissue%qwflux_wl, to%tissue%qwflux_wl)
       call move_alloc(from%tissue%q_wood_net, to%tissue%q_wood_net)
       call move_alloc(from%tissue%leaf_water_enth, to%tissue%leaf_water_enth)
@@ -373,6 +401,14 @@ contains
       call move_alloc(from%veg_surface%intercept_leaf, to%veg_surface%intercept_leaf)
       call move_alloc(from%veg_surface%intercept_wood, to%veg_surface%intercept_wood)
       call move_alloc(from%veg_surface%transfer_lw, to%veg_surface%transfer_lw)
+      call move_alloc(from%veg_surface%frozen_cover, to%veg_surface%frozen_cover)
+      call move_alloc(from%veg_surface%cap_leaf, to%veg_surface%cap_leaf)
+      call move_alloc(from%veg_surface%cap_wood, to%veg_surface%cap_wood)
+      call move_alloc(from%veg_surface%capture_leaf, to%veg_surface%capture_leaf)
+      call move_alloc(from%veg_surface%capture_wood, to%veg_surface%capture_wood)
+      call move_alloc(from%veg_surface%capture_h, to%veg_surface%capture_h)
+      call move_alloc(from%veg_surface%unload_leaf, to%veg_surface%unload_leaf)
+      call move_alloc(from%veg_surface%unload_wood, to%veg_surface%unload_wood)
       call move_alloc(from%roots%root_share, to%roots%root_share)
       call move_alloc(from%roots%qloss_frozen, to%roots%qloss_frozen)
       call move_alloc(from%roots%root_heat, to%roots%root_heat)
@@ -651,38 +687,58 @@ contains
    end subroutine patch_heterotrophic_respiration
 
    !---~---
-   !   intercept_rain -- the step's canopy interception (canopy_interception) with the canopy
-   ! water store on, of the rain only, whatever lies on the ground: the canopy's surface water
-   ! is liquid, so the snowfall passes through the canopy to the ground (snow held on the
-   ! branches is not represented). A crown the snow buries has its exposed share's leaf and
-   ! wood area (crown_exposed_fraction).
+   !   intercept_precip -- the step's catch of rain and snow in the crowns (canopy_interception)
+   ! with the canopy water store on: the precipitation above the canopy, rain liquid at the air's
+   ! temperature and snow ice at the air's or the triple point's, the colder (precip_enthalpy),
+   ! passes down the cohorts, tallest first, each catching its share and letting go what drips or
+   ! the wind unloads at its own phase and energy. A crown the snow buries has its exposed share's
+   ! leaf and wood area (crown_exposed_fraction). With the store off, all of it reaches the ground.
    !---~---
-   subroutine intercept_rain(dt_fast, cfg, static, forcing, dynamic, veg_surface, rain_through)
+   subroutine intercept_precip(dt_fast, cfg, static, forcing, dynamic, veg_surface, through)
       real(wp),                     intent(in)    :: dt_fast
       type(ed_config_t),            intent(in)    :: cfg
       type(fast_static_state_t),    intent(in)    :: static
       type(fast_forcing_t),         intent(in)    :: forcing
       type(fast_dynamic_state_t),   intent(in)    :: dynamic
       type(canopy_water_out_t),     intent(inout) :: veg_surface
-      real(wp),                     intent(out)   :: rain_through   ! [kg/m2/s] the rain that reaches the ground
+      type(precip_stream_t),        intent(out)   :: through   ! the rain and snow that reach the ground
+      type(precip_stream_t)    :: top
+      type(canopy_water_law_t) :: law
       integer(ik) :: n
       n = static%n
       veg_surface%intercept_leaf = 0.0_wp
       veg_surface%intercept_wood = 0.0_wp
-      veg_surface%transfer_lw = 0.0_wp
-      veg_surface%f_wet_c = 0.0_wp
-      veg_surface%g_surf_leaf = 0.0_wp
-      veg_surface%g_surf_wood = 0.0_wp
-      rain_through = forcing%rainfall
-      if (cfg%canopy_water_on)                                                                                 &
-         call canopy_interception(n, forcing%rainfall, dynamic%leaf_surf_water,                                 &
-                                  dynamic%wood_surf_water, static%lai, static%wai,                              &
+      veg_surface%transfer_lw    = 0.0_wp
+      veg_surface%f_wet_c        = 0.0_wp
+      veg_surface%frozen_cover   = 0.0_wp
+      veg_surface%cap_leaf       = 0.0_wp
+      veg_surface%cap_wood       = 0.0_wp
+      veg_surface%capture_leaf   = 0.0_wp
+      veg_surface%capture_wood   = 0.0_wp
+      veg_surface%capture_h      = 0.0_wp
+      veg_surface%unload_leaf    = 0.0_wp
+      veg_surface%unload_wood    = 0.0_wp
+      veg_surface%enth_in        = 0.0_wp
+      veg_surface%g_surf_leaf    = 0.0_wp
+      veg_surface%g_surf_wood    = 0.0_wp
+      top = precip_stream_t(rain=forcing%rainfall, snow=forcing%snowfall,                                       &
+                            rain_h=precip_enthalpy(1.0_wp, 0.0_wp, forcing%air_temp),                           &
+                            snow_h=precip_enthalpy(0.0_wp, 1.0_wp, forcing%air_temp))
+      through = top
+      if (cfg%canopy_water_on) then
+         law = canopy_water_law_t(k_int=cfg%intercept_k, alpha_pi=cfg%intercept_alpha,                          &
+                                  cover_liq=cfg%surf_water_cover_exponent, cover_ice=cfg%surf_snow_cover_exponent, &
+                                  unload_length=cfg%canopy_snow_unload_length)
+         call canopy_interception(n, top, dynamic%leaf_surf_water, dynamic%wood_surf_water,                     &
+                                  dynamic%leaf_surf_fliq, dynamic%wood_surf_fliq, dynamic%leaf_temp,            &
+                                  dynamic%wood_temp, static%lai, static%wai,                                    &
                                   cfg%pft%leaf_surf_water_max(static%pft(1:n)),                                 &
-                                  cfg%pft%wood_surf_water_max(static%pft(1:n)), cfg%intercept_k,                &
-                                  cfg%intercept_alpha, cfg%surf_water_cover_exponent, dt_fast,                  &
-                                  veg_surface%intercept_leaf, veg_surface%intercept_wood,                       &
-                                  veg_surface%transfer_lw, veg_surface%f_wet_c, rain_through)
-   end subroutine intercept_rain
+                                  cfg%pft%wood_surf_water_max(static%pft(1:n)),                                 &
+                                  cfg%pft%leaf_surf_snow_max(static%pft(1:n)),                                  &
+                                  cfg%pft%wood_surf_snow_max(static%pft(1:n)), law, forcing%wind, dt_fast,      &
+                                  veg_surface, through)
+      end if
+   end subroutine intercept_precip
 
    !---~---
    !   tissue_coefficients -- each cohort's leaf and wood energy-balance inputs: geometry,
@@ -700,6 +756,7 @@ contains
       type(plant_energy_env_t),     intent(inout) :: tissue
       type(canopy_water_out_t),     intent(inout) :: veg_surface
       type(plant_water_t),          intent(inout) :: plant
+      real(wp)    :: w_leaf, w_wood   ! [kg/m2] the surface water each tissue holds over the step
       integer(ik) :: i
       do i = 1_ik, static%n
          tissue%lai(i)    = static%lai(i)
@@ -750,6 +807,22 @@ contains
                                                              cfg%pft%hydraulics%pft(static%pft(i)))              &
                                                / grav_head * grav / (r_wv * dynamic%leaf_temp(i)))
          tissue%t_wood0(i) = dynamic%wood_temp(i)
+         !---~---
+         !   Each tissue's surface water at the step's start, at its temperature and phase
+         ! (vegetation_energy_dynamics.md, "Surface water of either phase"): the energy a kilogram
+         ! of it holds, and the rooms of its plateau, from the water it holds over the step, its
+         ! start's and the step's net capture, at its start's phase.
+         !---~---
+         tissue%leaf_surf_fliq0(i) = dynamic%leaf_surf_fliq(i)
+         tissue%wood_surf_fliq0(i) = dynamic%wood_surf_fliq(i)
+         tissue%leaf_surf_u0(i) = surface_water_energy(tissue%t_leaf0(i), dynamic%leaf_surf_fliq(i))
+         tissue%wood_surf_u0(i) = surface_water_energy(tissue%t_wood0(i), dynamic%wood_surf_fliq(i))
+         w_leaf = max(dynamic%leaf_surf_water(i) + veg_surface%intercept_leaf(i) * dt_fast, 0.0_wp)
+         w_wood = max(dynamic%wood_surf_water(i) + veg_surface%intercept_wood(i) * dt_fast, 0.0_wp)
+         tissue%leaf_melt_room(i)   = latent_heat_fusion * (1.0_wp - dynamic%leaf_surf_fliq(i)) * w_leaf / dt_fast
+         tissue%leaf_freeze_room(i) = latent_heat_fusion * dynamic%leaf_surf_fliq(i) * w_leaf / dt_fast
+         tissue%wood_melt_room(i)   = latent_heat_fusion * (1.0_wp - dynamic%wood_surf_fliq(i)) * w_wood / dt_fast
+         tissue%wood_freeze_room(i) = latent_heat_fusion * dynamic%wood_surf_fliq(i) * w_wood / dt_fast
          tissue%leaf_emiss(i) = static%leaf_emissivity(i)
          tissue%wood_emiss(i) = static%wood_emissivity(i)
          plant%nplant(i)   = static%nplant(i)
@@ -912,16 +985,15 @@ contains
    ! Also the liquid enthalpy of the rain the canopy's surface water exchanges with, which the
    ! start-of-step surface solves read, so it runs before them.
    !---~---
-   subroutine ground_inflow(profile, forcing, dynamic, ggnet, tcas, qcas, rho, t_ground, nsl, params, frozen)
+   subroutine ground_inflow(profile, forcing, dynamic, ggnet, qcas, rho, t_ground, nsl, params, frozen)
       type(soil_profile_t),       intent(in)    :: profile
       type(fast_forcing_t),       intent(in)    :: forcing
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       real(wp),                   intent(in)    :: ggnet         ! [m/s] ground <-> canopy-air conductance
-      real(wp),                   intent(in)    :: tcas, qcas, rho, t_ground
+      real(wp),                   intent(in)    :: qcas, rho, t_ground
       integer(ik),                intent(in)    :: nsl
       type(ground_surface_layer_params_t), intent(in)    :: params    ! the porous layers' materials
       type(frozen_t),      intent(inout) :: frozen
-      real(wp) :: t_rain         ! [K] the temperature of the rain the canopy's surface water exchanges with
       integer(ik) :: k
       associate (drive => frozen%water_drive, gs => frozen%surface)
          !--- The soil's vapour diffuses up through the porous layers, through their open pores.
@@ -950,13 +1022,6 @@ contains
                                            dynamic%soil%fliq(1:nsl) * dynamic%soil%theta(1:nsl))
          !--- Each layer's roots lose their contact with it as it freezes (docs/science/plant_hydraulics.md §4, "Frozen layers").
          drive%root_contact(1:nsl) = root_soil_contact(dynamic%soil%temp(1:nsl))
-         !---~---
-         !   The rain the surface water captures and drips back is liquid at the air's temperature
-         ! (precip_enthalpy's rain); the canopy air's when no rain falls.
-         !---~---
-         t_rain = tcas
-         if (forcing%rainfall > tiny_num) t_rain = forcing%air_temp
-         frozen%veg_surface%rain_liquid_enthalpy = internal_energy_liquid(t_rain)
       end associate
    end subroutine ground_inflow
 

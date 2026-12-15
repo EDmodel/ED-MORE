@@ -63,7 +63,7 @@ module ed_fast_integ_types
    public :: state_to_array, state_entry_rules
    public :: state_init, state_accum, state_extrap, state_sub, state_err_diff, zero_like
    public :: bflux_zero, bflux_add, bflux_bweight
-   public :: clamp_cas, diagnose_soil_temps, at_temp_bound, STATE_TEMP_MIN, STATE_TEMP_MAX
+   public :: clamp_cas, clamp_cas_point, diagnose_soil_temps, at_temp_bound, STATE_TEMP_MIN, STATE_TEMP_MAX
 
    !---~---
    !   The temperature bounds of a march state [K]: clamp_cas holds a stage's canopy air inside
@@ -229,6 +229,8 @@ module ed_fast_integ_types
       real(wp), allocatable      :: wood_energy(:)    ! [J/m2 ground] per-cohort wood internal energy
       real(wp), allocatable      :: leaf_temp(:)      ! [K] derived from leaf_energy
       real(wp), allocatable      :: wood_temp(:)      ! [K] derived from wood_energy
+      real(wp), allocatable      :: leaf_surf_fliq(:) ! [-] its surface water's liquid share, derived with leaf_temp
+      real(wp), allocatable      :: wood_surf_fliq(:) ! [-] its surface water's liquid share, derived with wood_temp
       !---~---
       !   Internal water mass, the prognostic hydraulic state; psi is diagnosed from it
       ! (tissue_water_to_psi) and never persisted (docs/science/soil_plant_water.md §2).
@@ -424,6 +426,13 @@ module ed_fast_integ_types
       real(wp)       :: plant_water_store   = 0.0_wp   ! [kg/m2] at the step's end
       real(wp)       :: free_water          = 0.0_wp   ! [kg/m2] at the step's end: the water layer's, the pond
       !---~---
+      !   The crowns' snow: the frozen share of the leaves' and wood's surface water at the step's
+      ! end, the vapour it gave (sublimation; deposition < 0), and what the wind unloaded from it.
+      !---~---
+      real(wp)       :: canopy_snow_store         = 0.0_wp   ! [kg/m2] at the step's end
+      real(wp)       :: canopy_sublimation_export = 0.0_wp   ! [kg/m2] over this dt_fast
+      real(wp)       :: canopy_unload_export      = 0.0_wp   ! [kg/m2] over this dt_fast
+      !---~---
       !   The whole-column energy budget's other terms over the step: the heat through the soil
       ! column's bottom (+ up, into it), the enthalpy the rain and snow carried in and the
       ! enthalpy the outflows carried out (runoff, drainage, the surface water's overflow and the
@@ -550,6 +559,11 @@ module ed_fast_integ_types
       integer(ik) :: stack_fallback = 0_ik    ! 1 if it fell back to Gauss-Seidel sweeps
       real(wp), allocatable :: leaf_temp(:)   ! [K]        diagnosed per-cohort leaf temperature
       real(wp), allocatable :: wood_temp(:)   ! [K]        diagnosed per-cohort wood temperature
+      !---~---
+      !   The heat that melted each cohort's leaf and wood surface water over the step, froze it if
+      ! negative (tissue_energy_balance's latent): its plateau's share of the tissue's energy.
+      !---~---
+      real(wp), allocatable :: leaf_latent(:), wood_latent(:)   ! [W/m2]
       real(wp), allocatable :: transp_c(:)    ! [kg/m2/s]  per-cohort transpiration demand
       !---~---
       !   Per-cohort surface-water evaporation (dew if negative), the surface water's analogue of
@@ -881,6 +895,7 @@ module ed_fast_integ_types
       ! complement of what the canopy air received (docs/science/numerical_scheme.md §5b).
       !---~---
       real(wp), allocatable :: tissue_leaf_int(:), tissue_wood_int(:)   ! [K*s]
+      real(wp), allocatable :: tissue_leaf_latent(:), tissue_wood_latent(:)   ! [J/m2] the same for the latent heat
       !---~---
       !   Each cohort's transpiration over the step [kg/m2 ground], b-weighted the same way: the
       ! water its leaves were debited and the canopy air credited, which the diagnostics report.
@@ -973,12 +988,15 @@ contains
       real(wp),                   intent(in)  :: can_temp0, can_shv0, can_co2, leaf_temp0
       allocate(dynamic%leaf_energy(n_coh), dynamic%wood_energy(n_coh))
       allocate(dynamic%leaf_temp(n_coh), dynamic%wood_temp(n_coh))
+      allocate(dynamic%leaf_surf_fliq(n_coh), dynamic%wood_surf_fliq(n_coh))
       allocate(dynamic%leaf_water_mass(n_coh), dynamic%wood_water_mass(n_coh))
       allocate(dynamic%leaf_surf_water(n_coh), dynamic%wood_surf_water(n_coh))
       dynamic%leaf_energy      = 0.0_wp    ! scratch seed: the gather sets it, a column fixture with tissue_temp_to_energy
       dynamic%wood_energy      = 0.0_wp
       dynamic%leaf_temp        = leaf_temp0
       dynamic%wood_temp        = leaf_temp0
+      dynamic%leaf_surf_fliq   = 1.0_wp
+      dynamic%wood_surf_fliq   = 1.0_wp
       dynamic%leaf_water_mass  = 0.0_wp    ! scratch seeds: the next gather overwrites them
       dynamic%wood_water_mass  = 0.0_wp
       dynamic%leaf_surf_water  = 0.0_wp
@@ -1047,10 +1065,12 @@ contains
          if (size(dynamic%leaf_temp) >= n_coh) return
          deallocate(dynamic%leaf_energy, dynamic%wood_energy, dynamic%leaf_temp, dynamic%wood_temp,             &
                     dynamic%leaf_water_mass, dynamic%wood_water_mass, dynamic%leaf_surf_water, dynamic%wood_surf_water)
+         deallocate(dynamic%leaf_surf_fliq, dynamic%wood_surf_fliq)
       end if
       allocate(dynamic%leaf_energy(n_coh), dynamic%wood_energy(n_coh), dynamic%leaf_temp(n_coh),               &
                dynamic%wood_temp(n_coh), dynamic%leaf_water_mass(n_coh), dynamic%wood_water_mass(n_coh),        &
                dynamic%leaf_surf_water(n_coh), dynamic%wood_surf_water(n_coh), source=0.0_wp)
+      allocate(dynamic%leaf_surf_fliq(n_coh), dynamic%wood_surf_fliq(n_coh), source=1.0_wp)
    end subroutine ensure_dynamic_capacity
 
    !---~---
@@ -1302,8 +1322,11 @@ contains
       !--- intent(out) zeroes the scalars; no empty structure constructor (docs/building.md traps).
       if (present(n)) then
          allocate(acc%tissue_leaf_int(n), acc%tissue_wood_int(n), acc%transp_coh(n))
+         allocate(acc%tissue_leaf_latent(n), acc%tissue_wood_latent(n))
          acc%tissue_leaf_int = 0.0_wp
          acc%tissue_wood_int = 0.0_wp
+         acc%tissue_leaf_latent = 0.0_wp
+         acc%tissue_wood_latent = 0.0_wp
          acc%transp_coh = 0.0_wp
       end if
    end subroutine bflux_zero
@@ -1346,6 +1369,10 @@ contains
          acc%tissue_leaf_int = acc%tissue_leaf_int + s%tissue_leaf_int
          acc%tissue_wood_int = acc%tissue_wood_int + s%tissue_wood_int
       end if
+      if (allocated(acc%tissue_leaf_latent) .and. allocated(s%tissue_leaf_latent)) then
+         acc%tissue_leaf_latent = acc%tissue_leaf_latent + s%tissue_leaf_latent
+         acc%tissue_wood_latent = acc%tissue_wood_latent + s%tissue_wood_latent
+      end if
       if (allocated(acc%transp_coh) .and. allocated(s%transp_coh)) acc%transp_coh = acc%transp_coh + s%transp_coh
    end subroutine bflux_add
 
@@ -1367,24 +1394,32 @@ contains
    end subroutine state_extrap
 
    !---~---
-   !   Clamp the extrapolated CAS enthalpy and humidity into a wide physical range, so an overshoot
-   ! of the ARS base (b = 1 + sqrt(2)) cannot reach a temperature where qsat overflows. A state
-   ! in range is left as it is, bit for bit; one out of range keeps its temperature (clamped)
-   ! at its clamped humidity. nfire counts the calls that moved the state (WORK_CLAMP_STAGE).
+   !   Clamp a stage input's CAS enthalpy and humidity into a wide physical range, so an
+   ! overshoot (RK45's stages, ESDIRK2's extrapolated base) cannot reach a temperature where qsat
+   ! overflows. A state in range is left as it is, bit for bit; one out of range keeps its
+   ! temperature (clamped) at its clamped humidity. nfire counts the calls that moved the state
+   ! (WORK_CLAMP_STAGE).
    !---~---
    pure subroutine clamp_cas(s, nfire)
       type(march_state_t), intent(inout) :: s
       integer(ik), optional, intent(inout) :: nfire
+      call clamp_cas_point(s%cas_enthalpy, s%cas_shv, nfire)
+   end subroutine clamp_cas
+
+   !--- clamp_cas on a canopy air alone, its enthalpy [J/kg] and humidity [kg/kg].
+   pure subroutine clamp_cas_point(enthalpy, shv, nfire)
+      real(wp),              intent(inout) :: enthalpy, shv
+      integer(ik), optional, intent(inout) :: nfire
       real(wp) :: t, shv_c
       real(wp), parameter :: SHV_LO = 1.0e-8_wp, SHV_HI = 0.06_wp
-      shv_c = min(max(s%cas_shv, SHV_LO), SHV_HI)
-      t     = cas_enthalpy_to_temp(s%cas_enthalpy, shv_c)
-      if (shv_c == s%cas_shv .and. t >= STATE_TEMP_MIN .and. t <= STATE_TEMP_MAX) return
-      t     = min(max(t, STATE_TEMP_MIN), STATE_TEMP_MAX)
-      s%cas_shv      = shv_c
-      s%cas_enthalpy = cas_temp_to_enthalpy(t, shv_c)
+      shv_c = min(max(shv, SHV_LO), SHV_HI)
+      t     = cas_enthalpy_to_temp(enthalpy, shv_c)
+      if (shv_c == shv .and. t >= STATE_TEMP_MIN .and. t <= STATE_TEMP_MAX) return
+      t        = min(max(t, STATE_TEMP_MIN), STATE_TEMP_MAX)
+      shv      = shv_c
+      enthalpy = cas_temp_to_enthalpy(t, shv_c)
       if (present(nfire)) nfire = nfire + 1_ik
-   end subroutine clamp_cas
+   end subroutine clamp_cas_point
 
    !---~---
    !   Is a temperature at or beyond a state bound? Within a microkelvin counts as at it, since a

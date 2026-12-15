@@ -75,7 +75,8 @@ contains
       if (cfg%canopy_water_on)                                                                                 &
          call absorb_surface_water(n, static%is_moss(1:n), static%nplant(1:n),                                  &
                                    cfg%pft%hydraulics%pft(static%pft(1:n))%leaf_curve%water_sat                 &
-                                   * static%bleaf(1:n), dynamic%leaf_water_mass, dynamic%leaf_surf_water)
+                                   * static%bleaf(1:n), dynamic%leaf_water_mass, dynamic%leaf_surf_water,     &
+                                   dynamic%leaf_surf_fliq)
 
       !---~---
       !   Each cohort's psi_leaf for the daily-maximum accumulator behind the next day's stomatal

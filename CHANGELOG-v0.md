@@ -114,6 +114,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   density follows the air and the wind (`new_snow_density_*`), and snow's albedo its grains
   (`grain_*`). A state file holds the pack's layers and their grains (`surface_layer_grain_pa`); an
   older file's water layer is one layer of new snow's grains, which the first step lays out. (#111)
+- The daily, monthly and yearly files carry three more polygon variables by default: the crowns' snow
+  `mean_canopy_snow_py`, the vapour it gives `mean_canopy_sublimation_py` and what the wind unloads
+  `mean_canopy_unload_py`; `mean_intercept_py` is now rain and snow. Switch them off in
+  `[output].io_config`. (#112)
 
 ### Answer changes
 
@@ -268,6 +272,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   earlier; the years' net radiation moves by -1.5 to +0.8 W/m2, H by -1.7 to +0.3 and LE by -0.5 to
   +0.4. Harvard's lighter pack peaks at 0.32 m against 0.24 (LE +0.2, H -0.4 W/m2); BCI is bit for
   bit and Tonzi moves at 1e-7. (#111)
+- Snow in the crowns (below, Added) moves example 04's sites, against #111 with gfortran. At Harvard
+  (2020-2021, the broadleaves bare in winter) the crowns sublimate 28 of a winter's 137 mm of snow:
+  LE rises from 53.2 to 55.1 W/m2, by 5 to 9 in December-February, H falls from 38.7 to 37.1 and the
+  ground's pack peaks at 50 kg/m2 against 66. At Toolik LE, H and net radiation move by under 0.1 W/m2
+  and peak SWE by under 1 kg/m2; BCI and Tonzi, without snow, by under 0.02 W/m2. (#112)
 
 ### Added
 
@@ -378,6 +387,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   has no wood store. It exchanges through `stomatal_g0` alone and dries only to the air's humidity
   (Kelvin's law). It needs a frozen stand and `[fast].canopy_water_on`; no new key. Every other PFT
   is bit for bit (docs/science/plant_hydraulics.md §1; docs/science/leaf_gas_exchange.md §3.4). (#108)
+- Snow in the crowns, with `[fast].canopy_water_on`: the leaves' and wood's surface water is water of
+  either phase, freezing and melting on a 0 °C plateau of its tissue's energy. The crowns catch snow by
+  the rain's law up to `[pft].leaf_surf_snow_max` and `wood_surf_snow_max` (6 kg/m2, CLM5's); it
+  sublimates, the wind unloads it (`[fast].canopy_snow_unload_length`) and it lends the crowns its
+  optics (`surf_snow_*`; docs/science/vegetation_energy_dynamics.md). (#112)
 
 ### Changed
 
@@ -437,6 +451,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- ESDIRK2's second stage is evaluated at its extrapolated base clamped to a physical range, but its
+  stores start from the base itself, so the step's fluxes account for its whole change. The clamped
+  base was also the stores' start, so a canopy air the extrapolation drew below dry kept the water
+  the clamp gave it: 5 g/m2 once in six years at the tundra site, when snow off buried shrubs made a
+  thin layer whose frost took more vapour than the canopy air held. (#112)
 - The water solve no longer filters a sub-step's error through a factorisation it never made: a
   sub-step whose start balances once a group of nodes is detached, at its first iteration, took no
   Newton step, so its error is zero. It read a stale matrix, or stopped the run when there was none.

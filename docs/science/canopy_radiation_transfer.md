@@ -101,6 +101,23 @@ g = \mathrm{bf}\,\frac{\rho-\tau}{\omega} \qquad(4)
 $`\rho = 1-\varepsilon`$ and $\tau=0$ (ED2/SCOPE convention), so $`\omega = 1-\varepsilon`$ and
 $`g=\mathrm{bf}`$, with no special case.
 
+**The crowns' snow.** With `[fast].canopy_water_on`, the share $s$ of a cohort's leaves and wood that
+the ice in their surface water covers ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), The
+canopy's surface water) takes the snow's optics in the shortwave bands (`snow_on_surface`). Each
+tissue's $\omega$ and $`\omega g`$ are its own and the snow's mixed by $s$, the snow's by eq. (4) with the
+tissue's own $`\mathrm{bf}`$, as CLM5 mixes them (Lawrence et al. 2018, eqs. 2.3.5–2.3.7):
+
+```math
+\omega' = (1-s)\,\omega + s\,(\rho_s+\tau_s), \qquad
+\omega' g' = (1-s)\,\omega\,g + s\,\mathrm{bf}\,(\rho_s-\tau_s)
+```
+
+The snow's $`\rho_s`$ and $`\tau_s`$ are `[fast].surf_snow_reflect_vis`, `surf_snow_transmit_vis`,
+`surf_snow_reflect_nir` and `surf_snow_transmit_nir`: 0.4 and 0.4 in the visible and 0.2 and 0.2 in the
+near infrared, Sellers et al. (1986)'s single-scatter albedos 0.8 and 0.4 with an upscatter of one
+half. The snow brightens the crowns in the visible and darkens them in the near infrared, where it
+scatters less than leaves do. The longwave keeps the tissues' emissivities.
+
 For each cohort and band, `blend_cohort_optics` weights the leaf and wood optics by their
 clumping-corrected areas $`\mathrm{ELAI}=\Omega_{leaf}\,\mathrm{LAI}`$,
 $`\mathrm{EWAI}=\Omega_{wood}\,\mathrm{WAI}`$ (weights $`w_l=\mathrm{ELAI}/\mathrm{ETAI}`$,
@@ -418,6 +435,7 @@ vegetation indices are built on. A snow-covered ground raises both.
 | $`\rho_{leaf},\tau_{leaf}`$ | `[pft].leaf_reflect_vis`, `leaf_reflect_nir`, `leaf_transmit_vis`, `leaf_transmit_nir` | leaf reflectance and transmittance |
 | $`\rho_{wood},\tau_{wood}`$ | `[pft].wood_reflect_vis`, `wood_reflect_nir`, `wood_transmit_vis`, `wood_transmit_nir` | wood reflectance and transmittance |
 | $`\varepsilon_{leaf},\varepsilon_{wood}`$ | `[pft].leaf_emissivity`, `wood_emissivity` | longwave: $`\rho=1-\varepsilon,\ \tau=0`$ |
+| $`\rho_s,\tau_s`$ | `[fast].surf_snow_reflect_vis`, `surf_snow_reflect_nir`, `surf_snow_transmit_vis`, `surf_snow_transmit_nir` (0.4, 0.2, 0.4, 0.2: Sellers et al. 1986) | the crowns' snow's reflectance and transmittance |
 | $`\Omega_{leaf},\Omega_{wood}`$ | `[pft].leaf_clumping`, `wood_clumping` | clumping factors in $(0,1]$ |
 | $`\varepsilon_{soil}`$ | `[soil].ground_emissivity` (0.96, CLM5's soil, Lawrence et al. 2018, §2.4) | the bare soil's thermal emissivity |
 | $`\alpha_{dry},\alpha_{sat}`$ | `[soil].albedo_vis_dry`, `albedo_nir_dry`, `albedo_vis_saturated`, `albedo_nir_saturated` (0.26, 0.41, 0.15, 0.30: CLM5's class 9) | the bare soil's shortwave albedo per band, dry and saturated (eq. (14)) |
@@ -433,6 +451,7 @@ vegetation indices are built on. A snow-covered ground raises both.
 | $\omega, g$ single-scatter pair | `ed_optics_lib`: `scatter_pair` |
 | per-PFT optics table ($\omega, g$), eq. (4) | `ed_pft_derive`: `build_rad_optics`, `derive_rad_optics`, once at load onto the PFT table (`cfg%pft%optics`) |
 | per-cohort blend ($\beta, \beta_0, k, \omega_0$, `leaf_frac`, `beam_leaf_frac`), eqs. (5)–(7) | `ed_canopy_radiation`: `blend_cohort_optics` |
+| the crowns' snow's optics on the leaves and wood | `ed_canopy_radiation`: `snow_on_surface`; its cover `ed_canopy_water`: `intercept_cohort` |
 | ground reflectance and emission | `ed_canopy_radiation`: `ground_optics` (`ground_optics_env_t`) |
 | the bare soil's albedo by colour and water, eq. (14) | `ed_ground_surface_lib`: `soil_surface_albedo`; `ed_fast_integ_radiation`: `canopy_ground_radiation` |
 | single-band adding solve, eqs. (8)–(13) | `ed_canopy_radiation`: `solve_band`, `layer_rt`, `layer_beam_sources`; `ed_numerics`: `exp_minus_one` |
@@ -451,4 +470,5 @@ vegetation indices are built on. A snow-covered ground raises both.
 - Goel & Strebel (1984), *Agron. J.* 76:800: Beta leaf-inclination distribution.
 - ED2 `../ED2/ED/src/dynamics/twostream_rad.f90`.
 - Lawrence, D. et al. (2018), *Technical Description of version 5.0 of the Community Land Model (CLM)*, NCAR, §2.4: the soil's longwave emissivity; §3.2.2, eq. 2.3.61: the soil's albedo by colour and water.
+- Sellers, P. J., Mintz, Y., Sud, Y. C. & Dalcher, A. (1986), A simple biosphere model (SiB) for use within general circulation models, *J. Atmos. Sci.* 43(6):505–531, doi:10.1175/1520-0469(1986)043<0505:ASBMFU>2.0.CO;2: the optics of snow on the canopy, as CLM5 takes them (Lawrence et al. 2018, §2.3.1).
 - Lawrence, P. J. & Chase, T. N. (2007), Representing a new MODIS consistent land surface in the Community Land Model (CLM 3.0), *J. Geophys. Res.* 112, G01023: the soil colour classes.

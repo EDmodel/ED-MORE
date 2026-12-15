@@ -83,10 +83,13 @@ contains
    ! to the area each shows the sun, area times its extinction; so the beam's albedo
    ! omega_beam and the leaves' share of the beam they absorb, beam_leaf_frac, weight the two
    ! by interception. A cohort with no leaf or wood area takes the leaf optics, and one that
-   ! absorbs nothing has its leaf shares 1.
+   ! absorbs nothing has its leaf shares 1. Where snow lies in a crown (snow_cover, a shortwave
+   ! band), its leaves and wood scatter as their own surface and the snow's mixed by the share it
+   ! covers (snow_on_surface).
    !---~---
    subroutine blend_cohort_optics(optics, band, ncoh, pft, elai, ewai, kleaf, kwood,         &
-                                  omega, beta, omega_beam, beta0, kdir, leaf_frac, beam_leaf_frac)
+                                  omega, beta, omega_beam, beta0, kdir, leaf_frac, beam_leaf_frac, &
+                                  snow_cover, snow_reflect, snow_transmit)
       type(rad_pft_optics_t), intent(in)  :: optics     ! the per-PFT optics table
       integer(ik),            intent(in)  :: band, ncoh ! band index, number of cohorts
       integer(ik),            intent(in)  :: pft(ncoh)  ! each cohort's PFT
@@ -95,8 +98,10 @@ contains
       real(wp),               intent(out) :: omega(ncoh), beta(ncoh)  ! [-] the cohort's diffuse optics
       real(wp),               intent(out) :: omega_beam(ncoh), beta0(ncoh), kdir(ncoh) ! [-] its beam optics (0 with no beam)
       real(wp),               intent(out) :: leaf_frac(ncoh), beam_leaf_frac(ncoh)    ! [-] leaf share, diffuse and beam
+      real(wp), optional,     intent(in)  :: snow_cover(ncoh)         ! [-] the share of its leaves and wood snow covers
+      real(wp), optional,     intent(in)  :: snow_reflect(:), snow_transmit(:)   ! (band) [-] the snow's
       integer(ik) :: i, ip
-      real(wp)    :: etai, wl, ww, gc, aleaf, awood, hleaf, hwood, sw
+      real(wp)    :: etai, wl, ww, gc, aleaf, awood, hleaf, hwood, sw, ol, gl, ow, gw
 
       do i = 1_ik, ncoh
          ip   = pft(i)
@@ -108,13 +113,24 @@ contains
             wl = 1.0_wp
             ww = 0.0_wp
          end if
+         !--- The leaves' and wood's single-scatter albedo and asymmetry, under the crown's snow.
+         ol = optics%omega_leaf(band,ip)
+         gl = optics%g_leaf(band,ip)
+         ow = optics%omega_wood(band,ip)
+         gw = optics%g_wood(band,ip)
+         if (present(snow_cover)) then
+            if (snow_cover(i) > 0.0_wp .and. .not. optics%has_emission(band)) then
+               call snow_on_surface(snow_cover(i), snow_reflect(band), snow_transmit(band), optics%bf(ip), ol, gl)
+               call snow_on_surface(snow_cover(i), snow_reflect(band), snow_transmit(band), optics%bf_wood(ip), ow, gw)
+            end if
+         end if
          !--- Area-weighted single-scatter albedo and leaf-angle asymmetry.
-         omega(i) = wl * optics%omega_leaf(band,ip) + ww * optics%omega_wood(band,ip)
-         gc       = wl * optics%g_leaf(band,ip)     + ww * optics%g_wood(band,ip)
+         omega(i) = wl * ol + ww * ow
+         gc       = wl * gl + ww * gw
          beta(i)  = 0.5_wp * (1.0_wp + gc)
          !--- Leaf share of absorbed diffuse radiation (absorptivity 1-omega, clumping-weighted).
-         aleaf = (1.0_wp - optics%omega_leaf(band,ip)) * elai(i)
-         awood = (1.0_wp - optics%omega_wood(band,ip)) * ewai(i)
+         aleaf = (1.0_wp - ol) * elai(i)
+         awood = (1.0_wp - ow) * ewai(i)
          if (aleaf + awood > tiny_num) then
             leaf_frac(i) = aleaf / (aleaf + awood)
          else
@@ -133,9 +149,9 @@ contains
             hwood    = ewai(i) * kwood(i)
             sw       = 0.0_wp                                 ! wood's share of the intercepted beam
             if (hleaf + hwood > tiny_num) sw = hwood / (hleaf + hwood)
-            omega_beam(i) = optics%omega_leaf(band,ip) + sw * (optics%omega_wood(band,ip) - optics%omega_leaf(band,ip))
-            aleaf = (1.0_wp - optics%omega_leaf(band,ip)) * hleaf
-            awood = (1.0_wp - optics%omega_wood(band,ip)) * hwood
+            omega_beam(i) = ol + sw * (ow - ol)
+            aleaf = (1.0_wp - ol) * hleaf
+            awood = (1.0_wp - ow) * hwood
             if (aleaf + awood > tiny_num) then
                beam_leaf_frac(i) = aleaf / (aleaf + awood)
             else
@@ -149,6 +165,25 @@ contains
          end if
       end do
    end subroutine blend_cohort_optics
+
+   !---~---
+   !   A surface a share s of which snow covers (docs/science/canopy_radiation_transfer.md §2): its
+   ! reflectance and transmittance are its own and the snow's mixed by area, so its single-scatter
+   ! albedo omega = rho + tau and omega g = bf (rho - tau), the snow lying at the surface's angles
+   ! (its bf), mix the same way (CLM5 mixes omega and omega beta by the snow's cover; Lawrence et
+   ! al. 2018, eqs. 2.3.5-2.3.7). omega and g in: the bare surface's; out: the covered surface's.
+   !---~---
+   pure subroutine snow_on_surface(s, snow_rho, snow_tau, bf, omega, g)
+      real(wp), intent(in)    :: s                    ! [-] the share snow covers
+      real(wp), intent(in)    :: snow_rho, snow_tau   ! [-] the snow's reflectance and transmittance
+      real(wp), intent(in)    :: bf                   ! [-] the surface's <cos^2 theta>
+      real(wp), intent(inout) :: omega, g             ! [-]
+      real(wp) :: omega_g
+      omega_g = (1.0_wp - s) * omega * g + s * bf * (snow_rho - snow_tau)
+      omega   = (1.0_wp - s) * omega + s * (snow_rho + snow_tau)
+      g       = 0.0_wp
+      if (omega > tiny_num) g = omega_g / omega
+   end subroutine snow_on_surface
 
    !---~---
    !   Ground optics: the two-stream's lower boundary, bare soil blended toward the snowpack
@@ -371,9 +406,11 @@ contains
    !   Solve every band for one patch (docs/science/canopy_radiation_transfer.md §4), cohorts
    ! bottom (1) to top (ncoh), and split each cohort's absorbed radiation into leaves and
    ! wood. lai and wai are unclumped (clumping is applied here); leaf_temp and wood_temp
-   ! drive the thermal emission.
+   ! drive the thermal emission. snow_cover, with the snow's reflectance and transmittance per
+   ! band, is the share of each cohort's leaves and wood the crowns' snow covers.
    !---~---
-   subroutine canopy_radiation(optics, forcing, ncoh, pft, height, lai, wai, leaf_temp, wood_temp, flux)
+   subroutine canopy_radiation(optics, forcing, ncoh, pft, height, lai, wai, leaf_temp, wood_temp, flux,      &
+                               snow_cover, snow_reflect, snow_transmit)
       type(rad_pft_optics_t), intent(in)  :: optics     ! the per-PFT optics table
       type(rad_env_t),    intent(in)  :: forcing        ! per-band incident radiation and ground boundary
       integer(ik),            intent(in)  :: ncoh       ! number of cohorts
@@ -382,6 +419,8 @@ contains
       real(wp),               intent(in)  :: lai(ncoh), wai(ncoh)               ! [m2/m2]
       real(wp),               intent(in)  :: leaf_temp(ncoh), wood_temp(ncoh)   ! [K]
       type(rad_out_t),       intent(out) :: flux        ! absorbed, incident and ground fluxes, and the albedo
+      real(wp), optional,     intent(in)  :: snow_cover(ncoh)   ! [-] the crowns' snow's cover of each cohort
+      real(wp), optional,     intent(in)  :: snow_reflect(:), snow_transmit(:)   ! (band) [-] the snow's optics
 
       real(wp), dimension(max(ncoh,1)) :: elai, ewai, etai, omega, beta, beta0, kdir, leaf_frac
       real(wp), dimension(max(ncoh,1)) :: omega_beam, beam_leaf_frac
@@ -465,7 +504,7 @@ contains
          call blend_cohort_optics(optics, b, ncoh, pft, elai(1:ncoh), ewai(1:ncoh),                 &
                                   kleaf_coh(1:ncoh), kwood_coh(1:ncoh), omega(1:ncoh), beta(1:ncoh), &
                                   omega_beam(1:ncoh), beta0(1:ncoh), kdir(1:ncoh), leaf_frac(1:ncoh), &
-                                  beam_leaf_frac(1:ncoh))
+                                  beam_leaf_frac(1:ncoh), snow_cover, snow_reflect, snow_transmit)
 
          !---~---
          !   A cohort's absorptivity-weighted area (1-omega)*etai, the weight leaf_frac is

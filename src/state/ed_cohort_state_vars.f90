@@ -19,8 +19,8 @@ module ed_cohort_state_vars
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,             only : wp, ik
    use ed_constants,         only : tissue_c_leaf, tissue_c_wood_dry, cp_liq
-   use ed_therm_lib,         only : tissue_heat_capacity, tissue_dry_heat_capacity, tissue_temp_to_energy,  &
-                                    tissue_energy_to_temp, internal_energy_liquid
+   use ed_therm_lib,         only : tissue_heat_capacity, tissue_dry_heat_capacity, tissue_surface_energy, &
+                                    tissue_surface_state, surface_water_energy, internal_energy_liquid
    use ed_plant_hydr_lib,    only : water_curve_t, tissue_psi_to_water
    use ed_numerics,          only : pair_mean
    use ed_allometry_lib,     only : diameter_to_height, size_to_leaf_carbon, size_to_wood_carbon,  &
@@ -40,6 +40,7 @@ module ed_cohort_state_vars
    public :: cohort_tissue_heat_capacity, cohort_tissue_water, cohort_surface_water, cohort_water_enthalpy
    public :: cohort_wood_store_carbon, cohort_carbon_supply
    public :: set_cohort_tissue_water, cohort_tissue_temps, set_cohort_tissue_temps, hold_cohort_tissue_temps
+   public :: cohort_tissue_state
    public :: cohort_bad_field, cohort_field_finite, cohort_field_name
 
    !---~---
@@ -83,6 +84,14 @@ module ed_cohort_state_vars
       real(wp),    allocatable :: wood_energy(:)      ! [J/plant] the wood's internal energy
       real(wp),    allocatable :: leaf_temp(:)        ! [K] derived from leaf_energy
       real(wp),    allocatable :: wood_temp(:)        ! [K] derived from wood_energy
+      !---~---
+      !   The liquid share of each tissue's surface water, derived from its energy with its
+      ! temperature: 1 above t_3ple, 0 below, and on the plateau at t_3ple the share its energy gives
+      ! (docs/science/vegetation_energy_dynamics.md eq. (10)). A change of mass holds it, as it holds
+      ! the temperature (hold_cohort_tissue_temps).
+      !---~---
+      real(wp),    allocatable :: leaf_surf_fliq(:)   ! [-]
+      real(wp),    allocatable :: wood_surf_fliq(:)   ! [-]
       !--- 6. PLASTIC LEAF TRAITS (acclimate to light)
       real(wp),    allocatable :: sla(:)                ! [m2/kgC]    specific leaf area
       real(wp),    allocatable :: vcmax25(:)            ! [umol/m2/s] at 25 degC
@@ -184,10 +193,13 @@ contains
       cohort%dmax_psi_leaf = UNSET_NEGATIVE
       !--- 5. Energy
       allocate(cohort%leaf_energy(cap), cohort%wood_energy(cap), cohort%leaf_temp(cap), cohort%wood_temp(cap))
+      allocate(cohort%leaf_surf_fliq(cap), cohort%wood_surf_fliq(cap))
       cohort%leaf_energy = 0.0_wp
       cohort%wood_energy = 0.0_wp
       cohort%leaf_temp = 0.0_wp
       cohort%wood_temp = 0.0_wp      ! a slot's tissue state is set at birth
+      cohort%leaf_surf_fliq = 1.0_wp
+      cohort%wood_surf_fliq = 1.0_wp
       !--- 6. Plastic leaf traits
       allocate(cohort%sla(cap), cohort%vcmax25(cap), cohort%rd25(cap), cohort%leaf_turnover_rate(cap))
       cohort%sla = 0.0_wp
@@ -239,7 +251,8 @@ contains
                                                cohort%wood_water_mass, cohort%leaf_surf_water,                 &
                                                cohort%wood_surf_water, cohort%dmax_psi_leaf,                   &
                                                cohort%leaf_energy, cohort%wood_energy, cohort%leaf_temp,       &
-                                               cohort%wood_temp, cohort%sla, cohort%vcmax25, cohort%rd25,      &
+                                               cohort%wood_temp, cohort%leaf_surf_fliq, cohort%wood_surf_fliq, &
+                                               cohort%sla, cohort%vcmax25, cohort%rd25,                        &
                                                cohort%leaf_turnover_rate, cohort%leaf_flush_tendency,          &
                                                cohort%leaf_shed_tendency, cohort%growing_degree_days,          &
                                                cohort%cold_degree_days, cohort%dry_psi_sum,                    &
@@ -309,6 +322,8 @@ contains
       tmp%wood_energy(1:m) = cohort%wood_energy(1:m)
       tmp%leaf_temp(1:m)   = cohort%leaf_temp(1:m)
       tmp%wood_temp(1:m)   = cohort%wood_temp(1:m)
+      tmp%leaf_surf_fliq(1:m) = cohort%leaf_surf_fliq(1:m)
+      tmp%wood_surf_fliq(1:m) = cohort%wood_surf_fliq(1:m)
       !--- 6. Plastic leaf traits
       tmp%sla(1:m)                = cohort%sla(1:m)
       tmp%vcmax25(1:m)            = cohort%vcmax25(1:m)
@@ -382,6 +397,8 @@ contains
       call move_alloc(src%wood_energy, dst%wood_energy)
       call move_alloc(src%leaf_temp, dst%leaf_temp)
       call move_alloc(src%wood_temp, dst%wood_temp)
+      call move_alloc(src%leaf_surf_fliq, dst%leaf_surf_fliq)
+      call move_alloc(src%wood_surf_fliq, dst%wood_surf_fliq)
       !--- 6. Plastic leaf traits
       call move_alloc(src%sla, dst%sla)
       call move_alloc(src%vcmax25, dst%vcmax25)
@@ -450,6 +467,8 @@ contains
       cohort%wood_energy(1:m) = cohort%wood_energy(perm(1:m))
       cohort%leaf_temp(1:m)   = cohort%leaf_temp(perm(1:m))
       cohort%wood_temp(1:m)   = cohort%wood_temp(perm(1:m))
+      cohort%leaf_surf_fliq(1:m) = cohort%leaf_surf_fliq(perm(1:m))
+      cohort%wood_surf_fliq(1:m) = cohort%wood_surf_fliq(perm(1:m))
       !--- 6. Plastic leaf traits
       cohort%sla(1:m)                = cohort%sla(perm(1:m))
       cohort%vcmax25(1:m)            = cohort%vcmax25(perm(1:m))
@@ -538,6 +557,8 @@ contains
       cohort%wood_energy(dst) = cohort%wood_energy(src)
       cohort%leaf_temp(dst)   = cohort%leaf_temp(src)
       cohort%wood_temp(dst)   = cohort%wood_temp(src)
+      cohort%leaf_surf_fliq(dst) = cohort%leaf_surf_fliq(src)
+      cohort%wood_surf_fliq(dst) = cohort%wood_surf_fliq(src)
       !--- 6. Plastic leaf traits
       cohort%sla(dst)                = cohort%sla(src)
       cohort%vcmax25(dst)            = cohort%vcmax25(src)
@@ -689,18 +710,30 @@ contains
 
    !---~---
    !   The enthalpy of the water a cohort holds [J/plant]: its tissue water and its surface water,
-   ! each at the temperature of the tissue it is in or on. What a shed hands the ground with
-   ! the water.
+   ! each at the temperature of the tissue it is in or on, the surface water with its phase. What
+   ! a shed hands the ground with the water.
    !---~---
    pure function cohort_water_enthalpy(cohort, i) result(h)
       type(cohort_block), intent(in) :: cohort
       integer(ik),        intent(in) :: i
       real(wp)                       :: h
-      h = (max(cohort%leaf_water_mass(i), 0.0_wp) + cohort%leaf_surf_water(i))                    &
-          * internal_energy_liquid(cohort%leaf_temp(i))                                           &
-        + (max(cohort%wood_water_mass(i), 0.0_wp) + cohort%wood_surf_water(i))                    &
-          * internal_energy_liquid(cohort%wood_temp(i))
+      h = held_water_enthalpy(max(cohort%leaf_water_mass(i), 0.0_wp), cohort%leaf_surf_water(i),             &
+                              cohort%leaf_temp(i), cohort%leaf_surf_fliq(i))                                 &
+        + held_water_enthalpy(max(cohort%wood_water_mass(i), 0.0_wp), cohort%wood_surf_water(i),             &
+                              cohort%wood_temp(i), cohort%wood_surf_fliq(i))
    end function cohort_water_enthalpy
+
+   !--- A tissue's water w and its surface water s of liquid share fliq at temp [J]: all liquid, one water.
+   pure real(wp) function held_water_enthalpy(w, s, temp, fliq) result(h)
+      real(wp), intent(in) :: w, s     ! [kg]
+      real(wp), intent(in) :: temp     ! [K]
+      real(wp), intent(in) :: fliq     ! [-]
+      if (fliq >= 1.0_wp) then
+         h = (w + s) * internal_energy_liquid(temp)
+      else
+         h = w * internal_energy_liquid(temp) + s * surface_water_energy(temp, fliq)
+      end if
+   end function held_water_enthalpy
 
    !---~---
    !   One cohort's leaf and wood heat capacity [J/m2 ground/K], from tissue_heat_capacity. The
@@ -720,62 +753,83 @@ contains
 
    !---~---
    !   A cohort's per-plant tissue masses, on which its energies are counted: each tissue's dry
-   ! heat capacity [J/K/plant] and its water [kg/plant], its own and the surface water it carries
-   ! (docs/science/vegetation_energy_dynamics.md eq. (8)).
+   ! heat capacity [J/K/plant], its own water and the surface water it carries [kg/plant]
+   ! (docs/science/vegetation_energy_dynamics.md eqs. (8)-(9)).
    !---~---
-   pure subroutine cohort_tissue_masses(cohort, i, dry_leaf, w_leaf, dry_wood, w_wood)
+   pure subroutine cohort_tissue_masses(cohort, i, dry_leaf, w_leaf, s_leaf, dry_wood, w_wood, s_wood)
       type(cohort_block), intent(in)  :: cohort
       integer(ik),        intent(in)  :: i
-      real(wp),           intent(out) :: dry_leaf, w_leaf, dry_wood, w_wood
+      real(wp),           intent(out) :: dry_leaf, w_leaf, s_leaf, dry_wood, w_wood, s_wood
       dry_leaf = tissue_dry_heat_capacity(1.0_wp, cohort%leaf_carbon(i), tissue_c_leaf)
       dry_wood = tissue_dry_heat_capacity(1.0_wp, cohort%wood_carbon(i), tissue_c_wood_dry)
-      w_leaf   = max(cohort%leaf_water_mass(i), 0.0_wp) + cohort%leaf_surf_water(i)
-      w_wood   = max(cohort%wood_water_mass(i), 0.0_wp) + cohort%wood_surf_water(i)
+      w_leaf   = max(cohort%leaf_water_mass(i), 0.0_wp)
+      w_wood   = max(cohort%wood_water_mass(i), 0.0_wp)
+      s_leaf   = cohort%leaf_surf_water(i)
+      s_wood   = cohort%wood_surf_water(i)
    end subroutine cohort_tissue_masses
 
    !---~---
-   !   The tissue temperatures a cohort's energies give with the masses it holds (eq. (10)). A
-   ! leaf with neither dry matter nor water -- a leafless crown -- takes its wood's temperature,
-   ! as a bud takes its twig's; wood with no heat capacity keeps the temperature it has.
+   !   The tissue temperatures a cohort's energies give with the masses it holds, and the liquid
+   ! shares of their surface water (eq. (10)). A leaf with neither dry matter nor water -- a
+   ! leafless crown -- takes its wood's temperature, as a bud takes its twig's; wood with no heat
+   ! capacity keeps the temperature it has; either keeps its surface water's share.
    !---~---
+   pure subroutine cohort_tissue_state(cohort, i, t_leaf, t_wood, fliq_leaf, fliq_wood)
+      type(cohort_block), intent(in)  :: cohort
+      integer(ik),        intent(in)  :: i
+      real(wp),           intent(out) :: t_leaf, t_wood         ! [K]
+      real(wp),           intent(out) :: fliq_leaf, fliq_wood   ! [-]
+      real(wp) :: dry_leaf, w_leaf, s_leaf, dry_wood, w_wood, s_wood
+      call cohort_tissue_masses(cohort, i, dry_leaf, w_leaf, s_leaf, dry_wood, w_wood, s_wood)
+      t_wood    = cohort%wood_temp(i)
+      fliq_wood = cohort%wood_surf_fliq(i)
+      if (dry_wood + (w_wood + s_wood) * cp_liq > 0.0_wp)                                                     &
+         call tissue_surface_state(cohort%wood_energy(i), w_wood, s_wood, dry_wood, t_wood, fliq_wood)
+      t_leaf    = t_wood
+      fliq_leaf = cohort%leaf_surf_fliq(i)
+      if (dry_leaf + (w_leaf + s_leaf) * cp_liq > 0.0_wp)                                                     &
+         call tissue_surface_state(cohort%leaf_energy(i), w_leaf, s_leaf, dry_leaf, t_leaf, fliq_leaf)
+   end subroutine cohort_tissue_state
+
+   !--- The tissue temperatures alone (cohort_tissue_state).
    pure subroutine cohort_tissue_temps(cohort, i, t_leaf, t_wood)
       type(cohort_block), intent(in)  :: cohort
       integer(ik),        intent(in)  :: i
       real(wp),           intent(out) :: t_leaf, t_wood   ! [K]
-      real(wp) :: dry_leaf, w_leaf, dry_wood, w_wood
-      call cohort_tissue_masses(cohort, i, dry_leaf, w_leaf, dry_wood, w_wood)
-      t_wood = cohort%wood_temp(i)
-      if (dry_wood + w_wood * cp_liq > 0.0_wp) t_wood = tissue_energy_to_temp(cohort%wood_energy(i), w_wood, dry_wood)
-      t_leaf = t_wood
-      if (dry_leaf + w_leaf * cp_liq > 0.0_wp) t_leaf = tissue_energy_to_temp(cohort%leaf_energy(i), w_leaf, dry_leaf)
+      real(wp) :: fliq_leaf, fliq_wood
+      call cohort_tissue_state(cohort, i, t_leaf, t_wood, fliq_leaf, fliq_wood)
    end subroutine cohort_tissue_temps
 
    !---~---
-   !   Set a cohort's tissue temperatures from its energies. The temperatures are derived state:
-   ! after birth only this and hold_cohort_tissue_temps write them.
+   !   Set a cohort's tissue temperatures, and their surface water's liquid shares, from its
+   ! energies. They are derived state: after birth only this and hold_cohort_tissue_temps write
+   ! them.
    !---~---
    pure subroutine set_cohort_tissue_temps(cohort, i)
       type(cohort_block), intent(inout) :: cohort
       integer(ik),        intent(in)    :: i
-      real(wp) :: t_leaf, t_wood
-      call cohort_tissue_temps(cohort, i, t_leaf, t_wood)
-      cohort%leaf_temp(i) = t_leaf
-      cohort%wood_temp(i) = t_wood
+      real(wp) :: t_leaf, t_wood, fliq_leaf, fliq_wood
+      call cohort_tissue_state(cohort, i, t_leaf, t_wood, fliq_leaf, fliq_wood)
+      cohort%leaf_temp(i)      = t_leaf
+      cohort%wood_temp(i)      = t_wood
+      cohort%leaf_surf_fliq(i) = fliq_leaf
+      cohort%wood_surf_fliq(i) = fliq_wood
    end subroutine set_cohort_tissue_temps
 
    !---~---
    !   Hold a cohort's tissue temperatures through a change of its masses, for matter that came or
-   ! went at the tissue's own temperature: each energy becomes what its tissue holds at its
-   ! temperature with the masses it now has, and the temperatures are then taken back from the
-   ! energies, so they stay exactly what the energies give.
+   ! went at the tissue's own temperature and phase: each energy becomes what its tissue holds at
+   ! its temperature with the masses it now has, its surface water at the liquid share it had, and
+   ! the temperatures are then taken back from the energies, so they stay exactly what the
+   ! energies give.
    !---~---
    pure subroutine hold_cohort_tissue_temps(cohort, i)
       type(cohort_block), intent(inout) :: cohort
       integer(ik),        intent(in)    :: i
-      real(wp) :: dry_leaf, w_leaf, dry_wood, w_wood
-      call cohort_tissue_masses(cohort, i, dry_leaf, w_leaf, dry_wood, w_wood)
-      cohort%leaf_energy(i) = tissue_temp_to_energy(dry_leaf, w_leaf, cohort%leaf_temp(i))
-      cohort%wood_energy(i) = tissue_temp_to_energy(dry_wood, w_wood, cohort%wood_temp(i))
+      real(wp) :: dry_leaf, w_leaf, s_leaf, dry_wood, w_wood, s_wood
+      call cohort_tissue_masses(cohort, i, dry_leaf, w_leaf, s_leaf, dry_wood, w_wood, s_wood)
+      cohort%leaf_energy(i) = tissue_surface_energy(dry_leaf, w_leaf, s_leaf, cohort%leaf_temp(i), cohort%leaf_surf_fliq(i))
+      cohort%wood_energy(i) = tissue_surface_energy(dry_wood, w_wood, s_wood, cohort%wood_temp(i), cohort%wood_surf_fliq(i))
       call set_cohort_tissue_temps(cohort, i)
    end subroutine hold_cohort_tissue_temps
 

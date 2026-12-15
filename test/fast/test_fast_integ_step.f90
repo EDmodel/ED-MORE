@@ -625,8 +625,10 @@ contains
    ! each tissue's surface water being part of its tissue's energy at the tissue's temperature,
    ! its capture brought in at the rain's liquid enthalpy and its evaporation paying the
    ! vapour's. The wiring, from the interception through the surface water to the canopy air
-   ! and the ledgers; its own laws are test_canopy_water's and test_plant_energy's. The surface
-   ! water is liquid, so a day of snow passes the canopy: none of it is intercepted.
+   ! and the ledgers; its own laws are test_canopy_water's and test_plant_energy's. The crowns
+   ! catch snow by the same law as rain, so a day of snow is intercepted too, and the column
+   ! closes. The snow day's air is drier than ice saturation (0.0018 kg/kg at 265-271 K): the
+   ! test's usual air, three times that, would frost the crowns past their capacity.
    !---~---
    subroutine test_veg_surface_water()
       type(day_t) :: d
@@ -648,9 +650,11 @@ contains
                          col%out%report%ledgers%whole_energy%worst < 1.0e-3_wp, col%out%report%ledgers%whole_energy%worst)
       end do
       call use_scheme(INTEG_ESDIRK2)
-      d = day_t(snowfall = 2.0e-5_wp)
+      d = day_t(snowfall = 2.0e-5_wp, shv_air = 0.0018_wp)
       call march_day(d)
-      call check_true('surface water: the snowfall passes the canopy', d%intercepted == 0.0_wp, d%intercepted)
+      call check_true('surface water: the crowns catch the snowfall', d%intercepted > 0.0_wp, d%intercepted)
+      call check_true('surface water: a snow day''s whole-column water closes',                                  &
+                      col%out%report%ledgers%whole_water%n_fail == 0_ik, real(col%out%report%ledgers%whole_water%n_fail, wp))
       call check_true('surface water: a snow day''s whole-column energy closes to round-off',                     &
                       col%out%report%ledgers%whole_energy%worst < 1.0e-3_wp, col%out%report%ledgers%whole_energy%worst)
       col%cfg%canopy_water_on = .false.

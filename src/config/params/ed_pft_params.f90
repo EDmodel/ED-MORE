@@ -266,6 +266,10 @@ module ed_pft_params
       !--- Surface-water capacities (rain and dew), 0.1 by default (CLM5's dewmx).
       real(wp), allocatable :: leaf_surf_water_max(:)   ! [kg/m2 leaf]
       real(wp), allocatable :: wood_surf_water_max(:)   ! [kg/m2 wood]
+      !--- The same for snow, all of the surface water's frozen share, 6 by default (CLM5's
+      !    snow_canopy_storage_scalar).
+      real(wp), allocatable :: leaf_surf_snow_max(:)    ! [kg/m2 leaf]
+      real(wp), allocatable :: wood_surf_snow_max(:)    ! [kg/m2 wood]
       !--- Leaf capacities derived from vcmax25 (derive_leaf_params).
       real(wp), allocatable :: jmax25(:)             ! [umol/m2/s] DERIVED = jmax_vcmax_ratio * vcmax25
       real(wp), allocatable :: tpu25(:)              ! [umol/m2/s] DERIVED = tpu_vcmax_ratio  * vcmax25

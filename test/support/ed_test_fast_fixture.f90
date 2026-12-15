@@ -29,7 +29,7 @@ module ed_test_fast_fixture
    use ed_config,              only : ed_config_t
    use ed_time,                only : ed_time_t, solar_cosz
    use ed_therm_lib,           only : cas_temp_to_enthalpy, temp_to_internal_energy, tissue_temp_to_energy,       &
-                                      tissue_dry_heat_capacity, cas_heat_capacity
+                                      tissue_dry_heat_capacity, cas_heat_capacity, internal_energy_liquid
    use ed_soil_params,         only : soil_params_t
    use ed_soil_hydr_lib,       only : SOIL_RETENTION_VG
    use ed_site_state_vars,     only : site_surface_t, make_site_surface
@@ -39,6 +39,7 @@ module ed_test_fast_fixture
    use ed_fast_integ_types,    only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,   &
                                       fast_workspace_t, step_report_t, march_state_t, frozen_t, error_control_t,  &
                                       alloc_dynamic_state, ensure_forcing_capacity, ensure_output_capacity
+   use ed_canopy_water,       only : alloc_canopy_water_out
    use ed_fast_integ_control, only : build_error_control
    use ed_fast_integ_frozen, only : build_frozen, record_water_flows
    use ed_fast_integ_backward_euler, only : water_step
@@ -357,6 +358,9 @@ contains
                frozen%tissue%t_wood0(n), frozen%tissue%qwflux_wl(n), frozen%tissue%q_wood_net(n),               &
                frozen%tissue%leaf_emiss(n), frozen%tissue%wood_emiss(n), frozen%tissue%transp_net(n),           &
                frozen%tissue%buried(n), frozen%tissue%leaf_humidity(n))
+      allocate(frozen%tissue%leaf_surf_u0(n), frozen%tissue%wood_surf_u0(n), frozen%tissue%leaf_melt_room(n),    &
+               frozen%tissue%leaf_freeze_room(n), frozen%tissue%wood_melt_room(n), frozen%tissue%wood_freeze_room(n), &
+               frozen%tissue%leaf_surf_fliq0(n), frozen%tissue%wood_surf_fliq0(n))
       frozen%tissue%leaf_humidity = 1.0_wp
       do i = 1_ik, n
          frozen%tissue%lai(i)    = 2.0_wp - 0.5_wp * real(i - 1_ik, wp)
@@ -373,6 +377,15 @@ contains
       frozen%tissue%wood_hcap_per_dt = 0.0_wp
       frozen%tissue%t_leaf0 = 298.5_wp
       frozen%tissue%t_wood0 = 298.5_wp
+      !--- Dry and warm: the surface water liquid, and no plateau.
+      frozen%tissue%leaf_surf_fliq0  = 1.0_wp
+      frozen%tissue%wood_surf_fliq0  = 1.0_wp
+      frozen%tissue%leaf_surf_u0     = internal_energy_liquid(frozen%tissue%t_leaf0)
+      frozen%tissue%wood_surf_u0     = internal_energy_liquid(frozen%tissue%t_wood0)
+      frozen%tissue%leaf_melt_room   = 0.0_wp
+      frozen%tissue%leaf_freeze_room = 0.0_wp
+      frozen%tissue%wood_melt_room   = 0.0_wp
+      frozen%tissue%wood_freeze_room = 0.0_wp
       frozen%tissue%qwflux_wl  = 0.0_wp
       frozen%tissue%q_wood_net = 0.0_wp
       frozen%tissue%buried     = 0.0_wp
@@ -381,15 +394,7 @@ contains
       frozen%tissue%transp_net = frozen%plant%sapflow_frozen * frozen%plant%nplant
       frozen%tissue%transp_held = .true.
       !--- No surface water.
-      allocate(frozen%veg_surface%f_wet_c(n), frozen%veg_surface%g_surf_leaf(n),                                 &
-               frozen%veg_surface%g_surf_wood(n),                                                                &
-               frozen%veg_surface%intercept_leaf(n), frozen%veg_surface%intercept_wood(n), frozen%veg_surface%transfer_lw(n))
-      frozen%veg_surface%f_wet_c = 0.0_wp
-      frozen%veg_surface%g_surf_leaf = 0.0_wp
-      frozen%veg_surface%g_surf_wood = 0.0_wp
-      frozen%veg_surface%intercept_leaf = 0.0_wp
-      frozen%veg_surface%intercept_wood = 0.0_wp
-      frozen%veg_surface%transfer_lw = 0.0_wp
+      call alloc_canopy_water_out(frozen%veg_surface, n)
       !--- The canopy-air box, venting to 300 K, 11 g/kg and 400 ppm air; a net CO2 uptake of 5.
       frozen%cas%rho   = rho
       frozen%cas%cp    = cas_heat_capacity(0.012_wp)

@@ -25,6 +25,7 @@ module ed_fast_diag
                                        PA_THROUGHFALL, PA_INFILTRATION, PA_ICE_MELT, PA_WATER_LAYER_EVAP,             &
                                        PA_SHED_WATER, PA_VEG_SURFACE_OVERFLOW, PA_WATER_STORE_GAIN,              &
                                        PA_VEG_SURFACE_WATER, PA_SOIL_WATER_TOTAL, PA_PLANT_WATER,                &
+                                       PA_CANOPY_SNOW, PA_CANOPY_SUBLIMATION, PA_CANOPY_UNLOAD,                  &
                                        PA_SW_UP, PA_SKIN_TEMP, PA_SOIL_TEMP_TOP, PA_CAS_VPD, PA_FREE_WATER,       &
                                        PA_GROUND_TOP_TEMP, PA_LITTER_WATER, PA_WATER_LAYER_COVER, PA_LITTER_COVER, &
                                        PA_RESID_ENERGY, PA_RESID_WATER, PA_WIND_CAS_TOP, PA_TAIR_CAS_TOP,        &
@@ -355,6 +356,10 @@ contains
       row(PA_VEG_SURFACE_WATER)     = exports%veg_surface_water_store
       row(PA_SOIL_WATER_TOTAL) = exports%soil_water_store
       row(PA_PLANT_WATER)      = exports%plant_water_store
+      !--- The crowns' snow [kg/m2], the vapour from it and what the wind unloads [kg/m2/s].
+      row(PA_CANOPY_SNOW)        = exports%canopy_snow_store
+      row(PA_CANOPY_SUBLIMATION) = exports%canopy_sublimation_export / dt
+      row(PA_CANOPY_UNLOAD)      = exports%canopy_unload_export / dt
       !--- The energy budget's other terms [W/m2], the sensible heat's sources and the absorbed PAR.
       row(PA_APAR)              = apar
       row(PA_H_CANOPY)          = exports%h_canopy_export / dt

@@ -50,6 +50,16 @@ gpp_ref             = 0.3      # [kgC/m2 leaf/yr] the GPP of a run without the l
 # intercept_k         = 0.5          # [1/PAI] Beer interception extinction
 # surf_water_cover_exponent = 0.6666666666666666  # [-] the wetted fraction's power of the fill,
 #                                    #   (W/W_max)^p: 2/3 (Deardorff 1978)
+# ---- Snow in the crowns (with canopy_water_on; the PFT keys leaf/wood_surf_snow_max hold it). These
+#      snow keys apply to all of the crowns' frozen surface water, which they mostly catch as snow. ----
+# surf_snow_cover_exponent = 0.15    # [-]  the snow-covered fraction's power of the fill: 0.15 (CLM5's
+#                                    #   fcansno, Roesch et al. 2001); the cover's power is the phases' mix
+# canopy_snow_unload_length = 1.56e5 # [m]  the wind's run that unloads the crowns' snow: u dt / L of it
+#                                    #   per step (Roesch et al. 2001, ECHAM5 eq. 6.11)
+# surf_snow_reflect_vis  = 0.4       # [-]  reflectance of the crowns' snow, visible (Sellers et al.
+# surf_snow_transmit_vis = 0.4       # [-]  1986: omega 0.8, beta 0.5); its transmittance
+# surf_snow_reflect_nir  = 0.2       # [-]  the same, near infrared (omega 0.4, beta 0.5)
+# surf_snow_transmit_nir = 0.2       # [-]
 
 [soil]
 # The ground: the column, its surface and its two bottom boundaries. Every key is optional, at the

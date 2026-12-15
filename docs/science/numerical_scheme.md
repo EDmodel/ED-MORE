@@ -187,6 +187,12 @@ Y_3 = y_n + (1-\gamma)\,h\,f(Y_2) + \gamma h\,f(Y_3), \qquad
 y_{n+1} = Y_3 \qquad(1)
 ```
 
+The base is no state the step passes through: under a stiff sink (frost on a thin, cold snow layer)
+its canopy air can fall below dry, or its temperature leave any physical range. The second solve
+is then evaluated at the base's canopy air clamped to a physical range (its conductances to the
+atmosphere and the Newton's first iterate), while its stores start from the base itself, so the
+stages' fluxes still account for the whole step's change (§5b).
+
 The step is its last stage (the method is stiffly accurate), and the difference between the two
 stages' increments is the free first-order error estimate:
 
@@ -311,7 +317,7 @@ you refine; a *bookkeeping* difference is a conservation defect.
 | soil water | the water network's, moved at its steady rate outside the tableau | the network's, at the same rate inside the tableau | unified — both commit the network's θ |
 | canopy-air condensation sink | per-stage rate | per-stage rate | unified |
 | adaptive error norm | one norm over the whole march state | same | unified |
-| stability clamps | extrapolation base only (canopy air) | every stage input (canopy air) | numerics |
+| stability clamps | the extrapolation base's evaluation point only (canopy air) | every stage input (canopy air) | numerics |
 
 **There are no *physics* rows.** The two schemes solve the same equations; what remains is one
 numerics row (where clamps apply).

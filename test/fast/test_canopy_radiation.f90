@@ -30,6 +30,9 @@
 !                             single-scatter split of what it intercepts, and a woodless cohort's
 !                             leaves, below or above a tree, absorb per unit area what a 1e-8 layer
 !                             does, never less than nothing in the shortwave.
+!  14. CROWN SNOW           : no snow cover is no snow, bit for bit; crowns all snow are crowns of
+!                             the snow's optics, leaves and wood alike, in the shortwave only; half
+!                             covered, they reflect between the two.
 ! The leaf-angle distribution and its moments are test_optics_lib's.
 !---~---
 program test_canopy_radiation
@@ -59,6 +62,7 @@ program test_canopy_radiation
    call test_wood_angle()
    call test_beam_split()
    call test_thin_layers()
+   call test_crown_snow()
 
    call test_report('test_canopy_radiation')
 
@@ -66,10 +70,11 @@ contains
 
    !--- Build a 2-PFT, 3-band optics table (VIS/NIR/LW) with a chosen leaf-angle mean, and a
    !    wood-surface angle mean (the leaves' when absent).
-   subroutine build_optics(mean_deg, opt, wood_deg)
+   subroutine build_optics(mean_deg, opt, wood_deg, snow_rho, snow_tau)
       real(wp),               intent(in)  :: mean_deg
       type(rad_pft_optics_t), intent(out) :: opt
       real(wp), optional,     intent(in)  :: wood_deg
+      real(wp), optional,     intent(in)  :: snow_rho(2), snow_tau(2)   ! (VIS, NIR) leaves and wood all of these
       integer(ik), parameter :: NB = N_RAD_BAND_DEFAULT, NP = 2_ik
       real(wp) :: rl(NB,NP), tl(NB,NP), rw(NB,NP), tw(NB,NP)
       real(wp) :: cl(NP), cw(NP), bp(NP), bq(NP), bpw(NP), bqw(NP)
@@ -92,6 +97,14 @@ contains
       emiss_wood = 0.90_wp
       rw(RAD_LW,:)  = 1.0_wp - emiss_wood
       tw(RAD_LW,:) = 0.0_wp
+      if (present(snow_rho)) then
+         do p = RAD_VIS, RAD_NIR
+            rl(p,:) = snow_rho(p)
+            tl(p,:) = snow_tau(p)
+            rw(p,:) = snow_rho(p)
+            tw(p,:) = snow_tau(p)
+         end do
+      end if
       cl = [0.80_wp, 0.85_wp]
       cw = [0.50_wp, 0.50_wp]
       do p = 1_ik, NP
@@ -722,5 +735,49 @@ contains
                          worst)
       end do
    end subroutine test_thin_layers
+
+   !---~---
+   !   14. CROWN SNOW: two cohorts of leaves and wood, the snow's optics Sellers et al.'s (VIS
+   ! 0.4/0.4, NIR 0.2/0.2). A cover of zero is the call without snow, bit for bit; a whole cover is
+   ! the canopy whose leaves and wood have the snow's reflectance and transmittance, its longwave
+   ! untouched; half a cover reflects between the two (brighter in the visible, darker in the near
+   ! infrared, where the snow scatters less than the leaves).
+   !---~---
+   subroutine test_crown_snow()
+      type(rad_pft_optics_t) :: opt, white
+      type(rad_env_t)        :: f
+      type(rad_out_t)        :: none, zero, full, half, ref
+      real(wp), parameter :: RHO(3) = [0.4_wp, 0.2_wp, 0.0_wp], TAU(3) = [0.4_wp, 0.2_wp, 0.0_wp]
+      real(wp) :: hgt(2), lai(2), wai(2), tc(2)
+      integer(ik) :: b, pft(2)
+      print '(a)', '[14] crown snow: the snow''s optics in the shortwave'
+      call build_optics(45.0_wp, opt, wood_deg=70.0_wp)
+      call build_optics(45.0_wp, white, wood_deg=70.0_wp, snow_rho=RHO(1:2), snow_tau=TAU(1:2))
+      call build_forcing(0.5_wp, 260.0_wp, 265.0_wp, f)
+      pft = [1_ik, 2_ik]
+      hgt = [5.0_wp, 15.0_wp]
+      lai = [1.0_wp, 2.0_wp]
+      wai = [0.5_wp, 1.0_wp]
+      tc  = 265.0_wp
+      call canopy_radiation(opt, f, 2_ik, pft, hgt, lai, wai, tc, tc, none)
+      call canopy_radiation(opt, f, 2_ik, pft, hgt, lai, wai, tc, tc, zero, [0.0_wp, 0.0_wp], RHO, TAU)
+      call canopy_radiation(opt, f, 2_ik, pft, hgt, lai, wai, tc, tc, full, [1.0_wp, 1.0_wp], RHO, TAU)
+      call canopy_radiation(opt, f, 2_ik, pft, hgt, lai, wai, tc, tc, half, [0.5_wp, 0.5_wp], RHO, TAU)
+      call canopy_radiation(white, f, 2_ik, pft, hgt, lai, wai, tc, tc, ref)
+      call check_true('crown snow: no cover is no snow, bit for bit',                                              &
+                      all(zero%albedo == none%albedo) .and. all(zero%abs_leaf == none%abs_leaf)                    &
+                      .and. all(zero%abs_wood == none%abs_wood) .and. all(zero%dn_ground == none%dn_ground))
+      do b = RAD_VIS, RAD_NIR
+         call check('crown snow: all snow is the snow''s optics, albedo', full%albedo(b), ref%albedo(b), 1.0e-12_wp)
+         call check('crown snow: all snow is the snow''s optics, leaves', sum(full%abs_leaf(b,:)),                  &
+                    sum(ref%abs_leaf(b,:)), 1.0e-9_wp)
+         call check('crown snow: all snow is the snow''s optics, wood', sum(full%abs_wood(b,:)),                    &
+                    sum(ref%abs_wood(b,:)), 1.0e-9_wp)
+         call check_true('crown snow: half a cover reflects between none and all',                                 &
+                         (half%albedo(b) - none%albedo(b)) * (full%albedo(b) - half%albedo(b)) > 0.0_wp, half%albedo(b))
+      end do
+      call check_true('crown snow: the longwave is untouched', all(full%abs_leaf(RAD_LW,:) == none%abs_leaf(RAD_LW,:)) &
+                      .and. all(full%abs_wood(RAD_LW,:) == none%abs_wood(RAD_LW,:)))
+   end subroutine test_crown_snow
 
 end program test_canopy_radiation
