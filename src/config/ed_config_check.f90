@@ -351,12 +351,13 @@ contains
       if (cfg%forcing_sample_frac < 0.0_wp .or. cfg%forcing_sample_frac > 1.0_wp)                       &
          error stop TAG//'forcing_sample_frac outside [0,1]'
       if (.not. (cfg%surf_water_cover_exponent > 0.0_wp)) error stop TAG//'fast.surf_water_cover_exponent must be > 0'
-      if (.not. (cfg%surf_ice_cover_exponent > 0.0_wp)) error stop TAG//'fast.surf_ice_cover_exponent must be > 0'
-      if (.not. (cfg%canopy_ice_unload_length > 0.0_wp)) error stop TAG//'fast.canopy_ice_unload_length must be > 0 [m]'
-      if (min(cfg%surf_ice_reflect_vis, cfg%surf_ice_transmit_vis, cfg%surf_ice_reflect_nir,                     &
-              cfg%surf_ice_transmit_nir) < 0.0_wp .or. cfg%surf_ice_reflect_vis + cfg%surf_ice_transmit_vis >= 1.0_wp &
-          .or. cfg%surf_ice_reflect_nir + cfg%surf_ice_transmit_nir >= 1.0_wp)                                   &
-         error stop TAG//'fast.surf_ice_reflect_* and surf_ice_transmit_* must be >= 0 and sum below 1 per band'
+      if (.not. (cfg%surf_snow_cover_exponent > 0.0_wp)) error stop TAG//'fast.surf_snow_cover_exponent must be > 0'
+      if (.not. (cfg%canopy_snow_unload_length > 0.0_wp)) error stop TAG//'fast.canopy_snow_unload_length must be > 0 [m]'
+      if (min(cfg%surf_snow_reflect_vis, cfg%surf_snow_transmit_vis, cfg%surf_snow_reflect_nir, &
+              cfg%surf_snow_transmit_nir) < 0.0_wp                                              &
+          .or. cfg%surf_snow_reflect_vis + cfg%surf_snow_transmit_vis >= 1.0_wp                 &
+          .or. cfg%surf_snow_reflect_nir + cfg%surf_snow_transmit_nir >= 1.0_wp)                &
+         error stop TAG//'fast.surf_snow_reflect_* and surf_snow_transmit_* must be >= 0 and sum below 1 per band'
    end subroutine check_fast
 
    !---~---
@@ -930,8 +931,8 @@ contains
             error stop TAG//'stomata_psi_onset must be <= 0 (a predawn leaf water potential)'
          if (any(p%leaf_surf_water_max < 0.0_wp) .or. any(p%wood_surf_water_max < 0.0_wp))               &
             error stop TAG//'leaf_surf_water_max and wood_surf_water_max must be >= 0 [kg/m2 of surface]'
-         if (any(p%leaf_surf_ice_max < 0.0_wp) .or. any(p%wood_surf_ice_max < 0.0_wp))                   &
-            error stop TAG//'leaf_surf_ice_max and wood_surf_ice_max must be >= 0 [kg/m2 of surface]'
+         if (any(p%leaf_surf_snow_max < 0.0_wp) .or. any(p%wood_surf_snow_max < 0.0_wp))                 &
+            error stop TAG//'leaf_surf_snow_max and wood_surf_snow_max must be >= 0 [kg/m2 of surface]'
          if (any(p%photosynthetic_pathway == PATH_C3 .and. (p%theta_j <= 0.0_wp .or. p%theta_j >= 1.0_wp))) &
             error stop TAG//'C3 theta_j must be in (0,1)'
          if (any(p%photosynthetic_pathway == PATH_C4 .and. p%kp25 <= 0.0_wp))                            &
