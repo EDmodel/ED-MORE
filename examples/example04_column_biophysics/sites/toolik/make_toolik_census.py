@@ -14,7 +14,10 @@ lichens are left out.
    graminoids' blades, the shrubs' new and old leaves) times its PFT's specific leaf area (the PFT
    file's sla, at 0.5 gC per g of leaf) is the harvest's leaf area. NEON's 1 m2 cover at TOOL
    (DP1.10058.001, 2019-2024, the run's years) splits that total among the PFTs: cover is the leaves'
-   projection.
+   projection. The cover is that of NEON's three tower plots (TOOL_041-043, 0.5-0.6 km from the tower),
+   which NEON's design places in the tower's airshed, so the stand is the one the tower sees; the site's
+   30 distributed plots, 2-13 km away, hold fewer evergreens and more deciduous shrubs
+   (--cover-plots all takes every plot).
 2. The shrubs' stems: each shrub PFT keeps the harvest's above-ground stems (new and old) per leaf area.
 3. The shrubs' allometry, fitted here in log-log on the dwarf birch (Betula nana) harvested by Berner et
    al. 2015 (For. Ecol. Manage. 337:110, Appendix A; BERNER): 52 plants, the diameter BD [cm] at the
@@ -130,12 +133,15 @@ def pft_of(name):
     return None
 
 
-def cover_shares(data):
+def cover_shares(data, plots):
     """Each PFT's share of the vascular cover and its cover of the ground [0-1]: the mean over
-    COVER_YEARS of each year's mean cover per 1 m2 subplot."""
+    COVER_YEARS of each year's mean cover per 1 m2 subplot, in NEON's plots of type `plots` ("tower",
+    "distributed") or in every plot ("all")."""
     files = sorted(glob.glob(os.path.join(data, "neon", "DP1.10058.001", "*", "*div_1m2Data*")))
     c = pd.concat([pd.read_csv(f, low_memory=False) for f in files])
     c = c[c["taxonID"].notna()].copy()
+    if plots != "all":
+        c = c[c["plotType"] == plots]
     c["year"] = c["endDate"].str[:4].astype(int)
     c = c[c["year"].isin(COVER_YEARS)]
     c["pft"] = c["scientificName"].map(pft_of)
@@ -218,11 +224,13 @@ def main(argv=None):
     ap.add_argument("--data", required=True, help="the Toolik data folder (arc_lter/, neon/, ornl_above/, berner2015/)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--pft-file", default=os.path.join(HERE, "pft_parameters.toml"))
+    ap.add_argument("--cover-plots", default="tower", choices=("tower", "distributed", "all"),
+                    help="NEON's plots whose cover splits the leaf area (see 1.): the tower's, the site's, or all")
     args = ap.parse_args(argv)
 
     leaves, stems, moss_green = harvest(args.data)
     sedge_roots, other_roots = harvest_roots(args.data)
-    shares, cover, yearly = cover_shares(args.data)
+    shares, cover, yearly = cover_shares(args.data, args.cover_plots)
     pp = {p: mc.pft_params(args.pft_file, p) for p in (SEDGE, EVERGREEN, DECIDUOUS)}
     area_harvest = {p: leaves[p] * 1.0e-3 * C_PER_DRY * pp[p]["sla"] for p in pp}       # [m2 m-2]
     total = sum(area_harvest.values())
@@ -293,7 +301,7 @@ def main(argv=None):
                             "wai_b1": pft_values["wai_b1"], "wai_b2": 1.0,
                             **{k: v for k, v in pft_values.items() if k.startswith("pft")}}}
     print(f"wrote {args.out}: {len(cohorts)} cohorts")
-    print("NEON cover by PFT [%], mean per 1 m2 subplot:\n" + yearly.to_string())
+    print(f"NEON cover by PFT [%], mean per 1 m2 subplot ({args.cover_plots} plots):\n" + yearly.to_string())
     print(json.dumps(summary, indent=1))
     print("[soil_carbon] steady-state litter input:")
     for k, v in steady_litter(cohorts, args.pft_file).items():

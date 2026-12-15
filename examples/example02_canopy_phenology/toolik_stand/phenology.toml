@@ -22,12 +22,14 @@ threads    = 4
 # while the days are warm and long, so its day-length gate is what lets the leaves fall in August, while
 # the day is still 16-20 hours long. The evergreens (PFT 2): the warmth that breaks their buds and how fast
 # the new shoots fill; nothing at the site records when their old leaves fall, so their shed keeps the PFT
-# file's values, as does the share of the canopy each type keeps through the winter (min_leaf_cover).
+# file's values, as does the share of the canopy the shrubs keep through the winter (min_leaf_cover). The
+# sedge's winter share is fitted: NEON's tagged graminoids are already a fifth green when the snow goes,
+# and its annual loss (below) holds it from the other side.
 keys = ["flush_degree_days_pft3", "flush_rate_max_pft3", "flush_light_hours_pft3", "shed_base_temp_pft3",
         "shed_degree_days_pft3", "shed_light_hours_pft3", "shed_rate_max_pft3",
         "flush_degree_days_pft1", "flush_rate_max_pft1", "flush_light_hours_pft1", "shed_base_temp_pft1",
         "shed_degree_days_pft1", "shed_light_hours_pft1", "shed_rate_max_pft1",
-        "flush_degree_days_pft2", "flush_rate_max_pft2"]
+        "min_leaf_cover_pft1", "flush_degree_days_pft2", "flush_rate_max_pft2"]
 iterations = 6
 
 [bounds]
@@ -36,6 +38,7 @@ flush_rate_max    = [0.005, 0.333]     # [1/day] the tussocks green over about 7
 shed_base_temp    = [275.15, 293.15]   # [K] the tundra's late summer is 5-10 C
 flush_light_hours = [12.0, 23.5]       # [h/day] the cohorts' hours of light: 24 from late May to mid July,
 shed_light_hours  = [8.0, 23.5]        #   19.5 on 1 August, 16.5 on 20 August (the coupled run)
+min_leaf_cover    = [0.0, 0.5]         # [-] the sedge's green share through the winter
 
 #----- The deciduous shrubs -----------------------------------------------------------------------#
 # NEON's tagged Betula nana, willows and Vaccinium uliginosum: the share of each canopy in green leaf.
