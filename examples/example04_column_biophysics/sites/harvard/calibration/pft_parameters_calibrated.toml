@@ -1,7 +1,8 @@
 # CALIBRATED by scripts/calibrate_fast from pft_parameters.toml.
 # Every line is the base file's, comments included, except these keys the fit set
 # (calibrated value, the base file's value; EFFECTIVE: its value belongs to this model structure;
-# KATTGE & KNORR: fixed at the growth temperature's value, not fitted):
+# KATTGE & KNORR: fixed at the growth temperature's value, not fitted; DERIVED: computed from
+# the fitted values by scripts/prepare_input/pft_traits):
 #   pft.leaf_angle_mean            21.2385  (33.9)
 #   pft.vcmax25                    89.1378  (60)
 #   pft.vcmax25 (PFT 2)            20.199  (45)
@@ -10,6 +11,7 @@
 #   pft.stomatal_g1 (PFT 2)        2.34509  (2.35)
 #   pft.stomatal_g0                0.0011238  (0.01)
 #   pft.stomatal_g0 (PFT 2)        0.00115697  (0.01)
+#   pft.leaf_intercept_k           0.839787  (0.747065)  DERIVED
 #   pft.jmax_vcmax_ratio           1.92554  (1.8)  KATTGE & KNORR
 #   pft.jmax_vcmax_ratio (PFT 2)   1.92554  (1.7)  KATTGE & KNORR
 # The phenology calibration (scripts/calibrate_phenology) set these values in pft_parameters.toml:
@@ -93,6 +95,8 @@ leaf_angle_mean    = [21.2385, 33.9]     # [deg]
 leaf_angle_std     = [20.0, 20.0]
 wood_angle_mean    = [75.0, 75.0]     # [deg] the woody surface (unpublished TLS data: 72-76)
 wood_angle_std     = [20.0, 20.0]
+leaf_intercept_k   = [0.8397867474840279, 0.7470648649207475]   # [1/(m2/m2)] the rain and snow a unit of leaf area meets: clumping x G(1) (pft_traits.py)
+wood_intercept_k   = [0.2395658962632157, 0.2395658962632157]   # [1/(m2/m2)] the same, a unit of wood area
 storage_cushion    = [3.0, 3.0]       # the repository's: a deciduous canopy rebuilds itself from storage each spring
 growth_resp_factor = [0.3, 0.3]
 leaf_turnover_rate_toc = [0.000106781, 0.00181946]   # [1/yr] the background loss while flushing. Deciduous: example

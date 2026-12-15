@@ -306,6 +306,8 @@ contains
          call check_key(t, 'pft.leaf_angle_std',    p%leaf_angle_std,    p%n)
          call check_key(t, 'pft.wood_angle_mean',   p%wood_angle_mean,   p%n)
          call check_key(t, 'pft.wood_angle_std',    p%wood_angle_std,    p%n)
+         call check_key(t, 'pft.leaf_intercept_k',  p%leaf_intercept_k,  p%n)
+         call check_key(t, 'pft.wood_intercept_k',  p%wood_intercept_k,  p%n)
          call check_key(t, 'pft.min_recruit_height', p%min_recruit_height, p%n)
          call check(all(p%allom(1:p%n)%diameter_height == breast_height),                                   &
                     'allometry.diameter_height, left out, is breast height for every PFT')

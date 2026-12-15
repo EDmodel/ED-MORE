@@ -38,6 +38,9 @@ import targets
 from edmore.config import RunConfig, read_record
 from workers import Task
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prepare_input" / "pft_traits"))
+import pft_traits                    # noqa: E402  (the PFT keys derived from others)
+
 #: the fast variables a trial writes: every target's model side (targets.py)
 TRIAL_VARIABLES = ("mean_sw_in_py", "mean_sw_up_py", "mean_lw_up_py", "mean_rnet_py", "mean_le_py",
                    "mean_h_py", "mean_gpp_py", "mean_nee_py", "mean_ustar_py")
@@ -95,12 +98,18 @@ def timeout_for(days: float, per_day: float) -> float:
 
 
 def with_keys(base: RunConfig, keys, values, overrides: dict | None = None) -> RunConfig:
-    """A copy of the base configuration with the keys set to these values, then the calibration's
-    overrides. An observation key (kappa) enters the residuals, never a run."""
+    """A copy of the base configuration with the keys set to these values, the PFT keys derived from
+    them computed again (pft_traits.DERIVED: a fitted leaf angle carries its interception), then the
+    calibration's overrides. An observation key (kappa) enters the residuals, never a run."""
     cfg = base.copy()
+    changed = set()
     for p, v in zip(keys, values):
         if p.file != "obs":
             cfg.set(p.key, float(v), file=p.file, pft=p.pft if p.file == "pft" else None)
+            if p.file == "pft":
+                changed.add((p.key, p.pft))
+    for (key, pft), v in pft_traits.derive_changed(changed, lambda k, pf: cfg.get(k, file="pft", pft=pf)).items():
+        cfg.set(key, v, file="pft", pft=pft)
     for k, v in (overrides or {}).items():
         cfg.set(k, v)
     return cfg

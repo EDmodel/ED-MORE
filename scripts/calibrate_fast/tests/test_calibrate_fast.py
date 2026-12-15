@@ -8,6 +8,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import sys
 import threading
 from pathlib import Path
@@ -76,7 +77,7 @@ def test_prior_band_is_the_range():
 
 def test_registry_loads_and_refuses_unknown_fields(tmp_path):
     ps = load(REGISTRY)
-    assert {"leaf_surf_water_max", "intercept_k", "stomatal_g1"} <= {p.name for p in ps}
+    assert {"leaf_surf_water_max", "stomatal_g1"} <= {p.name for p in ps}
     for p in ps:
         assert p.lo < p.hi and p.file in ("pft", "main", "obs")
     (tmp_path / "r.toml").write_text('[g1]\nfile = "pft"\nkey = "pft.stomatal_g1"\nrange = [1.0, 9.0]\ngroup = "x"\n')
@@ -256,6 +257,29 @@ def test_kappa_is_an_observation_key_never_written_to_a_run():
     jv = Param("jv", "pft", "pft.jmax_vcmax_ratio", 1.4, 2.2, shape=True)
     with pytest.raises(ValueError, match="shape key"):
         select([kappa, jv], {"keys": ["kappa", "jv"]}, {})
+
+
+def test_a_fitted_leaf_angle_carries_its_interception(tmp_path):
+    """A trial and the calibrated file compute the interception again from the leaf angle they set
+    (pft_traits.DERIVED), on that PFT only, and keep the file's when no angle moves."""
+    intercept_k = trials.pft_traits.intercept_k
+    text = ("[pft]\nstomatal_g1 = [3.0, 3.0]\nleaf_angle_mean = [45.0, 45.0]\nleaf_angle_std = [20.0, 20.0]\n"
+            "leaf_clumping = [0.8, 0.8]\nleaf_intercept_k = [0.5, 0.5]\n")
+    base = RunConfig({"run": {}}, tomllib.loads(text))
+    angle = Param("leaf_angle_mean", "pft", "pft.leaf_angle_mean", 10.0, 80.0, pft=2, default=45.0)
+    g1 = Param("g1", "pft", "pft.stomatal_g1", 1.5, 6.0, "log", pft=1, default=3.0)
+    k = trials.with_keys(base, [g1, angle], [4.0, 30.0]).pft["pft"]["leaf_intercept_k"]
+    assert k[0] == 0.5 and k[1] == pytest.approx(intercept_k(30.0, 20.0, 0.8), rel=1e-15)
+    assert trials.with_keys(base, [g1], [4.0]).pft["pft"]["leaf_intercept_k"] == [0.5, 0.5]
+    (tmp_path / "pft.toml").write_text(text)
+    (tmp_path / "main.toml").write_text("[fast]\ncanopy_water_on = true\n")
+    cal = SimpleNamespace(main_path=tmp_path / "main.toml", pft_path=tmp_path / "pft.toml", kattge_knorr={},
+                          kattge_knorr_replaced={}, overrides={}, settings={"calibrated": {}}, variant="")
+    calibrated_files.write(cal, [g1, angle], [4.0, 30.0], tmp_path)
+    out = (tmp_path / "pft_parameters_calibrated.toml").read_text()
+    k = tomllib.loads(out)["pft"]["leaf_intercept_k"]
+    assert k[0] == 0.5 and k[1] == pytest.approx(intercept_k(30.0, 20.0, 0.8), rel=1e-5)
+    assert re.search(r"pft\.leaf_intercept_k \(PFT 2\) +0\.\d+  \(0\.5\)  DERIVED", out)
 
 
 # ----- the observation models ----------------------------------------------------------------------
@@ -759,7 +783,6 @@ def test_settings_refuse_unknown_and_missing_keys():
 def test_every_setting_the_tool_reads_is_documented():
     """Each setting the tool reads from a table of the calibration is in calibration_reference.toml
     (so the reference can neither miss a setting nor document a dead one)."""
-    import re
     ref = settings.reference()
     here = Path(calibrate_fast.__file__).parent
     src = "".join((here / f).read_text() for f in ("calibrate_fast.py", "calibration.py", "uncertainty.py"))
@@ -1061,7 +1084,8 @@ def test_the_registry():
     assert {n for n, p in ps.items() if p.fixed_at} == {"jmax_vcmax_ratio", "ds_vcmax", "ds_jmax"}
     assert all(p.prior.get("sd") or p.prior.get("log_sd") for p in ps.values() if p.state == "fit")   # bounds apart
     assert all(p.reason for p in ps.values() if p.state in ("fixed", "optional") and p.name not in ("ea_vcmax", "ea_jmax", "root_beta"))
-    assert ps["intercept_k"].state == "optional" and ps["intercept_k"].process == "wet_canopy"
+    assert ps["leaf_surf_water_max"].state == "fixed" and ps["leaf_surf_water_max"].process == "wet_canopy"
+    assert not set(ps) & {k.split(".")[1] for k, _, _ in trials.pft_traits.DERIVED}   # derived, never fitted
 
 
 def test_kinds_scopes_and_plant_type_priors():
