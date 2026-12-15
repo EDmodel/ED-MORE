@@ -294,12 +294,12 @@ contains
       cfg%intercept_alpha     = toml_real(tm, 'fast.intercept_alpha', cfg%intercept_alpha)
       cfg%intercept_k         = toml_real(tm, 'fast.intercept_k',     cfg%intercept_k)
       cfg%surf_water_cover_exponent = toml_real(tm, 'fast.surf_water_cover_exponent', cfg%surf_water_cover_exponent)
-      cfg%surf_ice_cover_exponent   = toml_real(tm, 'fast.surf_ice_cover_exponent', cfg%surf_ice_cover_exponent)
-      cfg%canopy_ice_unload_length  = toml_real(tm, 'fast.canopy_ice_unload_length', cfg%canopy_ice_unload_length)
-      cfg%surf_ice_reflect_vis      = toml_real(tm, 'fast.surf_ice_reflect_vis', cfg%surf_ice_reflect_vis)
-      cfg%surf_ice_transmit_vis     = toml_real(tm, 'fast.surf_ice_transmit_vis', cfg%surf_ice_transmit_vis)
-      cfg%surf_ice_reflect_nir      = toml_real(tm, 'fast.surf_ice_reflect_nir', cfg%surf_ice_reflect_nir)
-      cfg%surf_ice_transmit_nir     = toml_real(tm, 'fast.surf_ice_transmit_nir', cfg%surf_ice_transmit_nir)
+      cfg%surf_snow_cover_exponent   = toml_real(tm, 'fast.surf_snow_cover_exponent', cfg%surf_snow_cover_exponent)
+      cfg%canopy_snow_unload_length  = toml_real(tm, 'fast.canopy_snow_unload_length', cfg%canopy_snow_unload_length)
+      cfg%surf_snow_reflect_vis      = toml_real(tm, 'fast.surf_snow_reflect_vis', cfg%surf_snow_reflect_vis)
+      cfg%surf_snow_transmit_vis     = toml_real(tm, 'fast.surf_snow_transmit_vis', cfg%surf_snow_transmit_vis)
+      cfg%surf_snow_reflect_nir      = toml_real(tm, 'fast.surf_snow_reflect_nir', cfg%surf_snow_reflect_nir)
+      cfg%surf_snow_transmit_nir     = toml_real(tm, 'fast.surf_snow_transmit_nir', cfg%surf_snow_transmit_nir)
       !---~---
       !   The fast-loop time integrator: ESDIRK2 when absent
       ! (docs/science/numerical_scheme.md §3).
@@ -1454,8 +1454,8 @@ contains
       call opt_pa(tp, 'pft.wstress_psi_close',   cfg%pft%wstress_psi_close,   npft, miss)
       call opt_pa(tp, 'pft.leaf_surf_water_max', cfg%pft%leaf_surf_water_max, npft, miss)
       call opt_pa(tp, 'pft.wood_surf_water_max', cfg%pft%wood_surf_water_max, npft, miss)
-      call opt_pa(tp, 'pft.leaf_surf_ice_max',   cfg%pft%leaf_surf_ice_max,   npft, miss)
-      call opt_pa(tp, 'pft.wood_surf_ice_max',   cfg%pft%wood_surf_ice_max,   npft, miss)
+      call opt_pa(tp, 'pft.leaf_surf_snow_max',  cfg%pft%leaf_surf_snow_max,  npft, miss)
+      call opt_pa(tp, 'pft.wood_surf_snow_max',  cfg%pft%wood_surf_snow_max,  npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp',       cfg%pft%capacity_low_temp,       npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp_slope', cfg%pft%capacity_low_temp_slope, npft, miss)
 
@@ -1581,7 +1581,7 @@ contains
            //'stomatal_g0,stomatal_g1,stomatal_d0,quantum_yield_c4,theta_j,theta_cj_c3,theta_ip_c3,'   &
            //'theta_cj_c4,theta_ic_c4,capacity_low_temp,capacity_low_temp_slope,'                     &
            //'katul_lambda25,wstress_psi_open,wstress_psi_close,wstress_lambda_exp,wstress_sref_stomata,' &
-           //'stomata_psi_onset,leaf_surf_water_max,wood_surf_water_max,leaf_surf_ice_max,wood_surf_ice_max,' &
+           //'stomata_psi_onset,leaf_surf_water_max,wood_surf_water_max,leaf_surf_snow_max,wood_surf_snow_max,' &
            //'sla,root_to_leaf_ratio,aboveground_frac,storage_cushion,growth_resp_factor,'      &
            //'retained_carbon_fraction,'                                                           &
            //'leaf_turnover_rate_toc,fineroot_turnover_rate,'                                &
@@ -1613,7 +1613,7 @@ contains
                  p%katul_lambda25(pf), pft_wstress_psi_open(p, pf), pft_wstress_psi_close(p, pf),       &
                  p%wstress_lambda_exp(pf), p%wstress_sref_stomata(pf), pft_stomata_psi_onset(p, pf),     &
                  p%leaf_surf_water_max(pf), p%wood_surf_water_max(pf),                                &
-                 p%leaf_surf_ice_max(pf), p%wood_surf_ice_max(pf),                                    &
+                 p%leaf_surf_snow_max(pf), p%wood_surf_snow_max(pf),                                  &
                  p%sla(pf), p%root_to_leaf_ratio(pf), p%allom(pf)%aboveground_frac,                     &
                  p%storage_cushion(pf), p%growth_resp_factor(pf),                                     &
                  p%retained_carbon_fraction(pf),                                                     &

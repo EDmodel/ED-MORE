@@ -139,17 +139,18 @@ W_{max} = \sum_{k} \left[f_c\,W_{liq,k} + (1-f_c)\,W_{ice,k}\right] A_k
 ```
 
 with $`A_k`$ the leaf and wood area index, $`W_{liq}`$ the PFT's `leaf_surf_water_max` and
-`wood_surf_water_max` (0.1 kg m⁻² of surface, CLM5's dewmx), $`W_{ice}`$ its `leaf_surf_ice_max` and
-`wood_surf_ice_max` (6 kg m⁻², CLM5's snow storage; Pomeroy et al. 1998), and $`f_c`$ the liquid share of
+`wood_surf_water_max` (0.1 kg m⁻² of surface, CLM5's dewmx), $`W_{ice}`$ its `leaf_surf_snow_max` and
+`wood_surf_snow_max` (6 kg m⁻², CLM5's snow storage; Pomeroy et al. 1998: values measured on snow, applied
+to all frozen surface water, which the crowns mostly catch as snow), and $`f_c`$ the liquid share of
 what the cohort holds and catches over the step. Its wetted fraction is
 $`\sigma_w = \min(1, (W/W_{max})^{p})`$, with $`p = f_c\,p_{liq} + (1-f_c)\,p_{ice}`$: $`p_{liq}`$ =
-`[fast].surf_water_cover_exponent` (2/3, Deardorff 1978's) and $`p_{ice}`$ = `[fast].surf_ice_cover_exponent`
+`[fast].surf_water_cover_exponent` (2/3, Deardorff 1978's) and $`p_{ice}`$ = `[fast].surf_snow_cover_exponent`
 (0.15, CLM5's snow cover of the canopy); its frozen part, $`\sigma_w(1-f_c)`$, is the share of the crown
 the snow covers. Surface water above its capacity, when a cohort sheds leaf area while full or its ice
 melts to the smaller liquid capacity, drips the excess to the layer below, so the water stays in the
 column. The wind unloads the ice: each step it takes the share $`1-e^{-u\,\Delta t/L}`$ of each surface's
 ice to the layer below as snow, $u$ the wind at the top of the canopy air and $L$ =
-`[fast].canopy_ice_unload_length` (1.56×10⁵ m; Roesch et al. 2001). A cohort holds its
+`[fast].canopy_snow_unload_length` (1.56×10⁵ m; Roesch et al. 2001). A cohort holds its
 surface water per plant, as it holds its tissue water, and the fast loop works with it per m² of
 ground. So a split, a patch fusion or a disturbance changes a cohort's density and leaves its surface
 water alone, and the plants that die take their surface water to the ground with their tissue water.

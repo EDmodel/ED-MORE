@@ -389,9 +389,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   is bit for bit (docs/science/plant_hydraulics.md §1; docs/science/leaf_gas_exchange.md §3.4). (#108)
 - Snow in the crowns, with `[fast].canopy_water_on`: the leaves' and wood's surface water is water of
   either phase, freezing and melting on a 0 °C plateau of its tissue's energy. The crowns catch snow by
-  the rain's law up to `[pft].leaf_surf_ice_max` and `wood_surf_ice_max` (6 kg/m2, CLM5's); it
-  sublimates, the wind unloads it (`[fast].canopy_ice_unload_length`) and it lends the crowns its
-  optics (`surf_ice_*`; docs/science/vegetation_energy_dynamics.md). (#112)
+  the rain's law up to `[pft].leaf_surf_snow_max` and `wood_surf_snow_max` (6 kg/m2, CLM5's); it
+  sublimates, the wind unloads it (`[fast].canopy_snow_unload_length`) and it lends the crowns its
+  optics (`surf_snow_*`; docs/science/vegetation_energy_dynamics.md). (#112)
 
 ### Changed
 

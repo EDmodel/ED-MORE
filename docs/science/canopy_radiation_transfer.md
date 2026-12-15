@@ -112,8 +112,8 @@ tissue's own $`\mathrm{bf}`$, as CLM5 mixes them (Lawrence et al. 2018, eqs. 2.3
 \omega' g' = (1-s)\,\omega\,g + s\,\mathrm{bf}\,(\rho_s-\tau_s)
 ```
 
-The snow's $`\rho_s`$ and $`\tau_s`$ are `[fast].surf_ice_reflect_vis`, `surf_ice_transmit_vis`,
-`surf_ice_reflect_nir` and `surf_ice_transmit_nir`: 0.4 and 0.4 in the visible and 0.2 and 0.2 in the
+The snow's $`\rho_s`$ and $`\tau_s`$ are `[fast].surf_snow_reflect_vis`, `surf_snow_transmit_vis`,
+`surf_snow_reflect_nir` and `surf_snow_transmit_nir`: 0.4 and 0.4 in the visible and 0.2 and 0.2 in the
 near infrared, Sellers et al. (1986)'s single-scatter albedos 0.8 and 0.4 with an upscatter of one
 half. The snow brightens the crowns in the visible and darkens them in the near infrared, where it
 scatters less than leaves do. The longwave keeps the tissues' emissivities.
@@ -435,7 +435,7 @@ vegetation indices are built on. A snow-covered ground raises both.
 | $`\rho_{leaf},\tau_{leaf}`$ | `[pft].leaf_reflect_vis`, `leaf_reflect_nir`, `leaf_transmit_vis`, `leaf_transmit_nir` | leaf reflectance and transmittance |
 | $`\rho_{wood},\tau_{wood}`$ | `[pft].wood_reflect_vis`, `wood_reflect_nir`, `wood_transmit_vis`, `wood_transmit_nir` | wood reflectance and transmittance |
 | $`\varepsilon_{leaf},\varepsilon_{wood}`$ | `[pft].leaf_emissivity`, `wood_emissivity` | longwave: $`\rho=1-\varepsilon,\ \tau=0`$ |
-| $`\rho_s,\tau_s`$ | `[fast].surf_ice_reflect_vis`, `surf_ice_reflect_nir`, `surf_ice_transmit_vis`, `surf_ice_transmit_nir` (0.4, 0.2, 0.4, 0.2: Sellers et al. 1986) | the crowns' snow's reflectance and transmittance |
+| $`\rho_s,\tau_s`$ | `[fast].surf_snow_reflect_vis`, `surf_snow_reflect_nir`, `surf_snow_transmit_vis`, `surf_snow_transmit_nir` (0.4, 0.2, 0.4, 0.2: Sellers et al. 1986) | the crowns' snow's reflectance and transmittance |
 | $`\Omega_{leaf},\Omega_{wood}`$ | `[pft].leaf_clumping`, `wood_clumping` | clumping factors in $(0,1]$ |
 | $`\varepsilon_{soil}`$ | `[soil].ground_emissivity` (0.96, CLM5's soil, Lawrence et al. 2018, §2.4) | the bare soil's thermal emissivity |
 | $`\alpha_{dry},\alpha_{sat}`$ | `[soil].albedo_vis_dry`, `albedo_nir_dry`, `albedo_vis_saturated`, `albedo_nir_saturated` (0.26, 0.41, 0.15, 0.30: CLM5's class 9) | the bare soil's shortwave albedo per band, dry and saturated (eq. (14)) |

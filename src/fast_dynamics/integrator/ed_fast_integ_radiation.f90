@@ -128,8 +128,8 @@ contains
 
       call canopy_radiation(cfg%pft%optics, rf, ncoh, pft_bt, hgt_bt, lai_bt, wai_bt, tleaf_bt, twood_bt, flux, &
                             snow_cover=snow_bt,                                                                 &
-                            snow_reflect=[cfg%surf_ice_reflect_vis, cfg%surf_ice_reflect_nir, 0.0_wp],         &
-                            snow_transmit=[cfg%surf_ice_transmit_vis, cfg%surf_ice_transmit_nir, 0.0_wp])
+                            snow_reflect=[cfg%surf_snow_reflect_vis, cfg%surf_snow_reflect_nir, 0.0_wp],       &
+                            snow_transmit=[cfg%surf_snow_transmit_vis, cfg%surf_snow_transmit_nir, 0.0_wp])
 
       !--- inverse-scatter: RT index j (bottom->top) maps to gather index static%order(j).
       forcing%apar = sum(flux%abs_leaf(RAD_VIS, 1:ncoh))      ! the leaves' absorbed PAR, for the diagnostics
