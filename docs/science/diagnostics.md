@@ -474,6 +474,12 @@ into the top soil layer), the water layer's meltwater and vapour (`mean_infiltra
 its store (`mean_canopy_snow_py`), the vapour it gives (`mean_canopy_sublimation_py`, deposition negative;
 part of `mean_veg_surface_evap_py`) and what the wind unloads to the ground (`mean_canopy_unload_py`).
 
+The slow step moves water between the stores too: new tissue, of growing plants and of recruits, takes
+its water from the soil layers its roots reach (`mean_growth_water_py`;
+[soil_plant_water](soil_plant_water.md) §2). That moves water from the soil into the plants between fast
+steps, so the whole-column budget above does not see it. A budget of the soil or of the plants alone
+needs it: the plants gain it and the soil loses it, with the root uptake.
+
 Energy [W m⁻²]:
 
 ```math
@@ -510,7 +516,7 @@ vegetation's (`mean_veg_carbon_py`) plus the soil's organic carbon (`mean_soilc_
 ### The slow rows
 
 The slow operators write their own rows into the same blocks: litterfall by tissue, recruitment,
-mortality carbon by pathway and disturbed area on the patch rows; the allocation's split, growth
+mortality carbon by pathway, disturbed area and the growth water on the patch rows; the allocation's split, growth
 respiration, exudate, diameter and biomass growth and mortality on the cohort rows.
 
 - **A patch row's weight is time.** The block's weight is the summed sub-step length in seconds, and
@@ -520,12 +526,15 @@ respiration, exudate, diameter and biomass growth and mortality on the cohort ro
     length in years, because its declared unit is per year.
   - The disturbed fraction $f$ of a one-year interval enters as $`f\cdot`$ the year's seconds: the
     rate $`f/\Delta t`$ times the weight $\Delta t$ in seconds.
+  - The growth water's unit is per second, so its amount [kg m⁻²] enters as it is: the rate
+    amount$`/\Delta t`$ times the weight $\Delta t$.
 - **A run without the fast loop** adds the slow step's length to the weight itself, since no sub-step
   adds it. Otherwise every slow row would read back as 0.
 - **The cohort rows of the slow block hold one sample per slow step**, so their weight is a presence
   flag, not a time.
 - **An event at a calendar boundary is written before the patch axis changes.**
-  - The cull writes on its cohort's patch, which the cohort restructuring leaves in place.
+  - The cull writes on its cohort's patch, which the cohort restructuring leaves in place, and so
+    does the recruits' growth water.
   - The treefall writes on its donors before the gaps are added, and each gap inherits its donors'
     rows, blended on area.
   - So $`\sum\mathrm{area}\cdot\mathrm{value}`$ counts each event once, on the ground it happened on.

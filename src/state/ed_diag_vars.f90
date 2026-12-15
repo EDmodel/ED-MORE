@@ -355,7 +355,13 @@ module ed_diag_vars
    integer(ik), parameter, public :: PA_MORT_C_BACKGROUND    = 82_ik  ! [kgC/m2/yr] continuous hazard mortality
    integer(ik), parameter, public :: PA_MORT_C_CULL          = 83_ik  ! [kgC/m2/yr] cohorts culled below the tracking floor
    integer(ik), parameter, public :: PA_MORT_C_DISTURB       = 84_ik  ! [kgC/m2/yr] canopy killed by patch disturbance
-   integer(ik), parameter, public :: N_PA_ROWS              = 84_ik
+   !---~---
+   !   10. SLOW rows: water. The water new tissue takes from the rooted soil (growth and
+   ! recruits), a transfer inside the column that no whole-column budget sees: a budget of
+   ! the soil or the plants alone needs it (docs/science/diagnostics.md §4, The budgets).
+   !---~---
+   integer(ik), parameter, public :: PA_GROWTH_WATER         = 85_ik  ! [kg/m2/s] soil water drawn into new tissue
+   integer(ik), parameter, public :: N_PA_ROWS              = 85_ik
 
    !---~---
    !   PER-POLYGON diagnostic fields: quantities that are the same everywhere in the polygon,

@@ -29,9 +29,9 @@ module ed_slow_ledger
    public :: slow_tissue_energy, slow_co2_handoff, litter_carbon_total
    public :: slow_ledger_open, slow_ledger_rebase, slow_ledger_declare, slow_ledger_mark, slow_ledger_report
    public :: slow_ledger_heat_open, slow_ledger_heat_close, slow_ledger_soil_check, slow_ledger_failures
-   public :: SLOW_PHASE_ALLOCATE, SLOW_PHASE_GROW, SLOW_PHASE_RECRUIT, SLOW_PHASE_COHORT,          &
-             SLOW_PHASE_DISTURB, SLOW_PHASE_PATCH, SLOW_PHASE_CANOPY, SLOW_PHASE_SOILC,              &
-             SLOW_PHASE_TISSUE_WATER
+   public :: SLOW_PHASE_ALLOCATE, SLOW_PHASE_GROW, SLOW_PHASE_GROWTH_WATER, SLOW_PHASE_RECRUIT,     &
+             SLOW_PHASE_COHORT, SLOW_PHASE_DISTURB, SLOW_PHASE_PATCH, SLOW_PHASE_CANOPY,             &
+             SLOW_PHASE_SOILC, SLOW_PHASE_TISSUE_WATER
 
    !---~---
    !   The phases of a slow step (conservation.md §3), each marked at the end of the
@@ -39,14 +39,15 @@ module ed_slow_ledger
    !---~---
    integer(ik), parameter :: SLOW_PHASE_ALLOCATE = 1_ik  ! phenology, traits, carbon allocation, turnover shed
    integer(ik), parameter :: SLOW_PHASE_GROW     = 2_ik  ! tendency build + state commit (growth and mortality)
-   integer(ik), parameter :: SLOW_PHASE_RECRUIT  = 3_ik  ! apply_recruitment
-   integer(ik), parameter :: SLOW_PHASE_COHORT   = 4_ik  ! cohort fuse / terminate / split
-   integer(ik), parameter :: SLOW_PHASE_DISTURB  = 5_ik  ! apply_patch_disturbance
-   integer(ik), parameter :: SLOW_PHASE_PATCH    = 6_ik  ! patch sort / fuse / terminate (+ trailing cohort ops)
-   integer(ik), parameter :: SLOW_PHASE_CANOPY   = 7_ik  ! refresh_canopy_depth (the open CAS control volume)
-   integer(ik), parameter :: SLOW_PHASE_SOILC    = 8_ik  ! the CENTURY daily step
-   integer(ik), parameter :: SLOW_PHASE_TISSUE_WATER = 9_ik  ! tissue water above capacity shed, before the fast loop
-   integer(ik), parameter :: N_SLOW_PHASE        = 9_ik
+   integer(ik), parameter :: SLOW_PHASE_GROWTH_WATER = 3_ik  ! the new tissue's water, drawn from the rooted soil
+   integer(ik), parameter :: SLOW_PHASE_RECRUIT  = 4_ik  ! apply_recruitment
+   integer(ik), parameter :: SLOW_PHASE_COHORT   = 5_ik  ! cohort fuse / terminate / split
+   integer(ik), parameter :: SLOW_PHASE_DISTURB  = 6_ik  ! apply_patch_disturbance
+   integer(ik), parameter :: SLOW_PHASE_PATCH    = 7_ik  ! patch sort / fuse / terminate (+ trailing cohort ops)
+   integer(ik), parameter :: SLOW_PHASE_CANOPY   = 8_ik  ! refresh_canopy_depth (the open CAS control volume)
+   integer(ik), parameter :: SLOW_PHASE_SOILC    = 9_ik  ! the CENTURY daily step
+   integer(ik), parameter :: SLOW_PHASE_TISSUE_WATER = 10_ik  ! tissue water above capacity shed, before the fast loop
+   integer(ik), parameter :: N_SLOW_PHASE        = 10_ik
 
    !---~---
    !   The tolerance, eq. (2) of conservation.md §5: an absolute floor per mark, plus
@@ -447,6 +448,8 @@ contains
          nm = 'allocate'
       case (SLOW_PHASE_GROW)
          nm = 'grow+mortality'
+      case (SLOW_PHASE_GROWTH_WATER)
+         nm = 'growth water'
       case (SLOW_PHASE_RECRUIT)
          nm = 'recruit'
       case (SLOW_PHASE_COHORT)

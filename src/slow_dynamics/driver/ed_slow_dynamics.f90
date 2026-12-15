@@ -24,13 +24,14 @@ module ed_slow_dynamics
                                        slow_ledger_declare, SLOW_PHASE_CANOPY, SLOW_PHASE_SOILC,         &
                                        SLOW_PHASE_TISSUE_WATER, slow_fast_carbon_handover,               &
                                        SLOW_PHASE_ALLOCATE, SLOW_PHASE_GROW, SLOW_PHASE_RECRUIT,         &
+                                       SLOW_PHASE_GROWTH_WATER,                                          &
                                        SLOW_PHASE_COHORT, SLOW_PHASE_DISTURB, SLOW_PHASE_PATCH,          &
                                        slow_co2_handoff, litter_carbon_total
    use ed_slow_state,           only : slow_step_data_t, decide_recruitment, decide_disturbance,         &
                                        kill_report_t, kill_litter, clear_litter,                         &
                                        advance_leaf_phenology, advance_plant_traits,                     &
                                        compute_carbon_allocation, shed_turnover_water,                   &
-                                       compute_vital_rates, fill_new_leaf_water,                         &
+                                       compute_vital_rates, record_wood_potential, fill_growth_water,    &
                                        accumulate_mortality_litter, shed_mortality_water,                &
                                        shed_excess_tissue_water, advance_soil_carbon, hold_frozen_growth, &
                                        fill_new_litter_water
@@ -137,8 +138,10 @@ contains
 
       !---~---
       !   1b. Shed the turnover's tissue water before the commit, which changes the pools the
-      ! loss is measured against (docs/science/soil_plant_water.md §2).
+      ! loss is measured against (docs/science/soil_plant_water.md §2). The wood stores'
+      ! potentials are kept first: the growth's water refills each store to its own.
       !---~---
+      call record_wood_potential(poly, step)
       call shed_turnover_water(poly, cfg, step, ledger)
       !---~---
       !   Every movement of the allocation phase is declared, so a residual here is a movement
@@ -168,17 +171,16 @@ contains
       end if
 
       !---~---
-      !   3. Growth and mortality. The commit and the new leaves' water leave the temperatures
-      ! alone, so the energy change is the tissues' thermal mass: one exchange, declared,
-      ! not a leak (docs/science/conservation.md §4). The fast loop's net carbon is valued
-      ! at the pre-commit density it accumulated on; after the commit it would miss the
-      ! dying plants' share (conservation.md §3).
+      !   3. Growth and mortality. The commit leaves the temperatures alone, so the energy
+      ! change is the tissues' thermal mass: one exchange, declared, not a leak
+      ! (docs/science/conservation.md §4). The fast loop's net carbon is valued at the
+      ! pre-commit density it accumulated on; after the commit it would miss the dying
+      ! plants' share (conservation.md §3).
       !---~---
       handover = 0.0_wp
       if (ledger%active) handover = slow_fast_carbon_handover(poly, cfg)
       call slow_ledger_heat_open(ledger, poly)
       call commit_vegetation_step(poly, cfg, step)
-      call fill_new_leaf_water(poly, cfg, step)
       call slow_ledger_heat_close(ledger, poly)
 
       !---~---
@@ -187,9 +189,6 @@ contains
       !---~---
       call accumulate_mortality_litter(poly, cfg, step)
       call shed_mortality_water(poly, cfg, step, mort_water)
-
-      !--- Growth changed heights: re-sort tallest first (docs/science/demography.md §3).
-      call sort_cohorts(poly)
 
       !---~---
       !   The growth phase declares the fast loop's net carbon (in), the litter, the CO2 owed
@@ -205,6 +204,18 @@ contains
                                           water_out  = mort_water)
       end if
       call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_GROW)
+
+      !---~---
+      !   3b. The surviving plants' new tissue takes its water from the rooted soil, with the
+      ! water's enthalpy: a transfer inside the site, which declares nothing, marked on its own
+      ! so its residual is its own (docs/science/soil_plant_water.md §2; conservation.md §3).
+      ! It reads the step record in the commit's cohort order, so it runs before the sort.
+      !---~---
+      call fill_growth_water(poly, step)
+      call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_GROWTH_WATER)
+
+      !--- Growth changed heights: re-sort tallest first (docs/science/demography.md §3).
+      call sort_cohorts(poly)
 
       !--- The slow patch rows, before the restructuring permutes the patch axis.
       call write_slow_patch_rows(poly, cfg, step%recruitment)
@@ -256,9 +267,9 @@ contains
 
       !---~---
       !   Cohort restructuring (monthly): recruitment, fusion, cull, fission and sort.
-      ! Recruitment is marked on its own: it alone draws carbon, heat and water from
-      ! outside the model, checkable only if no other operator shares its phase
-      ! (docs/science/conservation.md §3).
+      ! Recruitment is marked on its own: it alone draws carbon and heat from outside the
+      ! model (and the water the rooted soil cannot give), checkable only if no other
+      ! operator shares its phase (docs/science/conservation.md §3).
       !---~---
       if (monthly) then
          if (cfg%demography%recruitment_on) then
