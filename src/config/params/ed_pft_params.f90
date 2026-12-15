@@ -305,7 +305,7 @@ module ed_pft_params
       real(wp),    allocatable :: leaf_angle_std(:)                           ! [deg] its standard deviation
       real(wp),    allocatable :: wood_angle_mean(:)                          ! [deg] mean inclination of the wood surface
       real(wp),    allocatable :: wood_angle_std(:)                           ! [deg] its standard deviation
-      !--- The share of rain and snow a unit of leaf and of wood area meets (pft_traits.py's).
+      !--- Interception's extinction per unit of leaf and of wood area (pft_traits.py's).
       real(wp),    allocatable :: leaf_intercept_k(:), wood_intercept_k(:)    ! [1/(m2/m2)]
       !--- Tissue turnover.
       real(wp),    allocatable :: leaf_turnover_rate_toc(:) ! [1/yr]   top-of-canopy baseline leaf turnover

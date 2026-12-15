@@ -120,13 +120,14 @@ contains
    !   One cohort's surface water over the step (docs/science/vegetation_energy_dynamics.md, "The
    ! canopy's surface water"), its leaves' (1) and wood's (2) as one store shared by their
    ! capacities. It catches the fraction alpha_pi (1 - exp(-(k_leaf LAI + k_wood WAI))) of the
-   ! rain and the snow alike, up to the room its capacity leaves. Its capacity and its cover's power of the fill are
-   ! the liquid and frozen ones weighted by the liquid share of what it holds and catches. Water
-   ! above its capacity drips, each surface's at its own phase and energy; the wind takes the ice
-   ! off each surface at the rate u / unload_length; and the rest passes to the cohort below,
-   ! the catch's excess at the precipitation's phase and energy. Returns each surface's net
-   ! change and catch, the leaf's surface water passed to the wood, the wetted fraction sigma_w
-   ! = (W/W_max)^p, its frozen share, and the energy the store takes from the water passing.
+   ! rain and the snow alike, up to the room its capacity leaves. Its capacity and its cover's
+   ! power of the fill are the liquid and frozen ones weighted by the liquid share of what it
+   ! holds and catches. Water above its capacity drips, each surface's at its own phase and
+   ! energy; the wind takes the ice off each surface at the rate u / unload_length; and the rest
+   ! passes to the cohort below, the catch's excess at the precipitation's phase and energy.
+   ! Returns each surface's net change and catch, the leaf's surface water passed to the wood,
+   ! the wetted fraction sigma_w = (W/W_max)^p, its frozen share, and the energy the store takes
+   ! from the water passing.
    !---~---
    pure subroutine intercept_cohort(above, water, fliq, temp, area, k_int, max_liq, max_ice, law, wind, dt,    &
                                     below, change, transfer, capture, capture_h, unload, cap, sigma,            &
@@ -136,7 +137,7 @@ contains
       real(wp),                 intent(in)  :: fliq(2)       ! [-] its liquid share, its tissue's energy's
       real(wp),                 intent(in)  :: temp(2)       ! [K] its tissue's temperature
       real(wp),                 intent(in)  :: area(2)       ! [m2/m2] leaf and wood area index
-      real(wp),                 intent(in)  :: k_int(2)      ! [1/(m2/m2)] the share each unit of area meets
+      real(wp),                 intent(in)  :: k_int(2)      ! [1/(m2/m2)] their PFT's extinction per unit area
       real(wp),                 intent(in)  :: max_liq(2)    ! [kg/m2 of surface] capacity for liquid water
       real(wp),                 intent(in)  :: max_ice(2)    ! [kg/m2 of surface] capacity for ice
       type(canopy_water_law_t), intent(in)  :: law
@@ -254,7 +255,7 @@ contains
       real(wp),                 intent(in)    :: leaf_fliq(:), wood_fliq(:)      ! [-] their liquid shares
       real(wp),                 intent(in)    :: leaf_temp(:), wood_temp(:)      ! [K] their tissues'
       real(wp),                 intent(in)    :: lai(:), wai(:)                  ! [m2/m2] leaf and wood area index
-      real(wp),                 intent(in)    :: leaf_k(:), wood_k(:)            ! [1/(m2/m2)] their PFTs' interception
+      real(wp),                 intent(in)    :: leaf_k(:), wood_k(:)            ! [1/(m2/m2)] their PFTs' extinction
       real(wp),                 intent(in)    :: leaf_max(:), wood_max(:)        ! [kg/m2 of surface] liquid capacities
       real(wp),                 intent(in)    :: leaf_ice_max(:), wood_ice_max(:)   ! [kg/m2 of surface] frozen ones
       type(canopy_water_law_t), intent(in)    :: law
