@@ -277,6 +277,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   LE rises from 53.2 to 55.1 W/m2, by 5 to 9 in December-February, H falls from 38.7 to 37.1 and the
   ground's pack peaks at 50 kg/m2 against 66. At Toolik LE, H and net radiation move by under 0.1 W/m2
   and peak SWE by under 1 kg/m2; BCI and Tonzi, without snow, by under 0.02 W/m2. (#112)
+- The ground's exchange under the canopy (below, Fixed) moves example 04's sites, against #112 with
+  gfortran. At Harvard (2020-2021) LE on December-February hours with snow on the ground and none in
+  the crowns falls from 40.0 to 28.8 W/m2 (tower 6.9), and the pack lies 96 and 99 days against 64 and
+  91 (the pillow's 100 and 102); the years' LE falls from 55.1 to 53.2 W/m2. Toolik moves by under
+  0.05 W/m2, and Tonzi's and BCI's LE by -0.2 and -0.3. (#113)
 
 ### Added
 
@@ -451,6 +456,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- Under a leafless canopy a snow pack exchanged with the canopy air as on a neutral day: only the
+  dense-canopy share of the ground's conductance was damped by the stable air under the canopy, read
+  from the soil beneath the pack. The damping now acts on the whole conductance, from the surface the
+  canopy air meets, over the canopy's height above the pack, and the in-canopy wind slows through the
+  wood as through the leaves (canopy_aerodynamics eqs. (7)-(9)). (#113)
 - ESDIRK2's second stage is evaluated at its extrapolated base clamped to a physical range, but its
   stores start from the base itself, so the step's fluxes account for its whole change. The clamped
   base was also the stores' start, so a canopy air the extrapolation drew below dry kept the water
