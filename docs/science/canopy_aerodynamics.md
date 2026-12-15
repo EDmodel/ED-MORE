@@ -259,15 +259,18 @@ $`z_{ldis}`$, so $`u_h<u_m`$; on a calm night with $`u_*=u_{*,min}`$ it lies abo
 From the top cohort down, the wind attenuates through each cohort's crowns by ED2's per-cohort
 extinction, here with **closed crowns**: every cohort's crowns cover its patch (crown area 1, as in the
 two-stream radiation, [canopy_radiation_transfer](canopy_radiation_transfer.md) §3), so the wind meets
-all of the cohort's leaf area. Cohorts of one height are one layer, as they are in the radiation
-([canopy_radiation_transfer](canopy_radiation_transfer.md) §4): LAI below is the layer's summed leaf
-area, every member meets the layer's wind, and a cohort split into two of half the density meets the
-same wind as the whole one. The wind at a layer's mid-crown (also floored at `ugbmin`) and the value
-handed to the layer below are
+all of the cohort's leaf and wood area. The wood drags on the wind as the leaves do, as in ED2's Massman
+scheme, whose drag reads the leaf and wood area together, and as the interception and the radiation
+read them; a leafless crown slows the wind by its branches. Cohorts of one height are one layer, as they
+are in the radiation ([canopy_radiation_transfer](canopy_radiation_transfer.md) §4): PAI below is the
+layer's summed leaf and wood area (LAI + WAI, their exposed shares under a snow pack), every member
+meets the layer's wind, and a cohort split into two of half the density meets the same wind as the
+whole one. The wind at a layer's mid-crown (also floored at `ugbmin`) and the value handed to the layer
+below are
 
 ```math
-u_{ico} = u_h\,e^{-0.25\,\mathrm{LAI}}, \qquad
-u_h \leftarrow u_h\,e^{-0.50\,\mathrm{LAI}} \qquad(9)
+u_{ico} = u_h\,e^{-0.25\,\mathrm{PAI}}, \qquad
+u_h \leftarrow u_h\,e^{-0.50\,\mathrm{PAI}} \qquad(9)
 ```
 
 so the cascade walks from the top down. The kernel's cohort arrays run bottom to top (the radiation

@@ -469,7 +469,7 @@ contains
       t_ground = soil_temp_top
       call set_aero_env_canopy(aenv, tcas, qcas, water_cover * water_top_temp + (1.0_wp - water_cover) * soil_temp_top)
       call canopy_aerodynamics(aero_cfg, aenv, static%geom, static%n, static%order, static%height, static%lai, &
-                               leaf_temp, wood_temp, static%leaf_width, static%branch_diam, aero)
+                               static%wai, leaf_temp, wood_temp, static%leaf_width, static%branch_diam, aero)
    end subroutine refresh_canopy_aerodynamics
 
    !---~---
