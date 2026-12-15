@@ -94,6 +94,7 @@ module ed_config
       logical     :: canopy_water_on     = .false.        ! the canopy's surface water
       real(wp)    :: intercept_alpha     = 1.0_wp         ! [-] Beer interception efficiency
       real(wp)    :: intercept_k         = 0.5_wp         ! [1/PAI] Beer interception extinction
+      real(wp)    :: surf_water_cover_exponent = 2.0_wp / 3.0_wp   ! [-] the wetted fraction's power of the fill
       integer(ik) :: n_fast_per_slow                      ! DERIVED nint(dt_slow / dt_fast), at least 1
 
       !--- [soil]: the ground: its column, surface and bottom boundaries.

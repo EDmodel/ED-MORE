@@ -49,16 +49,6 @@ module ed_ground_surface_lib
    !---~---
    integer(ik), parameter :: PHASE_TEMP_ITER_MAX = 60_ik
    real(wp),    parameter :: PHASE_TEMP_TOL      = 1.0e-10_wp
-   !--- [kg/m3] The density Niu & Yang (2007)'s cover scale is referenced to, their fresh snow's (eq. 4).
-   real(wp),    parameter :: COVER_DENSITY_REF = 100.0_wp
-   !---~---
-   !   Calonne et al. (2011)'s regression of snow's effective thermal conductivity [W/m/K] on its
-   ! density rho [kg/m3], k = A2 rho^2 + A1 rho + A0, fitted at 271 K to conductivities computed on
-   ! 3-D images of seasonal snow from about 100 to 550 kg/m3.
-   !---~---
-   real(wp),    parameter :: CALONNE_A2 = 2.5e-6_wp     ! [W m5/kg2/K]
-   real(wp),    parameter :: CALONNE_A1 = -1.23e-4_wp   ! [W m2/kg/K]
-   real(wp),    parameter :: CALONNE_A0 = 0.024_wp      ! [W/m/K]
    !---~---
    !   The search for the head the top soil layer and new porous matter share (shared_matric_head):
    ! its first step down [m], its most tenfold steps (past the air-dry head, where it stops), and
@@ -364,18 +354,19 @@ contains
    !---~---
    !   [-] The share of the ground a water layer of a depth [m] and bulk density [kg/m3] covers,
    ! tanh(depth / scale) (Niu & Yang 2007): the scale is the ground's roughness [m], the
-   ! micro-relief a thin layer has to fill, times scale_factor, and grows with the density by its
-   ! exponent, so a dense layer covers less of the ground at the same depth. In the terms of the
+   ! micro-relief a thin layer has to fill, times scale_factor, and grows with the density over
+   ! density_ref by its exponent, so a dense layer covers less of the ground at the same depth. In
+   ! the terms of the
    ! canopy's radiation (exposed_shares) the cover is one less the layer's gap fraction seen from
    ! above: thin snow lies in patches, a strongly clumped layer whose gaps close as it deepens,
    ! and the law gives that gap fraction from the depth directly rather than from an area index
    ! and a clumping index.
    !---~---
-   elemental real(wp) function water_layer_cover(depth, bulk_density, scale_factor, density_exponent, ground_rough) &
-      result(cover)
-      real(wp), intent(in) :: depth, bulk_density, scale_factor, density_exponent, ground_rough
+   elemental real(wp) function water_layer_cover(depth, bulk_density, scale_factor, density_exponent, density_ref, &
+                                                 ground_rough) result(cover)
+      real(wp), intent(in) :: depth, bulk_density, scale_factor, density_exponent, density_ref, ground_rough
       real(wp) :: scale
-      scale = max(scale_factor * ground_rough * (bulk_density / COVER_DENSITY_REF) ** density_exponent, tiny_num)
+      scale = max(scale_factor * ground_rough * (bulk_density / density_ref) ** density_exponent, tiny_num)
       cover = tanh(depth / scale)
    end function water_layer_cover
 
@@ -415,20 +406,22 @@ contains
    end subroutine water_layer_optics_shares
 
    !---~---
-   !   [W/m/K] The thermal conductivity of a water layer's ice matrix at its density [kg/m3]:
-   ! Calonne et al. (2011)'s density law as a shape, scaled so the matrix conducts k_fresh at the
-   ! fresh density. The law is fitted from about 100 to 550 kg/m3; a denser matrix, up to solid
-   ! ice, takes the law's shape beyond that range, still scaled by k_fresh, so from 0.15 W/m/K in
-   ! fresh snow it reaches about 2 at solid ice's.
+   !   [W/m/K] The thermal conductivity of a water layer's ice matrix at its density [kg/m3]: a
+   ! quadratic law in density, k = c(1) + c(2) rho + c(3) rho^2 (Calonne et al. 2011's by
+   ! default, fitted from about 100 to 550 kg/m3), as a shape, scaled so the matrix conducts
+   ! k_fresh at the fresh density. A denser matrix, up to solid ice, takes the law's shape beyond
+   ! its range, still scaled by k_fresh, so from 0.15 W/m/K in fresh snow it reaches about 2 at
+   ! solid ice's.
    !---~---
-   elemental real(wp) function snow_matrix_conductivity(rho_matrix, k_fresh, fresh_density) result(k)
+   pure real(wp) function snow_matrix_conductivity(rho_matrix, k_fresh, fresh_density, coeffs) result(k)
       real(wp), intent(in) :: rho_matrix, k_fresh, fresh_density   ! [kg/m3], [W/m/K], [kg/m3]
-      k = k_fresh * calonne(rho_matrix) / calonne(fresh_density)
+      real(wp), intent(in) :: coeffs(3)                            ! the law's coefficients, constant term first
+      k = k_fresh * quadratic(rho_matrix) / quadratic(fresh_density)
    contains
-      elemental real(wp) function calonne(rho) result(kc)
+      pure real(wp) function quadratic(rho) result(kc)
          real(wp), intent(in) :: rho
-         kc = (CALONNE_A2 * rho + CALONNE_A1) * rho + CALONNE_A0
-      end function calonne
+         kc = (coeffs(3) * rho + coeffs(2)) * rho + coeffs(1)
+      end function quadratic
    end function snow_matrix_conductivity
 
    !---~---

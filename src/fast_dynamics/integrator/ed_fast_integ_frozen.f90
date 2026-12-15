@@ -675,7 +675,8 @@ contains
                                   dynamic%wood_surf_water, static%lai, static%wai,                              &
                                   cfg%pft%leaf_surf_water_max(static%pft(1:n)),                                 &
                                   cfg%pft%wood_surf_water_max(static%pft(1:n)), cfg%intercept_k,                &
-                                  cfg%intercept_alpha, dt_fast, veg_surface%intercept_leaf, veg_surface%intercept_wood,       &
+                                  cfg%intercept_alpha, cfg%surf_water_cover_exponent, dt_fast,                  &
+                                  veg_surface%intercept_leaf, veg_surface%intercept_wood,                       &
                                   veg_surface%transfer_lw, veg_surface%f_wet_c, rain_through)
    end subroutine intercept_rain
 

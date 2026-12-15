@@ -145,20 +145,22 @@ contains
    end subroutine test_water_layer_mass
 
    !---~---
-   !   4. The water layer's surface. The cover at the shipped scale factor 2.5, exponent 1 and
-   ! the ground's roughness 0.01 m: tanh(0.16) and tanh(1.6) for 1 and 10 cm of fresh snow, and
-   ! tanh(0.04) and tanh(0.2) for 1 and 5 cm of ponded water.
+   !   4. The water layer's surface. The cover at the shipped scale factor 2.5, exponent 1,
+   ! reference density 100 kg/m3 and the ground's roughness 0.01 m: tanh(0.16) and tanh(1.6) for
+   ! 1 and 10 cm of fresh snow, and tanh(0.04) and tanh(0.2) for 1 and 5 cm of ponded water. The
+   ! conductivity at the shipped quadratic, Calonne et al. (2011)'s.
    !---~---
    subroutine test_water_layer_surface()
-      real(wp), parameter :: A = 2.5_wp, M = 1.0_wp, Z0 = 0.01_wp
+      real(wp), parameter :: A = 2.5_wp, M = 1.0_wp, RHO_REF = 100.0_wp, Z0 = 0.01_wp
+      real(wp), parameter :: CALONNE(3) = [0.024_wp, -1.23e-4_wp, 2.5e-6_wp]
       real(wp) :: standing, porous
-      call check_close('1 cm of fresh snow covers 0.16', water_layer_cover(0.01_wp, 250.0_wp, A, M, Z0),           &
+      call check_close('1 cm of fresh snow covers 0.16', water_layer_cover(0.01_wp, 250.0_wp, A, M, RHO_REF, Z0),  &
                        tanh(0.16_wp), 1.0e-15_wp)
-      call check_close('10 cm of fresh snow covers 0.92', water_layer_cover(0.10_wp, 250.0_wp, A, M, Z0),          &
+      call check_close('10 cm of fresh snow covers 0.92', water_layer_cover(0.10_wp, 250.0_wp, A, M, RHO_REF, Z0), &
                        tanh(1.6_wp), 1.0e-15_wp)
-      call check_close('1 cm of ponded water covers 0.04', water_layer_cover(0.01_wp, 1000.0_wp, A, M, Z0),        &
+      call check_close('1 cm of ponded water covers 0.04', water_layer_cover(0.01_wp, 1000.0_wp, A, M, RHO_REF, Z0), &
                        tanh(0.04_wp), 1.0e-15_wp)
-      call check_close('5 cm of ponded water covers 0.20', water_layer_cover(0.05_wp, 1000.0_wp, A, M, Z0),        &
+      call check_close('5 cm of ponded water covers 0.20', water_layer_cover(0.05_wp, 1000.0_wp, A, M, RHO_REF, Z0), &
                        tanh(0.2_wp), 1.0e-15_wp)
       call check_close('dry snow is fresh', water_layer_albedo(0.0_wp, 1.0_wp, 0.0_wp, 0.85_wp, 0.518_wp, 0.6_wp,   &
                        0.1_wp), 0.85_wp, 0.0_wp)
@@ -181,9 +183,9 @@ contains
                        (25.0_wp / rho_ice + 80.0_wp / rho_h2o - 0.1_wp) / surface_layer_total_depth(0.1_wp, 25.0_wp, 80.0_wp), &
                        1.0e-12_wp)
       call check_close('the matrix conducts its fresh value at the fresh density',                                &
-                       snow_matrix_conductivity(250.0_wp, 0.15_wp, 250.0_wp), 0.15_wp, 1.0e-15_wp)
+                       snow_matrix_conductivity(250.0_wp, 0.15_wp, 250.0_wp, CALONNE), 0.15_wp, 1.0e-15_wp)
       call check_close('and Calonne et al. (2011)''s ratio at solid ice''s',                                         &
-                       snow_matrix_conductivity(rho_ice, 0.15_wp, 250.0_wp),                                        &
+                       snow_matrix_conductivity(rho_ice, 0.15_wp, 250.0_wp, CALONNE),                               &
                        0.15_wp * (2.5e-6_wp * rho_ice ** 2 - 1.23e-4_wp * rho_ice + 0.024_wp) / 0.149500_wp, 1.0e-12_wp)
       call check_close('the matrix alone', water_layer_resistance(0.4_wp, 0.4_wp, 0.15_wp), 0.4_wp / 0.15_wp,     &
                        0.0_wp)

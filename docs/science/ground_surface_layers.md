@@ -68,7 +68,7 @@ The radiation then runs through the canopy onto the ground the stage leaves (`ca
 f = \tanh\!\left(\frac{d}{s}\right), \qquad s = a\,z_{0g}\left(\frac{\rho}{\rho_{ref}}\right)^{m} \qquad(5)
 ```
 
-with $a$ = `cover_scale_factor` (2.5), $`z_{0g}`$ = `[aerodynamics].soil_rough` (0.01 m), $`\rho_{ref}`$ = 100 kg m⁻³ and $m$ = `cover_density_exponent` (1). Fresh snow's scale is 6.25 cm: 1 cm covers 16 % of the ground and 10 cm covers 92 %. A film covers nothing. The same law covers a pond, at the density of water: a 5 mm pond covers 2 %.
+with $a$ = `cover_scale_factor` (2.5), $`z_{0g}`$ = `[aerodynamics].soil_rough` (0.01 m), $`\rho_{ref}`$ = `cover_density_ref` (100 kg m⁻³) and $m$ = `cover_density_exponent` (1). Fresh snow's scale is 6.25 cm: 1 cm covers 16 % of the ground and 10 cm covers 92 %. A film covers nothing. The same law covers a pond, at the density of water: a 5 mm pond covers 2 %.
 
 **Optics.** The layer's albedo in each band weighs three surfaces (`water_layer_albedo`, `water_layer_optics_shares`): the water standing above the matrix, the share $`s = \min(1, \max(0, I/\rho_{ice} + L/\rho_w - d_m)/d)`$ of the depth, at standing water's albedo; and the matrix, at snow's albedo over its porous share $`p = (\rho_{ice} - \rho_m)/(\rho_{ice} - \rho_{fresh})`$, clipped to [0, 1], and at solid ice's over the rest, $`\rho_m = I/d_m`$ the matrix's density:
 
@@ -79,15 +79,15 @@ with $a$ = `cover_scale_factor` (2.5), $`z_{0g}`$ = `[aerodynamics].soil_rough` 
 
 Fresh snow has $s = 0$ and $p = 1$; a pond has $s = 1$; a pond frozen solid has $p = 0$. Snow's albedo ages through its liquid fraction, not with time.
 
-**Conduction.** The matrix conducts at Calonne et al. (2011)'s regression of snow's effective conductivity on density (as Brondex et al. 2023 give it, their eq. A3, fitted at 271 K over about 100–550 kg m⁻³), used as a shape scaled by `conductivity_at_fresh` $`k_{fresh}`$, so fresh snow keeps $`k_{fresh}`$ (`snow_matrix_conductivity`); the water standing above the matrix conducts as still liquid water, $`k_w`$ = 0.57 W m⁻¹ K⁻¹ (`water_layer_resistance`):
+**Conduction.** The matrix conducts at a quadratic law of snow's effective conductivity in density, $`k_C`$ with coefficients `conductivity_coeffs` $`c_1, c_2, c_3`$, by default Calonne et al. (2011)'s regression (as Brondex et al. 2023 give it, their eq. A3, fitted at 271 K over about 100–550 kg m⁻³), used as a shape scaled by `conductivity_at_fresh` $`k_{fresh}`$, so fresh snow keeps $`k_{fresh}`$ (`snow_matrix_conductivity`); the water standing above the matrix conducts as still liquid water, $`k_w`$ = 0.57 W m⁻¹ K⁻¹ (`water_layer_resistance`):
 
 ```math
 k_m = k_{fresh}\,\frac{k_C(\rho_m)}{k_C(\rho_{fresh})}, \quad
-k_C(\rho) = 2.5\times10^{-6}\rho^2 - 1.23\times10^{-4}\rho + 0.024, \quad
+k_C(\rho) = c_1 + c_2\,\rho + c_3\,\rho^2, \quad
 R_w = \frac{d_m}{k_m} + \frac{d - d_m}{k_w} \qquad(7)
 ```
 
-Above its fitted range, towards solid ice, the law is used as that shape beyond its range: solid ice conducts about 13 times more than fresh snow.
+Above its fitted range, towards solid ice, the law is used as that shape beyond its range: at Calonne's coefficients solid ice conducts about 13 times more than fresh snow.
 
 A porous layer holds its water in its lower part and dries from its top (§4), so its heat crosses the dried top at the material's dry conductivity, in series with the wet part at its wet one (`porous_layer_resistance`):
 
@@ -258,6 +258,7 @@ The `[ground_surface_layer]` block, every key optional ([configuration](../confi
 |---|---|---|---|---|
 | $`\rho_{fresh}`$ | `fresh_density` | 250 kg m⁻³ | the bulk density snowfall adds depth at | a settled pack's, since the layer does not compact: CLM's bulk density of snow, its initial estimate of a pack's (Lawrence et al. 2018, §2.3.2; Oleson et al. 2013, §2.2.2); new snow is lighter, 50–169 kg m⁻³ (Oleson et al. 2013, eq. 7.21, after Anderson 1976) |
 | $`k_{fresh}`$ | `conductivity_at_fresh` | 0.15 W m⁻¹ K⁻¹ | the matrix's conductivity at `fresh_density`, scaled by eq. (7) | Calonne et al. (2011)'s regression at `fresh_density` (0.1495) |
+| $`c_1, c_2, c_3`$ | `conductivity_coeffs` | 0.024 W m⁻¹ K⁻¹, −1.23×10⁻⁴ W m² kg⁻¹ K⁻¹, 2.5×10⁻⁶ W m⁵ kg⁻² K⁻¹ | the conductivity law's coefficients, constant term first, eq. (7) | Calonne et al. (2011), as Brondex et al. (2023) give it (their eq. A3) |
 | | `albedo_vis_fresh`, `albedo_nir_fresh` | 0.95, 0.65 | fresh snow's albedo | BATS's new snow at a zenith angle below 60° (Dickinson et al. 1993, §2e, eq. 5) |
 | | `albedo_vis_aged`, `albedo_nir_aged` | 0.518, 0.435 | wet (aged) snow's albedo | ED2's (`ed_params`), after Roesch et al. (2002) |
 | $`\alpha_{ice}`$ | `albedo_vis_ice`, `albedo_nir_ice` | 0.60, 0.40 | solid ice's albedo | CLM5's lake ice (Lawrence et al. 2018, eqs. 2.3.61–2.3.62) |
@@ -265,6 +266,7 @@ The `[ground_surface_layer]` block, every key optional ([configuration](../confi
 | $`\varepsilon_w`$ | `emissivity` | 0.97 | longwave emissivity | CLM5's snow (the same, §2.4), as ED2's |
 | $h$ | `liquid_holding_frac` | 0.10 | the layer's mass share its ice holds as liquid | LEAF-3's 1:9 (Walko et al. 2000), as ED2 percolates |
 | $a$, $m$ | `cover_scale_factor`, `cover_density_exponent` | 2.5, 1.0 | the cover's scale over the ground's roughness, and its growth with density, eq. (5) | Niu & Yang (2007), eq. 4, with the exponent they give for CLM (Oleson et al. 2010, eq. 3.50) |
+| $`\rho_{ref}`$ | `cover_density_ref` | 100 kg m⁻³ | the density the cover's scale is referenced to, eq. (5) | Niu & Yang (2007)'s fresh snow (their eq. 4) |
 | | `pond_capacity` | 5 kg m⁻² | the free water above which it runs off | no verified source: CLM's surface water has no fixed capacity, its runoff threshold set by the slope (Oleson et al. 2013, §7.3.2), and CLM4.5's 10 kg m⁻² is the top soil layer's allowance above saturation before drainage (the same, §7.6), another store |
 | | `initial_mass`, `initial_temp` | 0 kg m⁻², 270 K | the layer at a fresh start | |
 
@@ -286,7 +288,7 @@ The `[ground_surface_layer]` block, every key optional ([configuration](../confi
 
 The checks refuse a non-positive bulk density, conductivity or saturated conductivity, a residual outside $`[0, \theta_s)`$, a saturation outside (0, 1), a non-positive `area_per_mass`, a `clumping` outside (0, 1], curve parameters of the wrong sign (van Genuchten's α > 0 and n > 1; Campbell's air-entry head < 0 and b > 0), a `fresh_density` not below solid ice's, an albedo outside [0, 1), an emissivity outside (0, 1], and a `liquid_holding_frac` outside [0, 1). The keys of the `[snow]` block stop a run, naming the key that holds their value.
 
-Fixed in the code: $`\rho_{ref}`$ = 100 kg m⁻³ in eq. (5) (Niu & Yang 2007's fresh snow), $`k_w`$ = 0.57 W m⁻¹ K⁻¹ for still water, $`c_{org}`$ = 1926 J kg⁻¹ K⁻¹ (Farouki 1986), and the stack solver's iteration limits and tolerance (`STACK_*` in `ed_surface`), which are numerical.
+Fixed in the code: $`k_w`$ = 0.57 W m⁻¹ K⁻¹ for still water, $`c_{org}`$ = 1926 J kg⁻¹ K⁻¹ (Farouki 1986), and the stack solver's iteration limits and tolerance (`STACK_*` in `ed_surface`), which are numerical.
 
 ## Code map
 

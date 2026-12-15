@@ -597,7 +597,7 @@ contains
       k = params%conductivity_at_fresh
       if (layer%depth > 0.0_wp)                                                                          &
          k = snow_matrix_conductivity(water_layer_ice(layer) / layer%depth, params%conductivity_at_fresh,  &
-                                      params%fresh_density)
+                                      params%fresh_density, params%conductivity_coeffs)
    end function matrix_conductivity
 
    !---~---
@@ -1131,7 +1131,7 @@ contains
       depth = surface_layer_total_depth(layer%depth, water_layer_ice(layer), layer%fliq * layer%water)
       if (.not. (is_layer .and. depth > 0.0_wp)) return
       cover = water_layer_cover(depth, water_layer_bulk_density(layer%water, depth), params%cover_scale_factor,     &
-                                params%cover_density_exponent, ground_rough)
+                                params%cover_density_exponent, params%cover_density_ref, ground_rough)
    end function water_layer_cover_of
 
    !---~---

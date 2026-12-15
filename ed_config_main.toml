@@ -48,6 +48,8 @@ gpp_ref             = 0.3      # [kgC/m2 leaf/yr] the GPP of a run without the l
 # canopy_water_on     = false        # the canopy's surface water and its evaporation
 # intercept_alpha     = 1.0          # [-]  Beer interception efficiency
 # intercept_k         = 0.5          # [1/PAI] Beer interception extinction
+# surf_water_cover_exponent = 0.6666666666666666  # [-] the wetted fraction's power of the fill,
+#                                    #   (W/W_max)^p: 2/3 (Deardorff 1978)
 
 [soil]
 # The ground: the column, its surface and its two bottom boundaries. Every key is optional, at the
@@ -110,6 +112,10 @@ fresh_density          = 250.0   # [kg/m3] the bulk density snowfall adds depth 
                                  #         §2.3.2); new snow is lighter, 50-169 (CLM4.5, Oleson et al. 2013, eq. 7.21)
 conductivity_at_fresh  = 0.15    # [W/m/K] its ice matrix's thermal conductivity at fresh_density, Calonne et
                                  #         al. (2011)'s law there (0.1495), which scales it to the matrix's density
+conductivity_coeffs    = [0.024, -1.23e-4, 2.5e-6]
+                                 # [W/m/K, W m2/kg/K, W m5/kg2/K] the conductivity law k = c1 + c2 rho + c3 rho^2,
+                                 #         its shape in density: Calonne et al. (2011), as Brondex et al. (2023)
+                                 #         give it (their eq. A3)
 albedo_vis_fresh       = 0.95    # [-]     fresh-snow albedo, visible: BATS's new snow (Dickinson et al. 1993,
                                  #         §2e, eq. 5)
 albedo_nir_fresh       = 0.65    # [-]     fresh-snow albedo, near infrared (the same)
@@ -126,6 +132,7 @@ liquid_holding_frac    = 0.10    # [-]     the layer's mass share its ice holds 
 cover_scale_factor     = 2.5     # [-]     the cover's scale over [aerodynamics].soil_rough (Niu & Yang 2007, eq. 4)
 cover_density_exponent = 1.0     # [-]     the scale's growth with the layer's density: the value Niu & Yang (2007)
                                  #         give for CLM (their 1.6 is a basin fit)
+cover_density_ref      = 100.0   # [kg/m3] the density the scale is referenced to: Niu & Yang (2007)'s fresh snow
 pond_capacity          = 5.0     # [kg/m2] the pond above which the free water runs off: no verified source
                                  #         (CLM's surface water has no fixed capacity, its runoff threshold set by
                                  #         the slope, and CLM4.5's 10 kg/m2 is the top soil layer's allowance

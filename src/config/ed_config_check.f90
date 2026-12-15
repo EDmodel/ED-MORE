@@ -346,6 +346,7 @@ contains
       if (cfg%atol_scale <= 0.0_wp) error stop TAG//'atol_scale <= 0 (1 = unset)'
       if (cfg%forcing_sample_frac < 0.0_wp .or. cfg%forcing_sample_frac > 1.0_wp)                       &
          error stop TAG//'forcing_sample_frac outside [0,1]'
+      if (.not. (cfg%surf_water_cover_exponent > 0.0_wp)) error stop TAG//'fast.surf_water_cover_exponent must be > 0'
    end subroutine check_fast
 
    !---~---
@@ -469,6 +470,8 @@ contains
       character(len=*), parameter :: PRE = TAG//'ground_surface_layer.water.'
       if (.not. (w%fresh_density > 0.0_wp)) error stop PRE//'fresh_density must be > 0 [kg/m3]'
       if (.not. (w%conductivity_at_fresh > 0.0_wp)) error stop PRE//'conductivity_at_fresh must be > 0 [W/m/K]'
+      if (.not. quadratic_positive(w%conductivity_coeffs, rho_ice))                                         &
+         error stop PRE//'conductivity_coeffs must give a positive conductivity from 0 to solid ice''s density'
       associate (albedos => [w%albedo_vis_fresh, w%albedo_nir_fresh, w%albedo_vis_aged, w%albedo_nir_aged,        &
                              w%albedo_vis_ice, w%albedo_nir_ice, w%albedo_vis_liquid, w%albedo_nir_liquid])
          if (.not. all(albedos >= 0.0_wp .and. albedos < 1.0_wp)) error stop PRE//'the albedos must lie in [0, 1)'
@@ -478,10 +481,24 @@ contains
       if (.not. (w%liquid_holding_frac >= 0.0_wp .and. w%liquid_holding_frac < 1.0_wp))                     &
          error stop PRE//'liquid_holding_frac must lie in [0, 1)'
       if (.not. (w%cover_scale_factor > 0.0_wp)) error stop PRE//'cover_scale_factor must be > 0'
+      if (.not. (w%cover_density_ref > 0.0_wp)) error stop PRE//'cover_density_ref must be > 0 [kg/m3]'
       if (.not. (w%pond_capacity >= 0.0_wp)) error stop PRE//'pond_capacity must be >= 0 [kg/m2]'
       if (.not. (w%initial_mass >= 0.0_wp)) error stop PRE//'initial_mass must be >= 0 [kg/m2]'
       if (.not. (w%initial_temp > 0.0_wp)) error stop PRE//'initial_temp must be > 0 [K]'
    end subroutine check_water_material
+
+   !---~---
+   !   Whether c(1) + c(2) x + c(3) x^2 is positive over [0, x_max]: at both ends, and at its
+   ! turning point where that lies between them.
+   !---~---
+   pure logical function quadratic_positive(c, x_max) result(ok)
+      real(wp), intent(in) :: c(3), x_max
+      real(wp) :: x_turn
+      ok = c(1) > 0.0_wp .and. c(1) + (c(2) + c(3) * x_max) * x_max > 0.0_wp
+      if (.not. ok .or. c(3) == 0.0_wp) return
+      x_turn = -c(2) / (2.0_wp * c(3))
+      if (x_turn > 0.0_wp .and. x_turn < x_max) ok = c(1) + (c(2) + c(3) * x_turn) * x_turn > 0.0_wp
+   end function quadratic_positive
 
    !---~---
    !   A porous layer's material: a positive bulk density and conductivities, and a retention

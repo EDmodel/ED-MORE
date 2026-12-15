@@ -36,7 +36,7 @@ contains
       !--- Dry canopy fills below capacity: no drip, exact balance.
       lw = 0.0_wp
       call intercept_canopy_layer(lw, rain, 2.0_wp, 0.5_wp, dt, 0.1_wp, 0.1_wp, 0.5_wp, 1.0_wp,        &
-                                  tf, dr, sw)
+                                  2.0_wp / 3.0_wp, tf, dr, sw)
       bal = tf + lw / dt                                ! throughfall + storage rate
       call check('interception water balance', bal, rain, 1.0e-12_wp)
       call check_true('no drip below capacity', dr < 1.0e-30_wp, dr)
@@ -44,7 +44,7 @@ contains
       !--- Saturated canopy overflows: drip appears, storage capped.
       lw = 0.25_wp                                       ! = 0.1*LAI + 0.1*SAI (full)
       call intercept_canopy_layer(lw, rain, 2.0_wp, 0.5_wp, dt, 0.1_wp, 0.1_wp, 0.5_wp, 1.0_wp,        &
-                                  tf, dr, sw)
+                                  2.0_wp / 3.0_wp, tf, dr, sw)
       call check_true('drip when full', dr > 0.0_wp, dr)
       call check_true('capacity respected', lw <= 0.25_wp + 1.0e-12_wp, lw)
       call check_true('sigma_w saturates to 1', abs(sw - 1.0_wp) < 1.0e-9_wp, sw)
@@ -54,7 +54,7 @@ contains
       !---~---
       lw = 0.30_wp                                       ! capacity is 0.25: 0.05 too much
       call intercept_canopy_layer(lw, rain, 2.0_wp, 0.5_wp, dt, 0.1_wp, 0.1_wp, 0.5_wp, 1.0_wp,        &
-                                  tf, dr, sw)
+                                  2.0_wp / 3.0_wp, tf, dr, sw)
       call check_true('over capacity: storage capped', lw <= 0.25_wp + 1.0e-12_wp, lw)
       bal = tf + (lw - 0.30_wp) / dt
       call check('over capacity: the excess drips, the water balance holds', bal, rain, 1.0e-12_wp)
