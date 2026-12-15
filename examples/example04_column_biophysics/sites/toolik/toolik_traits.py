@@ -4,16 +4,18 @@
 and [init].soil_temp hold, with the source beside each value.
 
 The soil column (soil_column) is the moist acidic tussock tundra's at NEON's TOOL megapit
-(DP1.00096.001), below the pit's Oi (0-6 cm, recognisable dead moss and litter), which is the moss layer
-on the soil ([soil].moss_depth). The column's depths are the pit's less those 6 cm.
+(DP1.00096.001), from the pit's surface: its depths are the pit's. The live moss on it is a cohort (the
+moss PFT); the pit's Oi (0-6 cm, recognisable dead moss and litter) is the mat under it, the column's
+top layer.
 
-  * The organic horizons, Oe (6-17 cm in the pit, hemic) and Oa (17-21 cm, sapric), have no bulk density
-    or retention in the pit. Each takes the Imnavait Creek pit IMN-1's sample nearest it in decomposition
-    (ORNL DAAC 2149, Bakian-Dogaheh et al. 2023; moist acidic tussock tundra 7 km south-east of the
-    tower): the hemic Oe IMN-1-2 (7.5-15 cm, fibre 0.39), the sapric Oa IMN-1-4 (22-29 cm, fibre 0.20,
-    organic matter 60 % against the Oa's 53 %); its bulk density and porosity, and the van Genuchten curve
-    fitted to its paired water content and matric potential with the porosity as theta_sat. Ks is peat's by its decomposition
-    (Letts et al. 2000: hemic 2e-6, sapric 1e-7 m/s). The thermal properties are CLM5's blend of the
+  * The organic horizons, Oi (0-6 cm, fibric), Oe (6-17 cm, hemic) and Oa (17-21 cm, sapric), have no
+    bulk density or retention in the pit. Each takes the Imnavait Creek pit IMN-1's sample nearest it in
+    decomposition (ORNL DAAC 2149, Bakian-Dogaheh et al. 2023; moist acidic tussock tundra 7 km south-east
+    of the tower): the fibric Oi IMN-1-1 (0-7.5 cm, fibre 0.66), the hemic Oe IMN-1-2 (7.5-15 cm, fibre
+    0.39), the sapric Oa IMN-1-4 (22-29 cm, fibre 0.20, organic matter 60 % against the Oa's 53 %); its
+    bulk density and porosity, and the van Genuchten curve fitted to its paired water content and matric
+    potential with the porosity as theta_sat. Ks is peat's by its decomposition (Letts et al. 2000:
+    fibric 2.8e-4, hemic 2e-6, sapric 1e-7 m/s). The thermal properties are CLM5's blend of the
     mineral soil below (the Bg's texture) with peat, by the organic fraction from the pit's carbon and the
     samples' bulk density (Lawrence & Slater 2008).
   * The mineral horizons, Bg (21-45 cm) and Cg (45-73 cm), take the model's own texture formulas
@@ -48,21 +50,22 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "..", "scripts", "prepar
 import soil_horizons as sh              # noqa: E402
 
 KPA_TO_M = 0.10197                      # [m of water head per kPa]
-PIT_SOIL_TOP = 0.06                     # [m] the pit's Oi, the moss layer: the soil column starts below it
-# [m] the column's layer bottoms below its top: 5-9 cm layers through the horizons and the active layer
-# (CALM's end-of-season thaw is 45-53 cm below the moss surface), then growing about 1.4-fold to 18 m.
-LAYER_BOTTOMS = [0.05, 0.11, 0.15, 0.23, 0.31, 0.39, 0.48, 0.57, 0.67, 0.80, 1.00, 1.30, 1.70, 2.30, 3.20,
-                 4.50, 6.50, 9.50, 13.5, 18.0]
-# The organic horizons: the IMN-1 sample nearest each in decomposition, the hemic Oe IMN-1-2 (fibre 0.39),
-# the sapric Oa IMN-1-4 (fibre 0.20; organic matter 60 %, the Oa's 53 %), and peat's Ks by decomposition
-# (Letts et al. 2000). IMN-1-3 (15-22 cm, fibre 0.33) fits a curve too steep for the frozen and the drying
-# peat (n 3.7: its pores near saturation almost to residual).
-ORGANIC = {"Oe": dict(samples=[2], ksat=2.0e-6),
+# [m] the column's layer bottoms below the pit's surface: one layer per organic horizon's part (the Oi,
+# 0-6 cm, the mat), 4-9 cm layers through the active layer (CALM's end-of-season thaw is 45-53 cm below the
+# moss surface), then growing about 1.4-fold to 18 m: 20 layers, the model's most.
+LAYER_BOTTOMS = [0.06, 0.11, 0.17, 0.21, 0.29, 0.37, 0.45, 0.54, 0.63, 0.73, 0.86, 1.06, 1.36, 1.76, 2.36,
+                 3.26, 4.56, 6.56, 10.0, 18.0]
+# The organic horizons: the IMN-1 sample nearest each in decomposition, the fibric Oi IMN-1-1 (fibre 0.66),
+# the hemic Oe IMN-1-2 (fibre 0.39), the sapric Oa IMN-1-4 (fibre 0.20; organic matter 60 %, the Oa's
+# 53 %), and peat's Ks by decomposition (Letts et al. 2000). IMN-1-3 (15-22 cm, fibre 0.33) fits a curve
+# too steep for the frozen and the drying peat (n 3.7: its pores near saturation almost to residual).
+ORGANIC = {"Oi": dict(samples=[1], ksat=2.8e-4),
+           "Oe": dict(samples=[2], ksat=2.0e-6),
            "Oa": dict(samples=[4], ksat=1.0e-7)}
 MINERAL = ["Bg", "Cg"]
 # [m] the permafrost table in the column: the bottom of the layer holding NEON's 56 cm sensors, the deepest
 # that thaw at the tower (to about 1 C in August, 2019-2024); below it the Cg is the ice-rich permafrost
-PERMAFROST_TOP = 0.57
+PERMAFROST_TOP = 0.63
 # Jorgenson (2016)'s permafrost soil database: the Toolik sites' soil layers, their texture class (L: loamy
 # mineral), dry density [g/cm3] and depths [cm], and each site's thaw depth [cm] (999: not reached)
 JORGENSON = os.path.join("organic_layer", "jorgenson_thermokarst_soil_db_2009-2011",
@@ -71,7 +74,7 @@ JORGENSON = os.path.join("organic_layer", "jorgenson_thermokarst_soil_db_2009-20
 # -4.55 C at 20 m in 2014 after -5.0 in 2000 (Romanovsky, Cable & Kholodov 2015, GeoQuebec 2015, paper
 # 479, Fig. 1b, read off the figure), carried to 2021 at its 2000-2014 trend, 0.3 C per decade.
 DEEP_TEMP = 273.15 - 4.4                # [K]
-DEEP_DEPTH = 20.0 - PIT_SOIL_TOP        # [m] the borehole's 20 m below the ground surface
+DEEP_DEPTH = 20.0                       # [m] the borehole's, below the ground surface
 START = ("2019-07-01", "2019-07-03")    # the days whose mean starts the soil: the spin-up starts in midsummer
 
 
@@ -119,8 +122,7 @@ def permafrost_dry_density(data):
 
 
 def horizons(data):
-    """The pit's horizons below its Oi, in the column's depths, with every [soil] property, and the
-    permafrost below the thaw (Cgf)."""
+    """The pit's horizons with every [soil] property, and the permafrost below the thaw (Cgf)."""
     pit = sh.read_megapit(glob.glob(os.path.join(data, "neon", "DP1.00096.001", "*"))[0])
     imnavait = os.path.join(data, "ornl_above", "Arctic_Soil_Properties")
     bg = pit.loc["Bg"]
@@ -129,7 +131,7 @@ def horizons(data):
     rows = []
     for name in list(ORGANIC) + MINERAL:
         h = pit.loc[name]
-        r = dict(horizon=name, top=h["top"] - PIT_SOIL_TOP, bottom=h["bottom"] - PIT_SOIL_TOP, oc=h["oc"])
+        r = dict(horizon=name, top=h["top"], bottom=h["bottom"], oc=h["oc"])
         if name in ORGANIC:
             curve = fit_imnavait(imnavait, ORGANIC[name]["samples"])
             f_om = sh.organic_fraction(curve["bd"], h["oc"])
@@ -154,8 +156,8 @@ def horizons(data):
 
 def soil_column(data):
     t = horizons(data)
-    print("soil horizons below the pit's Oi (depths [m] in the column), NEON megapit (DP1.00096.001);")
-    print("Oe and Oa: Imnavait IMN-1's curves (ORNL DAAC 2149), Letts et al.'s peat Ks, CLM5's thermal blend:")
+    print("soil horizons (depths [m] below the pit's surface), NEON megapit (DP1.00096.001);")
+    print("Oi, Oe and Oa: Imnavait IMN-1's curves (ORNL DAAC 2149), Letts et al.'s peat Ks, CLM5's thermal blend:")
     print(t[["top", "bottom", "oc", "bd", "f_om", "theta_sat", "theta_res", "alpha", "n", "ksat",
              "solid_conductivity", "dry_conductivity", "dry_heat_capacity"]].to_string(float_format=lambda v: f"{v:.4g}"))
     for name in ORGANIC:

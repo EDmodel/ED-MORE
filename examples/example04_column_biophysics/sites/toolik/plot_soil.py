@@ -10,9 +10,8 @@ Three panels on one time axis:
      temperature, read down the profile, first falls to 0 C; at their deepest, 56 cm, when all are above it;
   3. the soil's liquid water [m3 m-3], each layer's daily mean (its water times its liquid fraction; its
      water, liquid and ice, when the output has no liquid fraction), with the model's 0 C line.
-The depth is below the soil's surface, the top of the column, as NEON's sensors are measured; the moss on
-it ([soil].moss_depth) is the row above 0: the ground top's temperature (the litter's where litter lies on
-the moss), and the moss's water, liquid and ice, over its depth.
+The depth is below the top of the column, the pit's surface, as NEON's sensors are measured: its first
+layer is the mat of dead moss (the pit's Oi) under the live moss.
 The column continues to [soil].depth; the figure shows its top --max-depth metres, where the seasons reach.
 
 Usage: python plot_soil.py [--model output/eval-D.nc] [--config ed_config_eval.toml] [--out soil.png]
@@ -38,7 +37,6 @@ import evaluation as ev  # noqa: E402  (the example's colours)
 import tower_inputs as ti  # noqa: E402  (on the path evaluation set)
 
 T3PLE = 273.16                                  # [K]
-RHO_W = 1000.0                                  # [kg m-3]
 SENSORS = np.array([0.02, 0.06, 0.16, 0.26, 0.36, 0.46, 0.56])   # [m] TS_F_MDS_1-7 (the product's variable info)
 # Cold to warm about a grey 0 C, and dry to wet in one hue (the example's blue).
 COLD_WARM = LinearSegmentedColormap.from_list(
@@ -50,9 +48,9 @@ def layer(d, name, n_day):
     return np.asarray(d[name][:]).reshape(n_day, -1)
 
 
-def read_model(path, moss_depth):
-    """The daily temperature [C] and water [m3 m-3], each (day, row) with the moss as row 0; whether the
-    water is the liquid alone; and the snow's depth [m], the water layer's."""
+def read_model(path):
+    """The daily temperature [C] and water [m3 m-3], each (day, layer); whether the water is the liquid
+    alone; and the snow's depth [m], the water layer's."""
     d = nc.Dataset(path)
     t = pd.DatetimeIndex(nc.num2date(d["time"][:], d["time"].units, only_use_cftime_datetimes=False))
     n = len(t)
@@ -61,10 +59,8 @@ def read_model(path, moss_depth):
     liquid = "mean_soil_fliq_layer_si" in d.variables
     if liquid:
         water = water * layer(d, "mean_soil_fliq_layer_si", n)
-    moss_t = layer(d, "mean_ground_top_temp_py", n)[:, 0] - T3PLE
-    moss_w = layer(d, "mean_moss_water_py", n)[:, 0] / (RHO_W * moss_depth)
     snow = layer(d, "mean_water_layer_depth_py", n)[:, 0]
-    return t, np.column_stack([moss_t, temp]), np.column_stack([moss_w, water]), liquid, snow
+    return t, temp, water, liquid, snow
 
 
 def sensor_thaw(site_toml, days):
@@ -94,11 +90,10 @@ def main(argv=None):
 
     with open(args.config, "rb") as fh:
         soil = tomllib.load(fh)["soil"]
-    moss = float(soil["moss_depth"])
-    edges = np.concatenate([[-moss, 0.0], np.asarray(soil["layer_bottoms"], float)])      # [m] row edges
+    edges = np.concatenate([[0.0], np.asarray(soil["layer_bottoms"], float)])            # [m] row edges
     mids = 0.5 * (edges[:-1] + edges[1:])
     rows = int(np.searchsorted(edges, args.max_depth))          # the rows whose top lies above max_depth
-    t, temp, water, liquid, snow = read_model(args.model, moss)
+    t, temp, water, liquid, snow = read_model(args.model)
     front = sensor_thaw(args.site, t)
     x_edges = mdates.date2num(np.append(t.to_pydatetime(), (t[-1] + pd.Timedelta(days=1)).to_pydatetime()))
     x_mid = mdates.date2num((t + pd.Timedelta(hours=12)).to_pydatetime())
@@ -125,9 +120,9 @@ def main(argv=None):
                             rasterized=True)
         fig.colorbar(mesh, cax=cax, label=label, extend=extend)
         a.contour(x_mid, mids[:rows], temp[:, :rows].T, levels=[0.0], colors=[ev.INK], linewidths=1.0)
-        a.axhline(0.0, color=ev.MUTED, lw=0.6, ls=":")
-        a.set(ylim=(args.max_depth, -moss), ylabel="depth below the soil surface [m]")
-        a.text(x_edges[0], -moss / 2, " moss", va="center", ha="left", fontsize=8, color=ev.INK)
+        a.axhline(edges[1], color=ev.MUTED, lw=0.6, ls=":")
+        a.set(ylim=(args.max_depth, 0.0), ylabel="depth below the pit's surface [m]")
+        a.text(x_edges[0], edges[1] / 2, " mat", va="center", ha="left", fontsize=8, color=ev.INK)
     ax[1, 0].plot(x_mid, front, color=ev.INK, lw=1.6, ls="--")
     ax[1, 0].legend(handles=[Line2D([], [], color=ev.INK, lw=1.0, label="ED-MORE's 0 °C"),
                              Line2D([], [], color=ev.INK, lw=1.6, ls="--",
