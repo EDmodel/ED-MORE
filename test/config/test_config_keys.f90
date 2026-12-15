@@ -60,7 +60,7 @@ program test_config_keys
    call check(index(report%line(3), 'output.strict_caps') > 0 .and.                                &
               index(report%line(3), 'is not a key ED-MORE reads') > 0, 'an unknown key is named')
    call check(index(report%line(4), 'snow.k_snow') > 0 .and.                                       &
-              index(report%line(4), 'it is now ground_surface_layer.water.conductivity_at_fresh') > 0,     &
+              index(report%line(4), 'it is now ground_surface_layer.water.conductivity_coeffs') > 0,       &
               'a key that moved block is named with the key that holds it now')
 
    !--- The PFT file is checked against its own list: a main-file key is unknown there.

@@ -23,7 +23,8 @@ module ed_patch_state_vars
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, soil_head_to_theta
    use ed_ground_surface_lib, only : porous_layer_depth, porous_layer_capacity, porous_layer_temp,              &
                                      porous_layer_energy, porous_layer_matter, matrix_depth_update,           &
-                                     exposed_shares, surface_layer_total_depth, grain_radius_mix
+                                     exposed_shares, surface_layer_total_depth, grain_radius_mix,              &
+                                     refrozen_grain_radius
    use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, LITTER_LAYER, &
                                         WATER_LAYER, N_WATER_MAX, N_SURFACE_LAYER_MAX, MASS_FROM_METABOLIC_LITTER
    use ed_diag_vars,          only : patch_diag_block, expand_patch_diag, reorder_patch_diag
@@ -377,12 +378,14 @@ contains
    !---~---
    !   The ground's surface layers area-weighted: the porous layers slot by slot, each one's dry
    ! matter, water, energy and frame depth, all extensive, and the packs layer by layer as their
-   ! depths' shares meet (blend_pack). The porous layers' depths, and every layer's temperature
-   ! and liquid fraction, are read off these by settle_patch_stores.
+   ! depths' shares meet (blend_pack), ice that freezes as they mix of grains of refrozen_radius
+   ! [m]. The porous layers' depths, and every layer's temperature and liquid fraction, are read
+   ! off these by settle_patch_stores.
    !---~---
-   pure function blend_ground_surface(w1, a, w2, b) result(c)
+   pure function blend_ground_surface(w1, a, w2, b, refrozen_radius) result(c)
       real(wp),                     intent(in) :: w1, w2
       type(ground_surface_state_t), intent(in) :: a, b
+      real(wp),                     intent(in) :: refrozen_radius
       type(ground_surface_state_t)             :: c
       integer(ik) :: k
       do k = 1_ik, N_POROUS
@@ -392,9 +395,9 @@ contains
          c%depth(k)    = w1 * a%depth(k)    + w2 * b%depth(k)
       end do
       if (water_layer_count(a) >= water_layer_count(b)) then
-         call blend_pack(w1, a, w2, b, c)
+         call blend_pack(w1, a, w2, b, refrozen_radius, c)
       else
-         call blend_pack(w2, b, w1, a, c)
+         call blend_pack(w2, b, w1, a, refrozen_radius, c)
       end if
    end function blend_ground_surface
 
@@ -405,11 +408,13 @@ contains
    ! share of a pack of no depth), the last of g's layers it reaches taking what is left of it,
    ! so each amount is passed whole. Each layer's water, energy and matrix depth mix as amounts;
    ! its ice grains' radius is the mix's (grain_radius_mix), and where the mixed energy melts
-   ! or freezes some of the ice the matrix follows it (matrix_depth_update).
+   ! or freezes some of the ice the matrix follows it (matrix_depth_update), the ice that forms of
+   ! grains of refrozen_radius [m] (refrozen_grain_radius).
    !---~---
-   pure subroutine blend_pack(wg, g, wo, o, c)
+   pure subroutine blend_pack(wg, g, wo, o, refrozen_radius, c)
       real(wp),                     intent(in)    :: wg, wo
       type(ground_surface_state_t), intent(in)    :: g, o
+      real(wp),                     intent(in)    :: refrozen_radius
       type(ground_surface_state_t), intent(inout) :: c
       real(wp)    :: fg(0:N_WATER_MAX), fo(0:N_WATER_MAX)   ! each pack's layer bounds, shares of its depth from its top
       real(wp)    :: share(N_WATER_MAX, N_WATER_MAX)       ! of o's layer i, the share layer j of g takes
@@ -454,6 +459,7 @@ contains
             cell(j)%depth  = cell(j)%depth  + w * part%depth
          end do
          call set_water_layer_temp(cell(j))
+         cell(j)%grain = refrozen_grain_radius(cell(j)%grain, ice_mixed(j), water_layer_ice(cell(j)), refrozen_radius)
          cell(j)%depth = matrix_depth_update(cell(j)%depth, ice_mixed(j), water_layer_ice(cell(j)))
          call put_surface_layer(c, WATER_LAYER + ng - j, cell(j))
       end do
@@ -879,8 +885,9 @@ contains
    ! temperature. A slot with no matter holds nothing: all it holds, water and energy, a
    ! round-off's included, passes. The water network keeps a layer within its pores but for a
    ! sub-step it took although unconverged, and the slow step changes a layer's matter. That
-   ! layer's frame then follows its ice, as it does wherever a water layer gains or loses ice
-   ! (matrix_depth_update; docs/science/ground_surface_layers.md eq. (3)).
+   ! layer's frame and grains then follow its ice, as they do wherever a water layer gains or
+   ! loses ice (matrix_depth_update, refrozen_grain_radius; docs/science/ground_surface_layers.md
+   ! eq. (3)).
    !---~---
    pure subroutine spill_surface_layer_water(gs, params)
       type(ground_surface_state_t),        intent(inout) :: gs
@@ -909,8 +916,10 @@ contains
       end do
       call put_surface_layer(gs, WATER_LAYER, receiver)
       call set_surface_layer_temps(gs, params)
-      gs%depth(WATER_LAYER) = matrix_depth_update(gs%depth(WATER_LAYER), ice_before,                          &
-                                                  water_layer_ice(surface_layer_of(gs, WATER_LAYER)))
+      receiver = surface_layer_of(gs, WATER_LAYER)
+      gs%grain(WATER_LAYER) = refrozen_grain_radius(receiver%grain, ice_before, water_layer_ice(receiver),      &
+                                                    params%water%refrozen_radius)
+      gs%depth(WATER_LAYER) = matrix_depth_update(receiver%depth, ice_before, water_layer_ice(receiver))
    end subroutine spill_surface_layer_water
 
    !--- THE PATCH LOCKSTEP: the routines that list every patch field, in section order
@@ -1147,15 +1156,18 @@ contains
    !   Patch dst's stores as w1 x src1's plus w2 x src2's, in the file's section order: the
    ! recruit pool, the canopy air, the ground's surface layers, soil water and heat, soil carbon, the day's
    ! decomposition integral and litter. Patch fusion and a new treefall gap both blend
-   ! through it, so a store added to the patch is blended in both.
+   ! through it, so a store added to the patch is blended in both. Ice that freezes as the packs
+   ! mix has grains of refrozen_radius [m] (blend_ground_surface).
    !---~---
-   subroutine blend_patch_stores(patch, dst, w1, src1, w2, src2)
+   subroutine blend_patch_stores(patch, dst, w1, src1, w2, src2, refrozen_radius)
       type(patch_block), intent(inout) :: patch
       integer(ik),       intent(in)    :: dst, src1, src2
       real(wp),          intent(in)    :: w1, w2
+      real(wp),          intent(in)    :: refrozen_radius
       patch%recruit_pool(:, dst) = w1 * patch%recruit_pool(:, src1) + w2 * patch%recruit_pool(:, src2)
       patch%cas(dst)         = blend_cas(w1, patch%cas(src1), w2, patch%cas(src2))
-      patch%ground_surface(dst) = blend_ground_surface(w1, patch%ground_surface(src1), w2, patch%ground_surface(src2))
+      patch%ground_surface(dst) = blend_ground_surface(w1, patch%ground_surface(src1), w2, patch%ground_surface(src2), &
+                                                       refrozen_radius)
       patch%soil(dst)        = blend_soil(w1, patch%soil(src1), w2, patch%soil(src2))
       patch%soil_carbon(dst) = blend_soil_carbon(w1, patch%soil_carbon(src1), w2, patch%soil_carbon(src2))
       patch%decomp_xi(dst)   = blend_decomp_xi(w1, patch%decomp_xi(src1), w2, patch%decomp_xi(src2))

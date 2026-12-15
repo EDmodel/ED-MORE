@@ -28,7 +28,7 @@ module ed_init
    use ed_patch_state_vars,      only : soil_carbon_state_t, surface_layer_t, put_surface_layer,      &
                                         set_litter_layer_from_carbon, set_surface_layer_water
    use ed_ground_surface_params, only : N_POROUS, WATER_LAYER
-   use ed_ground_surface_lib,    only : new_snow_radius
+   use ed_ground_surface_lib,    only : new_snow_radius, new_snow_density
    use ed_slow_state,            only : advance_plant_traits, reacclimate_plant_traits
    use ed_init_bare_ground,      only : init_bare_ground, init_bare_sites, seed_bare_ground, seed_patch_stores, &
                                          N_PATCH_INIT
@@ -250,8 +250,8 @@ contains
 
    !---~---
    !   The initial snowpack, [ground_surface_layer.water].initial_mass at its initial_temp, one
-   ! layer per patch of new snow's grains at that temperature, which the first step's settling
-   ! splits into the pack's layering.
+   ! layer per patch of new snow at that temperature in calm air, its density and its grains,
+   ! which the first step's settling splits into the pack's layering.
    !---~---
    subroutine seed_snow(poly, cfg)
       type(polygon_t),      intent(inout) :: poly
@@ -262,7 +262,12 @@ contains
          associate (gs => poly%patch%ground_surface(ipp))
             gs%water(WATER_LAYER)  = w%initial_mass
             gs%energy(WATER_LAYER) = temp_to_internal_energy(0.0_wp, w%initial_mass, w%initial_temp, 0.0_wp)
-            gs%depth(WATER_LAYER)  = w%initial_mass / w%fresh_density
+            gs%depth(WATER_LAYER)  = w%initial_mass                                                                &
+                                     / new_snow_density(w%initial_temp, 0.0_wp, w%new_snow_density_min,               &
+                                                        w%new_snow_density_coef, w%new_snow_density_exponent,          &
+                                                        w%new_snow_temp_low, w%new_snow_temp_high,                     &
+                                                        w%new_snow_density_cold_curvature, w%new_snow_wind_density,    &
+                                                        w%new_snow_wind_exponent, w%new_snow_wind_scale)
             call internal_energy_to_temp(gs%energy(WATER_LAYER), w%initial_mass, 0.0_wp, gs%temp(WATER_LAYER),      &
                                          gs%fliq(WATER_LAYER))
             gs%grain(WATER_LAYER)  = new_snow_radius(w%initial_temp, w%new_snow_radius_cold, w%new_snow_radius_warm, &

@@ -9,15 +9,17 @@
 !      porous_layer_resistance, porous_layer_matter): depth and capacity from the matter; the
 !      resistance's dry and saturated limits; a layer only from min_depth.
 !   3. WATER LAYER, MASS (water_layer_free_water, surface_layer_total_depth, matrix_depth_update,
-!      new_snow_radius, grain_radius_mix): a pond is all free water, a layer under its hold has
-!      none, one over it the liquid less h/(1-h) of its ice; rain fills the matrix's pores and
+!      new_snow_radius, grain_radius_mix, refrozen_grain_radius): a pond is all free water, a
+!      layer under its hold has none, one over it the liquid less h/(1-h) of its ice; rain fills the matrix's pores and
 !      adds no depth, a pond is as deep as its water; ice that forms fills the pores first, melt
 !      shrinks the matrix at its density; new snow's radius is the cold one at and below its
 !      ramp's start, the warm one from the freezing point, linear between; a mix keeps the two
-!      ices' surface, a share of ice without grains taking no part.
+!      ices' surface, a share of ice without grains taking no part; ice that freezes in a layer
+!      mixes in at the refrozen radius, and melt leaves the grains.
 !   4. WATER LAYER, SURFACE (water_layer_cover, water_layer_albedo, water_layer_resistance): the
-!      cover of 1 and 10 cm at 250 kg/m3, and of 1 and 5 cm of ponded water; the albedo's fresh
-!      and aged ends; the resistance of the matrix and of the water standing above it.
+!      cover of 1 and 10 cm at 250 kg/m3, and of 1 and 5 cm of ponded water; the albedo snow's
+!      where the matrix is porous, ice's where it is closed, linear between, and open water's for
+!      a pond; the resistance of the matrix and of the water standing above it.
 !   5. A FILM ON A POROUS LAYER (film_on_porous_layer): the two at one temperature, their energy
 !      shared exactly: below t_3ple the film is ice and the layer on its freezing curve, above it
 !      both liquid, between them both at t_3ple, the film melting first.
@@ -31,14 +33,14 @@
 program test_ground_surface_lib
    use ed_test_assert,        only : check_true, check_close, test_report
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : rho_h2o, rho_ice, t_3ple, cp_liq, cp_ice, tsupercool_liq, k_water
+   use ed_constants,          only : rho_h2o, rho_ice, t_3ple, cp_liq, cp_ice, tsupercool_liq, k_water, t_kelvin
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, SOIL_RETENTION_VG,            &
                                      soil_liquid_capacity
    use ed_ground_surface_lib, only : porous_layer_temp, porous_energy_state, porous_layer_energy,               &
                                      porous_energy_at_temp, porous_layer_depth, porous_layer_capacity,           &
                                      porous_layer_fill, porous_layer_resistance, porous_layer_matter,            &
                                      water_layer_free_water, surface_layer_total_depth, matrix_depth_update,     &
-                                     new_snow_radius, grain_radius_mix,                                          &
+                                     new_snow_radius, grain_radius_mix, refrozen_grain_radius,                   &
                                      water_layer_cover, water_layer_albedo, water_layer_optics_shares,           &
                                      snow_matrix_conductivity,                                                   &
                                      water_layer_resistance, film_on_porous_layer, porous_layer_cover,           &
@@ -123,7 +125,7 @@ contains
    !--- 3. The water layer's mass: holding at LEAF-3's 1:9, the matrix at fresh snow's 250 kg/m3.
    subroutine test_water_layer_mass()
       real(wp), parameter :: H = 0.1_wp
-      real(wp), parameter :: R_COLD = 50.0e-6_wp, R_WARM = 200.0e-6_wp, T_COLD = t_3ple - 30.0_wp
+      real(wp), parameter :: R_COLD = 50.0e-6_wp, R_WARM = 200.0e-6_wp, T_COLD = t_kelvin - 30.0_wp
       real(wp) :: w, ice, liq
       w = 2.0_wp
       call check_close('a pond is all free water', water_layer_free_water(w, 1.0_wp, H), w, 1.0e-15_wp)
@@ -147,9 +149,9 @@ contains
       !--- Grains.
       call check_close('new snow below the ramp: the cold radius', new_snow_radius(T_COLD - 5.0_wp, R_COLD, R_WARM,  &
                        T_COLD), R_COLD, 0.0_wp)
-      call check_close('new snow above freezing: the warm radius', new_snow_radius(t_3ple + 2.0_wp, R_COLD, R_WARM,  &
-                       T_COLD), R_WARM, 0.0_wp)
-      call check_close('new snow midway: the mean radius', new_snow_radius(t_3ple - 15.0_wp, R_COLD, R_WARM,        &
+      call check_close('new snow above freezing: the warm radius',                                                  &
+                       new_snow_radius(t_kelvin + 2.0_wp, R_COLD, R_WARM, T_COLD), R_WARM, 0.0_wp)
+      call check_close('new snow midway: the mean radius', new_snow_radius(t_kelvin - 15.0_wp, R_COLD, R_WARM,      &
                        T_COLD), 0.5_wp * (R_COLD + R_WARM), 1.0e-18_wp)
       !--- 1 kg of 100 um and 1 kg of 300 um grains: the surface of 1.5 kg of 150 um ones.
       call check_close('a mix keeps the surface', grain_radius_mix(1.0_wp, 100.0e-6_wp, 1.0_wp, 300.0e-6_wp),       &
@@ -158,6 +160,14 @@ contains
                        300.0e-6_wp, 0.0_wp)
       call check_close('grains without ice take no part', grain_radius_mix(0.0_wp, 80.0e-6_wp, 1.0_wp, 300.0e-6_wp), &
                        300.0e-6_wp, 0.0_wp)
+      !--- 1 kg of 100 um grains that freezes 1 kg more at 1 mm: the surface of 2 kg of 2/11 mm ones.
+      call check_close('ice that freezes in a layer mixes in at the refrozen radius',                            &
+                       refrozen_grain_radius(100.0e-6_wp, 1.0_wp, 2.0_wp, 1.0e-3_wp), 2.0_wp / 11.0_wp * 1.0e-3_wp,  &
+                       1.0e-18_wp)
+      call check_close('ice that melts leaves the grains', refrozen_grain_radius(100.0e-6_wp, 2.0_wp, 1.0_wp,       &
+                       1.0e-3_wp), 100.0e-6_wp, 0.0_wp)
+      call check_close('a layer whose ice is all refrozen', refrozen_grain_radius(0.0_wp, 0.0_wp, 1.0_wp, 1.0e-3_wp), &
+                       1.0e-3_wp, 0.0_wp)
    end subroutine test_water_layer_mass
 
    !---~---
@@ -178,31 +188,37 @@ contains
                        tanh(0.04_wp), 1.0e-15_wp)
       call check_close('5 cm of ponded water covers 0.20', water_layer_cover(0.05_wp, 1000.0_wp, A, M, RHO_REF, Z0), &
                        tanh(0.2_wp), 1.0e-15_wp)
-      call check_close('dry snow is fresh', water_layer_albedo(0.0_wp, 1.0_wp, 0.0_wp, 0.85_wp, 0.518_wp, 0.6_wp,   &
-                       0.1_wp), 0.85_wp, 0.0_wp)
-      call check_close('wet snow is aged', water_layer_albedo(0.0_wp, 1.0_wp, 1.0_wp, 0.85_wp, 0.518_wp, 0.6_wp,    &
-                       0.1_wp), 0.518_wp, 0.0_wp)
-      call water_layer_optics_shares(0.1_wp, 25.0_wp, 0.0_wp, 250.0_wp, standing, porous)
+      call check_close('porous snow has snow''s albedo', water_layer_albedo(0.0_wp, 1.0_wp, 0.85_wp, 0.6_wp, 0.1_wp), &
+                       0.85_wp, 0.0_wp)
+      call check_close('a matrix half closed is half ice''s', water_layer_albedo(0.0_wp, 0.5_wp, 0.85_wp, 0.6_wp,  &
+                       0.1_wp), 0.725_wp, 1.0e-15_wp)
+      call water_layer_optics_shares(0.1_wp, 25.0_wp, 0.0_wp, 550.0_wp, 830.0_wp, standing, porous)
       call check_close('fresh snow: nothing standing', standing, 0.0_wp, 0.0_wp)
       call check_close('fresh snow: its matrix all porous', porous, 1.0_wp, 1.0e-15_wp)
-      call water_layer_optics_shares(0.0_wp, 0.0_wp, 50.0_wp, 250.0_wp, standing, porous)
+      call water_layer_optics_shares(0.0_wp, 0.0_wp, 50.0_wp, 550.0_wp, 830.0_wp, standing, porous)
       call check_close('a pond stands whole', standing, 1.0_wp, 1.0e-15_wp)
-      call check_close('a pond is open water', water_layer_albedo(standing, porous, 1.0_wp, 0.85_wp, 0.518_wp,       &
-                       0.6_wp, 0.1_wp), 0.1_wp, 1.0e-15_wp)
-      call water_layer_optics_shares(50.0_wp / rho_ice, 50.0_wp, 0.0_wp, 250.0_wp, standing, porous)
-      call check_close('a frozen pond is solid ice', water_layer_albedo(standing, porous, 0.0_wp, 0.85_wp, 0.518_wp, &
-                       0.6_wp, 0.1_wp), 0.6_wp, 1.0e-12_wp)
-      call water_layer_optics_shares(0.1_wp, 25.0_wp, 15.0_wp, 250.0_wp, standing, porous)
+      call check_close('a pond is open water', water_layer_albedo(standing, porous, 0.85_wp, 0.6_wp, 0.1_wp),       &
+                       0.1_wp, 1.0e-15_wp)
+      call water_layer_optics_shares(50.0_wp / rho_ice, 50.0_wp, 0.0_wp, 550.0_wp, 830.0_wp, standing, porous)
+      call check_close('a frozen pond is solid ice', water_layer_albedo(standing, porous, 0.85_wp, 0.6_wp, 0.1_wp), &
+                       0.6_wp, 1.0e-12_wp)
+      call water_layer_optics_shares(0.1_wp, 25.0_wp, 15.0_wp, 550.0_wp, 830.0_wp, standing, porous)
       call check_close('snow whose pores are not full stands none', standing, 0.0_wp, 0.0_wp)
-      call water_layer_optics_shares(0.1_wp, 25.0_wp, 80.0_wp, 250.0_wp, standing, porous)
+      call water_layer_optics_shares(0.1_wp, 25.0_wp, 80.0_wp, 550.0_wp, 830.0_wp, standing, porous)
       call check_close('snow whose pores water fills to above stands a share', standing,                          &
                        (25.0_wp / rho_ice + 80.0_wp / rho_h2o - 0.1_wp) / surface_layer_total_depth(0.1_wp, 25.0_wp, 80.0_wp), &
                        1.0e-12_wp)
-      call check_close('the matrix conducts its fresh value at the fresh density',                                &
-                       snow_matrix_conductivity(250.0_wp, 0.15_wp, 250.0_wp, CALONNE), 0.15_wp, 1.0e-15_wp)
-      call check_close('and Calonne et al. (2011)''s ratio at solid ice''s',                                         &
-                       snow_matrix_conductivity(rho_ice, 0.15_wp, 250.0_wp, CALONNE),                               &
-                       0.15_wp * (2.5e-6_wp * rho_ice ** 2 - 1.23e-4_wp * rho_ice + 0.024_wp) / 0.149500_wp, 1.0e-12_wp)
+      call water_layer_optics_shares(0.1_wp, 50.0_wp, 0.0_wp, 550.0_wp, 830.0_wp, standing, porous)
+      call check_close('snow at 500 kg/m3 has snow''s optics', porous, 1.0_wp, 0.0_wp)
+      call water_layer_optics_shares(0.1_wp, 69.0_wp, 0.0_wp, 550.0_wp, 830.0_wp, standing, porous)
+      call check_close('firn at 690 kg/m3 half snow''s, half ice''s', porous, 0.5_wp, 1.0e-12_wp)
+      call water_layer_optics_shares(0.1_wp, 85.0_wp, 0.0_wp, 550.0_wp, 830.0_wp, standing, porous)
+      call check_close('closed pores at 850 kg/m3 ice''s', porous, 0.0_wp, 0.0_wp)
+      call check_close('the matrix conducts Calonne et al. (2011)''s 0.1495 W/m/K at 250 kg/m3',                  &
+                       snow_matrix_conductivity(250.0_wp, CALONNE), 0.1495_wp, 1.0e-12_wp)
+      call check_close('and their law at solid ice''s',                                                            &
+                       snow_matrix_conductivity(rho_ice, CALONNE),                                                 &
+                       2.5e-6_wp * rho_ice ** 2 - 1.23e-4_wp * rho_ice + 0.024_wp, 1.0e-12_wp)
       call check_close('the matrix alone', water_layer_resistance(0.4_wp, 0.4_wp, 0.15_wp), 0.4_wp / 0.15_wp,     &
                        0.0_wp)
       call check_close('and the water standing above it', water_layer_resistance(0.15_wp, 0.1_wp, 0.15_wp),       &

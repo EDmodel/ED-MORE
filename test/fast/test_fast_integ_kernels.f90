@@ -1164,7 +1164,7 @@ contains
          if (b == 3_ik) g%ggnet = 0.05_wp
          g%pack(1)%water        = SWE(b)
          g%pack(1)%energy       = temp_to_internal_energy(0.0_wp, SWE(b), T_PACK(b), FLIQ(b))
-         g%pack(1)%depth        = SWE(b) / g%params%fresh_density
+         g%pack(1)%depth        = SWE(b) / 250.0_wp   ! [kg/m3] a settled pack's density
          g%pack(1)%temp         = T_PACK(b)
          g%pack(1)%fliq         = FLIQ(b)
       end associate

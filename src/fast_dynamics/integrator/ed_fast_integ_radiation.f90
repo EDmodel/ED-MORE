@@ -14,7 +14,7 @@ module ed_fast_integ_radiation
                                     ground_optics
    use ed_surface,           only : ground_exposed_shares, ground_optics_mix, surface_shortwave, snow_albedos
    use ed_patch_state_vars,  only : surface_layer_t
-   use ed_ground_surface_params, only : N_POROUS, WATER_LAYER, N_SURFACE
+   use ed_ground_surface_params, only : N_POROUS, WATER_LAYER, N_SURFACE, BAND_VIS, BAND_NIR
    use ed_ground_surface_lib, only : soil_surface_albedo
    use ed_fast_integ_types,  only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t
    implicit none
@@ -50,6 +50,7 @@ contains
       real(wp)    :: soil_albedo(N_RAD_BAND_DEFAULT)
       real(wp)    :: share(N_SURFACE), share_soil
       real(wp)    :: g_share(N_GROUND), g_vis(N_GROUND), g_nir(N_GROUND), g_emiss(N_GROUND), g_temp(N_GROUND)
+      real(wp)    :: beam_share(2)   ! [-] the sky's direct beam's share of each band's light (BAND_VIS, BAND_NIR)
       type(rad_env_t)           :: rf
       type(rad_out_t)           :: flux
       type(ground_optics_env_t) :: surf
@@ -71,7 +72,13 @@ contains
       call ground_exposed_shares(cover, dynamic%ground_surface%dry_mass(1:N_POROUS) > 0.0_wp, porous_cover,   &
                                  share, share_soil)
       g_share(1) = share(WATER_LAYER)
-      call snow_albedos(pack, cfg%ground_surface%water, g_vis(1), g_nir(1))
+      beam_share = 0.0_wp
+      if (forcing%par_beam + forcing%par_diffuse > 0.0_wp)                                                  &
+         beam_share(BAND_VIS) = forcing%par_beam / (forcing%par_beam + forcing%par_diffuse)
+      if (forcing%nir_beam + forcing%nir_diffuse > 0.0_wp)                                                  &
+         beam_share(BAND_NIR) = forcing%nir_beam / (forcing%nir_beam + forcing%nir_diffuse)
+      call snow_albedos(pack, cfg%ground_surface%water, cfg%ground_surface%snow_tables, beam_share, forcing%cosz, &
+                        g_vis(1), g_nir(1))
       g_emiss(1) = cfg%ground_surface%water%emissivity
       g_temp(1)  = pack%temp
       do k = N_POROUS, 1_ik, -1_ik

@@ -223,7 +223,7 @@ contains
    subroutine test_ground_surface_blend()
       type(ground_surface_state_t) :: a, b, c
       type(ground_store_t)         :: sa, sb, sc
-      real(wp), parameter :: W1 = 0.3_wp, W2 = 0.7_wp
+      real(wp), parameter :: W1 = 0.3_wp, W2 = 0.7_wp, REFROZEN = 1.0e-3_wp   ! [m] grains of ice the mix freezes
       call banner('the ground surface layers blend by area')
       a%water(WATER_LAYER)      = 40.0_wp
       a%energy(WATER_LAYER)     = -3.0e7_wp
@@ -234,7 +234,7 @@ contains
       b%dry_mass(LITTER_LAYER)  = 2.6_wp
       b%water(LITTER_LAYER)     = 30.0_wp
       b%energy(LITTER_LAYER)    = 3.6e7_wp
-      c  = blend_ground_surface(W1, a, W2, b)
+      c  = blend_ground_surface(W1, a, W2, b, REFROZEN)
       sa = surface_layer_totals(a)
       sb = surface_layer_totals(b)
       sc = surface_layer_totals(c)
@@ -255,7 +255,7 @@ contains
    subroutine test_pack_blend()
       type(ground_surface_state_t)        :: a, b, c
       type(ground_surface_layer_params_t) :: params   ! the shipped defaults
-      real(wp), parameter :: W1 = 0.3_wp, W2 = 0.7_wp
+      real(wp), parameter :: W1 = 0.3_wp, W2 = 0.7_wp, REFROZEN = 1.0e-3_wp   ! [m] grains of ice the mix freezes
       real(wp), parameter :: WA(3) = [30.0_wp, 10.0_wp, 4.0_wp], DA(3) = [0.12_wp, 0.05_wp, 0.02_wp]   ! bottom first
       real(wp), parameter :: RA(3) = [500.0e-6_wp, 300.0e-6_wp, 100.0e-6_wp]
       integer(ik) :: k
@@ -272,7 +272,7 @@ contains
       b%grain(WATER_LAYER)  = 200.0e-6_wp
       call set_surface_layer_temps(a, params)
       call set_surface_layer_temps(b, params)
-      c = blend_ground_surface(W1, a, W2, b)
+      c = blend_ground_surface(W1, a, W2, b, REFROZEN)
       call check(water_layer_count(c) == 3_ik, 'the blend keeps the three layers')
       call check_close(pack_water(c), W1 * pack_water(a) + W2 * pack_water(b), 1.0e-12_wp, 'the packs'' water is kept')
       call check_close(sum(c%energy(WATER_LAYER:)), W1 * sum(a%energy(WATER_LAYER:)) + W2 * sum(b%energy(WATER_LAYER:)), &

@@ -24,6 +24,7 @@ module ed_config
    use ed_pft_derive,           only : derive_leaf_params, derive_pft_tables
    use ed_soil_hydr_lib,        only : soil_texture_t, soil_texture_to_hydraulics, SOIL_RETENTION_VG,           &
                                        build_kirchhoff_curve
+   use ed_snow_tables,          only : load_snow_tables
    use ed_therm_lib,            only : soil_texture_to_thermal
    use ed_fast_params,          only : INTEG_ESDIRK2
    use ed_soil_params,          only : soil_params_t, soil_profile_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER, &
@@ -168,8 +169,9 @@ contains
    !---~---
    !   Every derived value, in one place for the loader and the test builder: the run's
    ! (derive_config), the leaf capacities from their ratios to Vcmax25, the PFT tables
-   ! the fast loop reads, and each porous material's Kirchhoff table. A caller that changes a
-   ! PFT trait, a [leaf_physiology] key or a porous material afterwards calls it again.
+   ! the fast loop reads, each porous material's Kirchhoff table, and the snow's tables from
+   ! their files (load_snow_tables). A caller that changes a PFT trait, a [leaf_physiology] key,
+   ! a porous material or a snow file afterwards calls it again.
    ! Callers validate after this returns.
    !---~---
    subroutine derive_parameters(cfg)
@@ -182,6 +184,7 @@ contains
                                        cfg%ground_surface%porous_kirchhoff(k))
          end associate
       end do
+      call load_snow_tables(cfg%ground_surface%water, cfg%ground_surface%snow_tables)
       call derive_leaf_params(cfg%pft)
       associate (lp => cfg%leaf_physiology)
          call derive_pft_tables(cfg%pft, leaf_photo_shared(lp), lp%stomatal_model, lp%temp_response_form,   &

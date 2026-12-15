@@ -27,16 +27,17 @@ module ed_surface
    use ed_patch_state_vars,     only : ground_store_t, surface_layer_t, ground_surface_state_t, ground_store_present, &
                                        store_move, set_water_layer_temp, water_layer_ice, surface_layer_of,         &
                                        put_surface_layer
-   use ed_ground_surface_params, only : water_material_t, N_POROUS, WATER_LAYER, N_WATER_MAX, N_SURFACE,         &
-                                        N_SURFACE_LAYER_MAX
+   use ed_ground_surface_params, only : water_material_t, snow_tables_t, N_POROUS, WATER_LAYER, N_WATER_MAX,     &
+                                        N_SURFACE, N_SURFACE_LAYER_MAX, BAND_VIS, BAND_NIR
    use ed_linear_algebra,       only : thomas_solve
+   use ed_snow_physics,         only : fresh_snow_density, pack_compact, pack_grain_growth, snow_albedo
    use ed_numerics,             only : root_bracket_t, regula_falsi_point, illinois_narrow, within_roundoff
    use ed_soil_hydr_lib,        only : soil_layer_curve_t
    use ed_ground_surface_lib,   only : water_layer_cover, water_layer_albedo, surface_layer_total_depth,      &
                                        water_layer_free_water, water_layer_resistance, water_layer_bulk_density, &
                                        matrix_depth_update, porous_energy_state, film_on_porous_layer,          &
                                        water_layer_optics_shares, snow_matrix_conductivity, exposed_shares,  &
-                                       new_snow_radius, grain_radius_mix
+                                       new_snow_radius, grain_radius_mix, refrozen_grain_radius
    implicit none
    private
 
@@ -586,42 +587,45 @@ contains
    end subroutine ground_optics_mix
 
    !---~---
-   !   snow_albedos -- the water layer's own shortwave albedos (water_layer_albedo): the water standing above its
-   ! ice matrix at standing water's, the matrix at snow's, fresh to aged by the layer's liquid
-   ! fraction, as far as its density lies from solid ice's, else at ice's
-   ! (water_layer_optics_shares). A layer this step's snowfall has yet to make is fresh snow.
+   !   snow_albedos -- the water layer's own shortwave albedos (water_layer_albedo), from its top
+   ! layer: the water standing above its ice matrix at standing water's, the matrix at snow's, by
+   ! its grains' radius in the sky's light, beam_share of each band a direct beam at the sun's
+   ! cosine cosz (snow_albedo), as far as its density lies from solid ice's, else at ice's
+   ! (water_layer_optics_shares). A layer not yet there covers nothing and is snow of its grains.
    !---~---
-   pure subroutine snow_albedos(snow, params, albedo_vis, albedo_nir)
-      type(surface_layer_t),     intent(in) :: snow
+   pure subroutine snow_albedos(snow, params, tables, beam_share, cosz, albedo_vis, albedo_nir)
+      type(surface_layer_t),  intent(in)  :: snow
       type(water_material_t), intent(in)  :: params
-      real(wp),            intent(out) :: albedo_vis, albedo_nir   ! [-]
-      real(wp) :: fl, standing, porous_share
-      fl           = 0.0_wp
+      type(snow_tables_t),    intent(in)  :: tables
+      real(wp),               intent(in)  :: beam_share(2)            ! [-] each band's (BAND_VIS, BAND_NIR)
+      real(wp),               intent(in)  :: cosz                     ! [-]
+      real(wp),               intent(out) :: albedo_vis, albedo_nir   ! [-]
+      real(wp) :: standing, porous_share, albedo_snow(2)
       standing     = 0.0_wp
       porous_share = 1.0_wp
       if (ground_store_present(snow)) then
-         fl = snow%fliq
          call water_layer_optics_shares(snow%depth, water_layer_ice(snow), snow%fliq * snow%water,            &
-                                        params%fresh_density, standing, porous_share)
+                                        params%firn_density, params%ice_closeoff_density, standing, porous_share)
       end if
-      albedo_vis = water_layer_albedo(standing, porous_share, fl, params%albedo_vis_fresh, params%albedo_vis_aged,   &
-                                      params%albedo_vis_ice, params%albedo_vis_liquid)
-      albedo_nir = water_layer_albedo(standing, porous_share, fl, params%albedo_nir_fresh, params%albedo_nir_aged,   &
-                                      params%albedo_nir_ice, params%albedo_nir_liquid)
+      albedo_snow = snow_albedo(tables, params%grain_shape_ratio, snow%grain, beam_share, cosz)
+      albedo_vis = water_layer_albedo(standing, porous_share, albedo_snow(BAND_VIS), params%albedo_vis_ice,      &
+                                      params%albedo_vis_liquid)
+      albedo_nir = water_layer_albedo(standing, porous_share, albedo_snow(BAND_NIR), params%albedo_nir_ice,      &
+                                      params%albedo_nir_liquid)
    end subroutine snow_albedos
 
    !---~---
    !   [W/m/K] The water layer's ice matrix's conductivity at the matrix's density, its ice over its
-   ! depth (snow_matrix_conductivity); the fresh snow's where it has no matrix, whose depth, nil,
-   ! then carries no resistance.
+   ! depth (snow_matrix_conductivity); the law's at no density where it has no matrix, whose
+   ! depth, nil, then carries no resistance.
    !---~---
    pure real(wp) function matrix_conductivity(layer, params) result(k)
       type(surface_layer_t),     intent(in) :: layer
       type(water_material_t),    intent(in) :: params
-      k = params%conductivity_at_fresh
-      if (layer%depth > 0.0_wp)                                                                          &
-         k = snow_matrix_conductivity(water_layer_ice(layer) / layer%depth, params%conductivity_at_fresh,  &
-                                      params%fresh_density, params%conductivity_coeffs)
+      real(wp) :: rho
+      rho = 0.0_wp
+      if (layer%depth > 0.0_wp) rho = water_layer_ice(layer) / layer%depth
+      k = snow_matrix_conductivity(rho, params%conductivity_coeffs)
    end function matrix_conductivity
 
    !---~---
@@ -1084,10 +1088,12 @@ contains
 
    !---~---
    !   water_layer_stage -- the pack before a step (docs/science/ground_surface_layers.md §2), its
-   ! n layers top down. The step's snowfall is a new top layer, its grains new snow's
-   ! (new_snow_radius) and its depth at the fresh density; the throughfall's rain and the water
-   ! the tissues shed join the top layer with their enthalpy, and its matrix follows the ice it
-   ! then holds (matrix_depth_update: rain that freezes in cold snow fills its pores). The layers
+   ! n layers top down. Its layers settle (pack_compact) and their grains grow (pack_grain_growth)
+   ! over the step, at their state as it starts. The step's snowfall is a new top layer, its
+   ! grains new snow's (new_snow_radius) and its depth at new snow's density (fresh_snow_density);
+   ! the throughfall's rain and the water the tissues shed join the top layer with their
+   ! enthalpy, and its matrix and grains follow the ice it then holds (follow_ice: rain that
+   ! freezes in cold snow fills its pores, as refrozen grains). The layers
    ! settle into their layering (pack_settle), and each one's liquid beyond what its ice holds
    ! passes down to the layer below (pack_percolate). From min_depth deep the pack is a layer, its
    ! free water the liquid beyond what its bottom layer's ice holds; thinner it is one film, whose
@@ -1103,21 +1109,24 @@ contains
    ! water as a snowpack's, exchange with the canopy air over the pack's cover
    ! (ground_surface_exchange); a film does not.
    !---~---
-   pure subroutine water_layer_stage(rainfall, snowfall, t_air, shed, shed_enth, dt, params, min_depth, t_below,   &
-                                     fliq_below, pack, n, st, below, below_dry_cap, below_depth, below_curve)
+   pure subroutine water_layer_stage(rainfall, snowfall, t_air, wind, shed, shed_enth, dt, params, tables,      &
+                                     min_depth, t_below, fliq_below, below_depth, pack, n, st, below,          &
+                                     below_dry_cap, below_curve)
       real(wp),                  intent(in)    :: rainfall, snowfall   ! [kg/m2/s] the throughfall's rain and snow
       real(wp),                  intent(in)    :: t_air                ! [K] the air temperature precipitation is valued at
+      real(wp),                  intent(in)    :: wind                 ! [m/s] the wind at the canopy-air top
       real(wp),                  intent(in)    :: shed, shed_enth      ! [kg/m2/s], [W/m2] water the tissues shed
       real(wp),                  intent(in)    :: dt                   ! [s]
       type(water_material_t),    intent(in)    :: params
+      type(snow_tables_t),       intent(in)    :: tables
       real(wp),                  intent(in)    :: min_depth            ! [m] the depth from which it is a layer
-      real(wp),                  intent(in)    :: t_below, fliq_below  ! [K], [-] the node it lies on
+      real(wp),                  intent(in)    :: t_below, fliq_below  ! [K], [-] the node it lies on,
+      real(wp),                  intent(in)    :: below_depth          ! [m] the litter or the top soil layer
       type(surface_layer_t),     intent(inout) :: pack(N_WATER_MAX)    ! its layers top down in; what they hold out
       integer(ik),               intent(inout) :: n                    ! how many (at least one)
       type(water_stage_out_t),   intent(out)   :: st
       type(ground_store_t), optional, intent(in) :: below              ! a porous layer it lies on: its water and energy
       real(wp),             optional, intent(in) :: below_dry_cap      ! [J/m2/K] that layer's dry heat capacity
-      real(wp),             optional, intent(in) :: below_depth        ! [m] its depth
       type(soil_layer_curve_t), optional, intent(in) :: below_curve    ! its freezing curve
       type(surface_layer_t) :: work(N_WATER_MAX + 2_ik)   ! the pack, room for a new layer and a split before its cap
       real(wp)    :: ice, ice_top, fl, t_film, e_film, holding, free, depth, snow_enth, rain_enth
@@ -1128,6 +1137,8 @@ contains
       do j = 1_ik, n
          st%ice_start = st%ice_start + water_layer_ice(work(j))
       end do
+      call pack_compact(work, n, params, wind, dt)
+      call pack_grain_growth(work, n, params, tables, t_below, below_depth, dt)
       st%snowfall    = max(0.0_wp, snowfall) * dt
       snow_enth      = precip_enthalpy(0.0_wp, max(0.0_wp, snowfall), t_air) * dt
       rain_enth      = (precip_enthalpy(max(0.0_wp, rainfall), 0.0_wp, t_air) + shed_enth) * dt
@@ -1136,7 +1147,8 @@ contains
       if (st%snowfall > 0.0_wp) then
          work(2:n + 1_ik) = work(1:n)
          n = n + 1_ik
-         work(1) = surface_layer_t(water=st%snowfall, energy=snow_enth, depth=st%snowfall / params%fresh_density, &
+         work(1) = surface_layer_t(water=st%snowfall, energy=snow_enth,                                         &
+                                   depth=st%snowfall / fresh_snow_density(t_air, wind, params),               &
                                    grain=new_snow_radius(t_air, params%new_snow_radius_cold,                    &
                                                          params%new_snow_radius_warm, params%new_snow_radius_temp_cold))
          call set_water_layer_temp(work(1))
@@ -1146,7 +1158,7 @@ contains
       work(1)%water  = work(1)%water + (max(0.0_wp, rainfall) + shed) * dt
       work(1)%energy = work(1)%energy + rain_enth
       call set_water_layer_temp(work(1))
-      work(1)%depth = matrix_depth_update(work(1)%depth, ice_top, water_layer_ice(work(1)))
+      call follow_ice(work(1), ice_top, params)
       call pack_settle(work, n, params, min_depth)
       call pack_percolate(work, n, params, min_depth)
       depth = 0.0_wp
@@ -1157,7 +1169,7 @@ contains
       holding = params%liquid_holding_frac
       if (.not. st%is_layer) then
          do while (n > 1_ik)
-            call pack_fuse_pair(work, n, 1_ik)
+            call pack_fuse_pair(work, n, 1_ik, params)
          end do
          ice = water_layer_ice(work(1))
          if (present(below)) then
@@ -1174,7 +1186,7 @@ contains
          st%film_heat   = e_film - work(1)%energy
          work(1)%energy = e_film
          call set_water_layer_temp(work(1))
-         work(1)%depth = matrix_depth_update(work(1)%depth, ice, water_layer_ice(work(1)))
+         call follow_ice(work(1), ice, params)
          holding = 0.0_wp
       end if
       associate (bottom => work(n))
@@ -1247,7 +1259,7 @@ contains
                   k = j
                end if
             end do
-            call pack_fuse_pair(pack, n, k)
+            call pack_fuse_pair(pack, n, k, params)
             changed = .true.
          end do
          !--- 3. Else the top layer thinner than its least fuses with its nearer neighbour.
@@ -1262,7 +1274,7 @@ contains
                else if (j < n) then
                   if (abs(pack(j + 1_ik)%grain - pack(j)%grain) < abs(pack(j - 1_ik)%grain - pack(j)%grain)) k = j
                end if
-               call pack_fuse_pair(pack, n, k)
+               call pack_fuse_pair(pack, n, k, params)
                changed = .true.
                exit
             end do
@@ -1320,12 +1332,13 @@ contains
    !---~---
    !   Layers k and k + 1 of the pack's n fuse into layer k (store_move): their water and energy
    ! together, their matrix depths added and their grains mixed by their ice (grain_radius_mix);
-   ! where the mix melts or freezes some of their ice, its matrix follows (matrix_depth_update).
+   ! where the mix melts or freezes some of their ice, its matrix and grains follow (follow_ice).
    !---~---
-   pure subroutine pack_fuse_pair(pack, n, k)
-      type(surface_layer_t), intent(inout) :: pack(:)
-      integer(ik),           intent(inout) :: n
-      integer(ik),           intent(in)    :: k
+   pure subroutine pack_fuse_pair(pack, n, k, params)
+      type(surface_layer_t),  intent(inout) :: pack(:)
+      integer(ik),            intent(inout) :: n
+      integer(ik),            intent(in)    :: k
+      type(water_material_t), intent(in)    :: params
       real(wp) :: ice_upper, ice_lower
       ice_upper = water_layer_ice(pack(k))
       ice_lower = water_layer_ice(pack(k + 1_ik))
@@ -1336,14 +1349,29 @@ contains
       pack(n) = surface_layer_t(temp=t_3ple, fliq=0.0_wp)
       n = n - 1_ik
       call set_water_layer_temp(pack(k))
-      pack(k)%depth = matrix_depth_update(pack(k)%depth, ice_upper + ice_lower, water_layer_ice(pack(k)))
+      call follow_ice(pack(k), ice_upper + ice_lower, params)
    end subroutine pack_fuse_pair
+
+   !---~---
+   !   A water layer whose ice went from ice_old [kg/m2] to the ice it now holds: its matrix
+   ! follows it (matrix_depth_update), and the ice that formed in it has refrozen grains
+   ! (refrozen_grain_radius), as wherever a water layer's water freezes.
+   !---~---
+   elemental subroutine follow_ice(layer, ice_old, params)
+      type(surface_layer_t),  intent(inout) :: layer
+      real(wp),               intent(in)    :: ice_old   ! [kg/m2]
+      type(water_material_t), intent(in)    :: params
+      real(wp) :: ice
+      ice = water_layer_ice(layer)
+      layer%grain = refrozen_grain_radius(layer%grain, ice_old, ice, params%refrozen_radius)
+      layer%depth = matrix_depth_update(layer%depth, ice_old, ice)
+   end subroutine follow_ice
 
    !---~---
    !   Each of the pack's layers, top down, passes the liquid beyond what its ice holds
    ! (liquid_holding_frac) to the layer below, at its own temperature (store_move): in a colder
-   ! layer it freezes, warming it, and that layer's matrix takes the ice it gains
-   ! (matrix_depth_update). A layer its liquid leaves thinner than its least (pack_settle; a top
+   ! layer it freezes, warming it, and that layer's matrix takes the ice it gains, as refrozen
+   ! grains (follow_ice). A layer its liquid leaves thinner than its least (pack_settle; a top
    ! of rain or melt, all or nearly all liquid) is no longer a layer: what is left of it joins the
    ! layer its liquid went to (pack_fuse_pair). The bottom layer's liquid beyond what its ice
    ! holds is the free water (water_layer_stage).
@@ -1363,9 +1391,9 @@ contains
             call store_move(pack(j), pack(j + 1_ik), free, free * internal_energy_liquid(pack(j)%temp))
             call set_water_layer_temp(pack(j))
             call set_water_layer_temp(pack(j + 1_ik))
-            pack(j + 1_ik)%depth = matrix_depth_update(pack(j + 1_ik)%depth, ice_below, water_layer_ice(pack(j + 1_ik)))
+            call follow_ice(pack(j + 1_ik), ice_below, params)
             if (layer_thickness(pack(j)) < least_thickness(params, j, min_depth)) then
-               call pack_fuse_pair(pack, n, j)   ! layer j is now the one below, which passes its own on
+               call pack_fuse_pair(pack, n, j, params)   ! layer j is now the one below, which passes its own on
                cycle
             end if
          end if
@@ -1433,10 +1461,10 @@ contains
    ! water back take its exchange with the canopy air (the energy in, the vapour out, and the heat
    ! the free water's flows carried, all in energy_in) and lose the water the network's flows took
    ! from the free water, with the heat energy_in already holds; then the condensate joins with
-   ! the enthalpy the canopy air gave up for it, its matrix follows its ice (matrix_depth_update
+   ! the enthalpy the canopy air gave up for it, its matrix and grains follow its ice (follow_ice
    ! from ice_held, the ice it held over the step: ice that melted or sublimated takes its share of
-   ! the matrix, ice that formed fills its pores), and its temperature and liquid fraction are read
-   ! off its energy.
+   ! the matrix, ice that formed fills its pores as refrozen grains), and its temperature and
+   ! liquid fraction are read off its energy.
    !---~---
    pure subroutine water_layer_commit(layer, energy_in, vapour_out, free, free_end, condensate, ice_held, params)
       type(surface_layer_t),     intent(inout) :: layer
@@ -1458,7 +1486,7 @@ contains
       giver = condensate
       call store_move(giver, layer, giver%water, giver%energy)
       call set_water_layer_temp(layer)
-      layer%depth = matrix_depth_update(layer%depth, ice_held, water_layer_ice(layer))
+      call follow_ice(layer, ice_held, params)
    end subroutine water_layer_commit
 
    !---~---

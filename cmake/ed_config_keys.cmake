@@ -82,3 +82,18 @@ function(ed_write_config_keys main_toml pft_toml out_inc)
    file(WRITE "${out_inc}.new" "${text}")
    configure_file("${out_inc}.new" "${out_inc}" COPYONLY)
 endfunction()
+
+# ed_write_data_dir(<directory> <include file>): write ED_DATA_DIR, the directory of ED-MORE's own
+# data files, as a Fortran constant, in pieces short enough for a line. Rewritten only on a change.
+function(ed_write_data_dir dir out_inc)
+   string(LENGTH "${dir}" n)
+   set(text "   character(len=*), parameter :: ED_DATA_DIR = ''")
+   set(i 0)
+   while(i LESS n)
+      string(SUBSTRING "${dir}" ${i} 96 piece)
+      string(APPEND text " // &\n      '${piece}'")
+      math(EXPR i "${i} + 96")
+   endwhile()
+   file(WRITE "${out_inc}.new" "   !--- Written by CMake (cmake/ed_config_keys.cmake) from ED_DATA_DIR. Do not edit.\n${text}\n")
+   configure_file("${out_inc}.new" "${out_inc}" COPYONLY)
+endfunction()

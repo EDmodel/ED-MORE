@@ -70,10 +70,10 @@
 !  17. THE LAYERING (water_layer_stage's settling): a 1 m layer from an older file splits into
 !      CLM5's layering, 0.02, 0.05, 0.11, 0.23 m and the rest, each at its grains; snowfall on a
 !      pack is a new top layer at new snow's grains, the old top splitting below it at its new
-!      place's target; a dusting
-!      too thin to stand alone joins the top layer, the grains mixed by their surface; a top layer
-!      of liquid alone passes it all down and is gone; with no bottoms listed the pack is one layer,
-!      snowfall joining it; every stage keeps the water and energy.
+!      place's target; a dusting too thin to stand alone joins the top layer, the grains mixed by
+!      their surface; a top layer of liquid alone passes it all down and is gone, what freezes
+!      below at refrozen grains; with no bottoms listed the pack is one layer, snowfall joining
+!      it; every stage keeps the water and energy.
 ! The energy datum the pack is held in is test_therm_lib's.
 !---~---
 program test_surface
@@ -88,9 +88,10 @@ program test_surface
                                      spill_surface_layer_water, surface_layer_of, put_surface_layer,               &
                                      surface_layer_energy_at, set_water_layer_temp
    use ed_ground_surface_lib, only : water_layer_bulk_density, porous_layer_capacity, porous_layer_resistance,  &
-                                     porous_layer_temp, porous_layer_cover, new_snow_radius, grain_radius_mix
+                                     porous_layer_temp, porous_layer_cover, new_snow_radius, grain_radius_mix,  &
+                                     snow_matrix_conductivity, refrozen_grain_radius
    use ed_ground_surface_params, only : ground_surface_layer_params_t, water_material_t, LITTER_LAYER, WATER_LAYER, &
-                                        N_POROUS, N_WATER_MAX
+                                        N_POROUS, N_WATER_MAX, snow_tables_t
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, soil_head_to_theta
    use ed_surface,            only : surface_env_t, porous_node_env_t, water_stage_out_t, surface_node_t,      &
                                      node_flux_t, surface_node_balance, surface_stack_balance, water_layer_stage,  &
@@ -99,10 +100,19 @@ program test_surface
                                      store_exchange_t, N_SURFACE_STORE,                                         &
                                      ground_exposed_shares, ground_optics_mix, surface_shortwave, snow_albedos,   &
                                      ground_surface_fluxes, conductance_in_series
+   use ed_snow_physics,       only : fresh_snow_density
+   use ed_snow_tables,        only : load_snow_tables
    implicit none
 
    real(wp), parameter :: MIN_DEPTH = 1.0e-4_wp   ! [m] the shipped [ground_surface_layer].min_depth
+   real(wp), parameter :: RHO_PACK  = 250.0_wp    ! [kg/m3] the tests' packs' density, a settled pack's
+   real(wp), parameter :: NODE_DEPTH  = 0.1_wp    ! [m] the node a pack lies on, its depth
+   type(snow_tables_t) :: tables   ! the snow's tables, from ED-MORE's own files
+   type(snow_tables_t) :: held     ! the same with dry grains not growing (still)
 
+   call load_snow_tables(water_material_t(), tables)
+   held = tables
+   held%growth_rate0 = 0.0_wp
    call test_snow_cover()
    call test_accumulate()
    call test_melt_event()
@@ -128,9 +138,9 @@ program test_surface
 contains
 
    !---~---
-   !   water_layer_stage on a pack of one layer, which goes in and comes back out: the layers it
-   ! settles into, summed back into one (their water, energy and matrix depth, and the ice each
-   ! holds over the step), at the top layer's grains.
+   !   water_layer_stage on a pack of one layer, held still (still) in calm air, which goes in and
+   ! comes back out: the layers it settles into, summed back into one (their water, energy and
+   ! matrix depth, and the ice each holds over the step), at the top layer's grains.
    !---~---
    subroutine stage_one(rainfall, snowfall, t_air, shed, shed_enth, dt, p, min_depth, t_below, fliq_below, layer, st, &
                         below, below_dry_cap, below_depth, below_curve)
@@ -144,10 +154,13 @@ contains
       type(soil_layer_curve_t), optional, intent(in) :: below_curve
       type(surface_layer_t) :: pack(N_WATER_MAX)
       integer(ik) :: n
+      real(wp)    :: depth_below
       pack(1) = layer
       n = 1_ik
-      call water_layer_stage(rainfall, snowfall, t_air, shed, shed_enth, dt, p, min_depth, t_below, fliq_below,    &
-                             pack, n, st, below, below_dry_cap, below_depth, below_curve)
+      depth_below = NODE_DEPTH
+      if (present(below_depth)) depth_below = below_depth
+      call water_layer_stage(rainfall, snowfall, t_air, 0.0_wp, shed, shed_enth, dt, still(p), held, min_depth,    &
+                             t_below, fliq_below, depth_below, pack, n, st, below, below_dry_cap, below_curve)
       layer = pack(1)
       layer%water  = sum(pack(1:n)%water)
       layer%energy = sum(pack(1:n)%energy)
@@ -182,7 +195,7 @@ contains
       env%r_soil_top  = 0.05_wp / 1.5_wp
    end subroutine cold_env
 
-   !--- A pack of swe [kg/m2], all ice at temp, at the default snow density.
+   !--- A pack of swe [kg/m2], all ice at temp, at RHO_PACK.
    function cold_pack(swe, temp, p) result(snow)
       real(wp),            intent(in) :: swe, temp   ! [kg/m2], [K]
       type(water_material_t), intent(in) :: p
@@ -190,8 +203,22 @@ contains
       snow = surface_layer_t()
       snow%water = swe
       snow%energy = temp_to_internal_energy(0.0_wp, swe, temp, 0.0_wp)
-      snow%depth  = swe / p%fresh_density
+      snow%depth  = swe / RHO_PACK
    end function cold_pack
+
+   !---~---
+   !   The water layer's material p with its layers held still: no metamorphism and a viscosity so
+   ! large that the weight above settles nothing in a step, so a stage's depths are its other
+   ! processes' alone (with no wind, nothing drifts).
+   !---~---
+   pure function still(p) result(q)
+      type(water_material_t), intent(in) :: p
+      type(water_material_t) :: q
+      q = p
+      q%metamorphism_rate    = 0.0_wp
+      q%overburden_viscosity = 1.0e30_wp
+      q%grain_wet_growth_coef = 0.0_wp
+   end function still
 
    !---~---
    !   The pack's stage with nothing falling (water_layer_stage at the default min_depth, on soil
@@ -345,7 +372,7 @@ contains
    !---~---
    !   A cold pack at the temperature of its surroundings: the sky emits what it does, the soil
    ! is at its temperature, and the canopy air is saturated over ICE (fliq = 0), as the pack's
-   ! surface saturates (docs/science/ground_surface_layers.md eq. (11)); so nothing flows and it
+   ! surface saturates (docs/science/ground_surface_layers.md eq. (19)); so nothing flows and it
    ! stays as it is. Saturated over LIQUID instead, the canopy air holds more vapour than the
    ! frozen surface, 3-8 % more at 268 K, and the pack gains mass by deposition.
    !---~---
@@ -409,7 +436,8 @@ contains
       env%t_soil_top  = T_SOIL
       env%r_soil_top  = 0.05_wp / 1.5_wp
       snow = cold_pack(SWE, T_PACK, p)
-      g_expect = (T_PACK - T_SOIL) / (snow%depth / p%conductivity_at_fresh + env%r_soil_top)
+      g_expect = (T_PACK - T_SOIL) / (snow%depth / snow_matrix_conductivity(RHO_PACK, p%conductivity_coeffs)     &
+                                      + env%r_soil_top)
       call snow_step(snow, env, 1.0_wp, 60.0_wp, gain, vapour, g_top)
       call check('the soil loses what the whole pack and its top node conduct', g_top, g_expect,           &
                  1.0e-3_wp * abs(g_expect))
@@ -483,7 +511,7 @@ contains
       snow = surface_layer_t()
       snow%water = SWE
       snow%energy = temp_to_internal_energy(0.0_wp, SWE, t_3ple, 0.1_wp)
-      snow%depth  = SWE / p%fresh_density
+      snow%depth  = SWE / RHO_PACK
       env%lw_down  = stefan_boltzmann * t_3ple ** 4 - 60.0_wp
       env%can_temp = 255.0_wp
       env%can_shv  = 3.0e-4_wp
@@ -536,7 +564,7 @@ contains
       call check('the shares sum to one', share(WATER_LAYER) + share(LITTER_LAYER) + share_soil, 1.0_wp, 1.0e-15_wp)
       !--- The pack at its own albedos, the litter and the soil at the soil's.
       g_share = [share(WATER_LAYER), share(LITTER_LAYER), share_soil]
-      call snow_albedos(snow, p, g_vis(1), g_nir(1))
+      call snow_albedos(snow, p, tables, [0.0_wp, 0.0_wp], 1.0_wp, g_vis(1), g_nir(1))
       g_vis(2:3)  = SOIL_VIS
       g_nir(2:3)  = SOIL_NIR
       g_emiss     = [p%emissivity, SOIL_EMISS, SOIL_EMISS]
@@ -611,7 +639,8 @@ contains
          fallen = fallen + LIGHT * DT
          heat   = heat + st%film_heat
          e_in   = e_in + st%inflow_enth
-         if (k < 30_ik) film_all_along = film_all_along .and. .not. st%is_layer .and. abs(layer%temp - 265.0_wp) < 1.0e-9_wp
+         if (fallen < 0.9_wp * MIN_DEPTH * fresh_snow_density(268.0_wp, 0.0_wp, p))                              &
+            film_all_along = film_all_along .and. .not. st%is_layer .and. abs(layer%temp - 265.0_wp) < 1.0e-9_wp
          call check_true('light snow on frozen ground: nothing drains', st%free%water == 0.0_wp, st%free%water)
       end do
       call check_true('light snow on frozen ground: a film at the ground''s temperature', film_all_along)
@@ -620,14 +649,14 @@ contains
       call check('light snow on frozen ground: its energy is what fell and what the ground gave', layer%energy,     &
                  e_in + heat, 1.0e-9_wp * abs(e_in))
 
-      !--- (b) A dusting on warm ground: the film melts, the ground paying for it, and drains.
+      !--- (b) A dusting on warm ground, 0.01 kg/m2 (0.08 mm): the film melts, the ground paying for it, and drains.
       layer = surface_layer_t()
-      call stage_one(0.0_wp, 0.02_wp / DT, 270.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 280.0_wp, 1.0_wp,      &
+      call stage_one(0.0_wp, 0.01_wp / DT, 270.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 280.0_wp, 1.0_wp,      &
                              layer, st)
       call check_true('a dusting on warm ground is a film', .not. st%is_layer)
-      call check('it drains whole', st%free%water, 0.02_wp, 1.0e-15_wp)
-      call check_true('the ground pays for its melt', st%film_heat > 0.02_wp * latent_heat_fusion, st%film_heat)
-      call check('and it leaves at the ground''s temperature', st%free%energy, 0.02_wp * internal_energy_liquid(280.0_wp), &
+      call check('it drains whole', st%free%water, 0.01_wp, 1.0e-15_wp)
+      call check_true('the ground pays for its melt', st%film_heat > 0.01_wp * latent_heat_fusion, st%film_heat)
+      call check('and it leaves at the ground''s temperature', st%free%energy, 0.01_wp * internal_energy_liquid(280.0_wp), &
                  1.0e-9_wp)
       call check_true('nothing is left', .not. ground_store_present(layer))
 
@@ -654,7 +683,7 @@ contains
       call stage_one(0.0_wp, 0.0_wp, 255.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 268.0_wp, 0.0_wp, layer, st)
       call check('the pack freezes the pond', st%free%water, 0.0_wp, 0.0_wp)
       call check_true('all ice', layer%fliq == 0.0_wp .and. layer%temp < t_3ple, layer%temp)
-      call check('within its pores: no deeper', layer%depth, 40.0_wp / p%fresh_density, 1.0e-15_wp)
+      call check('within its pores: no deeper', layer%depth, 40.0_wp / RHO_PACK, 1.0e-15_wp)
 
       !---~---
       !   (d2) A melting pack, 30 kg/m2 a fifth liquid: its ice holds a ninth of its own mass in
@@ -664,7 +693,7 @@ contains
       layer = surface_layer_t()
       layer%water  = 30.0_wp
       layer%energy = temp_to_internal_energy(0.0_wp, 30.0_wp, t_3ple, 0.2_wp)
-      layer%depth = 24.0_wp / p%fresh_density
+      layer%depth = 24.0_wp / RHO_PACK
       call stage_one(0.0_wp, 0.0_wp, 275.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 272.0_wp, 0.0_wp, layer, st)
       call check('a melting pack: its free water, the liquid its ice does not hold', st%free%water,                &
                  6.0_wp - 24.0_wp * p%liquid_holding_frac / (1.0_wp - p%liquid_holding_frac), 1.0e-12_wp)
@@ -685,7 +714,7 @@ contains
       thin%dry_mass = 40.0_wp / cp_organic
       thin%depth    = thin%dry_mass / o%porous(LITTER_LAYER)%bulk_density
       thin%water    = 0.005_wp
-      call stage_one(0.0_wp, 0.02_wp / DT, 270.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 275.0_wp, 1.0_wp,      &
+      call stage_one(0.0_wp, 0.01_wp / DT, 270.0_wp, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 275.0_wp, 1.0_wp,      &
                              layer, st, below=ground_store_t(water=0.005_wp,                                          &
                                                              energy=temp_to_internal_energy(40.0_wp, 0.005_wp,        &
                                                                                             275.0_wp, 1.0_wp)),       &
@@ -787,7 +816,7 @@ contains
       call check_true('under a pack: the pack is all ice at the litter''s temperature',                            &
                       pack%fliq == 0.0_wp .and. abs(pack%temp - 265.0_wp) < 1.0e-7_wp, pack%temp)
       call check('under a pack: its stage frees no water', st%free%water, 0.0_wp, 0.0_wp)
-      call check('under a pack: and keeps its matrix', pack%depth, 30.0_wp / o%water%fresh_density, 1.0e-15_wp)
+      call check('under a pack: and keeps its matrix', pack%depth, 30.0_wp / RHO_PACK, 1.0e-15_wp)
       !---~---
       !   A warm litter's excess (5 kg/m2 at 283 K) into a pack near melting (10 kg/m2 at 272 K): its
       ! heat melts some of the pack, and the pack's matrix shrinks with its ice
@@ -1298,7 +1327,8 @@ contains
       w0 = pack(1)%water
       e0 = pack(1)%energy
       n  = 1_ik
-      call water_layer_stage(0.0_wp, 0.0_wp, T_AIR, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 268.0_wp, 0.0_wp, pack, n, st)
+      call water_layer_stage(0.0_wp, 0.0_wp, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+                             still(p), held, MIN_DEPTH, 268.0_wp, 0.0_wp, NODE_DEPTH, pack, n, st)
       want = [0.02_wp, 0.05_wp, 0.11_wp, 0.23_wp, 0.59_wp]
       call check_true('a metre settles into five layers', n == 5_ik, real(n, wp))
       do j = 1_ik, min(n, 5_ik)
@@ -1314,12 +1344,14 @@ contains
       w0 = pack(1)%water + 2.0_wp
       e0 = pack(1)%energy + 2.0_wp * internal_energy_ice(T_AIR)
       n  = 1_ik
-      call water_layer_stage(0.0_wp, 2.0_wp / DT, T_AIR, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 268.0_wp, 0.0_wp,      &
+      call water_layer_stage(0.0_wp, 2.0_wp / DT, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+                             still(p), held, MIN_DEPTH, 268.0_wp, 0.0_wp, NODE_DEPTH, &
                              pack, n, st)
       r_new = new_snow_radius(T_AIR, p%new_snow_radius_cold, p%new_snow_radius_warm, p%new_snow_radius_temp_cold)
       call check_true('the snowfall is a layer of its own', n == 3_ik, real(n, wp))
       call check('the new layer''s grains are new snow''s', pack(1)%grain, r_new, 0.0_wp)
-      call check('the new layer is the snowfall at its density', pack(1)%depth, 2.0_wp / p%fresh_density, 1.0e-15_wp)
+      call check('the new layer is the snowfall at its density', pack(1)%depth,                                &
+                 2.0_wp / fresh_snow_density(T_AIR, 0.0_wp, p), 1.0e-15_wp)
       call check('the old top at its target', pack(2)%depth, 0.05_wp, 1.0e-12_wp)
       call check('the old grains below', pack(3)%grain, R_OLD, 0.0_wp)
       call check('the water kept', sum(pack(1:n)%water) + st%free%water, w0, 1.0e-10_wp)
@@ -1329,7 +1361,8 @@ contains
       pack(1) = cold_pack(5.0_wp, 260.0_wp, p)
       pack(1)%grain = R_OLD
       n  = 1_ik
-      call water_layer_stage(0.0_wp, 0.005_wp / DT, T_AIR, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 268.0_wp, 0.0_wp,    &
+      call water_layer_stage(0.0_wp, 0.005_wp / DT, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+                             still(p), held, MIN_DEPTH, 268.0_wp, 0.0_wp, NODE_DEPTH, &
                              pack, n, st)
       call check_true('a dusting joins the top layer', n == 1_ik, real(n, wp))
       call check('its grains mixed by their surface', pack(1)%grain,                                            &
@@ -1344,9 +1377,12 @@ contains
       w0 = pack(1)%water + pack(2)%water
       e0 = pack(1)%energy + pack(2)%energy
       n  = 2_ik
-      call water_layer_stage(0.0_wp, 0.0_wp, T_AIR, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 268.0_wp, 0.0_wp, pack, n, st)
+      call water_layer_stage(0.0_wp, 0.0_wp, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+                             still(p), held, MIN_DEPTH, 268.0_wp, 0.0_wp, NODE_DEPTH, pack, n, st)
       call check_true('a top of liquid alone passes it down and is gone', n == 1_ik, real(n, wp))
-      call check('the snow below keeps its grains', pack(1)%grain, R_OLD, 0.0_wp)
+      call check_true('some of it freezes there', water_layer_ice(pack(1)) > 10.0_wp, water_layer_ice(pack(1)))
+      call check('the snow below takes the ice that freezes in it at refrozen grains', pack(1)%grain,               &
+                 refrozen_grain_radius(R_OLD, 10.0_wp, water_layer_ice(pack(1)), p%refrozen_radius), 1.0e-17_wp)
       call check('the water kept', pack(1)%water + st%free%water, w0, 1.0e-12_wp)
       call check('the energy kept', pack(1)%energy + st%free%energy, e0, 1.0e-6_wp)
       !--- No bottoms listed (layer_bottoms = []): a metre stays one layer, and snow on it joins it.
@@ -1355,7 +1391,8 @@ contains
       pack(1) = cold_pack(250.0_wp, 260.0_wp, p)
       pack(1)%grain = R_OLD
       n  = 1_ik
-      call water_layer_stage(0.0_wp, 2.0_wp / DT, T_AIR, 0.0_wp, 0.0_wp, DT, p, MIN_DEPTH, 268.0_wp, 0.0_wp,      &
+      call water_layer_stage(0.0_wp, 2.0_wp / DT, T_AIR, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+                             still(p), held, MIN_DEPTH, 268.0_wp, 0.0_wp, NODE_DEPTH, &
                              pack, n, st)
       call check_true('no bottoms: one layer', n == 1_ik, real(n, wp))
       call check('the snow joined it', pack(1)%water + st%free%water, 252.0_wp, 1.0e-10_wp)

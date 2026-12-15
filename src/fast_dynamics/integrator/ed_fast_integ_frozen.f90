@@ -231,12 +231,11 @@ contains
       frozen%ground%dt     = dt_fast
       if (frozen%surface%dry_mass(LITTER_LAYER) > 0.0_wp) then
          litter = surface_layer_of(frozen%surface, LITTER_LAYER)
-         call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, static%shed_water_rate,           &
-                                static%shed_water_enth, dt_fast, cfg%ground_surface%water,                         &
-                                cfg%ground_surface%min_depth, litter%temp, litter%fliq, frozen%ground%pack,         &
-                                frozen%ground%n_snow, frozen%stage, below=litter%ground_store_t,                   &
-                                below_dry_cap=cp_organic * litter%dry_mass,                                        &
-                                below_depth=litter%depth,                                                          &
+         call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, forcing%wind,                      &
+                                static%shed_water_rate, static%shed_water_enth, dt_fast, cfg%ground_surface%water, &
+                                cfg%ground_surface%snow_tables, cfg%ground_surface%min_depth, litter%temp,          &
+                                litter%fliq, litter%depth, frozen%ground%pack, frozen%ground%n_snow, frozen%stage, &
+                                below=litter%ground_store_t, below_dry_cap=cp_organic * litter%dry_mass,           &
                                 below_curve=surface_layer_curve(cfg%ground_surface%porous(LITTER_LAYER), litter))
          !--- A film's heat comes from the litter.
          litter%energy = litter%energy - frozen%stage%film_heat
@@ -244,10 +243,11 @@ contains
          call set_surface_layer_temps(frozen%surface, cfg%ground_surface)
          frozen%stage_soil_heat = 0.0_wp
       else
-         call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, static%shed_water_rate,           &
-                                static%shed_water_enth, dt_fast, cfg%ground_surface%water,                         &
-                                cfg%ground_surface%min_depth, dynamic%soil%temp(1),                     &
-                                dynamic%soil%fliq(1), frozen%ground%pack, frozen%ground%n_snow, frozen%stage)
+         call water_layer_stage(rain_through, forcing%snowfall, forcing%air_temp, forcing%wind,                      &
+                                static%shed_water_rate, static%shed_water_enth, dt_fast, cfg%ground_surface%water, &
+                                cfg%ground_surface%snow_tables, cfg%ground_surface%min_depth, dynamic%soil%temp(1), &
+                                dynamic%soil%fliq(1), site%soil_profile%dz(1), frozen%ground%pack,                 &
+                                frozen%ground%n_snow, frozen%stage)
          !--- A film's heat comes from the top soil layer, at the march's start.
          frozen%stage_soil_heat = frozen%stage%film_heat
       end if

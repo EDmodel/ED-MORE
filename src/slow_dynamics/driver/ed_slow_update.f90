@@ -612,9 +612,11 @@ contains
                patch%shed_water_rate(newp) = sum(patch%area(p0:p1) * patch%shed_water_rate(p0:p1)) / atot
                patch%shed_water_enth(newp) = sum(patch%area(p0:p1) * patch%shed_water_enth(p0:p1)) / atot
                patch%slow_co2_rate(newp)   = sum(patch%area(p0:p1) * patch%slow_co2_rate(p0:p1)) / atot
-               call blend_patch_stores(patch, newp, patch%area(p0) / atot, p0, 0.0_wp, p0)
+               call blend_patch_stores(patch, newp, patch%area(p0) / atot, p0, 0.0_wp, p0,                   &
+                                       cfg%ground_surface%water%refrozen_radius)
                do d = p0 + 1_ik, p1
-                  call blend_patch_stores(patch, newp, 1.0_wp, newp, patch%area(d) / atot, d)
+                  call blend_patch_stores(patch, newp, 1.0_wp, newp, patch%area(d) / atot, d,                   &
+                                          cfg%ground_surface%water%refrozen_radius)
                end do
                call settle_patch_stores(patch, newp, poly%site%surface(is), cfg%ground_surface)
             end if
@@ -1261,7 +1263,7 @@ contains
          ! off them (settle_patch_stores), as a fused cohort's size and temperatures are read off
          ! its merged carbon and energy.
          !---~---
-         call blend_patch_stores(patch, recp, rawgt, recp, dawgt, donp)
+         call blend_patch_stores(patch, recp, rawgt, recp, dawgt, donp, params%water%refrozen_radius)
          call settle_patch_stores(patch, recp, poly%site%surface(patch%owner_site(recp)), params)
          !--- 8. The shed water, its enthalpy and the CO2 owed are per-area rates: area-weighted.
          patch%shed_water_rate(recp) = rawgt*patch%shed_water_rate(recp) + dawgt*patch%shed_water_rate(donp)

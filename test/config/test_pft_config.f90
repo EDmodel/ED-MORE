@@ -43,7 +43,8 @@ program test_pft_config
                                    tissue_psi_to_water
    use ed_polygon_state_vars, only : polygon_t
    use ed_patch_state_vars, only : patch_physical_state, surface_layer_of
-   use ed_ground_surface_params, only : WATER_LAYER, N_POROUS
+   use ed_ground_surface_params, only : WATER_LAYER, N_POROUS, BAND_VIS, BAND_NIR
+   use ed_surface,          only : snow_albedos
    use ed_soil_params,    only : soil_profile_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_slow_state, only : shed_excess_tissue_water
@@ -109,7 +110,7 @@ program test_pft_config
       type(fast_dynamic_state_t) :: dyn
       type(fast_forcing_t)       :: forcing
       type(met_forcing_t)        :: met
-      real(wp)                   :: lw_up
+      real(wp)                   :: lw_up, beam_share(2), pack_vis, pack_nir
       call ensure_static_capacity(bare, 0_ik)
       call ensure_forcing_capacity(forcing, 0_ik)
       dyn%soil%temp(1)  = 290.0_wp
@@ -125,17 +126,23 @@ program test_pft_config
       call check_close(forcing%lw_up, lw_up, 1.0e-9_wp, 'soil.ground_emissivity did not reach the radiation solver')
       !---~---
       !   A pack after the ground's stage: the two-stream's ground is the bare soil's blended toward
-      ! the pack's own albedo by the cover the stage set, the cover the pack's balance exchanges over.
+      ! the pack's own albedo (snow_albedos, its 0.1 mm grains in the sky's light) by the cover the
+      ! stage set, the cover the pack's balance exchanges over.
       !---~---
       dyn%ground_surface%water(WATER_LAYER)  = 10.0_wp
       dyn%ground_surface%energy(WATER_LAYER) = -1.0e6_wp
       dyn%ground_surface%temp(WATER_LAYER)   = 263.0_wp
       dyn%ground_surface%fliq(WATER_LAYER)   = 0.0_wp
       dyn%ground_surface%depth(WATER_LAYER)  = 0.04_wp
+      dyn%ground_surface%grain(WATER_LAYER)  = 1.0e-4_wp
       call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.3_wp,         &
                                    spread(1.0_wp, 1, N_POROUS), forcing)
-      call check_close(forcing%sw_up_vis,                                                                       &
-                       (0.7_wp * 0.14_wp + 0.3_wp * cfg%ground_surface%water%albedo_vis_fresh) * forcing%sw_in_vis,   &
+      beam_share = 0.0_wp
+      if (forcing%par_beam > 0.0_wp) beam_share(BAND_VIS) = forcing%par_beam / (forcing%par_beam + forcing%par_diffuse)
+      if (forcing%nir_beam > 0.0_wp) beam_share(BAND_NIR) = forcing%nir_beam / (forcing%nir_beam + forcing%nir_diffuse)
+      call snow_albedos(surface_layer_of(dyn%ground_surface, WATER_LAYER), cfg%ground_surface%water,              &
+                        cfg%ground_surface%snow_tables, beam_share, forcing%cosz, pack_vis, pack_nir)
+      call check_close(forcing%sw_up_vis, (0.7_wp * 0.14_wp + 0.3_wp * pack_vis) * forcing%sw_in_vis,           &
                        1.0e-12_wp, 'the two-stream''s ground takes the pack''s cover from the stage')
    end block
    cfg%soil%albedo_vis_dry       = 0.26_wp

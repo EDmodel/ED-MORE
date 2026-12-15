@@ -176,7 +176,7 @@ fractions $`w_i = a_i/(a_1+a_2)`$, or the content they scale:
 | soil, per layer: water, energy | area | temperature and liquid fraction (`porous_layer_temp`) |
 | surface layers: water, energy | area | temperature and liquid fraction, by each layer's law |
 | porous layers: dry matter | area, the matter the mixed energy holds the heat of | depth, from the matter (`set_surface_layer_depth`); then the litter is brought to its mixed pool's matter, with its dry heat, as after the soil-carbon step ([ground surface layers](ground_surface_layers.md) §5) |
-| water layer: matrix depth | area | moved with its ice by eq. (3) of [ground surface layers](ground_surface_layers.md), where the mixed energy melts or freezes some |
+| water layer: each pack layer's water, energy, matrix depth and grains | area, each layer of the pack of fewer layers giving the other's layers what of it lies at the same shares of its pack's depth (`blend_pack`) | the grains by their ice's surface, eq. (4) of [ground surface layers](ground_surface_layers.md); the matrix moved with its ice by eq. (3), where the mixed energy melts or freezes some, the ice that forms of refrozen grains |
 | soil carbon, the day's accumulators, the recruit pool | area | |
 | the handoffs: shed water, its enthalpy, the CO₂ owed | area; a gap takes its donors' mean ([demography](demography.md) §4) | |
 | cohorts | their density, by area | (per-plant amounts kept) |

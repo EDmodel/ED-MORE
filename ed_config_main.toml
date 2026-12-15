@@ -105,7 +105,8 @@ min_depth = 1.0e-4               # [m] the depth from which matter is a layer: a
 
 [ground_surface_layer.water]
 # The water layer: snow, ice and ponded water, a pack of layers; each step's snowfall is a new top
-# layer at fresh_density, rain fills the top layer's pores, and the layers settle into the layering.
+# layer at new snow's density, rain fills the top layer's pores, each layer's ice matrix settles, and
+# the layers settle into the layering (docs/science/ground_surface_layers.md §2).
 layer_bottoms          = [0.02, 0.07, 0.18, 0.41]
                                  # [m]     the layers' target bottoms below the pack's top, the pack
                                  #         holding one layer more, the deepest unbounded: CLM5's (CTSM's
@@ -116,29 +117,83 @@ merge_ratio            = 0.5     # [-]     a layer thinner than this times the t
                                  #         neighbour (the top one below [ground_surface_layer].min_depth):
                                  #         CLM5's dzmin, half dzmax_u of the layer above
 new_snow_radius_cold   = 54.526e-6
-                                 # [m]     new snow's grain radius, cold: CLM5's snw_rds_min (its params
-                                 #         file), below new_snow_radius_temp_cold
+                                 # [m]     new snow's grain radius, cold: CLM5's snw_rds_min, a specific
+                                 #         surface area of 60 m2/kg (Flanner et al. 2007), below
+                                 #         new_snow_radius_temp_cold
 new_snow_radius_warm   = 204.526e-6
-                                 # [m]     new snow's grain radius at the freezing point, the ramp's end:
-                                 #         CLM5's fresh_snw_rds_max (van Kampenhout et al. 2017)
+                                 # [m]     new snow's grain radius at 0 C and above, the ramp's end:
+                                 #         CLM5's fresh_snw_rds_max (Lawrence et al. 2018, §2.3.2.3)
 new_snow_radius_temp_cold = 243.15
-                                 # [K]     the ramp's start, -30 C: CLM5's (van Kampenhout et al. 2017)
-fresh_density          = 250.0   # [kg/m3] the bulk density snowfall adds depth at (its depth = its mass /
-                                 #         density): the layer does not compact, so a settled pack's, CLM's bulk
-                                 #         density of snow, its initial estimate of a pack's (Lawrence et al. 2018,
-                                 #         §2.3.2); new snow is lighter, 50-169 (CLM4.5, Oleson et al. 2013, eq. 7.21)
-conductivity_at_fresh  = 0.15    # [W/m/K] its ice matrix's thermal conductivity at fresh_density, Calonne et
-                                 #         al. (2011)'s law there (0.1495), which scales it to the matrix's density
+                                 # [K]     the ramp's start, -30 C: CLM5's (CTSM's FreshSnowRadius)
+# ---- New snow's density: Anderson (1976)'s law in the air temperature with van Kampenhout et al.
+# (2017)'s cold branch and wind term, as CLM5 takes them (Lawrence et al. 2018, eq. 2.8.9). ----
+new_snow_density_min   = 50.0    # [kg/m3] at and below new_snow_temp_low (Anderson 1976)
+new_snow_density_coef  = 1.7     # [kg/m3/K^1.5] its rise with the degrees above new_snow_temp_low (the same)
+new_snow_density_exponent = 1.5  # [-]     the rise's power (the same)
+new_snow_temp_low      = 258.15  # [K]     -15 C (the same)
+new_snow_temp_high     = 275.15  # [K]     +2 C: warmer snow falls at this temperature's density (the same)
+new_snow_density_cold_curvature = 0.0333
+                                 # [kg/m3/K2] colder than new_snow_temp_low, a quadratic in the degrees below
+                                 #         0 C through new_snow_density_min there (van Kampenhout et al. 2017,
+                                 #         eq. 3), held from its peak (-57.55 C) down as CLM5's code holds it
+new_snow_wind_density  = 266.861 # [kg/m3] the wind's packing, times ((1 + tanh(wind / scale)) / 2)^exponent
+                                 #         (van Kampenhout et al. 2017, eq. 4), the wind at the canopy-air top
+new_snow_wind_exponent = 8.8     # [-]     (the same)
+new_snow_wind_scale    = 5.0     # [m/s]   CLM5's wind_snowcompact_fact (its params file)
+# ---- Each layer's ice matrix settles (CLM5's terms): destructive metamorphism (Anderson 1976), the
+# weight above it (Vionnet et al. 2012, eqs. 5-9) and wind drift (Vionnet et al. 2012, eqs. 10-12 and
+# Table 3, after Guyomarc'h and Merindol 1998), each a rate of its depth's fractional change. ----
+metamorphism_rate      = 2.777e-6 # [1/s]  destructive metamorphism at 0 C: c3 (Anderson 1976, as Oleson et al.
+                                 #         2013 give it, eqs. 7.43-7.44)
+metamorphism_temp_coef = 0.04    # [1/K]   its fall with the degrees below 0 C, c4 (the same)
+metamorphism_density_limit = 175.0
+                                 # [kg/m3] the density above which it slows (van Kampenhout et al. 2017, eq. 5)
+metamorphism_density_decay = 0.046
+                                 # [m3/kg] how fast it slows above that (Oleson et al. 2013, eq. 7.44)
+metamorphism_wet_factor = 2.0    # [-]     its speed-up in a layer holding liquid, c2 (the same)
+overburden_viscosity   = 3.048948e7
+                                 # [Pa s]  the matrix's viscosity scale: Vionnet et al. (2012)'s eta0, 7.62237e6,
+                                 #         times their grain-shape factor f2 at its largest, 4, where van
+                                 #         Kampenhout et al. (2017, eq. 8) fix it
+overburden_density_scale = 250.0 # [kg/m3] the density the viscosity scales with, c_eta (Vionnet et al. 2012;
+                                 #         van Kampenhout et al. 2017 take 358 to fit firn cores)
+overburden_temp_coef   = 0.1     # [1/K]   the viscosity's rise with the degrees below 0 C, a_eta (the same)
+overburden_density_coef = 0.023  # [m3/kg] its rise with density, b_eta (the same)
+overburden_liquid_coef = 60.0    # [-]     its fall with the liquid's share of the layer's volume, f1 (the same)
+drift_mobility_const   = 0.825   # [-]     the drift's mobility index for rounded grains (sphericity 1): 0.66 x
+                                 #         1.25, Vionnet et al. (2012)'s eq. (10) folded
+drift_grain_coef       = 198.22  # [1/m]   its fall per metre of grain diameter: 0.34 x 0.583 per mm (the same)
+drift_density_coef     = 2.772e-3 # [m3/kg] its fall per kg/m3 above new_snow_density_min: 0.66 x 0.0042 (the same)
+drift_wind_coef        = 2.868   # [-]     the drift index 1 + mobility - coef exp(-decay wind) (eq. 11)
+drift_wind_decay       = 0.085   # [s/m]   (the same)
+drift_index_max        = 3.25    # [-]     the shield above a layer is each layer's depth times this less its
+                                 #         drift index (eq. 12)
+drift_decay_depth      = 0.1     # [m]     the drift's fading with depth (the same)
+drift_time_scale       = 172800.0 # [s]    48 h: the density's relaxation over the drift index (the same)
+drift_density_max      = 350.0   # [kg/m3] the density drift packs snow to (Table 3)
 conductivity_coeffs    = [0.024, -1.23e-4, 2.5e-6]
-                                 # [W/m/K, W m2/kg/K, W m5/kg2/K] the conductivity law k = c1 + c2 rho + c3 rho^2,
-                                 #         its shape in density: Calonne et al. (2011), as Brondex et al. (2023)
+                                 # [W/m/K, W m2/kg/K, W m5/kg2/K] the matrix's conductivity, k = c1 + c2 rho +
+                                 #         c3 rho^2 in its density: Calonne et al. (2011), as Brondex et al. (2023)
                                  #         give it (their eq. A3)
-albedo_vis_fresh       = 0.95    # [-]     fresh-snow albedo, visible: BATS's new snow (Dickinson et al. 1993,
-                                 #         §2e, eq. 5)
-albedo_nir_fresh       = 0.65    # [-]     fresh-snow albedo, near infrared (the same)
-albedo_vis_aged        = 0.518   # [-]     wet (aged) snow albedo, visible: ED2's (ed_params), after Roesch et al.
-                                 #         (2002)
-albedo_nir_aged        = 0.435   # [-]     wet (aged) snow albedo, near infrared (the same)
+# ---- The grains' radius and snow's albedo: dry grains grow by Flanner and Zender (2006)'s fit (in
+# CLM5's form, Lawrence et al. 2018, eq. 2.3.73), wet ones by Brun (1989)'s law; the albedo per band
+# is asymptotic radiative transfer's (Kokhanovsky and Zege 2004; Libois et al. 2013, eq. 15) over the
+# sunlight's spectrum. A file left "" is ED-MORE's own, in data/snow/ (its make_snow_files.py). ----
+grain_growth_file      = ""      #         Flanner and Zender (2006)'s fit, as CLM5's SNICAR reads it
+snow_optics_file       = ""      #         ice's absorption index (Warren and Brandt 2008) and the sunlight's
+                                 #         spectrum, direct and diffuse (CLM5's SNICAR, mid-latitude winter)
+grain_wet_growth_coef  = 4.22e-13 # [m3/s] wet growth, times the liquid's mass share cubed over 4 pi r^2:
+                                 #         Brun (1989)'s 4.22e-10 mm3/s per percent cubed, as CLM5 takes it
+grain_wet_liquid_max   = 0.1     # [-]     the liquid's mass share the wet law holds to, its largest in Brun
+                                 #         (1989)'s data (9 to 10 percent), where CLM5 holds it
+refrozen_radius        = 1.0e-3  # [m]     the radius of grains that freeze in a layer: CLM5's snw_rds_refrz
+                                 #         (its params file)
+grain_shape_ratio      = 5.714   # [-]     the grains' absorption enhancement B over 1 - their geometric
+                                 #         asymmetry g^G: Libois et al. (2014)'s B = 1.6 and g^G = 0.72
+firn_density           = 550.0   # [kg/m3] a matrix up to this density has snow's optics: firn's, the end of
+                                 #         settling by grains packing (Cuffey & Paterson 2010, p. 21)
+ice_closeoff_density   = 830.0   # [kg/m3] from this density solid ice's, its pores closed (Lundin et al.
+                                 #         2017), linear between
 albedo_vis_ice         = 0.60    # [-]     solid ice, visible: CLM5's lake ice (tech note eqs. 2.3.61-2.3.62)
 albedo_nir_ice         = 0.40    # [-]     solid ice, near infrared (the same)
 albedo_vis_liquid      = 0.10    # [-]     standing water: CLM5's diffuse albedo of open lake water (eq. 2.3.60)
@@ -154,7 +209,8 @@ pond_capacity          = 5.0     # [kg/m2] the pond above which the free water r
                                  #         (CLM's surface water has no fixed capacity, its runoff threshold set by
                                  #         the slope, and CLM4.5's 10 kg/m2 is the top soil layer's allowance
                                  #         above saturation before drainage, another store)
-initial_mass           = 0.0     # [kg/m2] the layer at a fresh start
+initial_mass           = 0.0     # [kg/m2] the pack at a fresh start, at new snow's density at initial_temp in
+                                 #         calm air, its grains new snow's
 initial_temp           = 270.0   # [K]     its temperature
 
 [ground_surface_layer.litter]
