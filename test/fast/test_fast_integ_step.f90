@@ -65,7 +65,9 @@ program test_fast_integ_step
    use ed_ground_surface_lib,   only : water_layer_bulk_density
    use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER, N_POROUS
    use ed_fast_integ_types,     only : frozen_t, march_state_t, ensure_output_capacity, WORK_RK45_RESCUE,          &
-                                       WORK_INTEG_STEPS, surface_state_t, surface_tend_t
+                                       WORK_INTEG_STEPS, surface_state_t, surface_tend_t, WORK_STAGE_UNCONVERGED,   &
+                                       WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE,          &
+                                       WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_SWEEP_CAP
    use ed_test_fast_fixture,    only : fast_column_t, make_fast_column, gather_column, reset_column, step_column,  &
                                        set_diurnal_forcing, set_noon_forcing, set_coldsnap_forcing, set_air,        &
                                        set_ground_tiles, frozen_record, all_ledgers_closed, NSL, DT_FAST,           &
@@ -783,6 +785,15 @@ contains
                          col%dynamic%soil%theta(nb) - 0.15_wp)
          print '(3a,i0,a,i0)', '   ', trim(nm), ' aquifer, last step: sub-steps = ', col%out%report%work(WORK_INTEG_STEPS), &
                ', rescues = ', col%out%report%work(WORK_RK45_RESCUE)
+         !--- An ordinary step ends its march: no non-finite floor sub-step, no stop at the trial cap.
+         call check_true(trim(nm)//' aquifer: no non-finite sub-step committed',                                   &
+                         col%out%report%work(WORK_MARCH_NONFINITE) == 0_ik, real(col%out%report%work(WORK_MARCH_NONFINITE), wp))
+         call check_true(trim(nm)//' aquifer: the march reaches the end of the step',                                &
+                         col%out%report%work(WORK_MARCH_TRIAL_CAP) == 0_ik, real(col%out%report%work(WORK_MARCH_TRIAL_CAP), wp))
+         print '(3a,5(a,i0))', '   ', trim(nm), ' aquifer, last step:', ' stage unconverged = ',                     &
+               col%out%report%work(WORK_STAGE_UNCONVERGED), ', singular = ', col%out%report%work(WORK_STAGE_SINGULAR),  &
+               ', floor error = ', col%out%report%work(WORK_MARCH_FLOOR_ERROR), ', soil heat = ',                       &
+               col%out%report%work(WORK_SOIL_HEAT_UNCONVERGED), ', sweep cap = ', col%out%report%work(WORK_STACK_SWEEP_CAP)
       end do
       call use_scheme(INTEG_ESDIRK2)
    end subroutine test_aquifer

@@ -25,7 +25,10 @@ module ed_fast_dynamics
                                        ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity, &
                                        N_WORK, WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB,             &
                                        WORK_WATER_NEWTON, WORK_WATER_REJECT, WORK_WATER_NFAIL, WORK_RK45_RESCUE, &
-                                       WORK_CLAMP_STAGE
+                                       WORK_CLAMP_STAGE, WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR,            &
+                                       WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP,       &
+                                       WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP,    &
+                                       WORK_WATER_FORCED_NEWTON, WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT
    use ed_fast_integ_stepper,          only : fast_step
    use ed_fast_state,           only : reset_fast_to_slow, gather_patch, scatter_patch, accumulate_fast_to_slow,  &
                                        seed_start_canopy_air
@@ -289,6 +292,17 @@ contains
       poly%work_water_reject   = 0.0_wp
       poly%work_rk45_rescue    = 0.0_wp
       poly%work_clamp_stage    = 0.0_wp
+      poly%work_stage_unconverged    = 0.0_wp
+      poly%work_stage_singular       = 0.0_wp
+      poly%work_march_floor_error    = 0.0_wp
+      poly%work_march_nonfinite      = 0.0_wp
+      poly%work_march_trial_cap      = 0.0_wp
+      poly%work_soil_heat_unconverged= 0.0_wp
+      poly%work_stack_fallback       = 0.0_wp
+      poly%work_stack_sweep_cap      = 0.0_wp
+      poly%work_water_forced_newton  = 0.0_wp
+      poly%work_water_forced_held    = 0.0_wp
+      poly%work_water_held_out       = 0.0_wp
       do ip = 1_ik, npatch
          do isub = 1_ik, nsub
             associate (is_s => poly%patch%owner_site(ip))
@@ -304,6 +318,17 @@ contains
                poly%work_water_nfail  = poly%work_water_nfail  + w(WORK_WATER_NFAIL)
                poly%work_rk45_rescue  = poly%work_rk45_rescue  + w(WORK_RK45_RESCUE)
                poly%work_clamp_stage  = poly%work_clamp_stage  + w(WORK_CLAMP_STAGE)
+               poly%work_stage_unconverged    = poly%work_stage_unconverged + w(WORK_STAGE_UNCONVERGED)
+               poly%work_stage_singular       = poly%work_stage_singular + w(WORK_STAGE_SINGULAR)
+               poly%work_march_floor_error    = poly%work_march_floor_error + w(WORK_MARCH_FLOOR_ERROR)
+               poly%work_march_nonfinite      = poly%work_march_nonfinite + w(WORK_MARCH_NONFINITE)
+               poly%work_march_trial_cap      = poly%work_march_trial_cap + w(WORK_MARCH_TRIAL_CAP)
+               poly%work_soil_heat_unconverged= poly%work_soil_heat_unconverged + w(WORK_SOIL_HEAT_UNCONVERGED)
+               poly%work_stack_fallback       = poly%work_stack_fallback + w(WORK_STACK_FALLBACK)
+               poly%work_stack_sweep_cap      = poly%work_stack_sweep_cap + w(WORK_STACK_SWEEP_CAP)
+               poly%work_water_forced_newton  = poly%work_water_forced_newton + w(WORK_WATER_FORCED_NEWTON)
+               poly%work_water_forced_held    = poly%work_water_forced_held + w(WORK_WATER_FORCED_HELD)
+               poly%work_water_held_out       = poly%work_water_held_out + w(WORK_WATER_HELD_OUT)
             end associate
          end do
       end do

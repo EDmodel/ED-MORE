@@ -284,7 +284,8 @@ contains
    ! ground. soil_evap already carries its share of the ground (ground_evap_env_t%snow_free_frac),
    ! so le_soil is added whole; the soil top pays for it.
    !---~---
-   pure subroutine ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, iterations, fallback)
+   pure subroutine ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, iterations, fallback,   &
+                                          sweeps_capped)
       type(surface_env_t),    intent(in)  :: env          !        the ground surface's surroundings
       real(wp),               intent(out) :: h_ground     ! [W/m2] sensible heat to the canopy air
       real(wp),               intent(out) :: le_ground    ! [W/m2] latent heat to the canopy air
@@ -293,6 +294,7 @@ contains
       type(store_exchange_t), intent(out) :: stores       !        each surface store's exchange (0 without it)
       integer(ik),            intent(out) :: iterations   !        the stack's Newton iterations
       integer(ik),            intent(out) :: fallback     !        1 if the stack fell back to Gauss-Seidel sweeps
+      integer(ik), optional,  intent(out) :: sweeps_capped   !     1 if those sweeps reached their cap
       type(surface_node_t) :: node(STACK_NODES_MAX)
       type(node_flux_t)    :: flux(STACK_NODES_MAX)
       real(wp)    :: resistance(STACK_NODES_MAX), contact(STACK_NODES_MAX), cover, h_bare, le_soil
@@ -372,7 +374,7 @@ contains
          if (i > 1_ik) node(i)%g_above = node(i - 1_ik)%g_below
       end do
       call advect_through(env, n_snow, top_porous, n, node)
-      call surface_stack_balance(node, n, env, flux, iterations, fallback)
+      call surface_stack_balance(node, n, env, flux, iterations, fallback, sweeps_capped=sweeps_capped)
       call ground_surface_fluxes(env%t_soil_top, env%can_temp, env%ggnet, env%rho_air, env%cp_cas, env%soil_evap,    &
                                  h_bare, le_soil)
       h_ground   = 0.0_wp
@@ -718,9 +720,10 @@ contains
    ! (surface_node_balance), until none moves by STACK_TEMP_TOL: nonlinear Gauss-Seidel, which
    ! converges here because each node's energy rises with its own temperature and falls with its
    ! neighbours'. The fluxes are formed once, at the solution's temperatures, so what one node
-   ! gives the next takes. Returns the Newton iterations and whether it fell back (fallback = 1).
+   ! gives the next takes. Returns the Newton iterations, whether it fell back (fallback = 1) and, if asked,
+   ! whether the sweeps reached their cap with a node still moving (sweeps_capped = 1).
    !---~---
-   pure subroutine surface_stack_balance(node, n, env, flux, iterations, fallback, newton_max)
+   pure subroutine surface_stack_balance(node, n, env, flux, iterations, fallback, newton_max, sweeps_capped)
       type(surface_node_t), intent(inout) :: node(:)       ! held vapour may be set
       integer(ik),          intent(in)    :: n
       type(surface_env_t),  intent(in)    :: env
@@ -728,6 +731,7 @@ contains
       integer(ik),          intent(out)   :: iterations
       integer(ik),          intent(out)   :: fallback
       integer(ik), optional, intent(in)   :: newton_max    ! Newton's most iterations (STACK_NEWTON_MAX)
+      integer(ik), optional, intent(out)  :: sweeps_capped ! 1 if the sweeps reached STACK_SWEEP_MAX unsettled
       type(node_lin_t)  :: lin(n)
       type(node_flux_t) :: one
       real(wp)    :: e(n), e0(n), cd(n), t(n), fl(n), dtde(n), res(n), cap(n), slope(n)
@@ -738,6 +742,7 @@ contains
       logical     :: converged, capped
       iterations = 0_ik
       fallback   = 0_ik
+      if (present(sweeps_capped)) sweeps_capped = 0_ik
       if (n == 0_ik) return
       it_max = STACK_NEWTON_MAX
       if (present(newton_max)) it_max = newton_max
@@ -793,6 +798,7 @@ contains
                end do
                if (moved <= STACK_TEMP_TOL) exit
             end do
+            if (present(sweeps_capped) .and. moved > STACK_TEMP_TOL) sweeps_capped = 1_ik
             call stack_residual(node, lin, n, env%dt, e0, cd, e, t, fl, dtde, res, cap)
          end if
          !--- A live vapour past what its node holds is held at what empties it, and the stack solved again.

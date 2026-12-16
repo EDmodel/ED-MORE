@@ -513,6 +513,35 @@ is its gain plus this term ([canopy-air-space biophysics](canopy_air_space_bioph
 The carbon stocks add up the same way: the ecosystem's carbon (`mean_eco_carbon_py`) is the live
 vegetation's (`mean_veg_carbon_py`) plus the soil's organic carbon (`mean_soilc_total_py`).
 
+### The numerics counters
+
+The `numerics` group counts the fast step's work and where it settles for an answer that is not
+solved; each is a count per fast step, summed over the polygon's patches.
+
+| Variable | Counts |
+|---|---|
+| `mean_work_rk45_rescue_py` | `dt_fast` steps RK45 abandoned and marched again on ESDIRK2 |
+| `mean_work_clamp_stage_py` | stage inputs the canopy-air clamp bounded |
+| `mean_work_stage_unconverged_py` | ESDIRK2 stages whose canopy-air Newton did not converge |
+| `mean_work_stage_singular_py` | stages that took the Newton's singular-Jacobian damped-diagonal step |
+| `mean_work_march_floor_error_py` | sub-steps accepted at the floor length with an error above 1 |
+| `mean_work_march_nonfinite_py` | non-finite sub-steps committed at the floor length |
+| `mean_work_march_trial_cap_py` | marches that stopped at the trial cap before the end of the step |
+| `mean_work_soil_heat_unconverged_py` | stages whose soil-heat Newton did not converge, its last iterate kept |
+| `mean_work_stack_fallback_py` | ground surface stack solves that fell back to Gauss-Seidel sweeps |
+| `mean_work_stack_sweep_cap_py` | those whose sweeps reached their cap with a node still moving |
+| `mean_work_water_nfail_py` | water network sub-steps taken at the shortest length although unconverged |
+| `mean_work_water_forced_newton_py` | of them, those whose Newton had not converged (the rest failed the error filter) |
+| `mean_work_water_forced_held_py` | of them, those over which the network held still |
+| `mean_work_water_held_out_py` | core nodes held out of the network for the rest of a step |
+
+A nonzero count is a step the model took off its own equations, though the budgets still close. The
+stage, soil-heat and stack counts are of the accepted sub-steps of the committed march, and the stage
+and soil-heat counts are of the ESDIRK2 march only.
+The surface-water clamp's two parts, `mean_veg_surface_clamp_cut_py` (water removed above capacity) and
+`mean_veg_surface_clamp_fill_py` (a shortfall below zero filled), add up to the net `mean_veg_surface_overflow_py`
+(cut minus fill) of the water budget above.
+
 ### The slow rows
 
 The slow operators write their own rows into the same blocks: litterfall by tissue, recruitment,

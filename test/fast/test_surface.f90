@@ -1048,7 +1048,7 @@ contains
       type(water_material_t) :: p
       type(surface_node_t) :: node(2), one(1), base(2)
       type(node_flux_t)    :: flux(2), fl1(1), single
-      integer(ik) :: it, fb
+      integer(ik) :: it, fb, capped
       real(wp) :: t_newton(2), gain, given
       print '(a)', 'test_stack:'
       call cold_env(env)
@@ -1078,8 +1078,9 @@ contains
       node(2)%g_below = conductance_in_series(3.0e-3_wp, env%r_soil_top)
       node(2)%t_below = env%t_soil_top
       base = node
-      call surface_stack_balance(node, 2_ik, env, flux, it, fb)
+      call surface_stack_balance(node, 2_ik, env, flux, it, fb, sweeps_capped=capped)
       t_newton = flux%t_surf
+      call check_true('the stack: no sweeps, none capped', capped == 0_ik, real(capped, wp))
       call check_true('the stack: Newton converges', it > 0_ik .and. fb == 0_ik, real(it, wp))
       gain  = flux(1)%energy_in + flux(2)%energy_in
       given = flux(1)%rad + flux(2)%rad - flux(1)%h - flux(2)%h - flux(1)%le - flux(2)%le - flux(2)%g_below
@@ -1088,8 +1089,9 @@ contains
       call check('the stack: the pack gives the litter what the litter takes', flux(1)%g_below,                     &
                  base(2)%g_above * (flux(1)%t_surf - flux(2)%t_surf), 1.0e-9_wp)
       node = base
-      call surface_stack_balance(node, 2_ik, env, flux, it, fb, newton_max=0_ik)
+      call surface_stack_balance(node, 2_ik, env, flux, it, fb, newton_max=0_ik, sweeps_capped=capped)
       call check_true('the stack: the Gauss-Seidel sweeps take over', fb == 1_ik)
+      call check_true('the stack: the sweeps settle inside their cap', capped == 0_ik, real(capped, wp))
       call check('the stack: their root is Newton''s, the pack', flux(1)%t_surf, t_newton(1), 1.0e-6_wp)
       call check('the stack: their root is Newton''s, the litter', flux(2)%t_surf, t_newton(2), 1.0e-6_wp)
       !--- One node: the stack's root is the node's own closed form.
