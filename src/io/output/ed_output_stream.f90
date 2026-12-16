@@ -642,8 +642,10 @@ contains
             stream%v_minute = var_of('minute')
             stream%v_second = var_of('second')
          end if
-         stream%v_ncohort = merge(var_of('n_cohort'), -1_ik, hasc)
-         stream%v_npatch  = merge(var_of('n_patch'), -1_ik, hasp)
+         stream%v_ncohort = -1_ik
+         stream%v_npatch  = -1_ik
+         if (hasc) stream%v_ncohort = var_of('n_cohort')
+         if (hasp) stream%v_npatch  = var_of('n_patch')
          stream%vid = -1_ik
          do j = 1_ik, reg%nidx(tier)
             k = reg%idx_freq(j, tier)

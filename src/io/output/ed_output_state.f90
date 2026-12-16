@@ -403,7 +403,7 @@ contains
       type(output_buffers_t), intent(inout) :: bufs(:)
       integer(ik),            intent(in)    :: slot(:)
       type(ed_time_t),        intent(in)    :: start
-      character(len=:), allocatable :: from_file, from_run, msg, origin
+      character(len=:), allocatable :: from_file, from_run, msg, origin, reason
       logical        :: matched(N_FREQ), any_match, ok
       type(ed_time_t) :: base
       integer(c_int) :: ncid
@@ -425,8 +425,9 @@ contains
          if (from_file == from_run) then
             matched(t) = .true.
          else
-            msg = msg//' '//tier_name(t)//' ('//merge('this run does not write it', first_difference(from_file, from_run), &
-                                                      len(from_run) == 0)//');'
+            reason = 'this run does not write it'
+            if (len(from_run) > 0) reason = first_difference(from_file, from_run)
+            msg = msg//' '//tier_name(t)//' ('//reason//');'
          end if
       end do
       any_match = any(matched)
@@ -452,7 +453,8 @@ contains
       call get_ints(ncid, 'output_n_month', row, n)
       bufs%n_month = n(1)
       if (bufs%n_month > 0_ik) then
-         slots = merge(size(bufs%month_id, kind=ik), 0_ik, allocated(bufs%month_id))
+         slots = 0_ik
+         if (allocated(bufs%month_id)) slots = size(bufs%month_id, kind=ik)
          if (bufs%n_month > slots) error stop 'ed_output_state: the state file''s month order is longer than the run''s cohort_max'
          call get_ints(ncid, 'output_month_id', row, bufs%month_id(1:bufs%n_month))
       end if
