@@ -622,10 +622,8 @@ contains
       type(polygon_t)     :: st
       type(slow_ledger_t) :: lg
       call frozen_fixture(.true., c, st)
-      st%site%tair_day_sum(1)        = 290.0_wp
-      st%site%tair_day_n(1)          = 1_ik
-      st%cohort%pheno_temp_accum(1)  = 288.0_wp * 24.0_wp * c%dt_slow / day_sec
-      st%cohort%light_hours_accum(1) = 13.0_wp * c%dt_slow / day_sec
+      st%cohort%pheno_temp_day(1)    = 288.0_wp
+      st%cohort%light_hours_day(1)   = 13.0_wp
       call vegetation_dynamics(st, c, lg, 150_ik)
       call check_close(st%cohort%sdiag%v(CO_PHENO_TEMP, 1), 288.0_wp, 1.0e-12_wp,                         &
                        'cue rows: the phenology temperature reaches its slow row')

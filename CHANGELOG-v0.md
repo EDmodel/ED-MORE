@@ -14,6 +14,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- State files gain the calendar day in progress and the last completed one: `day_open_seconds_py`,
+  `tair_day_sum_si`, `tair_day_n_si`, and per cohort `light_hours_accum_co`, `pheno_temp_accum_co`,
+  `light_hours_day_co`, `pheno_temp_day_co` and `predawn_psi_leaf_co`; a state file without them still
+  loads (the last window's `dmax_psi_leaf_accum_co` becomes the predawn value, and the other sums start
+  empty). A state file written at midnight holds an empty `dmax_psi_leaf_accum_co`. (#NNN)
 - The diagnostic files gain the fast step's numerics counters (`mean_work_stage_unconverged_py` and
   ten more) and `mean_veg_surface_clamp_cut_py` / `_fill_py`; no existing variable changes. A copy
   of `ed_io_config.toml` made before this needs the new lines to set their tiers. (#117)
@@ -132,6 +137,18 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- The phenology and the thermal acclimation read calendar days. The fast loop closes the day at each
+  UTC midnight, whatever `dt_slow` is, and the slow step reads the last completed day: a one-day step
+  reads the day its own window completed, a longer step the mean temperature and light of its days and
+  the latest predawn leaf potential, a sub-daily step the last day completed. A PFT with a water cue
+  (`CUE_WATER` in its phenology masks) used to read the predawn potential of the window before the
+  step; it reads its own window's, one day earlier. With `dt_slow = "1d"` and no water cue every
+  result is bit for bit (the harness: 2926 variables identical, 0 differing, apart from the state
+  files' empty `dmax_psi_leaf_accum_co`, which holds the running maximum of the day in progress, and
+  an empty one at midnight). In a six-day run of the synthetic-forcing test with every PFT given a
+  water cue and a turgor-loss point near 0, the shed tendency of day 6 is 0.00589 against 0.00559,
+  the flush tendency, GPP and the energy fluxes agree to the fifth digit and net ecosystem exchange
+  differs by 0.015 % on day 3. (#NNN)
 - With `[leaf_physiology].thermal_acclimation = true`, the site growth temperature
   (`t_growth_avg`, in the output and the state file) is one step earlier: it takes a step's daily
   mean air temperature at that step's end, and used to take it at the next step's start. The
@@ -469,10 +486,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Changed
 
+- The calendar day is one clock in the fast loop (`plan_day_closes`, `close_cohort_day`): the day's
+  hours of light, canopy-air temperature, the sites' air temperature and the running maximum of the
+  leaf potential close at each midnight, and the slow phenology, the stomata and the acclimation read
+  the closed day. A day open at a state write is restart state. Thermal acclimation advances only when
+  a day completed, weighted by the days. (#NNN)
 - One routine, `open_step`, empties every accumulator the fast loop fills and the slow step reads
-  (the cohorts' GPP, respiration, light and phenology-temperature sums, the patches' decomposition
-  scalars and litter, the sites' air-temperature sums) and rolls the predawn leaf potential, at the
-  start of every step; the stepper and the C API's slow step call it. It replaces the reset at the
+  (the cohorts' GPP and respiration, the patches' decomposition scalars and litter, the step's count
+  of completed days) at the start of every step; the stepper and the C API's slow step call it. It replaces the reset at the
   fast window's open, the one at its end, the litter clear at the slow step's end and the C API's
   own. The step records how many seconds the fast loop covered (`fast_seconds`), and the stand-ins
   for an absent window (`gpp_ref`, `spinup_xi`) and the phenology and acclimation gates read that,

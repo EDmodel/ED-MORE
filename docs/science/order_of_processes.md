@@ -79,10 +79,12 @@ partial windows are written.
 
 0. **Open the step** (`open_step`): empty every accumulator the fast loop fills and the slow
    dynamics read, and set the fast loop's covered seconds to 0. The accumulators are each cohort's gross
-   GPP, leaf, stem and root respiration, hours of light and phenology temperature sum, the patches'
-   soil-carbon environment and heterotrophic-respiration integrals and litter, and the sites' air
-   temperature sums. The running maximum of a cohort's leaf water potential rolls into the predawn
-   value the stomata and the phenology read, and starts again. Nothing else resets them.
+   GPP, leaf, stem and root respiration, the patches' soil-carbon environment and
+   heterotrophic-respiration integrals and litter, and the count of calendar days the step completed
+   with their site air temperature. The last completed day's predawn leaf water potential rolls into the
+   value the stomata read this step. The calendar day in progress (the phenology's hours of light,
+   temperature and running maximum of the leaf potential, and the sites' air-temperature sums) is not
+   emptied here: the fast loop closes it at each midnight ([§3](#3-the-fast-loop)).
 1. **The boundary the last step ended on**, if it owes one (`restructure_pending`), and only with
    `[run].slow_on`: the stand's monthly and yearly restructuring
    ([§5](#5-the-calendar-boundary)).
@@ -96,7 +98,8 @@ partial windows are written.
    dropped before the step, a state file's last slow step's included. The slow ledger declared it out when
    it was made ([conservation](conservation.md) §3).
 4. **Growth-temperature acclimation** (opt-in, `[leaf_physiology].thermal_acclimation`): advance each
-   site's running mean with the daily mean air temperature the fast loop just accumulated, and refresh
+   site's running mean with the mean air temperature of the calendar days the fast loop just completed
+   (none, none changes), weighted by their number, and refresh
    its leaf photosynthesis table. The next window reads the table, and a state file written after the
    step holds the mean it came from. Acclimation runs with `slow_on = false`: its input and its
    consumer are both in the fast tier.
@@ -174,9 +177,13 @@ the slow step: the soil-carbon pools, the tissue water the turnover shed, and th
    6. The update commits the step and closes the ledgers.
 3. **Record** (`record_substep`, `accumulate_fast_to_slow`):
    - the sub-daily output samples and the step diagnostic blocks, each weighted by `dt_fast`;
-   - for the slow dynamics: each cohort's gross GPP and maintenance respiration, hours of light, the
-     running daily maximum of leaf water potential, and the soil-carbon environment scalar and
-     heterotrophic respiration;
+   - for the slow dynamics: each cohort's gross GPP and maintenance respiration, and the soil-carbon
+     environment scalar and heterotrophic respiration; and for the calendar day in progress the hours of
+     light, the canopy-air temperature and the running daily maximum of leaf water potential. A sub-step
+     that ends at UTC midnight (`plan_day_closes`) completes the day: its sums become the last completed
+     day's values (the mean of the days, for a step of several), the site's air temperature likewise, and
+     the day's sums start again. This is the calendar, not `dt_slow`: a 12 h step completes a day every
+     second step and a 2-day step two;
    - the patch's evapotranspiration, runoff, drainage and the integrator's work counters go to a
      staging array.
 
@@ -193,10 +200,10 @@ residuals into the run's ledgers.
 which advances the cohorts by one slow step:
 
 1. **Leaf phenology**: one slow step of the flush and senescence tendencies, from the step's start day
-   of year, the day's mean air temperature, and each cohort's daily PAR hours at its top and predawn
-   leaf water potential ([plant_phenology](plant_phenology.md)). A caller with no calendar (the C
-   API's carbon mode) passes no day of year, and the tendencies stay as they are; so does a step in
-   which no fast step supplied an air temperature.
+   of year, and each cohort's last completed calendar day: its mean air temperature, daily PAR hours
+   at its top and predawn leaf water potential ([plant_phenology](plant_phenology.md)). A caller with
+   no calendar (the C API's carbon mode) passes no day of year, and the tendencies stay as they are; so
+   does a step with no fast loop, and a cohort that has seen no completed day.
 2. **Leaf-trait plasticity** (opt-in, `[trait_dynamics].trait_plasticity_on`): acclimate the traits
    toward their shaded targets ([plant_traits](plant_traits.md)).
 3. **Carbon allocation**:
@@ -322,8 +329,9 @@ Each group of variables is stored because the rest of the state cannot rebuild i
   ([leaf gas exchange](leaf_gas_exchange.md) §4.2). The predawn potential is yesterday's daily
   maximum, a maximum over time rather than a function of the instantaneous state. Without it a
   restart seeds it from the top soil layer's potential, which reads as unstressed and re-opens
-  stomata the running model had closed. Without the accumulator, a restart away from midnight loses
-  the part of today's maximum already seen, and the value handed to tomorrow is too negative.
+  stomata the running model had closed. Without the day's sums (the accumulator, the hours of light,
+  the temperature, the sites' air-temperature sum and the seconds covered), a restart away from
+  midnight loses the part of today already seen, and the value handed to tomorrow is too negative.
 - **The phenology memory** ([leaf phenology](plant_phenology.md) §2). The cue sums and the running
   light mean are integrals over the past season. Without them every cohort restarts at its birth
   state, flushing with empty sums, and a deciduous stand restarted in January leafs out in midwinter.

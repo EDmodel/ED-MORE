@@ -118,11 +118,12 @@ module ed_slow_state
 contains
 
    !---~---
-   !   Advance every cohort's leaf phenology one slow step (docs/science/plant_phenology.md): build
-   ! the daily drivers from the fast loop's accumulators (each cohort's own: the canopy air it
-   ! sits in and the hours of light at its top) and the cohort's predawn leaf psi, run the kernel,
-   ! and write back the tendencies and cue memory. No carbon moves here. A step with no fast
-   ! sub-steps is skipped, so the memory never advances on a 0/0 mean.
+   !   Advance every cohort's leaf phenology one slow step (docs/science/plant_phenology.md): take
+   ! the daily drivers from the last completed calendar day the fast loop closed (each cohort's
+   ! own: the canopy air it sits in, the hours of light at its top and its predawn leaf psi),
+   ! run the kernel, and write back the tendencies and cue memory. No carbon moves here. A step
+   ! with no fast window is skipped, and so is a cohort that has seen no completed day, so the
+   ! memory never advances on a 0/0 mean.
    !---~---
    subroutine advance_leaf_phenology(poly, cfg, doy)
       type(polygon_t),     intent(inout) :: poly
@@ -143,18 +144,20 @@ contains
          pf = poly%cohort%pft(i)
 
          !---~---
-         !   The daily drivers. dmax_psi_leaf is the last completed predawn value; a cohort born
-         ! today reads 0, well watered, for one day, as in the leaf kernel.
+         !   The daily drivers, all of the last completed calendar day. A cohort that has seen no
+         ! completed day waits for one; one with no predawn value yet reads 0, well watered, as
+         ! in the leaf kernel.
          !---~---
-         !--- The mean canopy-air temperature of the cohort's patch over the step.
-         env%temp_day         = poly%cohort%pheno_temp_accum(i) / (24.0_wp * dt_days)
-         !--- Hours the PAR at the cohort's top exceeded par_min over the step, per day.
-         env%par_hours        = poly%cohort%light_hours_accum(i) / dt_days
+         if (is_unset_positive(poly%cohort%pheno_temp_day(i))) cycle
+         !--- The mean canopy-air temperature of the cohort's patch over the day.
+         env%temp_day         = poly%cohort%pheno_temp_day(i)
+         !--- Hours the PAR at the cohort's top exceeded par_min over the day.
+         env%par_hours        = poly%cohort%light_hours_day(i)
          if (poly%cohort%sdiag%active) then
             poly%cohort%sdiag%v(CO_PHENO_TEMP,  i) = env%temp_day
             poly%cohort%sdiag%v(CO_PHENO_LIGHT, i) = env%par_hours
          end if
-         env%predawn_leaf_psi = min(0.0_wp, poly%cohort%dmax_psi_leaf(i))
+         env%predawn_leaf_psi = min(0.0_wp, poly%cohort%predawn_psi_leaf(i))
          env%doy              = doy
          env%hemis_north      = north
 
@@ -277,19 +280,20 @@ contains
 
    !---~---
    !   acclimate_site_leaf_tables -- advance each site's growth-temperature running mean
-   ! (weight dt/window, on the last fast loop's daily mean) and acclimate its leaf table
+   ! (weight days/window, on the mean of the days the fast loop completed this step) and
+   ! acclimate its leaf table
    ! (leaf_gas_exchange.md §2 "Thermal acclimation", eq. (4)). An unset mean takes the
    ! first day's value, so the optimum starts from the site's own climate.
    !---~---
-   subroutine acclimate_site_leaf_tables(poly, lp, step_days)
+   subroutine acclimate_site_leaf_tables(poly, lp)
       type(polygon_t),                intent(inout) :: poly
       type(leaf_physiology_params_t), intent(in)    :: lp          ! [leaf_physiology]
-      integer(ik),                    intent(in)    :: step_days
       real(wp)    :: t_day, w
-      integer(ik) :: is
+      integer(ik) :: is, step_days
+      step_days = poly%days_closed
       do is = 1_ik, poly%site%n
-         if (poly%site%tair_day_n(is) < 1_ik) cycle      ! no fast sub-steps ran: nothing to average
-         t_day = site_air_temp_day(poly, is)
+         if (is_unset_positive(poly%site%tair_closed(is))) cycle   ! no completed day: nothing to average
+         t_day = poly%site%tair_closed(is)
          associate (t_growth => poly%site%t_growth_avg(is))
             if (is_unset_positive(t_growth)) then
                t_growth = t_day
@@ -326,16 +330,6 @@ contains
                                       lp%acclim_ds_jmax_a, lp%acclim_ds_jmax_b, lp%acclim_jv_a,            &
                                       lp%acclim_jv_b, table)
    end subroutine set_leaf_table
-
-   !---~---
-   !   A site's daily-mean air temperature [K] over the fast loop's sub-steps: its own forcing,
-   ! after its terrain. Phenology and thermal acclimation both read it.
-   !---~---
-   pure real(wp) function site_air_temp_day(poly, is) result(t_day)
-      type(polygon_t), intent(in) :: poly
-      integer(ik),     intent(in) :: is
-      t_day = poly%site%tair_day_sum(is) / real(max(poly%site%tair_day_n(is), 1_ik), wp)
-   end function site_air_temp_day
 
    !---~---
    !   Each cohort's carbon for the step: gather the day's GPP and maintenance respiration, apply

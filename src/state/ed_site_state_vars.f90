@@ -76,14 +76,16 @@ module ed_site_state_vars
       type(leaf_photo_table_t), allocatable :: leaf_photo(:)
       !--- 5. FAST-TO-SLOW ACCUMULATORS (the model reads them)
       !---~---
-      !   The daily-mean air-temperature accumulator: the fast loop sums the
-      ! site's air temperature over the slow step (reset each step), and the slow-loop
-      ! growth temperature reads the mean (sum/n) then; a count of 0 says no fast sub-step ran,
-      ! so the phenology has no drivers. (The phenology's temperature is each cohort's patch
-      ! canopy air, pheno_temp_accum.) Transient (never restarted).
+      !   The site's air temperature over the calendar day in progress: the fast loop sums each
+      ! sample (tair_day_sum) and counts it (tair_day_n), and closes the day at midnight. A day
+      ! open at a state write is restart state. tair_closed is the mean over the days the step
+      ! completed (a step accumulator: emptied at the step's start, never restarted), which the
+      ! growth temperature reads. (The phenology's temperature is each cohort's patch canopy
+      ! air, pheno_temp_accum.)
       !---~---
       real(wp),    allocatable :: tair_day_sum(:)
       integer(ik), allocatable :: tair_day_n(:)
+      real(wp),    allocatable :: tair_closed(:)   ! [K] mean over the days the step completed; UNSET_POSITIVE: none
       !--- 6. OUTPUT ACCUMULATORS (only output reads them; never restarted)
       type(site_diag_block) :: diag                 ! the forcing each site receives (SI_*)
    end type site_block
@@ -112,9 +114,10 @@ contains
       site%t_growth_avg = UNSET_POSITIVE
       allocate(site%leaf_photo(cap), source=leaf_photo)
       !--- 5. Fast-to-slow accumulators
-      allocate(site%tair_day_sum(cap), site%tair_day_n(cap))
+      allocate(site%tair_day_sum(cap), site%tair_day_n(cap), site%tair_closed(cap))
       site%tair_day_sum = 0.0_wp
       site%tair_day_n = 0_ik
+      site%tair_closed = UNSET_POSITIVE
    end subroutine alloc_site_block
 
    !--- Free every per-site array.
@@ -124,7 +127,7 @@ contains
       site%cap = 0_ik
       if (allocated(site%area)) deallocate(site%area, site%patch_offset, site%patch_count, site%surface,     &
                                            site%t_growth_avg, site%leaf_photo, site%tair_day_sum,          &
-                                           site%tair_day_n)
+                                           site%tair_day_n, site%tair_closed)
       if (allocated(site%diag%v)) deallocate(site%diag%v, site%diag%w)
       site%diag%active = .false.
    end subroutine free_site_block

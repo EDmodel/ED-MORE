@@ -387,6 +387,9 @@ contains
       p%kt_last_day = 0.61_wp
       p%growth_hist_pos = 7_ik
       p%site%t_growth_avg(1:2) = [296.5_wp, 297.25_wp]
+      p%day_open_seconds = 21600.0_wp
+      p%site%tair_day_sum(1:2) = [1170.5_wp, 1180.25_wp]
+      p%site%tair_day_n(1:2)   = [4_ik, 4_ik]
       nwin = int(size(p%cohort%growth_hist, 1), ik)
       do i = 1_ik, p%cohort%n
          x = 0.01_wp * real(i, wp)
@@ -399,6 +402,11 @@ contains
             !--- Negative and distinct: both sentinels have the other sign.
             c%dmax_psi_leaf(i)       = -0.75_wp - x
             c%dmax_psi_leaf_accum(i) = -0.40_wp - x
+            c%light_hours_accum(i)   = 2.5_wp + x
+            c%pheno_temp_accum(i)    = 1700.0_wp + x
+            c%light_hours_day(i)     = 11.5_wp + x
+            c%pheno_temp_day(i)      = 291.25_wp + x
+            c%predawn_psi_leaf(i)    = -0.35_wp - x
             c%leaf_temp(i)           = 291.5_wp + real(i, wp)
             c%wood_temp(i)           = 289.5_wp + real(i, wp)
             c%sla(i)                 = 21.0_wp + x

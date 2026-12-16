@@ -7,7 +7,6 @@
 !---~---
 module ed_stepper
    use ed_kinds,                only : wp, ik
-   use ed_constants,            only : day_sec
    use ed_config,               only : ed_config_t
    use ed_time,                 only : ed_time_t
    use ed_budget_check,         only : budget_t
@@ -93,14 +92,15 @@ contains
 
       !---~---
       !   Thermal acclimation (docs/science/leaf_gas_exchange.md §2): each site's
-      ! growth-temperature mean takes the daily mean this step's fast loop accumulated, and its
-      ! leaf table follows. The next window reads the table, so the table a window uses is
-      ! built from the step before it, and a state file written after the step holds the mean
-      ! that table came from. Acclimation belongs to the fast tier (its input is the fast
-      ! loop's air temperature, its consumer the leaf), so it runs with slow_on off.
+      ! growth-temperature mean takes the daily mean of the calendar days this step's fast loop
+      ! completed, and its leaf table follows; a step that completed none (a sub-daily one that
+      ! did not reach midnight) changes nothing. The next window reads the table, so the table a
+      ! window uses is built from the step before it, and a state file written after the step
+      ! holds the mean that table came from. Acclimation belongs to the fast tier (its input is
+      ! the fast loop's air temperature, its consumer the leaf), so it runs with slow_on off.
       !---~---
-      if (cfg%leaf_physiology%thermal_acclimation .and. poly%fast_seconds > 0.0_wp)                 &
-         call acclimate_site_leaf_tables(poly, cfg%leaf_physiology, max(1_ik, nint(cfg%dt_slow / day_sec, ik)))
+      if (cfg%leaf_physiology%thermal_acclimation .and. poly%days_closed > 0_ik)                    &
+         call acclimate_site_leaf_tables(poly, cfg%leaf_physiology)
 
       !---~---
       !   The slow dynamics, unless slow_on freezes the stand while the fast loop runs: leaf

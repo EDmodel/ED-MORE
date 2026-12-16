@@ -17,7 +17,7 @@ module ed_init_restart
    use ed_therm_lib,        only : internal_energy_to_temp
    use ed_ground_surface_params, only : WATER_LAYER, N_WATER_MAX, N_SURFACE_LAYER_MAX, SURFACE_LAYER_KINDS
    use ed_ground_surface_lib,    only : matrix_depth_update, new_snow_radius
-   use ed_state_defaults,   only : is_unset_positive
+   use ed_state_defaults,   only : is_unset_positive, DMAX_PSI_LEAF_ACCUM_RESET
    use ed_config,           only : ed_config_t, growth_window_steps
    use ed_time,             only : ed_time_t, time_to_stamp, time_to_decimal_year
    use ed_soil_params,      only : SOIL_BC_DRAIN, SOIL_BC_AQUIFER
@@ -436,6 +436,8 @@ contains
       call def_var(d, 'growth_hist_pos_py', NC_INT, [d%meta_real], 'ring-buffer write slot (element 1)')
       !--- 4. The forcing's memory.
       call def_polygon_var(d, 'kt_last_day_py', NC_DOUBLE, 'the last daytime clearness index [-]')
+      !--- The calendar day in progress: the seconds the fast loop has covered of it, and (sites, cohorts) its sums.
+      call def_polygon_var(d, 'day_open_seconds_py', NC_DOUBLE, 'seconds of the calendar day in progress the fast loop covered [s]')
       !---~---
       !   The sites: 1. each one's area and 3. the surface it was made with, as the diagnostic
       ! files carry them (its layer count is checked on read); 4. thermal acclimation's
@@ -444,6 +446,9 @@ contains
       call define_site_statics(d%ncid, d%polygon, d%site, [SOIL_BC_DRAIN, SOIL_BC_AQUIFER], 'drain aquifer',    &
                                by_row=.true., deflate=RESTART_DEFLATE)
       call def_var(d, 't_growth_avg_si', NC_DOUBLE, [d%site], 'the site''s running-mean growth temperature [K]')
+      call def_var(d, 'tair_day_sum_si', NC_DOUBLE, [d%site],                                                      &
+                   'sum of the site''s air-temperature samples of the day in progress [K]')
+      call def_var(d, 'tair_day_n_si', NC_INT, [d%site], 'the site''s air-temperature samples of the day in progress')
    end subroutine define_polygon_vars
 
    subroutine put_polygon_vars(r, poly, now)
@@ -467,6 +472,7 @@ contains
       call put_int(r, 'growth_hist_pos_py', [poly%growth_hist_pos])
       !--- 4. The forcing's memory.
       call put_polygon_dbl(r, 'kt_last_day_py', poly%kt_last_day)
+      call put_polygon_dbl(r, 'day_open_seconds_py', poly%day_open_seconds)
       !--- The sites, the surface's numbers through contiguous buffers.
       do is = 1_ik, ns
          associate (surf => poly%site%surface(is))
@@ -483,6 +489,8 @@ contains
       end do
       call write_site_statics(r%ncid, r%row - 1_ik, area, elev, slope, aspect, nsoil, depth, bc, drain, tdeep)
       call put_dbl(r, 't_growth_avg_si', poly%site%t_growth_avg(1:ns))
+      call put_dbl(r, 'tair_day_sum_si', poly%site%tair_day_sum(1:ns))
+      call put_int(r, 'tair_day_n_si', poly%site%tair_day_n(1:ns))
    end subroutine put_polygon_vars
 
    !---~---
@@ -536,6 +544,7 @@ contains
                          cfg%pft, n_site=ns)
       poly%cohort%n = meta_i(1)
       poly%kt_last_day = get_polygon_dbl(r, 'kt_last_day_py')
+      if (has_var(r%ncid, 'day_open_seconds_py')) poly%day_open_seconds = get_polygon_dbl(r, 'day_open_seconds_py')
       poly%patch%n = meta_i(2)
       poly%next_cohort_id = meta_i(4)
       poly%next_patch_id = meta_i(5)
@@ -574,6 +583,10 @@ contains
       ! and not stored: the first window of the restarted run sees the table the continuous run's does.
       !---~---
       call get_dbl(r, 't_growth_avg_si', poly%site%t_growth_avg(1:ns))
+      if (has_var(r%ncid, 'tair_day_sum_si')) then
+         call get_dbl(r, 'tair_day_sum_si', poly%site%tair_day_sum(1:ns))
+         call get_int(r, 'tair_day_n_si', poly%site%tair_day_n(1:ns))
+      end if
       if (cfg%leaf_physiology%thermal_acclimation) call rebuild_site_leaf_tables(poly, cfg%leaf_physiology)
    end subroutine get_polygon_vars
 
@@ -638,9 +651,16 @@ contains
       call def_var(d, 'growth_accum_co', NC_DOUBLE, [d%cohort], 'running sum of the growth window [cm/yr]')
       call def_var(d, 'growth_count_co', NC_INT,    [d%cohort], 'samples in the growth window')
       call def_var(d, 'growth_hist_co',  NC_DOUBLE, [d%cohort, d%growth_window], 'growth-rate ring buffer [cm/yr]')
-      !--- 9. Fast-to-slow accumulators: the day's running maximum leaf potential.
+      !--- 9. The phenology's calendar day: the day in progress and the last completed day.
       call def_var(d, 'dmax_psi_leaf_accum_co', NC_DOUBLE, [d%cohort],                                             &
-                   'running daily-max leaf water potential accumulator [MPa]')
+                   'running daily-max leaf water potential accumulator of the day in progress [MPa]')
+      call def_var(d, 'light_hours_accum_co', NC_DOUBLE, [d%cohort], 'hours of light so far in the day in progress [h]')
+      call def_var(d, 'pheno_temp_accum_co', NC_DOUBLE, [d%cohort],                                                &
+                   'canopy-air temperature integrated over the day in progress [K h]')
+      call def_var(d, 'light_hours_day_co', NC_DOUBLE, [d%cohort], 'hours of light of the last completed day [h]')
+      call def_var(d, 'pheno_temp_day_co', NC_DOUBLE, [d%cohort], 'canopy-air temperature of the last completed day [K]')
+      call def_var(d, 'predawn_psi_leaf_co', NC_DOUBLE, [d%cohort],                                                &
+                   'maximum leaf water potential of the last completed day [MPa]')
    end subroutine define_cohort_vars
 
    subroutine put_cohort_vars(r, poly)
@@ -702,6 +722,11 @@ contains
          end if
          !--- 9. Fast-to-slow accumulators.
          call put_dbl(r, 'dmax_psi_leaf_accum_co', c%dmax_psi_leaf_accum(1:ncoh))
+         call put_dbl(r, 'light_hours_accum_co',   c%light_hours_accum(1:ncoh))
+         call put_dbl(r, 'pheno_temp_accum_co',    c%pheno_temp_accum(1:ncoh))
+         call put_dbl(r, 'light_hours_day_co',     c%light_hours_day(1:ncoh))
+         call put_dbl(r, 'pheno_temp_day_co',      c%pheno_temp_day(1:ncoh))
+         call put_dbl(r, 'predawn_psi_leaf_co',    c%predawn_psi_leaf(1:ncoh))
       end associate
    end subroutine put_cohort_vars
 
@@ -781,6 +806,18 @@ contains
          end if
          !--- 9. Fast-to-slow accumulators.
          call get_dbl(r, 'dmax_psi_leaf_accum_co', c%dmax_psi_leaf_accum(1:ncoh))
+         if (has_var(r%ncid, 'predawn_psi_leaf_co')) then
+            call get_dbl(r, 'light_hours_accum_co', c%light_hours_accum(1:ncoh))
+            call get_dbl(r, 'pheno_temp_accum_co',  c%pheno_temp_accum(1:ncoh))
+            call get_dbl(r, 'light_hours_day_co',   c%light_hours_day(1:ncoh))
+            call get_dbl(r, 'pheno_temp_day_co',    c%pheno_temp_day(1:ncoh))
+            call get_dbl(r, 'predawn_psi_leaf_co',  c%predawn_psi_leaf(1:ncoh))
+         else
+            !--- A file from before the calendar day: its accumulator holds the last window's maximum.
+            where (c%dmax_psi_leaf_accum(1:ncoh) > 0.5_wp * DMAX_PSI_LEAF_ACCUM_RESET)                  &
+               c%predawn_psi_leaf(1:ncoh) = c%dmax_psi_leaf_accum(1:ncoh)
+            c%dmax_psi_leaf_accum(1:ncoh) = DMAX_PSI_LEAF_ACCUM_RESET
+         end if
       end associate
    end subroutine get_cohort_vars
 

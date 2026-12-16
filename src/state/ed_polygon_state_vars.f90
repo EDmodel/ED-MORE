@@ -16,7 +16,7 @@ module ed_polygon_state_vars
    use ed_cohort_state_vars,    only : cohort_block, cohort_deriv_block, alloc_cohort_block, free_cohort_block, reorder_cohort_block
    use ed_patch_state_vars,     only : patch_block, alloc_patch_block, free_patch_block, clear_owed_rates,        &
                                        decomp_xi_t, litter_input_t
-   use ed_state_defaults,       only : DMAX_PSI_LEAF_ACCUM_RESET
+   use ed_state_defaults,       only : UNSET_POSITIVE, is_unset_negative
    use ed_site_state_vars,      only : site_block, alloc_site_block, free_site_block
    implicit none
    private
@@ -70,6 +70,14 @@ module ed_polygon_state_vars
       ! happened, not whether a switch is on. Never restart state.
       !---~---
       real(wp)           :: fast_seconds = 0.0_wp
+      !---~---
+      !   The calendar day the fast loop closes at each midnight (docs/science/plant_phenology.md
+      ! §1). day_open_seconds is how many seconds of the day in progress the loop has covered,
+      ! which the day's mean temperature divides by; a day open at a state write is restart state.
+      ! days_closed counts the days the step completed (a step accumulator, emptied by open_step).
+      !---~---
+      real(wp)           :: day_open_seconds = 0.0_wp   ! [s]
+      integer(ik)        :: days_closed = 0_ik
       !--- 4. THE FORCING'S MEMORY
       !---~---
       !   The last daytime clearness index, which the longwave synthesis holds through the night
@@ -295,31 +303,31 @@ contains
    !   Open a step: empty every accumulator the fast loop fills and the slow step reads, so
    ! nothing from the last step is left in it, and record that no fast window has run yet. The
    ! stepper and the C API's slow entry call it first, every step.
-   !   The accumulators are the cohorts' GPP and respiration sums, the hours of light and the
-   ! temperature sum of the phenology, the patches' decomposition scalars and litter, and the
-   ! sites' air-temperature sums. The running maximum of a cohort's leaf water potential
-   ! rolls into the predawn value the stomata and the phenology read, and starts again; a
-   ! cohort with no sample keeps its value (the potential is never above 0, so a maximum
-   ! still at its reset value was never written).
+   !   The accumulators are the cohorts' GPP and respiration sums, the patches' decomposition
+   ! scalars and litter, and the step's count of completed days with the site air temperature
+   ! of those days. The calendar day in progress (the phenology's light hours, temperature and
+   ! running maximum of the leaf potential, and the sites' air-temperature sums) is not
+   ! emptied: it belongs to the day, not the step, and the fast loop closes it at midnight.
+   ! The last completed day's predawn leaf potential rolls into the value the stomata read
+   ! this step; a cohort with no completed day keeps its own.
    !---~---
    subroutine open_step(poly)
       type(polygon_t), intent(inout) :: poly
-      integer(ik) :: n
+      integer(ik) :: n, i
       n = poly%cohort%n
       poly%fast_seconds = 0.0_wp
+      poly%days_closed  = 0_ik
       poly%cohort%gpp_accum(1:n)         = 0.0_wp
       poly%cohort%leaf_resp_accum(1:n)   = 0.0_wp
       poly%cohort%stem_resp_accum(1:n)   = 0.0_wp
       poly%cohort%root_resp_accum(1:n)   = 0.0_wp
-      poly%cohort%light_hours_accum(1:n) = 0.0_wp
-      poly%cohort%pheno_temp_accum(1:n)  = 0.0_wp
-      where (poly%cohort%dmax_psi_leaf_accum(1:n) > 0.5_wp * DMAX_PSI_LEAF_ACCUM_RESET)          &
-         poly%cohort%dmax_psi_leaf(1:n) = poly%cohort%dmax_psi_leaf_accum(1:n)
-      poly%cohort%dmax_psi_leaf_accum(1:n) = DMAX_PSI_LEAF_ACCUM_RESET
+      do i = 1_ik, n
+         if (.not. is_unset_negative(poly%cohort%predawn_psi_leaf(i)))                              &
+            poly%cohort%dmax_psi_leaf(i) = poly%cohort%predawn_psi_leaf(i)
+      end do
       poly%patch%decomp_xi(1:poly%patch%n)  = decomp_xi_t()
       poly%patch%litter_in(1:poly%patch%n)  = litter_input_t()
-      poly%site%tair_day_sum(1:poly%site%n) = 0.0_wp
-      poly%site%tair_day_n(1:poly%site%n)   = 0_ik
+      poly%site%tair_closed(1:poly%site%n)  = UNSET_POSITIVE
    end subroutine open_step
 
    !---~---
