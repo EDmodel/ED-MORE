@@ -1,5 +1,153 @@
 ! SPDX-License-Identifier: Apache-2.0
 !---~---
+!   The litter layer follows its pool (set_litter_layer_from_carbon, set_surface_layer_water):
+! litter that shrinks passes the water its new depth cannot hold saturated to the water layer,
+! with its energy; litter that vanishes passes all of it; matter that arrives brings what its own
+! volume holds at the top soil layer's head, drawn from that layer with the energy its water has
+! there, a matched pair, no more than the layer holds above its residual, its dry heat alone
+! declared. On frozen ground the water comes with the soil's ice. The water and the energy, the
+! declared terms included, close in every case.
+!---~---
+module test_containers_litter
+   use ed_kinds,                only : wp, ik
+   use ed_constants,            only : c2b, rho_h2o, cp_organic, cp_ice
+   use ed_therm_lib,            only : internal_energy_liquid
+   use ed_patch_state_vars,     only : patch_block, alloc_patch_block, ground_surface_state_t, surface_layer_energy_at, &
+                                       set_surface_layer_depth, surface_layer_of, set_litter_layer_from_carbon,         &
+                                       set_surface_layer_water
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, LITTER_LAYER, WATER_LAYER, N_POROUS
+   use ed_ground_surface_lib,   only : porous_layer_matter
+   use ed_soil_hydr_lib,        only : soil_head_to_theta
+   use ed_test_support,         only : banner, check, check_close
+   implicit none
+   private
+   public :: run_litter_follows
+   real(wp), parameter :: SOIL_DZ = 0.1_wp   ! [m] the top soil layer's thickness
+contains
+   subroutine run_litter_follows()
+      type(patch_block)      :: patch
+      type(ground_surface_layer_params_t) :: o
+      real(wp) :: heat(1), w0, e0, cap, th_in, add, u_frozen, t_before
+      call banner('litter follows its pool')
+      !--- A film thinner than min_depth is no layer; from it, all its matter is.
+      associate (rho_b => o%porous(LITTER_LAYER)%bulk_density)
+         call check(porous_layer_matter(0.5_wp * o%min_depth * rho_b, rho_b, o%min_depth) == 0.0_wp,           &
+                    'litter thinner than the minimum depth is no layer')
+         call check(porous_layer_matter(o%min_depth * rho_b, rho_b, o%min_depth) == o%min_depth * rho_b,       &
+                    'litter at the minimum depth is a layer, all of it')
+      end associate
+      associate (m => o%porous(LITTER_LAYER))
+         th_in = soil_head_to_theta(m%retention, -1.0_wp, m%theta_sat, m%theta_res, m%curve_par_a, m%curve_par_n)
+      end associate
+      call alloc_patch_block(patch, 1_ik, 1_ik)
+      patch%n = 1_ik
+      patch%soil(1)%theta(1)        = 0.30_wp
+      patch%soil(1)%energy(1) = 2.0e8_wp
+      associate (gs => patch%ground_surface(1))
+         gs = ground_surface_state_t()
+         gs%dry_mass(LITTER_LAYER) = 0.02_wp * o%porous(LITTER_LAYER)%bulk_density
+         call set_surface_layer_depth(gs, o)
+         gs%water(LITTER_LAYER)  = 0.5_wp * 0.02_wp * rho_h2o
+         gs%energy(LITTER_LAYER) = surface_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), &
+                                                          285.0_wp)
+         !--- Shrinks to a fifth: 4 mm hold 3.92 kg/m2 saturated, of the 10 it held.
+         w0 = total_water()
+         e0 = total_energy()
+         call follow_litter(0.004_wp * o%porous(LITTER_LAYER)%bulk_density, internal_energy_liquid(280.0_wp),      &
+                            huge(1.0_wp))
+         cap = o%porous(LITTER_LAYER)%theta_sat * rho_h2o * 0.004_wp
+         call check_close(gs%water(LITTER_LAYER), cap, 1.0e-9_wp,                                                 &
+                          'shrinking litter keeps what its depth holds saturated')
+         call check_close(gs%water(WATER_LAYER), 10.0_wp - cap, 1.0e-9_wp, 'and passes the rest to the water layer')
+         call check_close(total_water(), w0, 1.0e-9_wp, 'the water closes')
+         call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0),                                      &
+                          'the energy closes on the matter''s declared heat')
+         !--- Vanishes: all its water to the water layer.
+         w0 = total_water()
+         e0 = total_energy()
+         call follow_litter(0.0_wp, internal_energy_liquid(280.0_wp), huge(1.0_wp))
+         call check(gs%water(LITTER_LAYER) == 0.0_wp .and. gs%dry_mass(LITTER_LAYER) == 0.0_wp,                     &
+                    'vanished litter holds nothing')
+         call check_close(total_water(), w0, 1.0e-9_wp, 'vanishing: the water closes')
+         call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0), 'vanishing: the energy closes')
+         !--- Appears from nothing: what its curve holds at the top soil's head (-1 m), drawn from the top soil.
+         w0 = total_water()
+         e0 = total_energy()
+         call follow_litter(0.1_wp, internal_energy_liquid(280.0_wp), huge(1.0_wp))
+         call check(gs%dry_mass(LITTER_LAYER) > 0.0_wp .and. gs%water(LITTER_LAYER) > 0.0_wp,                         &
+                    'new litter appears holding water')
+         call check_close(gs%water(LITTER_LAYER) / (rho_h2o * 0.1_wp / o%porous(LITTER_LAYER)%bulk_density),     &
+                          0.1427_wp, 1.0e-3_wp,                                                                      &
+                          'what its curve holds at the top soil''s head of -1 m')
+         call check_close(total_water(), w0, 1.0e-9_wp, 'its water comes from the top soil')
+         call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0),                                      &
+                          'the energy closes on the dry matter''s declared heat alone')
+         call check_close(heat(1), cp_organic * 0.1_wp * 280.0_wp, 1.0e-9_wp, 'which enters at the top soil''s temperature')
+         !--- Grows by half: the new matter brings what its own volume holds at the top soil's head.
+         w0 = gs%water(LITTER_LAYER)
+         call follow_litter(0.15_wp, internal_energy_liquid(280.0_wp), huge(1.0_wp))
+         call check_close(gs%water(LITTER_LAYER), w0 + th_in * rho_h2o * 0.05_wp / o%porous(LITTER_LAYER)%bulk_density, &
+                          1.0e-12_wp, 'growing litter brings the water its volume holds at the top soil''s head')
+         !--- On frozen ground, a fifth liquid: the water comes with the soil's ice, at its energy there.
+         u_frozen = 0.2_wp * internal_energy_liquid(268.0_wp) + 0.8_wp * cp_ice * 268.0_wp
+         w0 = total_water()
+         e0 = total_energy()
+         add = gs%water(LITTER_LAYER)
+         t_before = gs%temp(LITTER_LAYER)
+         call follow_litter(0.2_wp, u_frozen, huge(1.0_wp))
+         add = gs%water(LITTER_LAYER) - add
+         call check(add > 0.0_wp, 'on frozen ground: the litter takes water from the soil')
+         call check_close(total_water(), w0, 1.0e-9_wp, 'on frozen ground: the water closes')
+         call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0), 'on frozen ground: the energy closes')
+         call check_close(heat(1), cp_organic * 0.05_wp * t_before, 1.0e-9_wp * heat(1),                              &
+                          'the dry matter enters at the litter''s temperature')
+         !--- A litter that holds no water vanishes: all its energy goes with its matter, declared.
+         w0 = total_water()
+         e0 = total_energy()
+         gs%water(LITTER_LAYER)  = 0.0_wp
+         gs%energy(LITTER_LAYER) = cp_organic * gs%dry_mass(LITTER_LAYER) * 276.123456789_wp
+         e0 = total_energy()
+         call follow_litter(0.0_wp, internal_energy_liquid(280.0_wp), huge(1.0_wp))
+         call check(gs%energy(LITTER_LAYER) == 0.0_wp .and. gs%dry_mass(LITTER_LAYER) == 0.0_wp                   &
+                    .and. gs%water(LITTER_LAYER) == 0.0_wp, 'a dry litter that vanishes keeps nothing')
+         call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0), 'and its energy is declared')
+         !--- It returns, as before.
+         call follow_litter(0.2_wp, internal_energy_liquid(280.0_wp), huge(1.0_wp))
+         !--- The top soil holds little above its residual: the litter takes that much only.
+         w0 = gs%water(LITTER_LAYER)
+         call follow_litter(0.3_wp, internal_energy_liquid(280.0_wp), 1.0e-3_wp)
+         call check_close(gs%water(LITTER_LAYER), w0 + 1.0e-3_wp, 1.0e-12_wp,                                     &
+                          'no more than the top soil holds above its residual')
+      end associate
+   contains
+      !---~---
+      !   The slow step's commit and fill: the litter to the pool that makes litter_mass, new matter
+      ! at 280 K, its water drawn from the top soil at a head of -1 m, at most spare.
+      !---~---
+      subroutine follow_litter(litter_mass, u_water, spare)
+         real(wp), intent(in) :: litter_mass, u_water, spare
+         real(wp) :: dry_before(N_POROUS), left, added, e_added
+         associate (gs => patch%ground_surface(1))
+            dry_before = gs%dry_mass(1:N_POROUS)
+            call set_litter_layer_from_carbon(gs, o, litter_mass / c2b, 280.0_wp, heat(1))
+            left = spare
+            call set_surface_layer_water(gs, o, dry_before, -1.0_wp, u_water, added, e_added, left)
+         end associate
+         patch%soil(1)%theta(1)        = patch%soil(1)%theta(1) - added / (rho_h2o * SOIL_DZ)
+         patch%soil(1)%energy(1) = patch%soil(1)%energy(1) - e_added / SOIL_DZ
+      end subroutine follow_litter
+      real(wp) function total_water()
+         total_water = sum(patch%ground_surface(1)%water(1:N_POROUS)) + patch%ground_surface(1)%water(WATER_LAYER)            &
+                       + rho_h2o * SOIL_DZ * patch%soil(1)%theta(1)
+      end function total_water
+      real(wp) function total_energy()
+         total_energy = sum(patch%ground_surface(1)%energy(1:N_POROUS)) + patch%ground_surface(1)%energy(WATER_LAYER)         &
+                        + SOIL_DZ * patch%soil(1)%energy(1)
+      end function total_energy
+   end subroutine run_litter_follows
+end module test_containers_litter
+
+!---~---
 !   test_containers -- the state layer's containers (src/state):
 !   1. THE COHORT CSR (ed_polygon_state_vars, ed_init_bare_ground: finalize_init;
 !      ed_slow_update: terminate_cohorts): counts, offsets and owners, the height sort,
@@ -13,6 +161,8 @@
 !      geometry, so the site's total is kept; a layer one patch lacks is present in the blend.
 !   4. MOVES BETWEEN STORES (store_move): a move keeps the two stores' sum exactly; a store asked
 !      for a round-off more than it holds gives what it holds.
+!   5. THE LITTER LAYER FOLLOWS ITS POOL (set_litter_layer_from_carbon, set_surface_layer_water):
+!      the module above the program.
 !---~---
 program test_containers
    use ed_kinds,             only : wp, ik

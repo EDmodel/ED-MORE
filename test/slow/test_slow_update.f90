@@ -190,17 +190,16 @@ end module test_slow_update_commit
 !---~---
 module test_slow_update_cull
    use ed_kinds,                only : wp, ik
-   use ed_constants,            only : yr_sec
    use ed_config,               only : ed_config_t
    use ed_polygon_state_vars,   only : polygon_t
    use ed_cohort_state_vars,    only : hold_cohort_tissue_temps
-   use ed_diag_vars,            only : alloc_patch_diag, patch_diag_value, PA_MORT_C_BACKGROUND, PA_MORT_C_CULL,   &
-                                       PA_MORT_C_DISTURB
+   use ed_diag_vars,            only : PA_MORT_C_BACKGROUND, PA_MORT_C_CULL, PA_MORT_C_DISTURB
    use ed_slow_update,          only : terminate_cohorts
    use ed_slow_state,           only : kill_report_t, kill_litter
    use ed_slow_ledger,          only : slow_store_t, slow_site_store, slow_tissue_energy, litter_carbon_total
    use ed_init_bare_ground,     only : init_bare_ground, add_cohort, finalize_init
    use ed_test_support,         only : banner, build_test_config, check, check_close
+   use ed_test_patch_diag,      only : arm_patch_diag, site_amount
    implicit none
    private
 
@@ -237,9 +236,7 @@ contains
       call add_cohort(poly, cfg, 1_ik, 2_ik, 0.50_wp, 23.0_wp)                       ! above it        -> kept
       call finalize_init(poly)
       !--- Arm the per-patch diagnostic block as a real run does, with a slow step's weight.
-      call alloc_patch_diag(poly%patch%diag, poly%patch%n + 2_ik, .true.)
-      poly%patch%diag%n = poly%patch%n
-      poly%patch%diag%w(1:poly%patch%diag%cap) = cfg%dt_slow
+      call arm_patch_diag(poly, cfg)
       !--- Every cohort holds water and heat, so the cull has something to hand on.
       poly%cohort%leaf_water_mass(1:poly%cohort%n) = 0.02_wp
       poly%cohort%wood_water_mass(1:poly%cohort%n) = 0.05_wp
@@ -310,25 +307,6 @@ contains
       call check_close(site_amount(poly, cfg, PA_MORT_C_DISTURB), 0.0_wp, 1.0e-12_wp,                      &
                        'a cull is not also counted as disturbance mortality')
    end subroutine run_cull
-
-   !---~---
-   !   Site total of a patch diagnostic: Sum(area * value), the aggregation the output layer
-   ! performs, times the elapsed years to turn the declared [kgC/m2/yr] rate back into the
-   ! amount that flowed.
-   !---~---
-   real(wp) function site_amount(poly, cfg, slot) result(a)
-      type(polygon_t),   intent(in) :: poly
-      type(ed_config_t), intent(in) :: cfg
-      integer(ik),       intent(in) :: slot
-      real(wp)    :: x(16)
-      integer(ik) :: n, p
-      call patch_diag_value(poly%patch%diag, slot, x, n)
-      a = 0.0_wp
-      do p = 1_ik, n
-         a = a + poly%patch%area(p) * x(p)
-      end do
-      a = a * (cfg%dt_slow / yr_sec)
-   end function site_amount
 
 end module test_slow_update_cull
 
@@ -1393,335 +1371,6 @@ contains
 end module test_slow_update_birth
 
 !---~---
-!   The restructuring through the slow ledger, with soil carbon on: one month-and-year
-! boundary and the step after it. Every phase runs and closes on all three currencies by
-! the report's own test (slow_ledger_failures), each operator declares the carbon it
-! moves, ids stay distinct and a new id is never an old one, and the boundary's dead
-! carbon reaches the soil with the next step (docs/science/conservation.md §3, §5).
-!---~---
-module test_slow_update_ledger
-   use ed_kinds,                only : wp, ik
-   use ed_config,               only : ed_config_t
-   use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
-   use ed_biogeochem_params,    only : N_SOIL_POOL, IP_FAST_GRND
-   use ed_constants,            only : c2b
-   use ed_patch_state_vars,     only : set_litter_layer_from_carbon
-   use ed_ground_surface_params, only : LITTER_LAYER
-   use ed_ground_surface_lib,   only : porous_layer_matter
-   use ed_init_bare_ground,     only : init_bare_ground, add_cohort, finalize_init
-   use ed_slow_dynamics,        only : advance_boundary_dynamics, advance_slow_dynamics
-   use ed_slow_ledger,          only : slow_ledger_t, slow_ledger_open, slow_ledger_failures,             &
-                                       litter_carbon_total, SLOW_PHASE_ALLOCATE, SLOW_PHASE_GROW,         &
-                                       SLOW_PHASE_RECRUIT, SLOW_PHASE_COHORT, SLOW_PHASE_DISTURB,         &
-                                       SLOW_PHASE_PATCH, SLOW_PHASE_CANOPY, SLOW_PHASE_SOILC
-   use ed_test_support,         only : banner, build_test_config, check
-   implicit none
-   private
-
-   public :: run_restructure_ledger, run_litter_through_boundary
-
-contains
-
-   subroutine run_restructure_ledger()
-      integer(ik), parameter :: AT_BOUNDARY(5) = [SLOW_PHASE_RECRUIT, SLOW_PHASE_COHORT, SLOW_PHASE_DISTURB,   &
-                                                  SLOW_PHASE_PATCH, SLOW_PHASE_CANOPY]
-      integer(ik), parameter :: IN_STEP(4) = [SLOW_PHASE_ALLOCATE, SLOW_PHASE_GROW, SLOW_PHASE_CANOPY,        &
-                                              SLOW_PHASE_SOILC]
-      character(len=8), parameter :: BOUNDARY_NAME(5) = [character(len=8) :: 'recruit', 'cohort', 'disturb',  &
-                                                         'patch', 'canopy']
-      character(len=8), parameter :: STEP_NAME(4) = [character(len=8) :: 'allocate', 'grow', 'canopy', 'soilc']
-      type(ed_config_t)   :: cfg
-      type(polygon_t)     :: poly
-      type(slow_ledger_t) :: led
-      integer(ik), allocatable :: patch_id0(:), cohort_id0(:)
-      integer(ik) :: k, culled_id
-      real(wp)    :: soil0, litter0
-
-      call banner('the restructuring through the slow ledger, soil carbon on')
-      cfg = build_test_config()
-      cfg%soil_carbon%soil_carbon_on = .true.
-      cfg%demography%patch_disturbance_rate = 0.2_wp   ! a gap large enough to kill canopy trees
-
-      !---~---
-      !   Canopy trees the treefall kills, understory it spares, a cohort at the density
-      ! floor the cull removes, and a recruit pool that founds a cohort.
-      !---~---
-      call init_bare_ground(poly, cfg, 3_ik)
-      call add_cohort(poly, cfg, 1_ik, 2_ik, 0.05_wp, 40.0_wp)
-      call add_cohort(poly, cfg, 1_ik, 1_ik, 0.50_wp,  3.0_wp)
-      call add_cohort(poly, cfg, 2_ik, 2_ik, 0.05_wp, 35.0_wp)
-      call add_cohort(poly, cfg, 3_ik, 1_ik, 0.80_wp,  2.0_wp)
-      call finalize_init(poly)
-      poly%cohort%nplant(poly%patch%cohort_offset(3)) = cfg%demography%negligible_nplant
-      culled_id = poly%cohort%global_id(poly%patch%cohort_offset(3))
-      poly%patch%recruit_pool(:, 1) = 2.0_wp * cfg%demography%min_recruit_size
-      patch_id0  = poly%patch%global_id(1:poly%patch%n)
-      cohort_id0 = poly%cohort%global_id(1:poly%cohort%n)
-      !--- The boundary: every phase runs and closes, and each operator declared what it moved.
-      led%active = .true.
-      call slow_ledger_open(led, poly, cfg)
-      call advance_boundary_dynamics(poly, cfg, .true., .true., led)
-      do k = 1_ik, size(AT_BOUNDARY, kind=ik)
-         call check(led%n_mark(AT_BOUNDARY(k)) > 0_ik, 'the boundary''s '//trim(BOUNDARY_NAME(k))//' phase ran')
-         call check(slow_ledger_failures(led, AT_BOUNDARY(k)) == 0_ik,                                     &
-                    'the boundary''s '//trim(BOUNDARY_NAME(k))//' phase closes on carbon, water and energy')
-      end do
-      call check(led%decl_gross(SLOW_PHASE_RECRUIT)%carbon > 0.0_wp, 'a recruit''s carbon is declared')
-      call check(led%decl_gross(SLOW_PHASE_COHORT)%carbon > 0.0_wp, 'the cull''s dead carbon is declared')
-      call check(led%decl_gross(SLOW_PHASE_DISTURB)%carbon > 0.0_wp, 'the treefall''s dead carbon is declared')
-
-      !--- Persistent ids: distinct, and a new one is never one used before.
-      call check(all_distinct(poly%patch%global_id(1:poly%patch%n)), 'every patch has a distinct id')
-      call check(all_distinct(poly%cohort%global_id(1:poly%cohort%n)), 'every cohort has a distinct id')
-      call check(new_ids_are_new(poly%patch%global_id(1:poly%patch%n), patch_id0),                      &
-                 'a gap takes an id never used before')
-      call check(new_ids_are_new(poly%cohort%global_id(1:poly%cohort%n), cohort_id0),                   &
-                 'a recruit or a split takes an id never used before')
-      call check(.not. any(poly%cohort%global_id(1:poly%cohort%n) == culled_id), 'the culled cohort''s id is gone')
-
-      !--- The step after: the boundary's dead carbon reaches the soil, and its phases close.
-      litter0 = litter_carbon_total(poly, poly%patch%litter_in)
-      call check(litter0 > 0.0_wp, 'the boundary''s dead carbon waits in the litter')
-      soil0 = soil_carbon_total(poly)
-      call advance_slow_dynamics(poly, cfg, led)
-      call check(soil_carbon_total(poly) - soil0 >= litter0 * (1.0_wp - 1.0e-12_wp),                    &
-                 'the next soil step takes the boundary''s dead carbon up')
-      call check(litter_carbon_total(poly, poly%patch%litter_in) == 0.0_wp,                             &
-                 'the litter accumulator ends the step empty')
-      do k = 1_ik, size(IN_STEP, kind=ik)
-         call check(slow_ledger_failures(led, IN_STEP(k)) == 0_ik,                                         &
-                    'the step''s '//trim(STEP_NAME(k))//' phase closes on carbon, water and energy')
-      end do
-   end subroutine run_restructure_ledger
-
-   !---~---
-   !   The litter follows its pool through a boundary: litter on both sides of the layer's
-   ! threshold (the middle patch's pool makes less than min_depth of litter, so it has a pool and
-   ! no layer), which the gap and the fusions mix apart from the layers' matter. After them every
-   ! layer holds its pool's matter, and the phases close on the dry heat that moved.
-   !---~---
-   subroutine run_litter_through_boundary()
-      type(ed_config_t)   :: cfg
-      type(polygon_t)     :: poly
-      type(slow_ledger_t) :: led
-      integer(ik) :: ip
-      real(wp)    :: heat
-      logical     :: follows
-      call banner('the litter follows its pool through a gap and fusions')
-      cfg = build_test_config()
-      cfg%soil_carbon%soil_carbon_on = .true.
-      cfg%demography%patch_disturbance_rate = 0.2_wp
-      call init_bare_ground(poly, cfg, 3_ik)
-      call add_cohort(poly, cfg, 1_ik, 2_ik, 0.05_wp, 40.0_wp)
-      call add_cohort(poly, cfg, 2_ik, 2_ik, 0.05_wp, 35.0_wp)
-      call add_cohort(poly, cfg, 3_ik, 1_ik, 0.80_wp,  2.0_wp)
-      call finalize_init(poly)
-      do ip = 1_ik, poly%patch%n
-         poly%patch%soil_carbon(ip)%carbon(IP_FAST_GRND) = merge(1.0e-3_wp, 0.4_wp, ip == 2_ik)
-         call set_litter_layer_from_carbon(poly%patch%ground_surface(ip), cfg%ground_surface,               &
-                                           poly%patch%soil_carbon(ip)%carbon(IP_FAST_GRND),                 &
-                                           poly%patch%soil(ip)%temp(1), heat)
-      end do
-      call check(poly%patch%ground_surface(2)%dry_mass(LITTER_LAYER) == 0.0_wp,                         &
-                 'the middle patch''s litter pool makes no layer')
-      led%active = .true.
-      call slow_ledger_open(led, poly, cfg)
-      call advance_boundary_dynamics(poly, cfg, .true., .true., led)
-      follows = .true.
-      do ip = 1_ik, poly%patch%n
-         follows = follows .and. poly%patch%ground_surface(ip)%dry_mass(LITTER_LAYER)                       &
-                   == porous_layer_matter(c2b * poly%patch%soil_carbon(ip)%carbon(IP_FAST_GRND),            &
-                                          cfg%ground_surface%porous(LITTER_LAYER)%bulk_density,             &
-                                          cfg%ground_surface%min_depth)
-      end do
-      call check(follows, 'after the gap and the fusions, every litter layer holds its pool''s matter')
-      call check(slow_ledger_failures(led, SLOW_PHASE_DISTURB) == 0_ik .and.                             &
-                 slow_ledger_failures(led, SLOW_PHASE_PATCH) == 0_ik,                                    &
-                 'the gap''s and the fusions'' phases close on the litter''s dry heat')
-   end subroutine run_litter_through_boundary
-
-   logical function all_distinct(ids)
-      integer(ik), intent(in) :: ids(:)
-      integer(ik) :: i
-      all_distinct = .true.
-      do i = 2_ik, size(ids, kind=ik)
-         if (any(ids(1:i - 1) == ids(i))) all_distinct = .false.
-      end do
-   end function all_distinct
-
-   !--- Every id not in `old` exceeds all of them: ids are never reused.
-   logical function new_ids_are_new(ids, old)
-      integer(ik), intent(in) :: ids(:), old(:)
-      integer(ik) :: i
-      new_ids_are_new = .true.
-      do i = 1_ik, size(ids, kind=ik)
-         if (.not. any(old == ids(i)) .and. ids(i) <= maxval(old)) new_ids_are_new = .false.
-      end do
-   end function new_ids_are_new
-
-   !--- The CENTURY pools over the polygon [kgC/m2].
-   real(wp) function soil_carbon_total(poly)
-      type(polygon_t), intent(in) :: poly
-      real(wp)    :: x(N_SOIL_POOL)
-      integer(ik) :: ip
-      soil_carbon_total = 0.0_wp
-      do ip = 1_ik, poly%patch%n
-         x = poly%patch%soil_carbon(ip)%carbon
-         soil_carbon_total = soil_carbon_total + patch_polygon_area(poly, ip) * sum(x)
-      end do
-   end function soil_carbon_total
-
-end module test_slow_update_ledger
-
-!---~---
-!   The litter layer follows its pool (set_litter_layer_from_carbon, set_surface_layer_water):
-! litter that shrinks passes the water its new depth cannot hold saturated to the water layer,
-! with its energy; litter that vanishes passes all of it; matter that arrives brings what its own
-! volume holds at the top soil layer's head, drawn from that layer with the energy its water has
-! there, a matched pair, no more than the layer holds above its residual, its dry heat alone
-! declared. On frozen ground the water comes with the soil's ice. The water and the energy, the
-! declared terms included, close in every case.
-!---~---
-module test_slow_update_litter
-   use ed_kinds,                only : wp, ik
-   use ed_constants,            only : c2b, rho_h2o, cp_organic, cp_ice
-   use ed_therm_lib,            only : internal_energy_liquid
-   use ed_patch_state_vars,     only : patch_block, alloc_patch_block, ground_surface_state_t, surface_layer_energy_at, &
-                                       set_surface_layer_depth, surface_layer_of, set_litter_layer_from_carbon,         &
-                                       set_surface_layer_water
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, LITTER_LAYER, WATER_LAYER, N_POROUS
-   use ed_ground_surface_lib,   only : porous_layer_matter
-   use ed_soil_hydr_lib,        only : soil_head_to_theta
-   use ed_test_support,         only : banner, check, check_close
-   implicit none
-   private
-   public :: run_litter_follows
-   real(wp), parameter :: SOIL_DZ = 0.1_wp   ! [m] the top soil layer's thickness
-contains
-   subroutine run_litter_follows()
-      type(patch_block)      :: patch
-      type(ground_surface_layer_params_t) :: o
-      real(wp) :: heat(1), w0, e0, cap, th_in, add, u_frozen, t_before
-      call banner('litter follows its pool')
-      !--- A film thinner than min_depth is no layer; from it, all its matter is.
-      associate (rho_b => o%porous(LITTER_LAYER)%bulk_density)
-         call check(porous_layer_matter(0.5_wp * o%min_depth * rho_b, rho_b, o%min_depth) == 0.0_wp,           &
-                    'litter thinner than the minimum depth is no layer')
-         call check(porous_layer_matter(o%min_depth * rho_b, rho_b, o%min_depth) == o%min_depth * rho_b,       &
-                    'litter at the minimum depth is a layer, all of it')
-      end associate
-      associate (m => o%porous(LITTER_LAYER))
-         th_in = soil_head_to_theta(m%retention, -1.0_wp, m%theta_sat, m%theta_res, m%curve_par_a, m%curve_par_n)
-      end associate
-      call alloc_patch_block(patch, 1_ik, 1_ik)
-      patch%n = 1_ik
-      patch%soil(1)%theta(1)        = 0.30_wp
-      patch%soil(1)%energy(1) = 2.0e8_wp
-      associate (gs => patch%ground_surface(1))
-         gs = ground_surface_state_t()
-         gs%dry_mass(LITTER_LAYER) = 0.02_wp * o%porous(LITTER_LAYER)%bulk_density
-         call set_surface_layer_depth(gs, o)
-         gs%water(LITTER_LAYER)  = 0.5_wp * 0.02_wp * rho_h2o
-         gs%energy(LITTER_LAYER) = surface_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), &
-                                                          285.0_wp)
-         !--- Shrinks to a fifth: 4 mm hold 3.92 kg/m2 saturated, of the 10 it held.
-         w0 = total_water()
-         e0 = total_energy()
-         call follow_litter(0.004_wp * o%porous(LITTER_LAYER)%bulk_density, internal_energy_liquid(280.0_wp),      &
-                            huge(1.0_wp))
-         cap = o%porous(LITTER_LAYER)%theta_sat * rho_h2o * 0.004_wp
-         call check_close(gs%water(LITTER_LAYER), cap, 1.0e-9_wp,                                                 &
-                          'shrinking litter keeps what its depth holds saturated')
-         call check_close(gs%water(WATER_LAYER), 10.0_wp - cap, 1.0e-9_wp, 'and passes the rest to the water layer')
-         call check_close(total_water(), w0, 1.0e-9_wp, 'the water closes')
-         call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0),                                      &
-                          'the energy closes on the matter''s declared heat')
-         !--- Vanishes: all its water to the water layer.
-         w0 = total_water()
-         e0 = total_energy()
-         call follow_litter(0.0_wp, internal_energy_liquid(280.0_wp), huge(1.0_wp))
-         call check(gs%water(LITTER_LAYER) == 0.0_wp .and. gs%dry_mass(LITTER_LAYER) == 0.0_wp,                     &
-                    'vanished litter holds nothing')
-         call check_close(total_water(), w0, 1.0e-9_wp, 'vanishing: the water closes')
-         call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0), 'vanishing: the energy closes')
-         !--- Appears from nothing: what its curve holds at the top soil's head (-1 m), drawn from the top soil.
-         w0 = total_water()
-         e0 = total_energy()
-         call follow_litter(0.1_wp, internal_energy_liquid(280.0_wp), huge(1.0_wp))
-         call check(gs%dry_mass(LITTER_LAYER) > 0.0_wp .and. gs%water(LITTER_LAYER) > 0.0_wp,                         &
-                    'new litter appears holding water')
-         call check_close(gs%water(LITTER_LAYER) / (rho_h2o * 0.1_wp / o%porous(LITTER_LAYER)%bulk_density),     &
-                          0.1427_wp, 1.0e-3_wp,                                                                      &
-                          'what its curve holds at the top soil''s head of -1 m')
-         call check_close(total_water(), w0, 1.0e-9_wp, 'its water comes from the top soil')
-         call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0),                                      &
-                          'the energy closes on the dry matter''s declared heat alone')
-         call check_close(heat(1), cp_organic * 0.1_wp * 280.0_wp, 1.0e-9_wp, 'which enters at the top soil''s temperature')
-         !--- Grows by half: the new matter brings what its own volume holds at the top soil's head.
-         w0 = gs%water(LITTER_LAYER)
-         call follow_litter(0.15_wp, internal_energy_liquid(280.0_wp), huge(1.0_wp))
-         call check_close(gs%water(LITTER_LAYER), w0 + th_in * rho_h2o * 0.05_wp / o%porous(LITTER_LAYER)%bulk_density, &
-                          1.0e-12_wp, 'growing litter brings the water its volume holds at the top soil''s head')
-         !--- On frozen ground, a fifth liquid: the water comes with the soil's ice, at its energy there.
-         u_frozen = 0.2_wp * internal_energy_liquid(268.0_wp) + 0.8_wp * cp_ice * 268.0_wp
-         w0 = total_water()
-         e0 = total_energy()
-         add = gs%water(LITTER_LAYER)
-         t_before = gs%temp(LITTER_LAYER)
-         call follow_litter(0.2_wp, u_frozen, huge(1.0_wp))
-         add = gs%water(LITTER_LAYER) - add
-         call check(add > 0.0_wp, 'on frozen ground: the litter takes water from the soil')
-         call check_close(total_water(), w0, 1.0e-9_wp, 'on frozen ground: the water closes')
-         call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0), 'on frozen ground: the energy closes')
-         call check_close(heat(1), cp_organic * 0.05_wp * t_before, 1.0e-9_wp * heat(1),                              &
-                          'the dry matter enters at the litter''s temperature')
-         !--- A litter that holds no water vanishes: all its energy goes with its matter, declared.
-         w0 = total_water()
-         e0 = total_energy()
-         gs%water(LITTER_LAYER)  = 0.0_wp
-         gs%energy(LITTER_LAYER) = cp_organic * gs%dry_mass(LITTER_LAYER) * 276.123456789_wp
-         e0 = total_energy()
-         call follow_litter(0.0_wp, internal_energy_liquid(280.0_wp), huge(1.0_wp))
-         call check(gs%energy(LITTER_LAYER) == 0.0_wp .and. gs%dry_mass(LITTER_LAYER) == 0.0_wp                   &
-                    .and. gs%water(LITTER_LAYER) == 0.0_wp, 'a dry litter that vanishes keeps nothing')
-         call check_close(total_energy(), e0 + heat(1), 1.0e-9_wp * abs(e0), 'and its energy is declared')
-         !--- It returns, as before.
-         call follow_litter(0.2_wp, internal_energy_liquid(280.0_wp), huge(1.0_wp))
-         !--- The top soil holds little above its residual: the litter takes that much only.
-         w0 = gs%water(LITTER_LAYER)
-         call follow_litter(0.3_wp, internal_energy_liquid(280.0_wp), 1.0e-3_wp)
-         call check_close(gs%water(LITTER_LAYER), w0 + 1.0e-3_wp, 1.0e-12_wp,                                     &
-                          'no more than the top soil holds above its residual')
-      end associate
-   contains
-      !---~---
-      !   The slow step's commit and fill: the litter to the pool that makes litter_mass, new matter
-      ! at 280 K, its water drawn from the top soil at a head of -1 m, at most spare.
-      !---~---
-      subroutine follow_litter(litter_mass, u_water, spare)
-         real(wp), intent(in) :: litter_mass, u_water, spare
-         real(wp) :: dry_before(N_POROUS), left, added, e_added
-         associate (gs => patch%ground_surface(1))
-            dry_before = gs%dry_mass(1:N_POROUS)
-            call set_litter_layer_from_carbon(gs, o, litter_mass / c2b, 280.0_wp, heat(1))
-            left = spare
-            call set_surface_layer_water(gs, o, dry_before, -1.0_wp, u_water, added, e_added, left)
-         end associate
-         patch%soil(1)%theta(1)        = patch%soil(1)%theta(1) - added / (rho_h2o * SOIL_DZ)
-         patch%soil(1)%energy(1) = patch%soil(1)%energy(1) - e_added / SOIL_DZ
-      end subroutine follow_litter
-      real(wp) function total_water()
-         total_water = sum(patch%ground_surface(1)%water(1:N_POROUS)) + patch%ground_surface(1)%water(WATER_LAYER)            &
-                       + rho_h2o * SOIL_DZ * patch%soil(1)%theta(1)
-      end function total_water
-      real(wp) function total_energy()
-         total_energy = sum(patch%ground_surface(1)%energy(1:N_POROUS)) + patch%ground_surface(1)%energy(WATER_LAYER)         &
-                        + SOIL_DZ * patch%soil(1)%energy(1)
-      end function total_energy
-   end subroutine run_litter_follows
-end module test_slow_update_litter
-
-!---~---
 !   New litter on frozen ground (set_litter_layer_from_carbon and set_surface_layer_water at a start,
 ! commit_litter_layer and fill_new_litter_water in a run): a top soil layer at 268 K, a fifth of its
 ! water liquid on its freezing curve, under a metabolic litter pool that makes 2 cm of litter. At
@@ -1869,10 +1518,9 @@ end module test_slow_update_sources
 
 !---~---
 !   test_slow_update -- the operators of ed_slow_update, the one writer of the stand's
-! carbon and structure (docs/science/demography.md §2-§4): the commit, cohort fusion and
-! fission, the treefall gaps, patch fusion and termination, a recruit's birth state, the
-! restructuring through the slow ledger with soil carbon on, the litter layer following its
-! pool, and new litter's water and energy on frozen ground. One module per section, and one the
+! carbon and structure (docs/science/demography.md §2-§4): the commit, the cull, cohort fusion
+! and fission, the treefall gaps, patch fusion and termination, a recruit's birth state, and
+! new litter's water and energy on frozen ground. One module per section, and one the
 ! ground-surface sections share.
 !---~---
 program test_slow_update
@@ -1882,8 +1530,6 @@ program test_slow_update
    use test_slow_update_gaps, only : run_treefall_gaps
    use test_slow_update_patches, only : run_patch_operators
    use test_slow_update_birth, only : run_birth_state
-   use test_slow_update_ledger, only : run_restructure_ledger, run_litter_through_boundary
-   use test_slow_update_litter, only : run_litter_follows
    use test_slow_update_sources, only : run_porous_sources
    use ed_test_support, only : test_report
    implicit none
@@ -1894,9 +1540,6 @@ program test_slow_update
    call run_treefall_gaps()
    call run_patch_operators()
    call run_birth_state()
-   call run_restructure_ledger()
-   call run_litter_through_boundary()
-   call run_litter_follows()
    call run_porous_sources()
 
    call test_report('test_slow_update')

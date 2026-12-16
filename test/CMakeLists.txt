@@ -78,6 +78,10 @@ ed_fortran_flags(ed_testarchive)
 add_library(ed_testfastfixture STATIC support/ed_test_fast_fixture.f90)
 target_link_libraries(ed_testfastfixture PUBLIC ed_fast ed_testsupport)
 ed_fortran_flags(ed_testfastfixture)
+#----- The per-patch diagnostic block as the slow-loop tests arm and read it. --------------------#
+add_library(ed_testpatchdiag STATIC support/ed_test_patch_diag.f90)
+target_link_libraries(ed_testpatchdiag PUBLIC ed_model ed_testsupport)
+ed_fortran_flags(ed_testpatchdiag)
 
 #==========================================================================================#
 #  share/: the libraries of src/share, one test each, named after its module. Each links      #
@@ -152,9 +156,12 @@ endforeach()
 #----- The phenology kernel and its C-API shim, so the shim compiles under ctest. ----------------#
 ed_add_test(plant_phenology SOURCES slow/test_plant_phenology.f90
             LINK ed_slow_kernels ed_c_api ed_testassert LABELS unit)
-#----- The driver: the stand's operators, the slow-loop site conservation ledger and the step. ----#
-foreach(t slow_update slow_step)
-   ed_add_test(${t} SOURCES slow/test_${t}.f90 LINK ed_testsupport ed_model LABELS unit)
+#----- The driver, one test per module of src/slow_dynamics/driver: ed_slow_state's steps, ----------#
+#      ed_slow_dynamics' step and boundary, ed_slow_update's operators (the cull included) and     #
+#      the slow-loop site conservation ledger.                                                      #
+ed_add_test(slow_state SOURCES slow/test_slow_state.f90 LINK ed_testsupport ed_model LABELS unit)
+foreach(t slow_dynamics slow_update)
+   ed_add_test(${t} SOURCES slow/test_${t}.f90 LINK ed_testpatchdiag ed_testsupport ed_model LABELS unit)
 endforeach()
 ed_add_test(slow_ledger SOURCES slow/test_slow_ledger.f90 LINK ed_model ed_testsupport LABELS unit)
 
