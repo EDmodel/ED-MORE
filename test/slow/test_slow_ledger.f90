@@ -27,12 +27,12 @@ program test_slow_ledger
    use ed_soil_derive,          only : build_profile_hydraulics, soil_layers, build_soil_profile,           &
                                        soil_start_theta, top_soil_psi
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
-   use ed_patch_state_vars, only : cas_set_depth, patch_physical_state, litter_input_t
+   use ed_patch_state_vars, only : cas_set_depth
    use ed_biogeochem_params,    only : N_SOIL_POOL, IP_SLOW, SOIL_POOL_NAME
    use ed_soil_params,          only : soil_profile_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
-   use ed_cohort_state_vars,  only : init_cohort, set_cohort_size_from_carbon, hold_cohort_tissue_temps
-   use ed_slow_update, only : terminate_cohorts, apply_patch_disturbance, fuse_2_patches, refresh_canopy_depth
+   use ed_cohort_state_vars,  only : set_cohort_size_from_carbon, hold_cohort_tissue_temps
+   use ed_slow_update, only : apply_patch_disturbance, refresh_canopy_depth
    use ed_slow_dynamics, only : vegetation_dynamics, restructure_stand, settle_tissue_water
    use ed_slow_state, only : kill_report_t, kill_litter, shed_turnover_water, slow_step_data_t
    use ed_slow_ledger,          only : slow_store_t, slow_ledger_t, slow_site_store,               &

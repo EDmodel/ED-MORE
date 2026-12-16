@@ -15,8 +15,7 @@ module test_slow_state_phenology
    use ed_constants,            only : day_sec
    use ed_time,                 only : daylength
    use ed_pft_params,           only : CUE_TEMP, CUE_NONE, CUE_WATER, CUE_LIGHT
-   use ed_test_support,         only : build_test_config, check_close, check_int, check_true,            &
-                                       test_report
+   use ed_test_support,         only : build_test_config, check_close, check_int, check_true
    implicit none
    private
 
@@ -441,16 +440,15 @@ module test_slow_state_carbon
    use ed_therm_lib,                only : internal_energy_liquid
    use ed_soil_hydr_lib,            only : soil_head_to_theta, PSI_AIR_DRY
    use ed_plant_hydr_lib,           only : water_curve_t, tissue_water_to_psi, tissue_psi_to_water
-   use ed_allometry_lib, only : diameter_to_wai, sapwood_fraction, carbon_to_structure
-   use ed_config,                 only : ed_config_t, growth_window_steps
-   use ed_cohort_state_vars,   only : cohort_deriv_alloc, cohort_bad_field, cohort_field_finite, cohort_field_name, &
+   use ed_allometry_lib, only : diameter_to_wai, sapwood_fraction
+   use ed_config,                 only : ed_config_t
+   use ed_cohort_state_vars,   only : cohort_bad_field, cohort_field_finite, cohort_field_name, &
                                       hold_cohort_tissue_temps
    use ed_patch_state_vars,    only : canopy_air_bad_field
    use ed_polygon_state_vars, only : polygon_t
-   use ed_slow_update, only : update_cohort_states, terminate_cohorts, update_cohort_derivatives, commit_trait_carbon
-   use ed_plant_carbon_allocation, only : plant_carbon_allocation
-   use ed_slow_state,   only : kill_report_t, advance_plant_traits, shed_turnover_water, reacclimate_plant_traits,      &
-                               slow_step_data_t, compute_carbon_allocation, clear_litter, fill_growth_water,  &
+   use ed_slow_update, only : commit_trait_carbon
+   use ed_slow_state,   only : advance_plant_traits, shed_turnover_water, reacclimate_plant_traits, &
+                               slow_step_data_t, compute_carbon_allocation, clear_litter, fill_growth_water, &
                                record_wood_potential, draw_root_zone_water
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_stepper,                only : advance_one_step, run_ledgers_t

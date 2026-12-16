@@ -15,8 +15,7 @@ module test_slow_update_commit
    use ed_slow_update,          only : update_cohort_states, update_cohort_derivatives
    use ed_slow_state,           only : slow_step_data_t
    use ed_init_bare_ground,     only : init_bare_ground, add_cohort, finalize_init
-   use ed_test_support,         only : banner, build_test_config, check, check_close
-   use, intrinsic :: ieee_arithmetic,         only : ieee_value, ieee_quiet_nan
+   use ed_test_support,         only : banner, build_test_config, check
    implicit none
    private
 
@@ -1320,7 +1319,7 @@ module test_slow_update_birth
    use ed_cohort_state_vars,    only : init_cohort, expand_cohort_block
    use ed_plant_hydr_lib,       only : water_curve_t, tissue_water_to_psi
    use ed_init_bare_ground,     only : init_bare_ground, add_cohort, finalize_init
-   use ed_test_support,         only : banner, build_test_config, check, check_close
+   use ed_test_support,         only : banner, build_test_config, check_close
    implicit none
    private
 

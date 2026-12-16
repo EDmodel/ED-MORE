@@ -8,25 +8,18 @@ module test_slow_dynamics_ledger_paths
    use ed_kinds,                only : wp, ik
    use ed_biogeochem_params,    only : IP_SLOW
    use ed_config,               only : ed_config_t
-   use ed_soil_derive,          only : build_profile_hydraulics, soil_layers, build_soil_profile,           &
-                                       soil_start_theta, top_soil_psi
-   use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
-   use ed_patch_state_vars, only : cas_set_depth, patch_physical_state, litter_input_t
+   use ed_soil_derive,          only : build_profile_hydraulics, soil_layers
+   use ed_polygon_state_vars,   only : polygon_t
    use ed_ground_surface_params, only : WATER_LAYER
    use ed_soil_params,        only : soil_profile_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
-   use ed_cohort_state_vars,  only : init_cohort, set_cohort_size_from_carbon, hold_cohort_tissue_temps
-   use ed_slow_update, only : terminate_cohorts, apply_patch_disturbance, fuse_2_patches, refresh_canopy_depth
-   use ed_slow_dynamics, only : vegetation_dynamics, restructure_stand, settle_tissue_water
-   use ed_slow_state, only : kill_report_t, kill_litter, shed_turnover_water, slow_step_data_t
-   use ed_slow_ledger,          only : slow_store_t, slow_ledger_t, slow_site_store,               &
-                                       slow_ledger_open, slow_ledger_declare, slow_ledger_mark,    &
-                                       slow_fast_carbon_handover, slow_tissue_energy, SLOW_PHASE_GROW, &
-                                       SLOW_PHASE_ALLOCATE, SLOW_PHASE_RECRUIT, SLOW_PHASE_TISSUE_WATER, &
-                                       litter_carbon_total, slow_ledger_failures
+   use ed_cohort_state_vars,  only : hold_cohort_tissue_temps
+   use ed_slow_update, only : fuse_2_patches
+   use ed_slow_dynamics, only : vegetation_dynamics, restructure_stand
+   use ed_slow_ledger,          only : slow_ledger_t, slow_ledger_open, SLOW_PHASE_GROW, SLOW_PHASE_ALLOCATE, &
+                                       SLOW_PHASE_TISSUE_WATER, slow_ledger_failures
    use ed_allometry_lib,        only : GROWTH_GRASS, GROWTH_MOSS
-   use ed_plant_hydr_lib,       only : water_curve_t, tissue_water_to_psi
-   use ed_constants,            only : grav_head, n_soil_layer_max, umol_2_kgc, rho_h2o
+   use ed_constants,            only : n_soil_layer_max, rho_h2o
    use ed_test_support, only : banner, build_test_config, check, check_close
    use ed_constants,          only : rho_air_ref, day_sec
    use ed_diag_vars,          only : alloc_cohort_diag, CO_FROZEN_GROWTH, CO_PHENO_TEMP, CO_PHENO_LIGHT
@@ -670,16 +663,14 @@ end module test_slow_dynamics_ledger_paths
 !---~---
 module test_slow_dynamics_mortality
    use ed_kinds,                 only : wp, ik
-   use ed_constants,             only : yr_sec
    use ed_config,                only : ed_config_t
    use ed_cohort_state_vars,     only : set_cohort_size_from_carbon
    use ed_polygon_state_vars,    only : polygon_t
-   use ed_diag_vars,             only : alloc_patch_diag, patch_diag_value, PA_MORT_C_BACKGROUND, PA_MORT_C_CULL, &
-                                        PA_MORT_C_DISTURB
+   use ed_diag_vars,             only : PA_MORT_C_BACKGROUND, PA_MORT_C_CULL, PA_MORT_C_DISTURB
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
-   use ed_slow_update, only : terminate_cohorts, apply_patch_disturbance
+   use ed_slow_update, only : apply_patch_disturbance
    use ed_slow_dynamics, only : advance_slow_dynamics, advance_boundary_dynamics
-   use ed_test_support,        only : banner, build_test_config, check, check_close, test_report
+   use ed_test_support,        only : banner, build_test_config, check, check_close
    use ed_test_patch_diag,     only : arm_patch_diag, site_amount
    use ed_slow_ledger,  only : slow_ledger_t
    use ed_slow_state,  only : kill_report_t, decide_disturbance
@@ -889,9 +880,8 @@ module test_slow_dynamics_seam
    use ed_fast_dynamics,         only : fast_dynamics
    use ed_init,                  only : init_fast_state
    use ed_slow_dynamics, only : advance_slow_dynamics
-   use ed_patch_state_vars, only : litter_input_t
    use ed_slow_ledger, only : slow_ledger_t
-   use ed_test_support, only : banner, build_test_config, check, check_close, check_true, test_report
+   use ed_test_support, only : banner, build_test_config, check, check_close, check_true
    implicit none
    private
 
@@ -1063,8 +1053,7 @@ module test_slow_dynamics_diag
    use ed_fast_dynamics,         only : fast_dynamics
    use ed_init,                  only : init_fast_state
    use ed_slow_dynamics, only : advance_slow_dynamics, advance_boundary_dynamics, vegetation_dynamics
-   use ed_test_support,          only : banner, build_test_config, check, check_close, check_true, &
-                                        test_report
+   use ed_test_support,          only : banner, build_test_config, check, check_close, check_true
    use ed_slow_ledger,  only : slow_ledger_t
    implicit none
    private
