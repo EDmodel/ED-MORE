@@ -90,9 +90,9 @@ Each process has its page:
 
 **Tests** are in `test/slow/`, one per module. The processes: `test_plant_phenology` (with its C-API shim),
 `test_plant_carbon_allocation`, `test_plant_traits`, `test_soil_carbon`, `test_demography`. The
-driver: `test_slow_update` (the operators, and the restructuring through the ledger),
-`test_slow_step` (the step through `ed_slow_state` and `ed_slow_dynamics`) and
-`test_slow_ledger`. Through the C API: `test_c_api_demography`.
+driver, one test per source file: `test_slow_update` (the operators), `test_slow_state` (the day's
+processes), `test_slow_dynamics` (the step and the restructuring through the ledger) and
+`test_slow_ledger`. Through the C API: `test_c_api_demography`, `test_c_api_phenology`.
 
 ## What the model does not have
 
