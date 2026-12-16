@@ -182,6 +182,7 @@ contains
       call add_cohort(st, c, 1_ik, 1_ik, 0.3_wp, 40.0_wp)
       call finalize_init(st)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp      ! generous: a clear surplus to allocate
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -189,6 +190,7 @@ contains
          if (starve) then
             !--- No photosynthate, a real maintenance bill, and no reserves to pay it with.
             st%cohort%gpp_accum(1:st%cohort%n)            = 0.0_wp
+            st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
             st%cohort%leaf_resp_accum(1:st%cohort%n)      = 1.0_wp
             st%cohort%nonstructural_carbon(1:st%cohort%n) = 0.0_wp
          end if
@@ -216,6 +218,7 @@ contains
       c%demography%demography_on      = .true.         ! the commit kills; the structural operators run at boundaries only
       call one_stand(st, c, 1_ik, 0.3_wp, 40.0_wp)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp     ! grow, so p1 /= p0 and the basis matters
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -304,6 +307,7 @@ contains
       call add_cohort(st, c, 2_ik, 1_ik, 0.3_wp, 35.0_wp)
       call finalize_init(st)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -372,6 +376,7 @@ contains
       c%soil_carbon%soil_carbon_on     = soil_carbon_on
       call one_stand(st, c, 1_ik, 0.3_wp, 40.0_wp)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -437,6 +442,7 @@ contains
       if (present(lai)) lai = sum(st%cohort%nplant(1:st%cohort%n) * st%cohort%leaf_area(1:st%cohort%n))
       do k = 1_ik, nstep
          st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp
+         st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
          st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
          st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
          st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -537,6 +543,7 @@ contains
       end associate
       call alloc_cohort_diag(st%cohort%sdiag, st%cohort%n, .true., slow_rows=.true.)
       st%cohort%gpp_accum(1:st%cohort%n)       = 0.05_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -586,6 +593,7 @@ contains
       end associate
       call alloc_cohort_diag(st%cohort%sdiag, st%cohort%n, .true., slow_rows=.true.)
       st%cohort%gpp_accum(1:st%cohort%n)       = 0.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -638,6 +646,7 @@ contains
       call one_stand(st, c, 1_ik, 0.3_wp, 40.0_wp)
       call alloc_cohort_diag(st%cohort%sdiag, st%cohort%n, .true., slow_rows=.true.)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -838,6 +847,7 @@ contains
       call set_cohort_size_from_carbon(poly%cohort, 1_ik)
       poly%cohort%leaf_flush_tendency(1) = 0.0_wp      ! dormant: no flush, no turnover
       poly%cohort%gpp_accum(1)           = 0.0_wp
+      poly%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       poly%cohort%leaf_resp_accum(1)     = 0.0_wp
       poly%cohort%stem_resp_accum(1)     = STEM_RESP_DAY
       poly%cohort%root_resp_accum(1)     = 0.0_wp
@@ -1206,7 +1216,7 @@ end module test_slow_dynamics_diag
 module test_slow_dynamics_restructure
    use ed_kinds,                only : wp, ik
    use ed_config,               only : ed_config_t
-   use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
+   use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area, open_step
    use ed_biogeochem_params,    only : N_SOIL_POOL, IP_FAST_GRND
    use ed_constants,            only : c2b
    use ed_patch_state_vars,     only : set_litter_layer_from_carbon
@@ -1290,8 +1300,9 @@ contains
       call advance_slow_dynamics(poly, cfg, led)
       call check(soil_carbon_total(poly) - soil0 >= litter0 * (1.0_wp - 1.0e-12_wp),                    &
                  'the next soil step takes the boundary''s dead carbon up')
+      call open_step(poly)
       call check(litter_carbon_total(poly, poly%patch%litter_in) == 0.0_wp,                             &
-                 'the litter accumulator ends the step empty')
+                 'the next step opens with the litter accumulator empty')
       do k = 1_ik, size(IN_STEP, kind=ik)
          call check(slow_ledger_failures(led, IN_STEP(k)) == 0_ik,                                         &
                     'the step''s '//trim(STEP_NAME(k))//' phase closes on carbon, water and energy')

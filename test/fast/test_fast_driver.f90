@@ -51,6 +51,9 @@
 !  13. OWED RATES (fast_dynamics, advance_one_step): a window delivers each patch's owed rates and
 !      clears them, so the next window delivers none; a run with the stand frozen (slow_on off)
 !      delivers none at all; with both tiers on, a window delivers what the slow step before it owed.
+!  14. THERMAL ACCLIMATION THROUGH THE STEPPER (advance_one_step): after the step's fast loop each
+!      site's growth temperature is the loop's own daily-mean air temperature and its leaf table is the
+!      PFT's acclimated to it; with acclimation off the mean stays unset and the table the PFT's own.
 !---~---
 program test_fast_driver
    use ed_kinds,                 only : wp, ik
@@ -83,6 +86,9 @@ program test_fast_driver
    use ed_met,          only : met_open, met_cursor_init, met_close, met_advance, met_instant
    use ed_output_types,          only : output_buffers_t
    use ed_patch_state_vars,      only : add_owed_rates
+   use ed_pft_params,            only : leaf_photo_table_t
+   use ed_plant_traits,          only : acclimate_leaf_photo_table
+   use ed_state_defaults,        only : is_unset_positive
    use ed_diag_vars,             only : alloc_patch_diag, reset_patch_diag, patch_diag_value, PA_SHED_WATER, PA_NEE,  &
                                         PY_TAIR, PY_QAIR, PY_PAR_BEAM, PY_COSZ, PY_SW_IN, PY_LWDOWN, PY_PAR_DIFFUSE, PY_RHO_AIR, &
                                         PY_WIND, PA_CAS_TEMP, PA_SKIN_TEMP, PA_LW_UP
@@ -1033,6 +1039,35 @@ program test_fast_driver
       call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
       call check_close(x(1), owed_w(1), 1.0e-9_wp * owed_w(1), 'both tiers on: a window delivers the patch 1 owed water')
       call check_close(x(2), owed_w(2), 1.0e-9_wp * owed_w(2), 'both tiers on: a window delivers the patch 2 owed water')
+      cfg = cfg_keep
+   end block
+
+   !--- 14. THERMAL ACCLIMATION: the step's own fast loop gives the day the mean and the table follow.
+   block
+      type(leaf_photo_table_t) :: expect
+      type(ed_config_t)        :: cfg_keep
+      cfg_keep = cfg
+      cfg%leaf_physiology%thermal_acclimation = .false.
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+      call check(is_unset_positive(poly%site%t_growth_avg(1)), 'acclimation off: the growth temperature stays unset')
+      call check(all(poly%site%leaf_photo(1)%pft%ds_vcmax == cfg%pft%leaf_photo%pft%ds_vcmax),              &
+                 'acclimation off: the site''s leaf table is the PFT''s own')
+      cfg%leaf_physiology%thermal_acclimation = .true.
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+      call check_close(poly%site%t_growth_avg(1), poly%site%tair_day_sum(1) / real(poly%site%tair_day_n(1), wp),  &
+                       1.0e-12_wp, 'acclimation on: the step seeds the growth temperature with its own day''s mean')
+      expect = cfg%pft%leaf_photo
+      call acclimate_leaf_photo_table(poly%site%t_growth_avg(1), cfg%leaf_physiology%acclim_ds_vcmax_a,       &
+                                      cfg%leaf_physiology%acclim_ds_vcmax_b, cfg%leaf_physiology%acclim_ds_jmax_a, &
+                                      cfg%leaf_physiology%acclim_ds_jmax_b, cfg%leaf_physiology%acclim_jv_a,  &
+                                      cfg%leaf_physiology%acclim_jv_b, expect)
+      call check(all(poly%site%leaf_photo(1)%pft%ds_vcmax == expect%pft%ds_vcmax)                            &
+                 .and. any(expect%pft%ds_vcmax /= cfg%pft%leaf_photo%pft%ds_vcmax),                          &
+                 'acclimation on: the site''s leaf table is the PFT''s acclimated to that growth temperature')
       cfg = cfg_keep
    end block
 

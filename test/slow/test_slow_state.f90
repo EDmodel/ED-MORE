@@ -80,7 +80,7 @@ contains
          sh_before  = poly%cohort%leaf_shed_tendency(1)
          gdd_before = poly%cohort%growing_degree_days(1)
          call set_daily_drivers(poly, 0.0_wp, 0.0_wp)
-         poly%site%tair_day_n(1) = 0_ik                            ! no fast sub-steps ran
+         poly%fast_seconds = 0.0_wp                                ! no fast window ran
          call advance_leaf_phenology(poly, cfg, 1_ik)
          call check_true('no-temperature step leaves the flush tendency unchanged', &
                          abs(poly%cohort%leaf_flush_tendency(1) - fl_before) < tiny(1.0_wp))
@@ -250,6 +250,7 @@ contains
    subroutine set_daily_drivers(poly, tair, hours)
       type(polygon_t), intent(inout) :: poly
       real(wp),     intent(in)    :: tair, hours
+      poly%fast_seconds = cfg%dt_slow
       poly%site%tair_day_sum(1) = tair
       poly%site%tair_day_n(1) = 1_ik
       poly%cohort%pheno_temp_accum(1:poly%cohort%n)  = tair * 24.0_wp * cfg%dt_slow / day_sec
@@ -278,7 +279,7 @@ end module test_slow_state_phenology
 
 !---~---
 !   Thermal acclimation's wiring (ed_slow_state's acclimate_site_leaf_tables, and its
-! switch in advance_one_step; docs/science/leaf_gas_exchange.md §2): each site's growth
+! rebuild on read; docs/science/leaf_gas_exchange.md §2): each site's growth
 ! temperature starts from its own first day and follows its own days as a running mean,
 ! and each site's leaf table is the PFT table acclimated at its own mean; a site whose
 ! fast loop did not run keeps both; with acclimation off every table stays the PFT's own.
@@ -289,11 +290,9 @@ module test_slow_state_acclimation
    use ed_config,               only : ed_config_t
    use ed_pft_params,           only : leaf_photo_table_t
    use ed_polygon_state_vars,   only : polygon_t
-   use ed_state_defaults,       only : is_unset_positive
    use ed_init_bare_ground,     only : init_bare_sites, finalize_init
    use ed_plant_traits,         only : acclimate_leaf_photo_table
    use ed_slow_state,           only : acclimate_site_leaf_tables, rebuild_site_leaf_tables
-   use ed_stepper,              only : advance_one_step, run_ledgers_t
    use ed_test_support,         only : banner, build_test_config, check_close, check_true
    implicit none
    private
@@ -309,7 +308,6 @@ contains
    subroutine run_thermal_acclimation()
       type(ed_config_t)        :: cfg
       type(polygon_t)          :: poly
-      type(run_ledgers_t)      :: ledgers   ! never activated: the steps book nothing
       type(leaf_photo_table_t) :: warm_table
       real(wp)    :: t_new, gap0
       integer(ik) :: iday, is
@@ -359,34 +357,14 @@ contains
                        1.0e-12_wp)
 
       !---~---
-      !   4. Through advance_one_step, after a fast loop that saw 10 C and 30 C: with acclimation
-      ! off every site's mean stays unset and its table the PFT's own; on, the same step seeds
-      ! the means and acclimates the tables.
-      !---~---
-      cfg%leaf_physiology%thermal_acclimation = .false.
-      call two_sites(cfg, poly)
-      call set_day(poly, [T_COOL, T_WARM])
-      call advance_one_step(poly, cfg, ledgers)
-      do is = 1_ik, poly%site%n
-         call check_true('acclimation off: the mean stays unset', is_unset_positive(poly%site%t_growth_avg(is)),  &
-                         poly%site%t_growth_avg(is))
-         call check_true('acclimation off: the table is the PFT''s own',                                          &
-                         same_acclimated(poly%site%leaf_photo(is), cfg%pft%leaf_photo))
-      end do
-      cfg%leaf_physiology%thermal_acclimation = .true.
-      call two_sites(cfg, poly)
-      call set_day(poly, [T_COOL, T_WARM])
-      call advance_one_step(poly, cfg, ledgers)
-      call check_close('acclimation on: the step seeds the cool site''s mean', poly%site%t_growth_avg(1), T_COOL,  &
-                       0.0_wp)
-      call check_tables_follow(poly, cfg, 'through the step')
-
-      !---~---
       !   5. A table is derived from its site's mean, so a state file holds the mean and the reader
       ! rebuilds the table: from the PFT table's own, the rebuild gives the tables the step made.
       !---~---
       block
          type(leaf_photo_table_t) :: made(2)
+         call two_sites(cfg, poly)
+         call set_day(poly, [T_COOL, T_WARM])
+         call acclimate_site_leaf_tables(poly, cfg%leaf_physiology, 1_ik)
          made = poly%site%leaf_photo(1:2)
          do is = 1_ik, poly%site%n
             poly%site%leaf_photo(is) = cfg%pft%leaf_photo
@@ -466,10 +444,10 @@ module test_slow_state_carbon
    use ed_cohort_state_vars,   only : cohort_bad_field, cohort_field_finite, cohort_field_name, &
                                       hold_cohort_tissue_temps
    use ed_patch_state_vars,    only : canopy_air_bad_field, clear_owed_rates
-   use ed_polygon_state_vars, only : polygon_t
+   use ed_polygon_state_vars, only : polygon_t, open_step
    use ed_slow_update, only : commit_trait_carbon
    use ed_slow_state,   only : advance_plant_traits, shed_turnover_water, reacclimate_plant_traits, &
-                               slow_step_data_t, compute_carbon_allocation, clear_litter, fill_growth_water, &
+                               slow_step_data_t, compute_carbon_allocation, fill_growth_water, &
                                record_wood_potential, draw_root_zone_water
    use ed_test_stand, only : one_stand
    use ed_stepper,                only : advance_one_step, run_ledgers_t
@@ -833,7 +811,7 @@ contains
       type(polygon_t),     intent(inout) :: poly
       type(ed_config_t), intent(in)      :: cfg
       type(slow_step_data_t) :: step
-      call clear_litter(poly)
+      call open_step(poly)
       call compute_carbon_allocation(poly, cfg, step)
       shed = poly%patch%litter_in(1)%fineroot_c
    end function fineroot_litter

@@ -28,7 +28,7 @@ module ed_slow_dynamics
                                        SLOW_PHASE_COHORT, SLOW_PHASE_DISTURB, SLOW_PHASE_PATCH,          &
                                        slow_co2_handoff, litter_carbon_total
    use ed_slow_state,           only : slow_step_data_t, decide_recruitment, decide_disturbance,         &
-                                       kill_report_t, kill_litter, clear_litter,                         &
+                                       kill_report_t, kill_litter,                         &
                                        advance_leaf_phenology, advance_plant_traits,                     &
                                        compute_carbon_allocation, shed_turnover_water,                   &
                                        compute_vital_rates, record_wood_potential, fill_growth_water,    &
@@ -89,7 +89,6 @@ contains
       end if
       call follow_litter_pool(poly, cfg, ledger, cfg%soil_carbon%soil_carbon_on)
       call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_SOILC)
-      call clear_litter(poly)
    end subroutine advance_slow_dynamics
 
    !---~---

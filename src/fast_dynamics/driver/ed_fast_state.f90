@@ -5,7 +5,7 @@
 ! structure fixes -- roots, water paths, dry heat capacities (derive_cohort_terms) -- the
 ! canopy geometry and canopy-air top, the slow loop's daily inputs, the site's leaf table)
 ! and its dynamic state (the patch's stores and its cohorts' tissue state); scatter_patch
-! writes the dynamic state back. reset_fast_to_slow and accumulate_fast_to_slow keep the
+! writes the dynamic state back. accumulate_fast_to_slow keeps the
 ! window's sums the slow step reads: GPP, maintenance respiration, light hours, the
 ! predawn leaf potential and the decomposition scalars. seed_start_canopy_air puts a
 ! start's canopy air at the first forcing sample. static_state_fixture builds a test's
@@ -26,16 +26,15 @@ module ed_fast_state
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
                                         set_cohort_tissue_temps, hold_cohort_tissue_temps
    use ed_met_types,             only : met_forcing_t
-   use ed_patch_state_vars,      only : decomp_xi_t, pack_matrix_depth
+   use ed_patch_state_vars,      only : pack_matrix_depth
    use ed_polygon_state_vars,    only : polygon_t
-   use ed_state_defaults,        only : DMAX_PSI_LEAF_ACCUM_RESET
    use ed_canopy_aerodynamics,   only : canopy_roughness, open_canopy_fraction, canopy_burial_fraction
    use ed_fast_integ_types,          only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,  &
                                         ensure_static_capacity
    implicit none
    private
 
-   public :: reset_fast_to_slow, gather_patch, scatter_patch, accumulate_fast_to_slow, seed_start_canopy_air
+   public :: gather_patch, scatter_patch, accumulate_fast_to_slow, seed_start_canopy_air
    public :: derive_cohort_terms
    public :: static_state_fixture   ! used only by the tests
 
@@ -68,28 +67,6 @@ contains
          end associate
       end do
    end subroutine seed_start_canopy_air
-
-   !---~---
-   !   Open the window: zero the fast->slow sums the slow step reads after it, and roll the
-   ! predawn water status over. Today's maximum leaf potential becomes the value the slow
-   ! stomatal control uses tomorrow (docs/science/leaf_gas_exchange.md §4.2); a cohort with no
-   ! sample today keeps its value (psi_leaf <= 0, so the guard tests the reset value).
-   !---~---
-   subroutine reset_fast_to_slow(poly, cfg)
-      type(polygon_t),     intent(inout) :: poly
-      type(ed_config_t), intent(in)      :: cfg
-      poly%cohort%gpp_accum(1:poly%cohort%n)       = 0.0_wp
-      poly%cohort%leaf_resp_accum(1:poly%cohort%n) = 0.0_wp
-      poly%cohort%stem_resp_accum(1:poly%cohort%n) = 0.0_wp
-      poly%cohort%root_resp_accum(1:poly%cohort%n) = 0.0_wp
-      poly%cohort%light_hours_accum(1:poly%cohort%n) = 0.0_wp
-      poly%cohort%pheno_temp_accum(1:poly%cohort%n)  = 0.0_wp
-      where (poly%cohort%dmax_psi_leaf_accum(1:poly%cohort%n) > 0.5_wp * DMAX_PSI_LEAF_ACCUM_RESET)          &
-         poly%cohort%dmax_psi_leaf(1:poly%cohort%n) = poly%cohort%dmax_psi_leaf_accum(1:poly%cohort%n)
-      poly%cohort%dmax_psi_leaf_accum(1:poly%cohort%n) = DMAX_PSI_LEAF_ACCUM_RESET
-      !--- The day's decomposition scalars ([soil_carbon].soil_carbon_on).
-      if (cfg%soil_carbon%soil_carbon_on) poly%patch%decomp_xi(1:poly%patch%n) = decomp_xi_t()
-   end subroutine reset_fast_to_slow
 
    !---~---
    !   Gather patch ip for the window. The static state: the cohorts and what they fix on the

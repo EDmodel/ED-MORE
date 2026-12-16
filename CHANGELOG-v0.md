@@ -469,6 +469,16 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Changed
 
+- One routine, `open_step`, empties every accumulator the fast loop fills and the slow step reads
+  (the cohorts' GPP, respiration, light and phenology-temperature sums, the patches' decomposition
+  scalars and litter, the sites' air-temperature sums) and rolls the predawn leaf potential, at the
+  start of every step; the stepper and the C API's slow step call it. It replaces the reset at the
+  fast window's open, the one at its end, the litter clear at the slow step's end and the C API's
+  own. The step records how many seconds the fast loop covered (`fast_seconds`), and the stand-ins
+  for an absent window (`gpp_ref`, `spinup_xi`) and the phenology and acclimation gates read that,
+  not a config switch or a temperature count. The accumulators' fusion rule is one routine
+  (`fuse_step_accumulators`). Results are bit for bit. The C API's slow step reads the stand-ins
+  whatever the config's fast switch says, as no window ran. (#NNN)
 - The test suite is consolidated and its gaps for a biophysics release are closed; no model result
   changes. The fatal `check_close` fails on a NaN. The ground-exchange tests run on the shipped
   layered snow pack as well as on one layer, with tests of conduction between layers, of water

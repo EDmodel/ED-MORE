@@ -74,9 +74,15 @@ partial windows are written.
 
 ## 2. One slow step
 
-`polygon_step` advances one polygon over one slow step, in this order. Items 1–5 are
+`polygon_step` advances one polygon over one slow step, in this order. Items 0–5 are
 `advance_one_step` (`ed_stepper`), the step the tests drive too:
 
+0. **Open the step** (`open_step`): empty every accumulator the fast loop fills and the slow
+   dynamics read, and set the fast loop's covered seconds to 0. The accumulators are each cohort's gross
+   GPP, leaf, stem and root respiration, hours of light and phenology temperature sum, the patches'
+   soil-carbon environment and heterotrophic-respiration integrals and litter, and the sites' air
+   temperature sums. The running maximum of a cohort's leaf water potential rolls into the predawn
+   value the stomata and the phenology read, and starts again. Nothing else resets them.
 1. **The boundary the last step ended on**, if it owes one (`restructure_pending`), and only with
    `[run].slow_on`: the stand's monthly and yearly restructuring
    ([§5](#5-the-calendar-boundary)).
@@ -119,10 +125,9 @@ partial windows are written.
 
 **Before the fast steps, once per slow step:**
 
-1. **Reset what the fast loop hands to the slow dynamics** (`reset_fast_to_slow`):
-   - each cohort's gross GPP, leaf, stem and root respiration, and hours of light;
-   - the soil-carbon environment and heterotrophic-respiration integrals;
-   - the predawn leaf water potential, which takes yesterday's daily maximum, and its accumulator.
+1. **Record the window** (`poly%fast_seconds`): the seconds of the step the fast loop covers. A step
+   opens with 0 (`open_step`, [§2](#2-one-slow-step)), and a consumer asking whether the fast loop
+   covered the step reads this, not a switch.
 2. **Size the diagnostic blocks** to today's stand. They are not zeroed here ([§6](#6-output-and-io)).
 3. **Sample the forcing** for every fast step `k = 1 … n_fast_per_slow`, at the slow step's start plus
    `(k − 1 + forcing_sample_frac)·dt_fast` ([forcing](forcing.md)), and move each sample to each
@@ -354,7 +359,8 @@ file's instant, so none carries `mean_`.
 |---|---|---|
 | run setup, loop, finish | `region_open` (`choose_polygons`, `open_forcing`, `start_polygons`, `open_files`), `region_step_month` / `region_step` → `list_steps`, `step_polygons`, `region_finalize` | `ed_region` |
 | one slow step | `polygon_step` | `ed_polygon` |
-| the coupled step: the owed restructuring, the fast loop, the acclimation, the slow dynamics | `advance_one_step` | `ed_stepper` |
+| the coupled step: opening the accumulators, the owed restructuring, the fast loop, the acclimation, the slow dynamics | `advance_one_step` | `ed_stepper` |
+| opening a step's accumulators; dropping what no window delivers | `open_step`; `drop_undelivered` | `ed_polygon_state_vars` |
 | the fast loop | `fast_dynamics` | `ed_fast_dynamics` |
 | the forcing window, each site's and each patch's sample | `sample_window`, `site_forcing`, `patch_forcing` | `ed_fast_forcing` |
 | the ground's stage and the radiation, at the step's start | `ground_stage`; `canopy_ground_radiation` | `ed_fast_integ_frozen`; `ed_fast_integ_radiation` |

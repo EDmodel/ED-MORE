@@ -14,14 +14,16 @@ module ed_polygon_state_vars
    use ed_pft_params,           only : pft_table_t
    use ed_pft_derive,           only : derive_recruit_carbon
    use ed_cohort_state_vars,    only : cohort_block, cohort_deriv_block, alloc_cohort_block, free_cohort_block, reorder_cohort_block
-   use ed_patch_state_vars,     only : patch_block, alloc_patch_block, free_patch_block, clear_owed_rates
+   use ed_patch_state_vars,     only : patch_block, alloc_patch_block, free_patch_block, clear_owed_rates,        &
+                                       decomp_xi_t, litter_input_t
+   use ed_state_defaults,       only : DMAX_PSI_LEAF_ACCUM_RESET
    use ed_site_state_vars,      only : site_block, alloc_site_block, free_site_block
    implicit none
    private
 
    public :: polygon_t, alloc_polygon, free_polygon, rebuild_patch_map, rebuild_cohort_map
    public :: patch_polygon_area, patch_polygon_areas
-   public :: assign_cohort_id, assign_patch_id, reset_step_diagnostics, drop_undelivered
+   public :: assign_cohort_id, assign_patch_id, reset_step_diagnostics, drop_undelivered, open_step
 
    type :: polygon_t
       !--- 0. THE BLOCKS IT HOLDS
@@ -62,6 +64,12 @@ module ed_polygon_state_vars
       ! canopy air, so a restart owes nothing, and no state file is written before that window.
       !---~---
       logical            :: seed_canopy_air = .false.
+      !---~---
+      !   How many seconds of the step the fast loop covered: 0 when it did not run. Each step
+      ! opens it at 0 (open_step) and the fast loop sets it, so a consumer asks whether a window
+      ! happened, not whether a switch is on. Never restart state.
+      !---~---
+      real(wp)           :: fast_seconds = 0.0_wp
       !--- 4. THE FORCING'S MEMORY
       !---~---
       !   The last daytime clearness index, which the longwave synthesis holds through the night
@@ -282,6 +290,37 @@ contains
       call reset_polygon_diag(poly%diag)
       call reset_site_diag(poly%site%diag)
    end subroutine reset_step_diagnostics
+
+   !---~---
+   !   Open a step: empty every accumulator the fast loop fills and the slow step reads, so
+   ! nothing from the last step is left in it, and record that no fast window has run yet. The
+   ! stepper and the C API's slow entry call it first, every step.
+   !   The accumulators are the cohorts' GPP and respiration sums, the hours of light and the
+   ! temperature sum of the phenology, the patches' decomposition scalars and litter, and the
+   ! sites' air-temperature sums. The running maximum of a cohort's leaf water potential
+   ! rolls into the predawn value the stomata and the phenology read, and starts again; a
+   ! cohort with no sample keeps its value (the potential is never above 0, so a maximum
+   ! still at its reset value was never written).
+   !---~---
+   subroutine open_step(poly)
+      type(polygon_t), intent(inout) :: poly
+      integer(ik) :: n
+      n = poly%cohort%n
+      poly%fast_seconds = 0.0_wp
+      poly%cohort%gpp_accum(1:n)         = 0.0_wp
+      poly%cohort%leaf_resp_accum(1:n)   = 0.0_wp
+      poly%cohort%stem_resp_accum(1:n)   = 0.0_wp
+      poly%cohort%root_resp_accum(1:n)   = 0.0_wp
+      poly%cohort%light_hours_accum(1:n) = 0.0_wp
+      poly%cohort%pheno_temp_accum(1:n)  = 0.0_wp
+      where (poly%cohort%dmax_psi_leaf_accum(1:n) > 0.5_wp * DMAX_PSI_LEAF_ACCUM_RESET)          &
+         poly%cohort%dmax_psi_leaf(1:n) = poly%cohort%dmax_psi_leaf_accum(1:n)
+      poly%cohort%dmax_psi_leaf_accum(1:n) = DMAX_PSI_LEAF_ACCUM_RESET
+      poly%patch%decomp_xi(1:poly%patch%n)  = decomp_xi_t()
+      poly%patch%litter_in(1:poly%patch%n)  = litter_input_t()
+      poly%site%tair_day_sum(1:poly%site%n) = 0.0_wp
+      poly%site%tair_day_n(1:poly%site%n)   = 0_ik
+   end subroutine open_step
 
    !---~---
    !   Empty every patch's owed rates, for a step whose fast loop does not deliver them: the

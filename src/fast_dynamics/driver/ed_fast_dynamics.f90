@@ -30,7 +30,7 @@ module ed_fast_dynamics
                                        WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP,    &
                                        WORK_WATER_FORCED_NEWTON, WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT
    use ed_fast_integ_stepper,          only : fast_step
-   use ed_fast_state,           only : reset_fast_to_slow, gather_patch, scatter_patch, accumulate_fast_to_slow,  &
+   use ed_fast_state,           only : gather_patch, scatter_patch, accumulate_fast_to_slow,  &
                                        seed_start_canopy_air
    use ed_fast_forcing,         only : sample_window, site_forcing, patch_forcing
    use ed_fast_diag,            only : size_staging, record_substep, fold_window
@@ -155,7 +155,7 @@ contains
       n_thread = 1_ik
       if (present(patch_threads)) n_thread = max(1_ik, patch_threads)
 
-      call reset_fast_to_slow(poly, cfg)
+      poly%fast_seconds = real(nsub, wp) * cfg%dt_fast   ! the window the slow step reads
       !--- FAST-tier staging, filled when the F tier or a snapshot of a fast-loop value reads it.
       do_fast = present(out_bufs)
       if (do_fast) do_fast = out_bufs%fast_on
@@ -284,8 +284,6 @@ contains
       ! (docs/science/numerical_scheme.md §6a). A site's patches share its air temperature,
       ! so the mean over (patch, sub-step) samples is the daily mean.
       !---~---
-      poly%site%tair_day_sum = 0.0_wp
-      poly%site%tair_day_n   = 0_ik
       poly%work_integ_steps    = 0.0_wp
       poly%work_integ_rej      = 0.0_wp
       poly%work_water_nsub     = 0.0_wp

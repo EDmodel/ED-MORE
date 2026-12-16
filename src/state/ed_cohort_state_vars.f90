@@ -937,31 +937,13 @@ contains
       !---~---
       call blend(cohort%leaf_energy,      np_r, np_d)
       call blend(cohort%wood_energy,      np_r, np_d)
-      !---~---
-      !   EXTENSIVE: tissue water and the surface water [kg/plant], and the per-plant flux
-      ! accumulators.
-      !---~---
+      !--- EXTENSIVE: tissue water and the surface water [kg/plant].
       call blend(cohort%leaf_water_mass,  np_r, np_d)
       call blend(cohort%wood_water_mass,  np_r, np_d)
-      call blend(cohort%gpp_accum,        np_r, np_d)
-      call blend(cohort%leaf_resp_accum,  np_r, np_d)
-      call blend(cohort%stem_resp_accum,  np_r, np_d)
-      call blend(cohort%root_resp_accum,  np_r, np_d)
       call blend(cohort%leaf_surf_water,  np_r, np_d)
       call blend(cohort%wood_surf_water,  np_r, np_d)
-      !---~---
-      !   SURVIVOR-KEEPS, declared rather than left implicit: the phenology memories
-      ! (the two tendencies, the degree-day and psi sums, the light mean), light_hours_accum and
-      ! pheno_temp_accum (already consumed this step) and dmax_psi_leaf are absent from this
-      ! routine ON PURPOSE,
-      ! so the survivor keeps its own. Two cohorts only fuse when they already match in size,
-      ! height and PFT, and every one of these is driven by a signal both of them saw (the PAR at a
-      ! shared height included), so the two memories are near-identical at fusion and a blend would
-      ! move nothing. Blending is also not obviously right for a sum that resets on a trigger:
-      ! an nplant-weighted average of a sum that has just reset and one that has not is a
-      ! history neither cohort had. If a future cue is driven by something genuinely
-      ! per-cohort and slow, revisit this -- and add it here rather than leaving it implicit.
-      !---~---
+      !--- The step accumulators follow their own rule.
+      call fuse_step_accumulators(cohort, recc, donc, np_r, np_d)
    contains
       pure subroutine blend(a, wr, wd)
          real(wp), intent(inout) :: a(:)
@@ -969,6 +951,29 @@ contains
          a(recc) = pair_mean(a(recc), wr, a(donc), wd)
       end subroutine blend
    end subroutine fuse_cohort_fast_state
+
+   !---~---
+   !   The fusion rule of the fast-to-slow accumulators, in one place. The per-plant sums (GPP and
+   ! the three respirations, kgC/plant) are extensive: nplant-weighted. The phenology's hours of
+   ! light and temperature sum and the predawn leaf potential are SURVIVOR-KEEPS, absent from
+   ! this routine on purpose: two cohorts only fuse when they already match in size, height and
+   ! PFT, and every one of these is driven by a signal both of them saw (the PAR at a shared
+   ! height included), so the two are near-identical at fusion and a blend would move nothing.
+   ! Blending is also not obviously right for a sum that resets on a trigger: an nplant-weighted
+   ! average of a sum that has just reset and one that has not is a history neither cohort had.
+   ! The phenology memories (the two tendencies, the degree-day and psi sums, the light mean)
+   ! keep the survivor's own for the same reason. A field added to the accumulators needs a line
+   ! here, or a sentence saying it is the survivor's.
+   !---~---
+   pure subroutine fuse_step_accumulators(cohort, recc, donc, np_r, np_d)
+      type(cohort_block), intent(inout) :: cohort
+      integer(ik),        intent(in)    :: recc, donc   ! survivor, donor
+      real(wp),           intent(in)    :: np_r, np_d   ! nplant weights
+      cohort%gpp_accum(recc)       = pair_mean(cohort%gpp_accum(recc),       np_r, cohort%gpp_accum(donc),       np_d)
+      cohort%leaf_resp_accum(recc) = pair_mean(cohort%leaf_resp_accum(recc), np_r, cohort%leaf_resp_accum(donc), np_d)
+      cohort%stem_resp_accum(recc) = pair_mean(cohort%stem_resp_accum(recc), np_r, cohort%stem_resp_accum(donc), np_d)
+      cohort%root_resp_accum(recc) = pair_mean(cohort%root_resp_accum(recc), np_r, cohort%root_resp_accum(donc), np_d)
+   end subroutine fuse_step_accumulators
 
    !--- BOUNDS: the check the driver runs every step
 
@@ -1077,18 +1082,18 @@ contains
 
    !---~---
    !   Cohort i's carbon for the slow step [kgC/plant]: the fast loop's GPP and maintenance
-   ! respiration, or, with the fast loop off, gpp_ref per unit leaf area and no maintenance
+   ! respiration, or, when no window ran this step, gpp_ref per unit leaf area and no maintenance
    ! (docs/science/plant_carbon_allocation.md §1). The allocator and the slow ledger both
    ! read it, so the ledger declares what the allocator consumes.
    !---~---
-   pure subroutine cohort_carbon_supply(cohort, i, fast_biophysics_on, gpp_ref, dt_yr, gross_gpp, resp_maint)
+   pure subroutine cohort_carbon_supply(cohort, i, window_ran, gpp_ref, dt_yr, gross_gpp, resp_maint)
       type(cohort_block), intent(in)  :: cohort
       integer(ik),        intent(in)  :: i
-      logical,            intent(in)  :: fast_biophysics_on
+      logical,            intent(in)  :: window_ran   ! the fast loop covered this step
       real(wp),           intent(in)  :: gpp_ref      ! [kgC/m2 leaf/yr] the fast-off stub's GPP
       real(wp),           intent(in)  :: dt_yr        ! [yr] the slow step
       real(wp),           intent(out) :: gross_gpp, resp_maint
-      if (fast_biophysics_on) then
+      if (window_ran) then
          gross_gpp  = cohort%gpp_accum(i)
          resp_maint = cohort%leaf_resp_accum(i) + cohort%stem_resp_accum(i) + cohort%root_resp_accum(i)
       else

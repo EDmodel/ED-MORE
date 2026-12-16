@@ -6,12 +6,12 @@
 ! so the tests drive the same step the run does.
 !---~---
 module ed_stepper
-   use ed_kinds,                only : ik
+   use ed_kinds,                only : wp, ik
    use ed_constants,            only : day_sec
    use ed_config,               only : ed_config_t
    use ed_time,                 only : ed_time_t
    use ed_budget_check,         only : budget_t
-   use ed_polygon_state_vars,   only : polygon_t, drop_undelivered
+   use ed_polygon_state_vars,   only : polygon_t, drop_undelivered, open_step
    use ed_slow_dynamics,        only : advance_slow_dynamics, advance_boundary_dynamics, settle_tissue_water
    use ed_slow_state,           only : acclimate_site_leaf_tables
    use ed_slow_ledger,          only : slow_ledger_t
@@ -53,6 +53,9 @@ contains
       type(ed_time_t),      intent(in),      optional :: step_start     ! the step's start date
       type(output_buffers_t), intent(inout), optional :: out_bufs       ! this polygon's FAST-tier staging
       integer(ik),            intent(in),    optional :: patch_threads  ! the patch loop's threads (default 1)
+
+      !--- Every accumulator the fast loop fills and the slow step reads starts the step empty.
+      call open_step(poly)
 
       !---~---
       !   The restructuring the last step's boundary owes (docs/science/order_of_processes.md
@@ -96,7 +99,7 @@ contains
       ! that table came from. Acclimation belongs to the fast tier (its input is the fast
       ! loop's air temperature, its consumer the leaf), so it runs with slow_on off.
       !---~---
-      if (cfg%leaf_physiology%thermal_acclimation)                                                  &
+      if (cfg%leaf_physiology%thermal_acclimation .and. poly%fast_seconds > 0.0_wp)                 &
          call acclimate_site_leaf_tables(poly, cfg%leaf_physiology, max(1_ik, nint(cfg%dt_slow / day_sec, ik)))
 
       !---~---

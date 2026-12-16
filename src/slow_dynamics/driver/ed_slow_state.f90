@@ -33,7 +33,7 @@ module ed_slow_state
                                             PA_MORT_C_BACKGROUND, PA_GROWTH_WATER
    use ed_leaf_params,               only : leaf_physiology_params_t
    use ed_pft_params,                only : leaf_photo_table_t
-   use ed_patch_state_vars,          only : litter_input_t, add_shed_water, add_owed_rates, soil_carbon_state_t,         &
+   use ed_patch_state_vars,          only : add_shed_water, add_owed_rates, soil_carbon_state_t,         &
                                             surface_layer_curve, surface_layer_of, set_surface_layer_water
    use ed_soil_hydr_lib,             only : soil_layer_curve_t, soil_theta_to_head, soil_head_to_theta,  &
                                             PSI_AIR_DRY
@@ -60,7 +60,7 @@ module ed_slow_state
    public :: record_wood_potential, shed_turnover_water, fill_growth_water, draw_root_zone_water
    public :: shed_mortality_water, shed_excess_tissue_water
    public :: advance_soil_carbon, fill_new_litter_water, decide_recruitment, decide_disturbance
-   public :: kill_report_t, open_kill_report, report_kill, kill_litter, clear_litter
+   public :: kill_report_t, open_kill_report, report_kill, kill_litter
 
    !---~---
    !   One slow step's working record: what the processes decided, per cohort unless noted,
@@ -135,7 +135,7 @@ contains
       real(wp)    :: dt_days
       logical     :: north
 
-      if (all(poly%site%tair_day_n(1:poly%site%n) < 1_ik)) return   ! no fast sub-steps -> no drivers
+      if (poly%fast_seconds <= 0.0_wp) return   ! no fast window this step -> no drivers
       dt_days  = cfg%dt_slow / day_sec
       north = poly%latitude_deg >= 0.0_wp   ! the season windows' hemisphere
 
@@ -396,7 +396,7 @@ contains
             root_turn = pft%fineroot_turnover_rate(pf)
             if (cfg%trait_dynamics%fineroot_turnover_plastic)                                                     &
                root_turn = root_turn * cohort%leaf_turnover_rate(j) / pft%leaf_turnover_rate_toc(pf)
-            call cohort_carbon_supply(cohort, j, cfg%fast_biophysics_on, cfg%gpp_ref, dt_yr,       &
+            call cohort_carbon_supply(cohort, j, poly%fast_seconds > 0.0_wp, cfg%gpp_ref, dt_yr,       &
                                       gross_gpp, resp_maint)
             call cohort_carbon_demand(cohort%leaf_flush_tendency(j), cohort%leaf_shed_tendency(j), &
                      pft%pheno(pf)%flush_rate_max, pft%pheno(pf)%shed_rate_max, leaf_turn,         &
@@ -1031,7 +1031,7 @@ contains
       do ip = 1_ik, poly%patch%n
          call build_litter_input(poly%patch%litter_in(ip), u, lignin_in)
          associate (xa => poly%patch%decomp_xi(ip))
-            if (cfg%fast_biophysics_on) then
+            if (poly%fast_seconds > 0.0_wp) then
                xi_int = xa%xi_days
             else
                xi_int = cfg%soil_carbon%spinup_xi * cfg%dt_slow / day_sec
@@ -1044,7 +1044,7 @@ contains
             ! debit, should equal the fast loop's accumulated Rh.
             !---~---
             out%rh_seam_gap = 0.0_wp
-            if (cfg%fast_biophysics_on) out%rh_seam_gap = rh_today - xa%rh_fast
+            if (poly%fast_seconds > 0.0_wp) out%rh_seam_gap = rh_today - xa%rh_fast
             call slow_ledger_soil_check(ledger, out, poly%patch%n)
             !---~---
             !   Declare the matrix's own Rh debit (conservation.md §3): what is left in
@@ -1146,14 +1146,5 @@ contains
          end do
       end associate
    end subroutine kill_litter
-
-   !---~---
-   !   The step's litter has gone to the soil pools or, with soil carbon off, left the
-   ! model: the accumulator starts the next step empty (soil_carbon.md §5).
-   !---~---
-   subroutine clear_litter(poly)
-      type(polygon_t), intent(inout) :: poly
-      poly%patch%litter_in(1:poly%patch%n) = litter_input_t()
-   end subroutine clear_litter
 
 end module ed_slow_state

@@ -162,6 +162,7 @@ program test_slow_ledger
    !--- 4. The fast->slow handover is nplant- and area-weighted.
    cfg%fast_biophysics_on = .true.
    poly%cohort%gpp_accum(1:2)       = 1.0e-3_wp
+   poly%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
    poly%cohort%leaf_resp_accum(1:2) = 2.0e-4_wp
    poly%cohort%stem_resp_accum(1:2) = 1.0e-4_wp
    poly%cohort%root_resp_accum(1:2) = 1.0e-4_wp
@@ -270,6 +271,7 @@ contains
       st%cohort%leaf_flush_tendency(1) = 0.0_wp
       st%cohort%leaf_shed_tendency(1)  = 1.0_wp
       st%cohort%gpp_accum(1)       = 0.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1) = 0.0_wp
       st%cohort%stem_resp_accum(1) = 0.0_wp
       st%cohort%root_resp_accum(1) = 0.0_wp
@@ -343,6 +345,7 @@ contains
       st%cohort%leaf_flush_tendency(1) = 1.0_wp
       st%cohort%leaf_shed_tendency(1)  = 0.0_wp
       st%cohort%gpp_accum(1)       = 0.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1) = 0.0_wp
       st%cohort%stem_resp_accum(1) = 0.0_wp
       st%cohort%root_resp_accum(1) = 0.0_wp
