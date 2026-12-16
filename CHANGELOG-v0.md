@@ -14,6 +14,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- `[forcing].fpar_beam` and `fpar_diffuse` are new optional keys, the PAR shares of the beam and diffuse
+  shortwave for `sw_partition = "clearidx"`; the defaults, 0.43 and 0.52, are the values the code held, so
+  nothing changes unless you set them. They stop a run with another `sw_partition`. (#9)
 - `[run].dt_slow` must be a whole number of days (`"1d"`, `"7d"`); a sub-daily value such as `"12h"`
   stops the run. The calendar already advanced by whole days, so such a run was not what its
   configuration said. (#118)
@@ -367,6 +370,8 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Added
 
+- The PAR shares of shortwave, 0.43 of the beam and 0.52 of the diffuse, are the `[forcing]` keys
+  `fpar_beam` and `fpar_diffuse` (each in (0, 1)), with the same defaults: bit for bit. (#9)
 - Four output variables split evapotranspiration by where the vapour comes from:
   `mean_transp_py` (transpiration), `mean_veg_surface_evap_py` (evaporation of the water on the
   leaves' and wood's surfaces), `mean_ground_evap_py` (bare soil and snow) and `mean_dew_py`

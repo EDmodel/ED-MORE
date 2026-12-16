@@ -337,6 +337,9 @@ The file formats, the ERA5-Land and flux-tower preparation, and the recycling ru
   `sw_partition`, `lwdown_source` (`"file"` or `"synthesize"`), `start_clamp` (`"error"` or `"hold"`:
   a run that starts before the first record) and `recycle` (whether to repeat a calendar window of the
   file) are required for a forced run.
+- **The PAR shares of shortwave are keys.** With `sw_partition = "clearidx"`, `fpar_beam` (0.43) and
+  `fpar_diffuse` (0.52), each in (0, 1), are the shares of the beam and of the diffuse shortwave that
+  are PAR ([forcing](science/forcing.md) §6). Setting either with another `sw_partition` stops the run.
 
 **The forcing is moved to each patch's canopy-air top.** There is no fixed reference height: every sample
 is taken from the forcing's own heights to the top of each patch's canopy air space, which grows with the

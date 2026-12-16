@@ -29,8 +29,6 @@ module ed_radiation_lib
 
    real(wp), parameter :: SOLAR_CONSTANT = 1361.0_wp   ! [W/m2] TOA normal irradiance at the mean Earth-Sun distance
    real(wp), parameter :: COSZ_MIN       = 1.0e-3_wp   ! [-] cosz floor: below this it is night (SW = 0)
-   real(wp), parameter :: FPAR_BEAM      = 0.43_wp     ! [-] PAR fraction of direct-beam SW energy
-   real(wp), parameter :: FPAR_DIFFUSE   = 0.52_wp     ! [-] PAR fraction of diffuse SW energy (diffuse is PAR-enriched)
 
    !---~---
    !   The Weiss & Norman (1985) partition's constants, as WN85 publish them. With them the
@@ -61,11 +59,12 @@ contains
    ! the Earth-Sun distance factor of the day (ed_time earth_sun_distance_factor): the
    ! irradiance above the atmosphere is its mean times it (docs/science/forcing.md §6).
    !---~---
-   pure subroutine partition_shortwave(swdown_total, cosz, toa_scale, psurf_pa, scheme,        &
+   pure subroutine partition_shortwave(swdown_total, cosz, toa_scale, psurf_pa, scheme, fpar_beam, fpar_diffuse, &
                                        par_beam, par_diffuse, nir_beam, nir_diffuse)
       real(wp),    intent(in)  :: swdown_total, cosz, psurf_pa
       real(wp),    intent(in)  :: toa_scale   ! [-] (r0/r)^2 of the day
       integer(ik), intent(in)  :: scheme
+      real(wp),    intent(in)  :: fpar_beam, fpar_diffuse   ! [-] PAR's share of the beam and of the diffuse SW ("clearidx")
       real(wp),    intent(out) :: par_beam, par_diffuse, nir_beam, nir_diffuse
       real(wp) :: sw, i_toa, kt, fdiff, beam, diff
 
@@ -87,9 +86,9 @@ contains
          fdiff = erbs_diffuse_fraction(kt)
          diff = fdiff * sw
          beam = sw - diff
-         par_beam    = FPAR_BEAM    * beam
+         par_beam    = fpar_beam    * beam
          nir_beam    = beam - par_beam
-         par_diffuse = FPAR_DIFFUSE * diff
+         par_diffuse = fpar_diffuse * diff
          nir_diffuse = diff - par_diffuse
       end select
    end subroutine partition_shortwave

@@ -84,6 +84,14 @@ module ed_forcing_params
       real(wp)           :: timestep     = 3600.0_wp             ! [s] native interval (hourly ERA5-Land)
       integer(ik)        :: avg_convention = METAVG_END          ! METAVG_*; ERA5-Land's flux means end at the stamp
       integer(ik)        :: sw_partition = SWPART_CLEARIDX        ! SWPART_*; ERA5-Land carries total SW only
+      !---~---
+      !   The share of the beam and of the diffuse shortwave that is PAR, for "clearidx" (the other
+      ! schemes split by band). ED2's values; the diffuse share is the larger because Rayleigh
+      ! scattering favours short wavelengths. Against tower quantum sensors they give PPFD 3-11 % high
+      ! (docs/science/forcing.md eq. (7)).
+      !---~---
+      real(wp)           :: fpar_beam     = 0.43_wp               ! [-] PAR share of the direct-beam SW energy
+      real(wp)           :: fpar_diffuse  = 0.52_wp               ! [-] PAR share of the diffuse SW energy
       integer(ik)        :: lwdown_source = LW_FILE              ! file (ERA5-Land strd) | synthesize
       !--- LW synthesis (docs/science/forcing.md §11, eq. (17)).
       integer(ik)        :: lw_clear_form = LW_CLEAR_BRUTSAERT    ! LW_CLEAR_BRUTSAERT | LW_CLEAR_IDSO

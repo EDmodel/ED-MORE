@@ -886,6 +886,12 @@ contains
       call opt_choice(t, 'forcing.lw_clear_form', [character(len=NAME_LEN) :: 'brutsaert', 'idso'],            &
                       [LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO], cfg%forcing%lw_clear_form, m)
       cfg%forcing%lw_cloud_a = toml_real(t, 'forcing.lw_cloud_a', cfg%forcing%lw_cloud_a)
+      cfg%forcing%fpar_beam    = toml_real(t, 'forcing.fpar_beam',    cfg%forcing%fpar_beam)
+      cfg%forcing%fpar_diffuse = toml_real(t, 'forcing.fpar_diffuse', cfg%forcing%fpar_diffuse)
+      if ((toml_has(t, 'forcing.fpar_beam') .or. toml_has(t, 'forcing.fpar_diffuse'))                         &
+          .and. cfg%forcing%sw_partition /= SWPART_CLEARIDX)                                                 &
+         error stop 'load_ed_config: forcing.fpar_beam and forcing.fpar_diffuse apply only to '//            &
+                    'sw_partition = "clearidx" (the other schemes split by band)'
       call req_choice(t, 'forcing.start_clamp', [character(len=NAME_LEN) :: 'error', 'hold'],                  &
                       [CLAMP_ERROR, CLAMP_HOLD], cfg%forcing%start_clamp, m)
       call req_l(t, 'forcing.recycle', cfg%forcing%recycle, m)

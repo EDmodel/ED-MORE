@@ -715,6 +715,10 @@ contains
       end if
       if (any(cfg%forcing%lapse_rate_tair < 0.0_wp) .or. any(cfg%forcing%lapse_rate_tair > 0.01_wp))     &
          error stop TAG//'site.lapse_rate_tair must lie in [0, 0.01] K/m'
+      if (.not. (cfg%forcing%fpar_beam > 0.0_wp .and. cfg%forcing%fpar_beam < 1.0_wp))                 &
+         error stop TAG//'forcing.fpar_beam must lie in (0, 1): the share of the beam shortwave that is PAR'
+      if (.not. (cfg%forcing%fpar_diffuse > 0.0_wp .and. cfg%forcing%fpar_diffuse < 1.0_wp))           &
+         error stop TAG//'forcing.fpar_diffuse must lie in (0, 1): the share of the diffuse shortwave that is PAR'
       if (cfg%forcing%lwdown_source == LW_SYNTHESIZE .and. cfg%forcing%lw_cloud_a < 0.0_wp)             &
          error stop TAG//'forcing.lw_cloud_a must be >= 0 (a cloudy sky emits MORE, not less)'
       if (cfg%forcing%format == MET_BACKEND_ERA5LAND) then

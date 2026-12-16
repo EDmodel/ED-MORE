@@ -493,6 +493,8 @@ phi_psii         = 0.74    # [-] electrons per absorbed photon in low light, tim
 # avg_convention        = "end"          # "end": a flux is the mean of the interval ending at its stamp |
 #                                        #   "begin": of the one beginning there
 # sw_partition          = "clearidx"     # total shortwave into streams: "clearidx" | "weiss_norman" | "passthrough"
+# fpar_beam             = 0.43           # [-] "clearidx": the share of the beam shortwave that is PAR (in (0, 1))
+# fpar_diffuse          = 0.52           # [-] "clearidx": the share of the diffuse shortwave that is PAR (in (0, 1))
 # lwdown_source         = "file"         # "file" | "synthesize" (from T, q and cloudiness)
 # lw_clear_form         = "brutsaert"    # optional, with "synthesize": "brutsaert" | "idso"
 # lw_cloud_a            = 0.22           # [-] optional, with "synthesize": the cloud term (1 + a(1-kt))

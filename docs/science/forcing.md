@@ -359,9 +359,13 @@ f_{diff} =
 ```
 
 Then $`F_{diff}=f_{diff}\,\mathrm{SW}`$ and $`F_{beam}=\mathrm{SW}-F_{diff}`$, each divided into PAR and
-NIR by **fixed energy fractions** — 0.43 of the beam and 0.52 of the diffuse are PAR, the rest NIR; diffuse
-light is PAR-enriched because Rayleigh scattering is strongest at short wavelengths. Against tower quantum
-sensors these fractions give PPFD 3–11 % high, mostly from the diffuse 0.52.
+NIR by **fixed energy fractions**, the keys `[forcing].fpar_beam` and `fpar_diffuse` (each in (0, 1)): by default
+0.43 of the beam and 0.52 of the diffuse are PAR, the rest NIR; diffuse light is PAR-enriched because
+Rayleigh scattering is strongest at short wavelengths. The defaults are ED2's; the measurement behind them is
+not cited here (not verified). Against tower quantum sensors they give PPFD 3–11 % high, mostly from the
+diffuse 0.52. The two keys change the split only, never the total, and only with `sw_partition =
+"clearidx"`: `weiss_norman` splits by band, and a file with `passthrough` carries its own streams, so the
+loader refuses them there.
 
 **`sw_partition = "weiss_norman"`** — the band-specific Weiss & Norman (1985) scheme, after ED2's
 `short_bdown_weissnorman`. It builds *potential* (clear-sky) band fluxes from air-mass optical depth, with
@@ -866,6 +870,7 @@ each option requires are in the reference config `ed_config_main.toml` and in
 | `[forcing].format`, `path`, `grid_index`, `grid_match`, `data_path`, `max_distance_km`, `file_template`, `static_file` | which source, and which of its cells the polygon reads | §1 |
 | `[forcing].timestep`, `avg_convention`, `start_clamp` | record spacing, which end of the interval a mean belongs to, a start before the first record | §1–§3 |
 | `[forcing].sw_partition` | `"clearidx"`, `"weiss_norman"` or `"passthrough"` | §6 |
+| `[forcing].fpar_beam`, `fpar_diffuse` | PAR's share of the beam and diffuse shortwave, `clearidx` only | §6 |
 | `[forcing].lwdown_source`, `lw_clear_form`, `lw_cloud_a` | longwave from the file or synthesized | §11 |
 | `[forcing].tq_height`, `wind_height`, `height_above`, `wind_exposure`, `wind_exposure_z0`, `wind_blending_height` | the forcing's own heights and wind exposure | §8, Step 2 |
 | `[site].apply_elevation_lapse`, `lapse_rate_tair`, `grid_elevation`, `elevation` | the terrain lapse | §8, Step 1 |
