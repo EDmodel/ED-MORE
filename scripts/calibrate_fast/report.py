@@ -200,7 +200,8 @@ def write_report(report: dict, path: Path):
         n = report["scores_cal"]["map"][t]["n"]
         L.append(f"| {t} | {c:.2f} | {sc:.2f} | {rt.get(t, {}).get('overall') or float('nan'):.3f} | {n} |")
     for t, r in rt.items():
-        L.append(f"\n{t}, model/tower by local hour: " + ", ".join(f"{h} h {x:.2f}" for h, x in r["by_local_hour"].items()))
+        hours = ", ".join(f"{h} h {x:.2f}" for h, x in r["by_local_hour"].items())
+        L.append(f"\n{t}, model/tower by local hour: {hours or 'too few rows in every hour'}")
         L.append(f"{t}, by light: " + ", ".join(f"{c} {x:.2f}" for c, x in r["by_light"].items()))
     kr = report.get("kappa")
     if kr:

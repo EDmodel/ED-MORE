@@ -1082,6 +1082,11 @@ def test_select_fits_several_pfts():
     # a registry name means every PFT's copy, a suffixed name one PFT's
     assert [p.name for p in select(registry(), {**two, "keys": ["v_pft2", "z"]}, {})] == ["v_pft2", "z"]
     assert [p.name for p in select(registry(), {**two, "remove": ["g1"]}, {})] == ["v", "v_pft2", "z"]
+    # PFT 1's copy takes the registry's name, and _pft1 means it alone
+    assert [p.name for p in select(registry(), {**two, "remove": ["g1_pft1", "v_pft2"]}, {})] == ["v", "g1_pft2", "z"]
+    assert [p.name for p in select(registry(), {**two, "keys": ["v_pft1"]}, {})] == ["v"]
+    ps = {p.name: p for p in select(registry(), two, {"v_pft1": {"centre": 70.0}})}
+    assert ps["v"].centre == 70.0 and ps["v_pft2"].centre == 50.0
     ps = {p.name: p for p in select(registry(), two, {"v": {"centre": 60.0, "log_sd": 0.3},
                                                       "v_pft2": {"centre": 40.0}})}
     assert ps["v"].centre == 60.0 and ps["v_pft2"].centre == 40.0 and ps["v_pft2"].prior["log_sd"] == 0.3
@@ -1133,6 +1138,7 @@ def test_a_group_fits_one_factor_on_its_pfts():
     assert [p.name for p in keys({"pfts": [1, 2, 3]})] == ["v", "v_pft2", "v_pft3", "a", "a_pft2", "a_pft3", "z"]
     # a group fits a key on all its PFTs or on none
     assert [p.name for p in keys({**fs, "remove": ["a"]})] == ["v_pft1+3", "v_pft2", "z"]
+    assert [p.name for p in keys({**fs, "remove": ["v_pft1", "v_pft3"]})] == ["v_pft2", "a_pft1+3", "a_pft2", "z"]
     with pytest.raises(ValueError, match="all its PFTs or on none"):
         keys({**fs, "remove": ["v_pft3"]}, {"v": priors_["v"]})
     for bad in ([[1]], [[1, 2], [2, 3]], [[1, 4]]):
