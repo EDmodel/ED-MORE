@@ -144,8 +144,11 @@ python calibrate_fast.py fit ... --queue
   coverage of LE alone (its own target, not the windows' three); a site with a short growing season
   shortens the runs (`days`). A year under 100 mm gives none; without any, the drought keys are fixed,
   and `report` gives each year's reasons.
-- **Chains.** Every window has its own chain: a run from the initial stand (the base config's census
-  or state) that starts `[windows].chain_lead_days` (180) before it. The chains run at once. When the
+- **Chains.** Every window has its own chain: a run from the initial stand to the window. From a
+  census it starts `[windows].chain_lead_days` (180) before the window. From a state file (a base config
+  with `init_mode = 2`, such as a spun-up permafrost column) it starts at the base config's own start,
+  the state's date, since a restart continues from its state's time; the one-day run that reads the
+  parameter record starts there too. The chains run at once. When the
   base config freezes the stand (`[demography].demography_on = false`), a chain runs the slow tier, so
   the leaves follow the season to the window: a deciduous canopy is bare in a winter window, not the
   census's full leaf. Give such a chain a year's lead, so its phenology has seen a whole season. A
@@ -175,7 +178,7 @@ python calibrate_fast.py fit ... --queue
   `vcmax25` on PFT 1 and `vcmax25_pft2` on PFT 2, and `[fit].plant_types` gives each PFT its plant
   type for the priors above. The EEO centres use each PFT's own leaf, and the Kattge & Knorr values
   are set on every fitted PFT. In `keys`, `add`, `remove` and `[priors]` a registry name means every
-  PFT's copy and a suffixed name that PFT's alone. Site keys (`z0m_ratio`, κ) are fitted once. A PFT's
+  PFT's copy and a suffixed name that PFT's alone (`vcmax25_pft1` for PFT 1). Site keys (`z0m_ratio`, κ) are fitted once. A PFT's
   keys are informed only by windows in which it makes the fluxes: a bare deciduous canopy leaves the
   conifers to the tower.
 - **Groups of PFTs** the tower cannot tell apart, where no window sees their shares of the fluxes
@@ -185,9 +188,10 @@ python calibrate_fast.py fit ... --queue
   own. Its prior is the PFTs' own priors (EEO centres and plant types included) as one piece of
   evidence about the factor, in log value (a log key) or value: their precision-weighted centre with
   their mean precision. They often share a source (the site's EEO optimum, a plant type's
-  meta-analysis), so they are not counted as independent. The report lists each PFT's value at the MAP. The report's "sd ratio alone" (the posterior sd with every
-  other key held, over the prior's) beside the sd ratio shows keys the data inform only jointly: a
-  PFT's copy informed alone but not with the others free is a candidate for a group.
+  meta-analysis), so they are not counted as independent. The report lists each PFT's value at the MAP.
+  Its "sd ratio alone" (the posterior sd with every other key held, over the prior's) beside the sd
+  ratio shows keys the data inform only jointly: a PFT's copy informed alone but not with the others
+  free is a candidate for a group.
 - **Keys fixed from coverage.** A key that acts through one process (the registry's `process`: wet
   canopy, night, snow, drought) is fixed when the kept records sample that process fewer than
   `[fit].min_process_records` (48) times.

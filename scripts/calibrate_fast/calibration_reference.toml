@@ -74,8 +74,9 @@ days            = 10             # A calibration window's length [days]. Ten fro
                                  #   water-stress keys need the seasonal runs ([seasonal_runs]).
 skip_hours      = 0              # Hours left unscored at each window's start (the restart's first hours).
 chain_lead_days = 180            # Every window restarts from its own state: a frozen run from the initial stand (the
-                                 #   base config's census or state) that starts this many days before the window, so the
-                                 #   soil water and temperature are the model's own. Half a year spans a wet season
+                                 #   base config's census) that starts this many days before the window, so the soil
+                                 #   water and temperature are the model's own; a base that restarts from a state file
+                                 #   starts its chains at the state's date instead. Half a year spans a wet season
                                  #   before any dry-season window. A chain of a frozen stand ([demography].
                                  #   demography_on = false) runs the slow tier, so its leaves follow the season:
                                  #   give it a year (365).
@@ -197,8 +198,9 @@ plant_type = ""                  # the plant type of the fitted PFT, for the reg
 # Which PFTs (a mixed stand): the per-PFT keys (registry file "pft") are fitted on PFT 1 by default. `pfts` fits each
 # of them once per listed PFT, `vcmax25` on PFT 1 and `vcmax25_pft2` on PFT 2, with `plant_types` (one per PFT, in
 # the same order; default plant_type for each) choosing each copy's meta-analysis prior. In keys / add / remove and
-# [priors.*] a registry name means every PFT's copy, a suffixed name that PFT's alone. Site keys (z0m_ratio, kappa)
-# are fitted once. A PFT is only constrained where it makes the fluxes: give windows in which it does.
+# [priors.*] a registry name means every PFT's copy, a suffixed name that PFT's alone (`vcmax25_pft1` for PFT 1).
+# Site keys (z0m_ratio, kappa) are fitted once. A PFT is only constrained where it makes the fluxes: give windows
+# in which it does.
 # `groups` lists PFTs of `pfts` the tower cannot tell apart (no window in which their shares of the fluxes differ;
 # the report's "sd ratio alone" shows it): each per-PFT key is fitted once for a group, `vcmax25_pft1+2`, as one
 # factor on its PFTs' base values (a log key scales them, a linear key shifts them: their ratios or differences stay

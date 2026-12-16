@@ -215,6 +215,12 @@ def name_of(name: str, pft: int) -> str:
     return name if pft == 1 else f"{name}_pft{pft}"
 
 
+def own_name(p: Param) -> str:
+    """The name that means a per-PFT key on its own PFT alone, `<name>_pft<k>` on every PFT, PFT 1
+    included (its key's name, the registry's, means every PFT's copy); any other key's name."""
+    return f"{p.base}_pft{p.pft}" if p.file == "pft" else p.name
+
+
 def fit_pfts(fit_settings: dict) -> list[tuple[int, str]]:
     """The PFTs whose per-PFT keys a fit moves, each with its plant type: [fit].pfts (default [1]) with
     [fit].plant_types, one per PFT (default [fit].plant_type for each)."""
@@ -256,10 +262,10 @@ def select(registry: list[Param], fit_settings: dict, priors: dict) -> list[Para
       [priors.<key>]    a key's prior and range: centre, sd or log_sd, source, range
 
     A name in keys, add, remove or [priors] is a registry name (every PFT's copy) or a PFT's own
-    (`vcmax25_pft2`); the PFT's own [priors] entry overrides the registry name's. An unknown name is an
+    (own_name: `vcmax25_pft1`, `vcmax25_pft2`); the PFT's own [priors] entry overrides the registry name's. An unknown name is an
     error, so a misspelling cannot silently drop a key."""
     cands = candidates(registry, fit_settings)
-    names = {c.name for c in cands} | {c.base for c in cands}
+    names = {c.base for c in cands} | {own_name(c) for c in cands}
     for k in ("keys", "add", "remove"):
         unknown = [n for n in fit_settings.get(k, []) if n not in names]
         if unknown:
@@ -271,7 +277,7 @@ def select(registry: list[Param], fit_settings: dict, priors: dict) -> list[Para
         raise ValueError("[fit]: give `keys` (the exact list) or `add`/`remove`, not both")
 
     def named(c, listed):
-        return c.name in listed or c.base in listed
+        return c.base in listed or own_name(c) in listed
     if "keys" in fit_settings:
         chosen = [c for c in cands if named(c, fit_settings["keys"])]
     else:
@@ -284,7 +290,7 @@ def select(registry: list[Param], fit_settings: dict, priors: dict) -> list[Para
     for p in chosen:
         if p.plant_type and p.plant_type in p.meta and p.prior.get("centre") != "eeo":
             p.prior = {**p.meta[p.plant_type]}
-        over = {**priors.get(p.base, {}), **priors.get(p.name, {})} if p.name != p.base else dict(priors.get(p.name, {}))
+        over = {**priors.get(p.base, {}), **priors.get(own_name(p), {})}
         if "range" in over:
             p.lo, p.hi = (float(x) for x in over.pop("range"))
         p.prior = {**p.prior, **over}

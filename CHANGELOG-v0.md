@@ -402,6 +402,19 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `mean_litter_water_py` and `mean_ground_top_temp_py` (the last two with `_pa` twins); and a run's
   log ends with the water solve's forced sub-steps by reason (`forced[water]`) and the ground stack's
   Newton iterations and fallbacks (`surface stack`). (#100)
+- Example 04's Toolik site (prototype): NEON's TOOL tower (AmeriFlux US-xTL) in moist acidic tussock tundra
+  over permafrost, 2019–2024, from a 30-year spin-up: an 18 m column with peat over mineral soil, a tussock
+  sedge, evergreen and deciduous dwarf shrubs and live moss, from a harvest and NEON's cover near the tower.
+  `calibrate_fast` fits the three vascular types' capacity as one group in July, the stomata held at
+  measured or default values, and example 02's part 4 fits their phenology to NEON's tagged plants. (#102)
+- `scripts/prepare_input/soil/soil_horizons.py`: the model's texture formulas (hydraulic and thermal),
+  CLM5's blend of a mineral soil with peat by its organic fraction, and a reader for NEON's soil pits, shared
+  by the sites' soil scripts; Harvard's `[soil]` values are unchanged. (#102)
+- A flux-tower site may declare `[clock].night_shortwave_max`, with its reason: the share of its shortwave
+  the clock check V2 accepts where the model sees night, for a high latitude's twilight. (#102)
+- `calibrate_phenology` starts the offline stand of a run from a state file (`[init].init_mode = 2`) from
+  that file's phenology memory and the run's first-day leaf, so a winter start stays bare and closes against
+  its own coupled run. A run from a census is unchanged. (#102)
 - The decomposition's environment scalars as output, off by default: `mean_decomp_xi_grnd_py`, the
   litter's on the ground, and `mean_decomp_xi_soil_py`, the soil's, each the day's mean before the
   lignin brake (docs/science/soil_carbon.md §8). `calibrate_fast`'s registry has the litter's area per
@@ -487,6 +500,18 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- `calibrate_fast` with a base config that restarts from a state file (`[init].init_mode = 2`) runs: a
+  restart continues from its state's time, so the parameter record's run and every chain now start at the
+  state's date and keep the restart. The record run started at the first window and stopped in the forcing
+  reader, and the chains started from the census a lead before each window, not from the spin-up's soil.
+  A window before the state's date stops with a message. (#102)
+- The calibrated config of a base that restarts from a state file sets `init.reacclimate_traits = true`,
+  unless `[calibrated]` says otherwise: without it every cohort kept the traits its state held, and the
+  fitted `vcmax25`, `stomatal_g1` and `capacity_low_temp` never reached the calibrated run. Census bases
+  are unchanged. (#102)
+- `calibrate_fast`'s `[fit].keys`, `add`, `remove` and `[priors]` take `<key>_pft1` for PFT 1 alone. Its
+  key has the registry's plain name, which means every PFT's copy, so a fit of several PFTs could not name
+  PFT 1's by itself. (#102)
 - Growth diluted each wood store, its carbon rising and its water not, and new leaves drew on it; the
   next fast step refilled it from the soil in one stiff burst (#73), which a store relaxing in
   microseconds (a sedge's roots over wet soil) left unconverged. Growth's and recruits' water now
