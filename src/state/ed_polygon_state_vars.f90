@@ -112,6 +112,18 @@ module ed_polygon_state_vars
       !---~---
       real(wp)           :: work_rk45_rescue = 0.0_wp   ! dt_fast steps RK45 abandoned and redid with the ESDIRK2
       real(wp)           :: work_clamp_stage = 0.0_wp   ! stage-input clamp activations (throwaway states)
+      !--- Where the numerics settled for an unconverged or capped answer (docs/science/diagnostics.md §5).
+      real(wp)           :: work_stage_unconverged    = 0.0_wp   ! ESDIRK2 stages whose canopy-air Newton did not converge
+      real(wp)           :: work_stage_singular       = 0.0_wp   ! stages that took the singular-Jacobian step
+      real(wp)           :: work_march_floor_error    = 0.0_wp   ! sub-steps accepted at the floor length with an error above 1
+      real(wp)           :: work_march_nonfinite      = 0.0_wp   ! non-finite sub-steps committed at the floor length
+      real(wp)           :: work_march_trial_cap      = 0.0_wp   ! marches that stopped at the trial cap before the interval end
+      real(wp)           :: work_soil_heat_unconverged= 0.0_wp   ! stages whose soil-heat Newton did not converge
+      real(wp)           :: work_stack_fallback       = 0.0_wp   ! ground surface stack evaluations that fell back to sweeps
+      real(wp)           :: work_stack_sweep_cap      = 0.0_wp   ! ground surface stack evaluations whose sweeps reached their cap
+      real(wp)           :: work_water_forced_newton  = 0.0_wp   ! forced water sub-steps whose Newton had not converged
+      real(wp)           :: work_water_forced_held    = 0.0_wp   ! forced water sub-steps over which the network held still
+      real(wp)           :: work_water_held_out       = 0.0_wp   ! water core nodes held out for the rest of a step
    end type polygon_t
 
 contains

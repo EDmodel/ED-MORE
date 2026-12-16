@@ -198,7 +198,8 @@ contains
       real(wp)    :: co21, enth_newton, shv_newton
       real(wp)    :: enth_e, shv_e   ! [J/kg], [kg/kg] the canopy air the stage is evaluated from
       integer(ik) :: newton_steps
-      logical     :: converged
+      integer(ik) :: singular_steps
+      logical     :: converged, soil_heat_open
 
       call state_init(y, n, nsl, y_out)
       enth_e = y%cas_enthalpy
@@ -233,7 +234,7 @@ contains
       !---~---
       call newton_surface_solve(y, cas_stage, frozen, t_ground, n, dt, cas_mass_capacity, g_atm_heat, g_atm_vapour, &
                                 slopes, surf_tend, enth_newton, shv_newton, newton_steps, converged,          &
-                                first_enthalpy=enth_e, first_shv=shv_e)
+                                first_enthalpy=enth_e, first_shv=shv_e, singular_steps=singular_steps)
       !---~---
       !   One box commit for all three twins, in flux form, so the budgets close for any surf_tend:
       ! CO2 rides the same box as enthalpy and humidity.
@@ -256,6 +257,7 @@ contains
                              frozen%hydrology%w_flux_frozen, frozen%hydrology%drainage, frozen%hydrology%t_bot,    &
                              eforc, water_heat, e_drain)
       call soil_energy_step_implicit(se, eforc, site%soil_profile, site%soil, dt, eflux)
+      soil_heat_open = .not. eflux%converged
       !---~---
       !   [fast].debug_error stops the run when the soil heat's own budget misses by more than
       ! soil_energy_budget_atol [K] of the column's heat capacity.
@@ -319,6 +321,13 @@ contains
             bf%stores       = surf_tend%stores
             bf%stack_newton   = surf_tend%stack_newton
             bf%stack_fallback = surf_tend%stack_fallback
+            bf%stack_sweep_cap = surf_tend%stack_sweep_cap
+            bf%stage_unconverged = 0_ik
+            if (.not. converged) bf%stage_unconverged = 1_ik
+            bf%stage_singular = 0_ik
+            if (singular_steps > 0_ik) bf%stage_singular = 1_ik
+            bf%soil_heat_unconverged = 0_ik
+            if (soil_heat_open) bf%soil_heat_unconverged = 1_ik
             bf%veg_surface_evap    = sum(surf_tend%leaf_surface_evap(1:n)) + sum(surf_tend%wood_surface_evap(1:n))
             bf%h_canopy     = surf_tend%h_canopy
             bf%h_ground     = surf_tend%h_ground
@@ -347,7 +356,8 @@ contains
    ! or first_enthalpy, first_shv when given (a base outside the physical range, clamped).
    !---~---
    subroutine newton_surface_solve(y, cas, frozen, t_ground, n, dt, cas_mass_capacity, g_atm_heat, g_atm_vapour, &
-                                   slopes, surf_tend, cas_enthalpy, cas_shv, steps, ok, first_enthalpy, first_shv)
+                                   slopes, surf_tend, cas_enthalpy, cas_shv, steps, ok, first_enthalpy, first_shv,   &
+                                   singular_steps)
       type(march_state_t),   intent(in)    :: y
       type(cas_boundary_t),   intent(in)    :: cas      ! the stage's CAS boundary (its own conductances)
       type(frozen_t),  intent(in)    :: frozen   ! tissue / veg_surface / ground / snow for surface_derivs
@@ -360,6 +370,7 @@ contains
       integer(ik),            intent(out)   :: steps      ! the Newton steps taken
       logical,                intent(out)   :: ok         ! the balance is solved
       real(wp),     optional, intent(in)    :: first_enthalpy, first_shv   ! [J/kg], [kg/kg] the first iterate
+      integer(ik),  optional, intent(out)   :: singular_steps   ! the steps that took the damped-diagonal fallback
 
       type(surface_state_t) :: y_stage
       real(wp)    :: H0, q0, Hk, qk, R_H, R_q, J11, J12, J21, J22, detJ, delH, delq
@@ -375,6 +386,7 @@ contains
       if (present(first_enthalpy)) Hk = first_enthalpy
       if (present(first_shv))      qk = first_shv
       steps = 0_ik
+      if (present(singular_steps)) singular_steps = 0_ik
       fresh = 0_ik
       ok = .false.
       reused = .false.
@@ -410,6 +422,7 @@ contains
          if (detJ <= DETEPS*abs(J11*J22) .or. detJ <= 0.0_wp) then       ! singular / sign-flipped guard
             delH = -R_H / max(J11, tiny_num)                             ! damped-diagonal (Picard-like) fallback
             delq = -R_q / max(J22, tiny_num)
+            if (present(singular_steps)) singular_steps = singular_steps + 1_ik
          else
             delH = (-R_H*J22 + R_q*J12)/detJ
             delq = (-R_q*J11 + R_H*J21)/detJ

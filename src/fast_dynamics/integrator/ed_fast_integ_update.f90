@@ -296,6 +296,8 @@ contains
       report%exports%sublimation_export  = sum(acc%stores%vapour_out(WATER_LAYER:N_SURFACE_STORE))
       report%exports%shed_water_export   = static%shed_water_rate * dt_fast
       report%exports%veg_surface_overflow_export  = moved%surf_overflow - moved%surf_deficit
+      report%exports%veg_surface_cut_export       = moved%surf_overflow
+      report%exports%veg_surface_fill_export      = moved%surf_deficit
       report%exports%water_store_gain    = (w_soil1 + cas_mass_capacity*shv1 + w_plant1 + surf_water1 + ground_w1)  &
                                            - (w_soil0 + cas_mass_capacity*shv0 + w_plant0 + surf_water0 + ground_w0)
       report%exports%veg_surface_water_store          = surf_water1

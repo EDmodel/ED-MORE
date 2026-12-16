@@ -20,6 +20,9 @@ module ed_fast_integ_stepper
                                      fast_workspace_t, step_exports_t, march_state_t, frozen_t,           &
                                      boundary_flux_t, error_control_t, WORK_INTEG_STEPS, WORK_INTEG_REJECT,        &
                                      WORK_RK45_RESCUE, WORK_CLAMP_STAGE, WORK_STACK_NEWTON, WORK_STACK_FALLBACK,   &
+                                     WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR,          &
+                                     WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED,       &
+                                     WORK_STACK_SWEEP_CAP,                                                          &
                                      state_init, state_sub, zero_like,                                             &
                                      bflux_zero, bflux_add
    use ed_fast_integ_control,       only : build_error_control, state_wrms_grouped, step_control_factor
@@ -127,7 +130,7 @@ contains
          out%report%theta_ood_max = 0.0_wp
          call adaptive_march(INTEG_RK45, y, frozen, site, n, nsl, dt_fast, ec_rk45, dt0, y_out, work, nsteps, nrej, &
                              acc=acc, dt_warm_out=dt_warm, clamp_n=out%report%work(WORK_CLAMP_STAGE),               &
-                             ood_max=out%report%theta_ood_max)
+                             ood_max=out%report%theta_ood_max, work_count=out%report%work)
          kept = nsteps + nrej < RK45_WORK_CAP .and. .not. rk45_state_railed(y_out, site, nsl)
          if (.not. kept) then
             out%report%work(WORK_RK45_RESCUE) = out%report%work(WORK_RK45_RESCUE) + 1_ik
@@ -143,13 +146,18 @@ contains
          out%report%work(WORK_CLAMP_STAGE) = 0_ik
          out%report%theta_ood_max = 0.0_wp
          call adaptive_march(INTEG_ESDIRK2, y, frozen, site, n, nsl, dt_fast, ec, dt0, y_out, work, nsteps, nrej,       &
-                             acc=acc, dt_warm_out=dt_warm, clamp_n=out%report%work(WORK_CLAMP_STAGE))
+                             acc=acc, dt_warm_out=dt_warm, clamp_n=out%report%work(WORK_CLAMP_STAGE),                &
+                             work_count=out%report%work)
       end if
       !--- Work counters; the water network's own work is counted in water_step.
       out%report%work(WORK_INTEG_STEPS)  = nsteps
       out%report%work(WORK_INTEG_REJECT) = nrej
       out%report%work(WORK_STACK_NEWTON)   = acc%stack_newton
       out%report%work(WORK_STACK_FALLBACK) = acc%stack_fallback
+      out%report%work(WORK_STACK_SWEEP_CAP) = acc%stack_sweep_cap
+      out%report%work(WORK_STAGE_UNCONVERGED) = acc%stage_unconverged
+      out%report%work(WORK_STAGE_SINGULAR) = acc%stage_singular
+      out%report%work(WORK_SOIL_HEAT_UNCONVERGED) = acc%soil_heat_unconverged
 
       call update_dynamic_state(dt_fast, cfg, site, static, frozen, acc, dt_warm, y_out, dynamic, out, moved)
       call close_ledgers(dt_fast, site, forcing, static, frozen, y, y_out, acc, moved, ec%debug_error, out%report)
@@ -169,7 +177,7 @@ contains
    ! and reject counts; acc sums the accepted steps' boundary-flux amounts.
    !---~---
    subroutine adaptive_march(scheme, y0, frozen, site, n, nsl, t_end, ec, dt_init, y_out, work, nsteps, nrej,       &
-                             acc, dt_warm_out, clamp_n, ood_max)
+                             acc, dt_warm_out, clamp_n, ood_max, work_count)
       integer(ik),           intent(in)  :: scheme
       type(march_state_t),  intent(in)  :: y0
       type(frozen_t), intent(in)  :: frozen
@@ -197,6 +205,12 @@ contains
       ! place an explicit right-hand side was evaluated (theta_ood_max). Accumulated.
       !---~---
       real(wp),    optional, intent(inout) :: ood_max
+      !---~---
+      !   The step's work counts (WORK_*), of which the march sets three: the sub-steps accepted at
+      ! the floor length although their error was above 1, the non-finite sub-steps committed at
+      ! the floor, and 1 if the march stopped at the trial cap before t_end. Set, not accumulated.
+      !---~---
+      integer(ik), optional, intent(inout) :: work_count(:)
 
       type(boundary_flux_t) :: bfsub
       real(wp)             :: t, dt, err, fac, dt_floor
@@ -216,6 +230,7 @@ contains
          dt_floor = max(1.0e-2_wp, t_end / 64.0_wp)   ! clamp-ok: the smallest sub-step [s] (above)
 
          call state_init(y0, n, nsl, y)
+         if (present(work_count)) work_count(WORK_MARCH_FLOOR_ERROR:WORK_MARCH_TRIAL_CAP) = 0_ik
          t = 0.0_wp
          dt = min(dt_init, t_end)
          nsteps = 0_ik
@@ -254,6 +269,7 @@ contains
             !---~---
             if (err /= err .or. dt /= dt) then
                if (dt <= dt_floor) then
+                  if (present(work_count)) work_count(WORK_MARCH_NONFINITE) = work_count(WORK_MARCH_NONFINITE) + 1_ik
                   call state_init(y_new, n, nsl, y)
                   t = t + dt_floor
                   nsteps = nsteps + 1_ik
@@ -265,6 +281,8 @@ contains
             end if
             fac = step_control_factor(err, ec)
             if (err <= 1.0_wp .or. dt <= dt_floor) then
+               if (present(work_count) .and. err > 1.0_wp)                                                    &
+                  work_count(WORK_MARCH_FLOOR_ERROR) = work_count(WORK_MARCH_FLOOR_ERROR) + 1_ik
                call state_init(y_new, n, nsl, y)
                if (present(acc)) call bflux_add(acc, bfsub)          ! accumulate only accepted sub-steps
                t = t + dt
@@ -286,7 +304,10 @@ contains
                nrej = nrej + 1_ik
                dt = dt * fac
             end if
-            if (nsteps + nrej >= trial_cap) exit
+            if (nsteps + nrej >= trial_cap) then
+               if (present(work_count) .and. t < t_end - tiny_num) work_count(WORK_MARCH_TRIAL_CAP) = 1_ik
+               exit
+            end if
          end do
          call state_init(y, n, nsl, y_out)
          if (present(dt_warm_out)) dt_warm_out = dt_warm

@@ -20,7 +20,8 @@
 program test_canopy_water
    use ed_test_assert,    only : check, check_true, test_report
    use ed_kinds,          only : wp, ik
-   use ed_canopy_water,   only : intercept_cohort, absorb_surface_water, precip_stream_t, canopy_water_law_t
+   use ed_canopy_water,   only : intercept_cohort, absorb_surface_water, clamp_surface_water, precip_stream_t,   &
+                                 canopy_water_law_t
    use ed_constants,      only : t_3ple
    use ed_therm_lib,      only : internal_energy_liquid, internal_energy_ice
    implicit none
@@ -28,6 +29,7 @@ program test_canopy_water
    call test_interception()
    call test_crown_snow()
    call test_moss_uptake()
+   call test_surface_clamp()
 
    call test_report('test_canopy_water')
 
@@ -196,5 +198,35 @@ contains
       call check('frozen moss: the ice stays on its leaves', surf(3), 0.2_wp, 1.0e-14_wp)
       call check('frozen moss: all of it ice', fliq(3), 0.0_wp, 1.0e-14_wp)
    end subroutine test_moss_uptake
+
+   !---~---
+   !   3. The clamp (clamp_surface_water) on two cohorts: the first's leaves hold 0.3 kg/m2 above their
+   ! capacity of 1 and its wood 0.1 below zero; the second's leaves and wood are inside. The excess
+   ! and the shortfall come back apart, the waters at their bounds, and the net enthalpy is the net
+   ! water at the specific energy it was held at.
+   !---~---
+   subroutine test_surface_clamp()
+      integer(ik), parameter :: N = 2_ik
+      real(wp) :: leaf(N), wood(N), leaf_cap(N), wood_cap(N), u_leaf(N), u_wood(N)
+      real(wp) :: overflow, deficit, net_enth
+      print '(a)', 'test_surface_clamp:'
+      leaf     = [1.3_wp, 0.4_wp]
+      wood     = [-0.1_wp, 0.2_wp]
+      leaf_cap = 1.0_wp
+      wood_cap = 0.5_wp
+      u_leaf   = 2.0e5_wp
+      u_wood   = 3.0e5_wp
+      overflow = 0.0_wp
+      deficit  = 0.0_wp
+      net_enth = 0.0_wp
+      call clamp_surface_water(leaf, wood, leaf_cap, wood_cap, u_leaf, u_wood, N, overflow, deficit, net_enth)
+      call check('clamp: the excess above capacity', overflow, 0.3_wp, 1.0e-14_wp)
+      call check('clamp: the shortfall below zero', deficit, 0.1_wp, 1.0e-14_wp)
+      call check('clamp: the leaves end at their capacity', leaf(1), 1.0_wp, 0.0_wp)
+      call check('clamp: the wood ends at zero', wood(1), 0.0_wp, 0.0_wp)
+      call check('clamp: water inside the bounds stays', leaf(2) + wood(2), 0.6_wp, 1.0e-14_wp)
+      call check('clamp: the net enthalpy, each tissue at its own energy', net_enth,                          &
+                 0.3_wp * 2.0e5_wp - 0.1_wp * 3.0e5_wp, 1.0e-8_wp)
+   end subroutine test_surface_clamp
 
 end program test_canopy_water

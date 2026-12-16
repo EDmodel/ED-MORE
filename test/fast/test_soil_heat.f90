@@ -117,6 +117,7 @@ contains
       call check('the column gains the heat let in at its top', column_energy(col, soil) - e0, 20.0_wp * DT * G_TOP, &
                  1.0e-9_wp * abs(e0))
       call check_true('top layer warmed by G_top', col%temp(1) > 285.0_wp, col%temp(1))
+      call check_true('an ordinary step converges', flux%converged .and. flux%iterations > 0_ik, real(flux%iterations, wp))
       call init_col(col, soil, forcing, 285.0_wp)
       forcing%w_flux(1:9) = -1.0e-7_wp                            ! gentle downward flow
       do step = 1_ik, 20_ik
