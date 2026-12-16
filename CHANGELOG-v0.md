@@ -452,6 +452,19 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Changed
 
+- The test suite is consolidated and its gaps for a biophysics release are closed; no model result
+  changes. The fatal `check_close` fails on a NaN. The ground-exchange tests run on the shipped
+  layered snow pack as well as on one layer, with tests of conduction between layers, of water
+  moving through them and of a split and a fuse; the interception cascade, the cap on surface
+  evaporation and the surface-water clamp have unit tests; `restart_exact` has a cold case whose
+  restart and whose 4-thread run pass through a layered pack and crown snow; `example_configs_load`
+  reads every shipped example configuration. `test/slow` mirrors `src/slow_dynamics/driver`
+  (`test_slow_state`, `test_slow_dynamics`, `test_slow_update`, `test_slow_ledger`), the
+  water-network test is split by source file (`test_fast_integ_derivs`,
+  `test_fast_integ_backward_euler`, `test_linear_algebra`), and the C API's phenology shim has its
+  own test. Duplicate cases are removed (two refusal launches, the `output_closure` run, two cull
+  fixtures), and shared helpers (`fd_agrees`, `one_stand`, a forcing writer) replace copies. (#NNN)
+
 - The Fortran sources use one comment format: `!--- text` for a comment line, a comment of
   several lines between two `!---~---` lines, and a plain `! text` after a statement. Results are
   bit for bit; only comments change. (#48)
