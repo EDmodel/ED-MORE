@@ -337,6 +337,10 @@ The file formats, the ERA5-Land and flux-tower preparation, and the recycling ru
   `sw_partition`, `lwdown_source` (`"file"` or `"synthesize"`), `start_clamp` (`"error"` or `"hold"`:
   a run that starts before the first record) and `recycle` (whether to repeat a calendar window of the
   file) are required for a forced run.
+- **The rain/snow split is one ramp with three keys.** `precip_all_snow_temp` (272.16 K) and
+  `precip_all_rain_temp` (274.16 K), the temperatures at and below and at and above which all precipitation
+  is snow or rain, and `precip_wet_bulb_weight` (0), the weight of the wet-bulb temperature against the air's
+  in the temperature the ramp follows ([forcing](science/forcing.md) §7). The first must be below the second.
 - **The PAR shares of shortwave are keys.** With `sw_partition = "clearidx"`, `fpar_beam` (0.43) and
   `fpar_diffuse` (0.52), each in (0, 1), are the shares of the beam and of the diffuse shortwave that
   are PAR ([forcing](science/forcing.md) §6). Setting either with another `sw_partition` stops the run.

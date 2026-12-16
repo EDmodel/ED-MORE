@@ -27,7 +27,7 @@ module ed_therm_lib
    !--- Energy datum: specific energies and the phase-change inverter.
    public :: internal_energy_to_temp, temp_to_internal_energy
    public :: latent_heat_vap, enthalpy_vapor, internal_energy_liquid, internal_energy_ice, liquid_energy_to_temp
-   public :: precip_enthalpy, precip_phase
+   public :: precip_enthalpy, precip_phase, wet_bulb_temperature
    !--- Moist air.
    public :: sat_vapor_pressure, sat_specific_humidity, sat_vapor_pressure_temp_deriv, kelvin_humidity
    public :: sat_specific_humidity_temp_deriv, air_vpd, specific_humidity_to_vpd, vpd_to_vapor_pressure
@@ -62,8 +62,13 @@ module ed_therm_lib
    !--- [-] Floor on the relative saturation, where Johansen's log10 form holds.
    real(wp), parameter :: SR_FLOOR = 0.05_wp
 
-   !--- [K] Half-width of the rain/snow band about the triple point.
-   real(wp), parameter :: PHASE_BAND_K = 1.0_wp
+   !---~---
+   !   The wet-bulb solve's bracket below the air temperature, and the temperature it stops at
+   ! (a bisection, so the bracket is within the tolerance on return).
+   !---~---
+   real(wp),    parameter :: WET_BULB_SPAN_K = 50.0_wp   ! [K] the wet bulb lies within this of the air's temperature
+   real(wp),    parameter :: WET_BULB_TOL_K  = 1.0e-6_wp ! [K] tolerance of the solve
+   integer(ik), parameter :: WET_BULB_MAX_ITER = 60_ik   ! [-] most bisections (50 K / 2^60 is far below the tolerance)
 
    !--- The forms [leaf_physiology].temp_response_form selects.
    integer(ik), parameter :: TEMP_RESPONSE_ARRHENIUS = 1_ik  ! plain Arrhenius
@@ -175,17 +180,60 @@ contains
    end function precip_enthalpy
 
    !---~---
-   !   The rain/snow split (docs/science/forcing.md eq. (12)): a linear ramp across a 2 K
-   ! band centred on the triple point; rainf + snowfall = the total.
+   !   The rain/snow split (docs/science/forcing.md eq. (12)): the share of the precipitation that
+   ! falls as rain is a linear ramp in the temperature T_eff the phase follows, from 0 at t_snow (all
+   ! snow at and below it) to 1 at t_rain (all rain at and above it); rainf + snowfall = the total.
+   ! T_eff = (1 - w) T_air + w T_wet-bulb, so w = 0 follows the air's temperature and w = 1 the wet
+   ! bulb's; the wet bulb is solved only when w > 0.
    !---~---
-   elemental subroutine precip_phase(precip_total, tair_k, rainf, snowfall)
-      real(wp), intent(in)  :: precip_total, tair_k
-      real(wp), intent(out) :: rainf, snowfall
-      real(wp) :: frac_liq
-      frac_liq = min(1.0_wp, max(0.0_wp, (tair_k - (t_3ple - PHASE_BAND_K)) / (2.0_wp * PHASE_BAND_K)))
+   elemental subroutine precip_phase(precip_total, tair_k, shv, p_pa, t_snow, t_rain, wet_bulb_weight, rainf, snowfall)
+      real(wp), intent(in)  :: precip_total      ! [kg/m2/s] total precipitation
+      real(wp), intent(in)  :: tair_k            ! [K] air temperature
+      real(wp), intent(in)  :: shv               ! [kg/kg] air specific humidity (read when wet_bulb_weight > 0)
+      real(wp), intent(in)  :: p_pa              ! [Pa] air pressure (read when wet_bulb_weight > 0)
+      real(wp), intent(in)  :: t_snow, t_rain    ! [K] at and below t_snow all snow; at and above t_rain all rain
+      real(wp), intent(in)  :: wet_bulb_weight   ! [-] w in [0, 1]: 0 the air's temperature, 1 the wet bulb's
+      real(wp), intent(out) :: rainf, snowfall   ! [kg/m2/s]
+      real(wp) :: t_eff, frac_liq
+      t_eff = tair_k
+      if (wet_bulb_weight > 0.0_wp) t_eff = (1.0_wp - wet_bulb_weight) * tair_k                            &
+                                            + wet_bulb_weight * wet_bulb_temperature(tair_k, shv, p_pa)
+      frac_liq = min(1.0_wp, max(0.0_wp, (t_eff - t_snow) / (t_rain - t_snow)))   ! clamp-ok: a share, the ramp's two ends
       rainf = frac_liq * precip_total
       snowfall = precip_total - rainf
    end subroutine precip_phase
+
+   !---~---
+   !   The wet-bulb temperature [K] of air at temperature t_k, specific humidity shv and pressure
+   ! p_pa (docs/science/forcing.md eq. (12a)): the temperature Tw the air cools to by evaporating water
+   ! into itself until it is saturated, c_p (T - Tw) = L_v(Tw) (q_sat(Tw, P) - q), found by bisection
+   ! to WET_BULB_TOL_K. c_p is the moist air's at the record's humidity, L_v the liquid water's at
+   ! Tw, and q_sat the liquid curve, so below freezing it is the wet bulb of supercooled water, not an
+   ! ice bulb (the two differ by a few tenths of a kelvin near 0 degC). The residual falls with Tw,
+   ! so the root is unique; the wet bulb lies below the air's temperature, and at saturation it is
+   ! the air's.
+   !---~---
+   elemental function wet_bulb_temperature(t_k, shv, p_pa) result(t_wet)
+      real(wp), intent(in) :: t_k, shv, p_pa   ! [K], [kg/kg], [Pa]
+      real(wp)             :: t_wet            ! [K]
+      real(wp) :: lo, hi, cp_moist
+      integer(ik) :: it
+      cp_moist = cas_heat_capacity(shv)
+      t_wet = t_k
+      if (sat_specific_humidity(t_k, p_pa) <= shv) return           ! saturated (or held to it): no cooling
+      lo = t_k - WET_BULB_SPAN_K
+      hi = t_k
+      do it = 1_ik, WET_BULB_MAX_ITER
+         t_wet = 0.5_wp * (lo + hi)
+         if (cp_moist * (t_k - t_wet) - latent_heat_vap(t_wet, 1.0_wp) * (sat_specific_humidity(t_wet, p_pa) - shv) > 0.0_wp) then
+            lo = t_wet                                                ! still too cold: the root is warmer
+         else
+            hi = t_wet
+         end if
+         if (hi - lo < WET_BULB_TOL_K) exit
+      end do
+      t_wet = 0.5_wp * (lo + hi)
+   end function wet_bulb_temperature
 
    !---~---
    !   Moist air (docs/science/ground_surface_layers.md eq. (19), docs/science/forcing.md eq.

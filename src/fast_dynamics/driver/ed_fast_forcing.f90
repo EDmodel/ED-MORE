@@ -8,6 +8,7 @@
 module ed_fast_forcing
    use ed_kinds,                only : wp, ik
    use ed_config,               only : ed_config_t
+   use ed_forcing_params,       only : forcing_params_t
    use ed_therm_lib,            only : cas_temp_to_enthalpy, precip_phase
    use ed_time,                 only : ed_time_t, time_advance_seconds, seconds_into_day, slope_incidence_cosz, day_of_year,   &
                                        earth_sun_distance_factor
@@ -94,9 +95,9 @@ contains
       type(met_forcing_t) :: met_top
       if (to_top) then
          met_top = met_to_cas_top(met, cfg%forcing, static%z_top, static%displace, static%rough)
-         call fill_forcing(forcing, met_top)
+         call fill_forcing(forcing, met_top, cfg%forcing)
       else
-         call fill_forcing(forcing, met)
+         call fill_forcing(forcing, met, cfg%forcing)
       end if
       forcing%sky_live    = .true.
       forcing%cosz        = met%cosz
@@ -111,9 +112,10 @@ contains
    !   The patch's air from the sub-step's record: its enthalpy, humidity and CO2, the wind,
    ! pressure the patch reads, and the precipitation.
    !---~---
-   subroutine fill_forcing(forcing, met)
-      type(fast_forcing_t), intent(inout) :: forcing
-      type(met_forcing_t),  intent(in)    :: met
+   subroutine fill_forcing(forcing, met, fcfg)
+      type(fast_forcing_t),   intent(inout) :: forcing
+      type(met_forcing_t),    intent(in)    :: met
+      type(forcing_params_t), intent(in)    :: fcfg   ! the rain/snow ramp
       forcing%enthalpy_atm = cas_temp_to_enthalpy(met%air_temp, met%air_shv)
       forcing%shv_atm      = met%air_shv
       forcing%co2_atm      = met%co2
@@ -123,7 +125,8 @@ contains
       !   The rain/snow split at the record's temperature: with forcing, the patch's canopy-air top,
       ! where the precipitation's enthalpy is valued too (docs/science/forcing.md §7).
       !---~---
-      call precip_phase(met%precip, met%air_temp, forcing%rainfall, forcing%snowfall)
+      call precip_phase(met%precip, met%air_temp, met%air_shv, met%air_pressure, fcfg%precip_all_snow_temp,  &
+                        fcfg%precip_all_rain_temp, fcfg%precip_wet_bulb_weight, forcing%rainfall, forcing%snowfall)
       forcing%air_temp     = met%air_temp                ! rainfall enthalpy reference (snow/rain-on-snow)
    end subroutine fill_forcing
 

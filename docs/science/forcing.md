@@ -466,16 +466,48 @@ with $`\varepsilon = M_{h2o}/M_{dry} = 0.62196`$, water's molar mass over dry ai
 The file carries one total precipitation rate, and so does the forcing record; the model needs rain and
 snow separately. The split is made once, where each patch's forcing is filled, at that patch's
 canopy-air top (§8, Step 2): the air the precipitation falls through into the canopy, and the
-temperature its enthalpy is valued at. It is a linear ramp across a 1 K half-width band centred on the
-triple point $T_3$ (ED2's Jin et al. 1999 form, simplified), mass-conserving by construction, applied to
-the *interpolated* sub-step temperature rather than the record value, so the phase follows the diurnal
-cycle within an interval that straddles freezing. The forcing outputs report the split the patches
-received, area-weighted (`mean_rainf_py`, `mean_snowfall_py`), beside the total (`mean_precip_py`).
+temperature its enthalpy is valued at. It is a linear ramp in an effective temperature, mass-conserving by
+construction, applied to the *interpolated* sub-step temperature rather than the record value, so the
+phase follows the diurnal cycle within an interval that straddles freezing. The forcing outputs report the
+split the patches received, area-weighted (`mean_rainf_py`, `mean_snowfall_py`), beside the total
+(`mean_precip_py`).
 
 ```math
-f_{liq} = \left[\frac{T-(T_3-1\,\mathrm{K})}{2\,\mathrm{K}}\right]_{0}^{1}, \qquad
-\mathrm{rainf} = f_{liq}P, \qquad \mathrm{snowfall} = P-\mathrm{rainf} \qquad(12)
+T_{eff} = (1-w)\,T_{air} + w\,T_{wb}, \qquad
+f_{snow} = \left[\frac{T_{rain}-T_{eff}}{T_{rain}-T_{snow}}\right]_{0}^{1}, \qquad
+\mathrm{snowfall} = f_{snow}P, \qquad \mathrm{rainf} = P-\mathrm{snowfall} \qquad(12)
 ```
+
+Three keys of `[forcing]` set it: `precip_all_snow_temp` $`T_{snow}`$ [K], at and below which all
+precipitation is snow; `precip_all_rain_temp` $`T_{rain}`$ [K], at and above which all is rain
+($`T_{snow} < T_{rain}`$); and `precip_wet_bulb_weight` $`w`$ in [0, 1], the weight of the wet-bulb
+temperature $T_{wb}$ against the air's ($w=0$ is the air's temperature alone). The defaults, the triple point
+$`T_3`$ minus and plus 1 K and $w=0$, are a simplified form of ED2's Jin et al.
+(1999) ramp, without the wet bulb. Observed rain/snow thresholds vary with place and humidity: the 50 %
+threshold at stations across the Northern Hemisphere is about 1 °C on average, 0.7 °C in the most humid
+air and 4.5 °C in the driest, and a humidity-aware predictor predicts the phase best (Jennings et al. 2018). A
+different published ramp is a different pair of temperatures, and a wet-bulb method is $w=1$; the model
+refuses no value inside those limits, and the choice of values for a site or a region is the user's (the
+thresholds are not fitted to any observation here). The code is `precip_phase` in `ed_therm_lib`
+($`f_{liq}=1-f_{snow}`$ is the form it evaluates, so the defaults are the old ramp bit for bit).
+
+**The wet bulb** is solved only when $w>0$, from the air's temperature, specific humidity and pressure at
+the patch's canopy-air top, as the thermodynamic wet bulb: the temperature $T_{wb}$ the air cools to by
+evaporating water into itself until it is saturated,
+
+```math
+c_p(q)\,(T-T_{wb}) = L_v(T_{wb})\,\bigl[q_{sat}(T_{wb},P) - q\bigr] \qquad(12a)
+```
+
+with $`c_p(q)`$ the moist air's specific heat, $`L_v`$ water's latent heat of vaporisation at $`T_{wb}`$ and
+$`q_{sat}`$ the saturation specific humidity over liquid water (as in eq. (11), so below freezing it is the
+wet bulb of supercooled water; an ice bulb is a few tenths of a kelvin different near 0 °C). The residual
+falls with $`T_{wb}`$, so the root is unique; `wet_bulb_temperature` finds it by bisection on $`[T-50\,\mathrm{K},\,T]`$ to
+$10^{-6}$ K (`WET_BULB_TOL_K`), and it is $`T`$ in saturated air. It matches the psychrometric chart (20 °C at
+50 % relative humidity gives 13.8 °C, 30 °C gives 22.0 °C, within 0.3 K) and lies within 1 K of Stull (2011)'s fit to it
+(5–99 % and −20 to 50 °C at 1013 hPa, errors to 1 K) at 0 to 28 °C and 30–90 % relative humidity, the range the
+test checks. Below 0 °C the solve, which is of supercooled water, was seen to differ from the fit by up to
+1.9 K (down to −21 °C); that was not examined further and is not tested.
 
 ## 8. Vertical corrections: the terrain, then the canopy-air top
 
@@ -870,6 +902,7 @@ each option requires are in the reference config `ed_config_main.toml` and in
 | `[forcing].format`, `path`, `grid_index`, `grid_match`, `data_path`, `max_distance_km`, `file_template`, `static_file` | which source, and which of its cells the polygon reads | §1 |
 | `[forcing].timestep`, `avg_convention`, `start_clamp` | record spacing, which end of the interval a mean belongs to, a start before the first record | §1–§3 |
 | `[forcing].sw_partition` | `"clearidx"`, `"weiss_norman"` or `"passthrough"` | §6 |
+| `[forcing].precip_all_snow_temp`, `precip_all_rain_temp`, `precip_wet_bulb_weight` | the rain/snow ramp and its wet-bulb weight | §7 |
 | `[forcing].fpar_beam`, `fpar_diffuse` | PAR's share of the beam and diffuse shortwave, `clearidx` only | §6 |
 | `[forcing].lwdown_source`, `lw_clear_form`, `lw_cloud_a` | longwave from the file or synthesized | §11 |
 | `[forcing].tq_height`, `wind_height`, `height_above`, `wind_exposure`, `wind_exposure_z0`, `wind_blending_height` | the forcing's own heights and wind exposure | §8, Step 2 |
@@ -887,7 +920,7 @@ each option requires are in the reference config `ed_config_main.toml` and in
 | SW disaggregation | `ed_met`: `cosz_reconstruct_factor`, `disaggregate_sw` |
 | Earth–Sun distance factor, §6 | `ed_time`: `earth_sun_distance_factor`, called by `ed_met` and `ed_fast_forcing` with the day of year |
 | SW partition | `ed_radiation_lib`: `partition_shortwave`, `erbs_diffuse_fraction`, `weiss_norman_partition` |
-| humidity, precip phase | `ed_therm_lib`: `sat_specific_humidity` (at the dewpoint), `rh_to_specific_humidity`, `vapor_pressure_to_specific_humidity`, `specific_humidity_to_vapor_pressure`, `precip_phase`; `ed_met`: `record_specific_humidity` (each form, held to saturation) and the pressure it uses, `tq_height_pressure` |
+| humidity, precip phase | `ed_therm_lib`: `sat_specific_humidity` (at the dewpoint), `rh_to_specific_humidity`, `vapor_pressure_to_specific_humidity`, `specific_humidity_to_vapor_pressure`, `precip_phase`, `wet_bulb_temperature`; `ed_met`: `record_specific_humidity` (each form, held to saturation) and the pressure it uses, `tq_height_pressure` |
 | longwave synthesis | `ed_radiation_lib`: `clearness_index`, `clear_sky_emissivity`, `synthesize_lwdown`; `ed_met`: `remember_clearness` (the night's $`k_t`$) |
 | the grid and its cells | `ed_met_grid`: `select_site_cell`, `select_box_cells`, `keep_cells`, `same_grid`, `great_circle_distance`, `nearest_grid_index`; the archive's grid, `ed_met_era5land`: `era5land_grid` |
 | terrain lapse (§8, Step 1) | the laws: `ed_therm_lib`: `lapse_air_temperature`, `lapse_pressure`, `moist_gas_constant`, `lapse_specific_humidity`; `ed_radiation_lib`: `lapse_longwave`; applied by `terrain_lapse` (`ed_met`) in `read_record` and `met_at_site` |
@@ -917,6 +950,10 @@ each option requires are in the reference config `ed_config_main.toml` and in
 - Duffie & Beckman (2013), *Solar Engineering of Thermal Processes*, 4th ed., Wiley, §1.4,
   doi:10.1002/9781118671603: the Earth–Sun distance factor of §6.
 - Jin et al. (1999): precipitation phase partitioning; ED2 `ed_met_driver.f90`.
+- Jennings, Winchell, Livneh & Molotch (2018), *Nat. Commun.* 9:1148, doi:10.1038/s41467-018-03629-7: the
+  spatial variation of the rain–snow temperature threshold and its dependence on humidity (checked by search).
+- Stull (2011), *J. Appl. Meteorol. Climatol.* 50:2267, doi:10.1175/JAMC-D-11-0143.1: wet-bulb temperature from
+  relative humidity and air temperature (checked by search).
 - Longo et al. (2019), *GMD* 12:4309: ED-2.2 technical description (the meteorological driver).
 - Muñoz-Sabater et al. (2021), *ESSD* 13:4349: ERA5-Land; §2.3, its own lapse to the ERA5-Land orography.
 - ECMWF (2016), *IFS Documentation Cy41r2, Part IV: Physical Processes*, §3.2 and §3.10: the surface-layer

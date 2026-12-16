@@ -715,6 +715,10 @@ contains
       end if
       if (any(cfg%forcing%lapse_rate_tair < 0.0_wp) .or. any(cfg%forcing%lapse_rate_tair > 0.01_wp))     &
          error stop TAG//'site.lapse_rate_tair must lie in [0, 0.01] K/m'
+      if (.not. (cfg%forcing%precip_all_snow_temp < cfg%forcing%precip_all_rain_temp))                  &
+         error stop TAG//'forcing.precip_all_snow_temp must be below precip_all_rain_temp [K]'
+      if (.not. (cfg%forcing%precip_wet_bulb_weight >= 0.0_wp .and. cfg%forcing%precip_wet_bulb_weight <= 1.0_wp)) &
+         error stop TAG//'forcing.precip_wet_bulb_weight must lie in [0, 1]'
       if (.not. (cfg%forcing%fpar_beam > 0.0_wp .and. cfg%forcing%fpar_beam < 1.0_wp))                 &
          error stop TAG//'forcing.fpar_beam must lie in (0, 1): the share of the beam shortwave that is PAR'
       if (.not. (cfg%forcing%fpar_diffuse > 0.0_wp .and. cfg%forcing%fpar_diffuse < 1.0_wp))           &

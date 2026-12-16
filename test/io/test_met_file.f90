@@ -794,8 +794,10 @@ contains
       m%precip = 1.0e-3_wp
       top = met_to_cas_top(m, f, ZC, D, Z0)
       call check('record: total precipitation unchanged', top%precip, 1.0e-3_wp, 1.0e-15_wp)
-      call precip_phase(m%precip, m%air_temp, rain_ref, snow_ref)
-      call precip_phase(top%precip, top%air_temp, rain_top, snow_top)
+      call precip_phase(m%precip, m%air_temp, m%air_shv, m%air_pressure, f%precip_all_snow_temp,       &
+                        f%precip_all_rain_temp, f%precip_wet_bulb_weight, rain_ref, snow_ref)
+      call precip_phase(top%precip, top%air_temp, top%air_shv, top%air_pressure, f%precip_all_snow_temp,   &
+                        f%precip_all_rain_temp, f%precip_wet_bulb_weight, rain_top, snow_top)
       call check_true('record: at freezing, the cooler top air turns some rain to snow', snow_top > snow_ref, &
                       snow_top - snow_ref)
    end subroutine test_cas_top

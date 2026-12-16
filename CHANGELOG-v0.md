@@ -14,6 +14,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- `[forcing].precip_all_snow_temp`, `precip_all_rain_temp` and `precip_wet_bulb_weight` are new optional
+  keys for the rain/snow ramp; the defaults (272.16 K, 274.16 K, 0) are the values the code held, so
+  nothing changes unless you set them. (#NNN)
 - `[pft].transp_sides` is a new optional key, the leaf sides that carry stomata (1 to 2); the default, 1,
   is the value the code held, so nothing changes unless you set it. (#NNN)
 - `[forcing].fpar_beam` and `fpar_diffuse` are new optional keys, the PAR shares of the beam and diffuse
@@ -372,6 +375,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Added
 
+- The rain/snow split is one equation with three `[forcing]` keys: `precip_all_snow_temp` and
+  `precip_all_rain_temp` [K], the temperatures at and below and at and above which all precipitation is
+  snow or rain, and `precip_wet_bulb_weight` in [0, 1], the weight of the wet-bulb temperature against the
+  air's in the temperature the ramp follows (0 is the air's). The defaults, the triple point minus and plus
+  1 K and 0, are the ramp the model used, bit for bit; another published ramp is another pair of
+  temperatures, and a wet-bulb method is weight 1. The wet bulb comes from `wet_bulb_temperature`
+  (`ed_therm_lib`), solved only when the weight is above 0. (#NNN)
 - The leaf sides that carry stomata are a PFT trait, `[pft].transp_sides` (1 to 2, optional, 1 where it is
   absent): the transpiring area of a leaf is this times its leaf area index. It was a constant of 1; the
   shipped and example PFT files do not set it, so every result is bit for bit. The PFT parameter CSV a run

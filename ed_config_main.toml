@@ -493,6 +493,9 @@ phi_psii         = 0.74    # [-] electrons per absorbed photon in low light, tim
 # avg_convention        = "end"          # "end": a flux is the mean of the interval ending at its stamp |
 #                                        #   "begin": of the one beginning there
 # sw_partition          = "clearidx"     # total shortwave into streams: "clearidx" | "weiss_norman" | "passthrough"
+# precip_all_snow_temp  = 272.16         # [K] the rain/snow ramp: at and below it all precipitation is snow
+# precip_all_rain_temp  = 274.16         # [K]   at and above it all is rain, linear between (here the triple point +-1 K)
+# precip_wet_bulb_weight = 0.0           # [-] the ramp's temperature is (1 - w) T_air + w T_wet-bulb, w in [0, 1]
 # fpar_beam             = 0.43           # [-] "clearidx": the share of the beam shortwave that is PAR (in (0, 1))
 # fpar_diffuse          = 0.52           # [-] "clearidx": the share of the diffuse shortwave that is PAR (in (0, 1))
 # lwdown_source         = "file"         # "file" | "synthesize" (from T, q and cloudiness)

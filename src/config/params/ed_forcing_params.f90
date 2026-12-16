@@ -8,6 +8,7 @@
 !---~---
 module ed_forcing_params
    use ed_kinds, only : wp, ik
+   use ed_constants, only : t_3ple
    use ed_radiation_lib, only : SWPART_CLEARIDX, LW_CLEAR_BRUTSAERT
    use ed_time,  only : ed_time_t
    implicit none
@@ -90,6 +91,16 @@ module ed_forcing_params
       ! scattering favours short wavelengths. Against tower quantum sensors they give PPFD 3-11 % high
       ! (docs/science/forcing.md eq. (7)).
       !---~---
+      !---~---
+      !   The rain/snow split (docs/science/forcing.md eq. (12)): all snow at and below the first
+      ! temperature, all rain at and above the second, a linear ramp between, on T_eff = (1 - w) T_air
+      ! + w T_wet-bulb. The defaults are a ramp of 1 K either side of the triple point on the air's
+      ! temperature (w = 0); observed thresholds vary by region and
+      ! season (Jennings et al. 2018).
+      !---~---
+      real(wp)           :: precip_all_snow_temp  = t_3ple - 1.0_wp   ! [K] at and below it all precipitation is snow
+      real(wp)           :: precip_all_rain_temp  = t_3ple + 1.0_wp   ! [K] at and above it all is rain
+      real(wp)           :: precip_wet_bulb_weight = 0.0_wp           ! [-] w in [0, 1]: 0 the air's temperature, 1 the wet bulb's
       real(wp)           :: fpar_beam     = 0.43_wp               ! [-] PAR share of the direct-beam SW energy
       real(wp)           :: fpar_diffuse  = 0.52_wp               ! [-] PAR share of the diffuse SW energy
       integer(ik)        :: lwdown_source = LW_FILE              ! file (ERA5-Land strd) | synthesize

@@ -886,6 +886,9 @@ contains
       call opt_choice(t, 'forcing.lw_clear_form', [character(len=NAME_LEN) :: 'brutsaert', 'idso'],            &
                       [LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO], cfg%forcing%lw_clear_form, m)
       cfg%forcing%lw_cloud_a = toml_real(t, 'forcing.lw_cloud_a', cfg%forcing%lw_cloud_a)
+      cfg%forcing%precip_all_snow_temp   = toml_real(t, 'forcing.precip_all_snow_temp', cfg%forcing%precip_all_snow_temp)
+      cfg%forcing%precip_all_rain_temp   = toml_real(t, 'forcing.precip_all_rain_temp', cfg%forcing%precip_all_rain_temp)
+      cfg%forcing%precip_wet_bulb_weight = toml_real(t, 'forcing.precip_wet_bulb_weight', cfg%forcing%precip_wet_bulb_weight)
       cfg%forcing%fpar_beam    = toml_real(t, 'forcing.fpar_beam',    cfg%forcing%fpar_beam)
       cfg%forcing%fpar_diffuse = toml_real(t, 'forcing.fpar_diffuse', cfg%forcing%fpar_diffuse)
       if ((toml_has(t, 'forcing.fpar_beam') .or. toml_has(t, 'forcing.fpar_diffuse'))                         &
