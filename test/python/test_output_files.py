@@ -10,6 +10,10 @@
   same slots as the month's record.
 - `time` is each record's start in days since the run's start, and `time_bnds` its start and the
   end of its last step: a month's record spans the month, a day's the day, a sub-daily one its hour.
+- The PFT and diameter-class axes partition the stand: in each monthly record, the sum over PFTs
+  and the sum over diameter classes equal the polygon total (docs/science/diagnostics.md eq. (3)). A
+  class-edge error or a wrong reduction weight breaks these sums while every number on its own still
+  looks plausible; the later months follow slow steps that grew, killed and recruited plants.
 - A run never overwrites output: a second run into the same folder stops before its first step,
   names the file, and leaves the first run's files as they were; with [output].overwrite it
   replaces them.
@@ -33,6 +37,11 @@ from edmore.config import RunConfig  # noqa: E402
 EDMORE_MAIN = os.environ.get("EDMORE_MAIN", str(ROOT / "build-dev" / "edmore"))
 MONTHS = ("06", "07", "08")
 
+# (the variable on a PFT or diameter-class axis, the polygon total it partitions)
+PARTS = [("mean_agb_pft_py", "mean_agb_py"), ("mean_agb_size_py", "mean_agb_py"),
+         ("mean_nplant_pft_py", "mean_nplant_py"), ("mean_nplant_size_py", "mean_nplant_py"),
+         ("mean_lai_pft_py", "mean_lai_py")]
+
 
 def run(run_dir, end="2001-09-01", overwrite=False):
     cfg = RunConfig.load(ROOT / "ed_config_main.toml")
@@ -54,7 +63,7 @@ def cohort_ids(ds):
     return [list(ids[t, :n[t]]) for t in range(ids.shape[0])]
 
 
-def test_files_span_their_chunk_and_hold_one_order_a_month(tmp_path):
+def test_files_span_their_chunk_hold_one_order_a_month_and_partition_the_stand(tmp_path):
     res = run(tmp_path)
     assert res.returncode == 0, res.stdout[-3000:] + res.stderr[-3000:]
     out = tmp_path / "out"
@@ -73,6 +82,13 @@ def test_files_span_their_chunk_and_hold_one_order_a_month(tmp_path):
             assert not np.ma.is_masked(agb[t, :n[t]]), "every live cohort has a value"
             assert np.ma.getmaskarray(agb[t, n[t]:]).all(), "the fill value past the record's count"
         monthly = cohort_ids(ds)
+        for part, whole in PARTS:
+            v = ds[part]
+            axis = next(k for k, d in enumerate(v.dimensions) if d in ("pft", "diameter_class"))
+            parts = np.ma.filled(v[:], np.nan).sum(axis=axis)
+            total = np.ma.filled(ds[whole][:], np.nan)
+            assert np.all(total > 0), f"{whole} in the monthly file"
+            assert np.allclose(parts, total, rtol=1e-12, atol=0), f"{part} does not add up to {whole}"
     with Dataset(out / "f-D-200106.nc") as ds:
         assert ds["time_bnds"][:].tolist() == [[d, d + 1] for d in range(30)], "each day's start and end"
     with Dataset(sorted(out.glob("f-F-*.nc"))[0]) as ds:

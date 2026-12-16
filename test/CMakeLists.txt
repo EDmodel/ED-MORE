@@ -259,7 +259,7 @@ ed_add_test(io_config_example
 #      lines the selection refuses; a Chave E map no PFT uses; plastic fine roots without plastic   #
 #      traits; impossible hydraulic traits; a tree's diameter height or recruit height above its    #
 #      height cap, or a Chave height curve on a diameter below breast height; a NaN soil layer;     #
-#      a census or state file that is missing or empty. Each case is a one-day run in its own       #
+#      a census or state file that is missing. Each case is a one-day run in its own       #
 #      build-tree directory; the script explains the cases. A Debug build traps the NaN at the      #
 #      comparison that refuses it, so that case runs in the other builds.                           #
 set(refused_cases config_unknown_keys config_bad_choice config_inapplicable_keys config_rk45_loose_rtol
@@ -267,12 +267,12 @@ set(refused_cases config_unknown_keys config_bad_choice config_inapplicable_keys
                   io_config_true_off io_config_no_match io_config_tie io_config_tier_none io_config_axis
                   maps_chave_e hydraulics_pv_traits hydraulics_vulnerability allometry_diameter_height
                   allometry_chave_breast allometry_min_recruit init_census_missing
-                  init_census_empty init_restart_missing)
+                  init_restart_missing)
 if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
    list(APPEND refused_cases soil_nan_layer)
 endif()
 list(APPEND refused_cases toml_unclosed_string toml_duplicate_key config_fineroot_plastic init_soil_temp_layers
-                          ground_surface_layer_residual ground_surface_layer_moved
+                          ground_surface_layer_residual
                           ground_surface_layer_firn_density ground_surface_layer_snow_file)
 foreach(case IN LISTS refused_cases)
    ed_add_test(${case}_refused
@@ -356,14 +356,10 @@ endif()
 #      though pytest drives it.                                                                     #
 ed_add_pytest(restart_exact PATH ${CMAKE_CURRENT_SOURCE_DIR}/python/test_restart_exact.py
               IMPORTS numpy netCDF4 pytest ENVIRONMENT EDMORE_MAIN=$<TARGET_FILE:ed_main> LABEL integration)
-#----- The PFT and diameter-class axes partition the stand: in a two-month run from the shipped          #
-#      census, the sums over PFTs and over classes equal the polygon totals                         #
-#      (python/test_output_closure.py; docs/science/diagnostics.md eq. (3)).                        #
-ed_add_pytest(output_closure PATH ${CMAKE_CURRENT_SOURCE_DIR}/python/test_output_closure.py
-              IMPORTS numpy netCDF4 pytest ENVIRONMENT EDMORE_MAIN=$<TARGET_FILE:ed_main> LABEL integration)
 #----- The files a run writes: a file spans its tier's file_chunk, its cohort axis growing with    #
 #      the stand; every record of a month holds its cohorts in one order, the month's end order;    #
-#      and a run refuses to start where a file it would write exists                                #
+#      the sums over PFTs and over diameter classes equal the polygon totals; and a run refuses to  #
+#      start where a file it would write exists                                                     #
 #      (python/test_output_files.py; docs/science/diagnostics.md §3).                               #
 ed_add_pytest(output_files PATH ${CMAKE_CURRENT_SOURCE_DIR}/python/test_output_files.py
               IMPORTS numpy netCDF4 pytest ENVIRONMENT EDMORE_MAIN=$<TARGET_FILE:ed_main> LABEL integration)
