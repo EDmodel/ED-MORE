@@ -237,6 +237,16 @@ ed_add_test(c_api_demography SOURCES c_api/test_c_api_demography.f90 LINK ed_tes
 ed_add_test(c_api_run SOURCES c_api/test_c_api_run.f90 LINK ed_testsupport ed_c_api
             ARGS ${PROJECT_BINARY_DIR}/c_api_run
             WORKDIR ${PROJECT_SOURCE_DIR}/examples/example04_column_biophysics/sites/bci LABELS integration)
+#----- Every model configuration the examples ship (examples 3, 4's four sites, 5) is accepted by    #
+#      the config reader, with its PFT file and io_config, from the directory its example runs       #
+#      edmore from; no forcing or census is opened. The script lists what it leaves out and why.     #
+add_executable(load_example_config driver/load_example_config.f90)
+target_link_libraries(load_example_config PRIVATE ed_run)
+ed_fortran_flags(load_example_config)
+ed_add_test(example_configs_load
+            COMMAND ${CMAKE_COMMAND} -DLOADER=$<TARGET_FILE:load_example_config> -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+                      -P ${CMAKE_CURRENT_SOURCE_DIR}/checks/check_example_configs.cmake
+            LABELS integration)
 
 #==========================================================================================#
 #  checks/: the CMake scripts that check the source tree and edmore as a program.             #
