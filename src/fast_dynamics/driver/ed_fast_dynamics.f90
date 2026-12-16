@@ -174,7 +174,6 @@ contains
       logical     :: do_forcing, do_fast
       !--- The calendar-day clock of the window (plan_day_closes) and the sites' air temperature by day.
       real(wp),    allocatable :: closed_sec(:)        ! (sub-step) [s] covered by the day the sub-step completes; 0: none
-      integer(ik), allocatable :: close_k(:)           ! (sub-step) days completed up to and including it
       integer(ik), allocatable :: day_seg(:)           ! (sub-step) days completed before it: the day it belongs to
       real(wp),    allocatable :: tsum(:,:)            ! (site, day segment) [K] sum of the samples
       integer(ik), allocatable :: tn(:,:)              ! (site, day segment) samples
@@ -202,7 +201,7 @@ contains
       !   The calendar days the window completes: its sub-steps are placed in the UTC day by the
       ! step's start (midnight when the window has no clock), whatever dt_slow is.
       !---~---
-      allocate(closed_sec(nsub), close_k(nsub), day_seg(nsub))
+      allocate(closed_sec(nsub), day_seg(nsub))
       open_sec = poly%day_open_seconds
       if (present(step_start)) then
          call plan_day_closes(seconds_into_day(step_start), open_sec, nsub, cfg%dt_fast, closed_sec)
@@ -213,7 +212,6 @@ contains
       do isub = 1_ik, nsub
          day_seg(isub) = nclose
          if (closed_sec(isub) > 0.0_wp) nclose = nclose + 1_ik
-         close_k(isub) = nclose
       end do
       allocate(tsum(max(poly%site%n, 1_ik), 0_ik:nclose), tn(max(poly%site%n, 1_ik), 0_ik:nclose))
       tsum = 0.0_wp
@@ -322,7 +320,7 @@ contains
             call accumulate_fast_to_slow(poly, cfg, ip, sd%forcing, sd%out, sd%dynamic%cas%can_temp,           &
                                          sd%static%exposed(1:sd%static%n), t_buried)
             !--- A sub-step that ends at midnight completes the calendar day.
-            if (closed_sec(isub) > 0.0_wp) call close_cohort_day(poly, ip, closed_sec(isub), poly%days_closed + close_k(isub))
+            if (closed_sec(isub) > 0.0_wp) call close_cohort_day(poly, ip, closed_sec(isub))
          end do
          call scatter_patch(sd%dynamic, poly, ip)
          !--- The window has delivered the patch's owed rates; the next slow step fills them again.

@@ -13,7 +13,8 @@
 !      second writer in a step adds to the first.
 !   2. A STEP ACCUMULATOR is filled and read within one step and is never restart state: the cohorts'
 !      GPP and respiration, the patches' decomposition scalars and litter, the count of days the step
-!      completed. open_step empties them. The one exception is the calendar day in progress, which
+!      completed and each cohort's count of the days it saw complete (the phenology reads the mean of
+!      those days). open_step empties them. The one exception is the calendar day in progress, which
 !      belongs to the day, not the step: the fast loop closes it at each UTC midnight, and a day left
 !      open at a state write is restart state (docs/science/plant_phenology.md §1).
 !   3. A DEFERRED FLAG crosses a boundary and is restart state: the restructuring a step's end owes the

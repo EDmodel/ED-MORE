@@ -81,7 +81,7 @@ partial windows are written.
    dynamics read, and set the fast loop's covered seconds to 0. The accumulators are each cohort's gross
    GPP, leaf, stem and root respiration, the patches' soil-carbon environment and
    heterotrophic-respiration integrals and litter, and the count of calendar days the step completed
-   with their site air temperature. The last completed day's predawn leaf water potential rolls into the
+   with their site air temperature, and each cohort's count of the days it saw complete. The last completed day's predawn leaf water potential rolls into the
    value the stomata read this step. The calendar day in progress (the phenology's hours of light,
    temperature and running maximum of the leaf potential, and the sites' air-temperature sums) is not
    emptied here: the fast loop closes it at each midnight ([§3](#3-the-fast-loop)).
@@ -200,8 +200,9 @@ residuals into the run's ledgers.
 which advances the cohorts by one slow step:
 
 1. **Leaf phenology**: one slow step of the flush and senescence tendencies, from the step's start day
-   of year, and each cohort's last completed calendar day: its mean air temperature, daily PAR hours
-   at its top and predawn leaf water potential ([plant_phenology](plant_phenology.md)). A caller with
+   of year, and each cohort's completed calendar days: their mean air temperature and daily PAR hours
+   at its top (the days it saw complete this step; the last day completed, when the step completed
+   none) and its latest predawn leaf water potential ([plant_phenology](plant_phenology.md)). A caller with
    no calendar (the C API's carbon mode) passes no day of year, and the tendencies stay as they are; so
    does a step with no fast loop, and a cohort that has seen no completed day.
 2. **Leaf-trait plasticity** (opt-in, `[trait_dynamics].trait_plasticity_on`): acclimate the traits

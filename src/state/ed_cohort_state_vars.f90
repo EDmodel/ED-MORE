@@ -128,6 +128,7 @@ module ed_cohort_state_vars
       real(wp),    allocatable :: light_hours_day(:)      ! [h] hours of light in the last completed day
       real(wp),    allocatable :: pheno_temp_day(:)       ! [K] canopy-air temperature of that day; UNSET_POSITIVE before one
       real(wp),    allocatable :: predawn_psi_leaf(:)     ! [MPa] that day's maximum leaf potential; UNSET_NEGATIVE before one
+      integer(ik), allocatable :: days_seen(:)            ! days it saw complete this step (not restarted)
       !--- 10. OUTPUT ACCUMULATORS (ed_diag_vars; never restarted)
       type(cohort_diag_block) :: diag    ! fast-loop diagnostics
       type(cohort_diag_block) :: sdiag   ! slow-step diagnostics: growth, mortality, NPP allocation
@@ -238,7 +239,7 @@ contains
       allocate(cohort%gpp_accum(cap), cohort%leaf_resp_accum(cap), cohort%stem_resp_accum(cap),                &
                cohort%root_resp_accum(cap), cohort%light_hours_accum(cap), cohort%pheno_temp_accum(cap),     &
                cohort%dmax_psi_leaf_accum(cap), cohort%light_hours_day(cap), cohort%pheno_temp_day(cap),   &
-               cohort%predawn_psi_leaf(cap))
+               cohort%predawn_psi_leaf(cap), cohort%days_seen(cap))
       cohort%gpp_accum = 0.0_wp
       cohort%leaf_resp_accum = 0.0_wp
       cohort%stem_resp_accum = 0.0_wp
@@ -249,6 +250,7 @@ contains
       cohort%light_hours_day = 0.0_wp
       cohort%pheno_temp_day = UNSET_POSITIVE
       cohort%predawn_psi_leaf = UNSET_NEGATIVE
+      cohort%days_seen = 0_ik
    end subroutine alloc_cohort_block
 
    !--- Free every per-cohort array.
@@ -276,7 +278,8 @@ contains
                                                cohort%stem_resp_accum, cohort%root_resp_accum,                 &
                                                cohort%light_hours_accum, cohort%pheno_temp_accum,        &
                                                cohort%dmax_psi_leaf_accum, cohort%light_hours_day,             &
-                                               cohort%pheno_temp_day, cohort%predawn_psi_leaf)
+                                               cohort%pheno_temp_day, cohort%predawn_psi_leaf,        &
+                                               cohort%days_seen)
    end subroutine free_cohort_block
 
    !---~---
@@ -368,6 +371,7 @@ contains
       tmp%light_hours_day(1:m)     = cohort%light_hours_day(1:m)
       tmp%pheno_temp_day(1:m)      = cohort%pheno_temp_day(1:m)
       tmp%predawn_psi_leaf(1:m)    = cohort%predawn_psi_leaf(1:m)
+      tmp%days_seen(1:m)           = cohort%days_seen(1:m)
       !--- 10. Output accumulators
       !---~---
       !   Carry the (already grown) diagnostic block over the fresh tmp, whose own diag is
@@ -446,6 +450,7 @@ contains
       call move_alloc(src%light_hours_day, dst%light_hours_day)
       call move_alloc(src%pheno_temp_day, dst%pheno_temp_day)
       call move_alloc(src%predawn_psi_leaf, dst%predawn_psi_leaf)
+      call move_alloc(src%days_seen, dst%days_seen)
    end subroutine move_cohort_block
 
    !---~---
@@ -519,6 +524,7 @@ contains
       cohort%light_hours_day(1:m)     = cohort%light_hours_day(perm(1:m))
       cohort%pheno_temp_day(1:m)      = cohort%pheno_temp_day(perm(1:m))
       cohort%predawn_psi_leaf(1:m)    = cohort%predawn_psi_leaf(perm(1:m))
+      cohort%days_seen(1:m)           = cohort%days_seen(perm(1:m))
       !--- 10. Output accumulators
       !---~---
       !   The diagnostic accumulators ride the SAME permutation. One call, and it cannot omit
@@ -612,6 +618,7 @@ contains
       cohort%light_hours_day(dst)     = cohort%light_hours_day(src)
       cohort%pheno_temp_day(dst)      = cohort%pheno_temp_day(src)
       cohort%predawn_psi_leaf(dst)    = cohort%predawn_psi_leaf(src)
+      cohort%days_seen(dst)           = cohort%days_seen(src)
       !--- 10. Output accumulators
       call copy_cohort_diag(cohort%diag,  dst, src)
       call copy_cohort_diag(cohort%sdiag, dst, src)
@@ -897,6 +904,7 @@ contains
       cohort%light_hours_day(m)     = 0.0_wp
       cohort%pheno_temp_day(m)      = UNSET_POSITIVE      ! no completed day yet: the phenology waits for one
       cohort%predawn_psi_leaf(m)    = UNSET_NEGATIVE
+      cohort%days_seen(m)           = 0_ik                 ! it has seen no day complete
       cohort%growth_accum(m)     = 0.0_wp
       cohort%growth_count(m)     = 0_ik
       cohort%growth_hist(:, m)   = 0.0_wp             ! a reused slot keeps a dead cohort's samples otherwise

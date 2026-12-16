@@ -316,21 +316,23 @@ contains
 
    !---~---
    !   Close the calendar day for one patch's cohorts. `covered` is the seconds the day was
-   ! observed and `k` is this day's place among the step's completed days (1 for the first):
-   ! the first sets the completed-day values and later ones keep their running mean, so a step
-   ! of several days reads the mean temperature and light of its days and the latest predawn
-   ! potential. The day's sums then start again.
+   ! observed. Each cohort counts the days it saw complete this step (`days_seen`): its first
+   ! sets the completed-day values and later ones keep their running mean, so a step of several
+   ! days reads the mean temperature and light of the days the cohort saw (a cohort born
+   ! mid-step, the days after its birth) and the latest predawn potential. The day's sums then
+   ! start again.
    !---~---
-   subroutine close_cohort_day(poly, ip, covered, k)
+   subroutine close_cohort_day(poly, ip, covered)
       type(polygon_t), intent(inout) :: poly
       integer(ik),     intent(in)    :: ip
       real(wp),        intent(in)    :: covered   ! [s]
-      integer(ik),     intent(in)    :: k
-      integer(ik) :: i, i0
+      integer(ik) :: i, i0, k
       real(wp)    :: t_mean
       i0 = poly%patch%cohort_offset(ip)
       do i = i0, i0 + poly%patch%cohort_count(ip) - 1_ik
          t_mean = poly%cohort%pheno_temp_accum(i) / (covered / 3600.0_wp)
+         poly%cohort%days_seen(i) = poly%cohort%days_seen(i) + 1_ik
+         k = poly%cohort%days_seen(i)
          if (k <= 1_ik) then
             poly%cohort%pheno_temp_day(i)  = t_mean
             poly%cohort%light_hours_day(i) = poly%cohort%light_hours_accum(i)

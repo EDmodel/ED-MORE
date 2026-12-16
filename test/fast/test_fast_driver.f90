@@ -89,7 +89,7 @@ program test_fast_driver
    use ed_output_types,          only : output_buffers_t
    use ed_patch_state_vars,      only : add_owed_rates
    use ed_pft_params,            only : leaf_photo_table_t
-   use ed_fast_state,            only : plan_day_closes
+   use ed_fast_state,            only : plan_day_closes, close_cohort_day
    use ed_plant_traits,          only : acclimate_leaf_photo_table
    use ed_state_defaults,        only : is_unset_positive
    use ed_diag_vars,             only : alloc_patch_diag, reset_patch_diag, patch_diag_value, PA_SHED_WATER, PA_NEE,  &
@@ -1136,6 +1136,29 @@ program test_fast_driver
       call open_step(poly)
       call check(poly%cohort%dmax_psi_leaf(1) == poly%cohort%predawn_psi_leaf(1) .and. poly%days_closed == 0_ik,  &
                  'the next step rolls the completed day into the stomata''s predawn value')
+      !--- A step of two days reads the mean of its two days' temperature and light, and the second's predawn.
+      call open_step(poly)
+      poly%cohort%pheno_temp_accum(1)    = 288.0_wp * 24.0_wp
+      poly%cohort%light_hours_accum(1)   = 10.0_wp
+      poly%cohort%dmax_psi_leaf_accum(1) = -0.5_wp
+      call close_cohort_day(poly, 1_ik, day_sec)
+      poly%cohort%pheno_temp_accum(1)    = 292.0_wp * 24.0_wp
+      poly%cohort%light_hours_accum(1)   = 14.0_wp
+      poly%cohort%dmax_psi_leaf_accum(1) = -0.2_wp
+      call close_cohort_day(poly, 1_ik, day_sec)
+      call check_close(poly%cohort%pheno_temp_day(1), 290.0_wp, 1.0e-12_wp, 'a 2-day step: mean temperature')
+      call check_close(poly%cohort%light_hours_day(1), 12.0_wp, 1.0e-12_wp, 'a 2-day step: mean hours of light')
+      call check_close(poly%cohort%predawn_psi_leaf(1), -0.2_wp, 1.0e-12_wp, 'a 2-day step: the second day''s predawn')
+      !--- A cohort that saw only the second day averages that one day.
+      call open_step(poly)
+      poly%cohort%pheno_temp_accum(1)    = 288.0_wp * 24.0_wp
+      poly%cohort%light_hours_accum(1)   = 10.0_wp
+      call close_cohort_day(poly, 1_ik, day_sec)
+      poly%cohort%days_seen(1) = 0_ik            ! as a cohort born after the first day
+      poly%cohort%pheno_temp_accum(1)    = 292.0_wp * 24.0_wp
+      poly%cohort%light_hours_accum(1)   = 14.0_wp
+      call close_cohort_day(poly, 1_ik, day_sec)
+      call check_close(poly%cohort%pheno_temp_day(1), 292.0_wp, 1.0e-12_wp, 'a cohort born mid-step uses the days it saw')
       cfg = cfg_keep
    end block
 

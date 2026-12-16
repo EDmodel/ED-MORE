@@ -316,6 +316,7 @@ contains
       poly%cohort%leaf_resp_accum(1:n)   = 0.0_wp
       poly%cohort%stem_resp_accum(1:n)   = 0.0_wp
       poly%cohort%root_resp_accum(1:n)   = 0.0_wp
+      poly%cohort%days_seen(1:n)         = 0_ik
       do i = 1_ik, n
          if (.not. is_unset_negative(poly%cohort%predawn_psi_leaf(i)))                              &
             poly%cohort%dmax_psi_leaf(i) = poly%cohort%predawn_psi_leaf(i)

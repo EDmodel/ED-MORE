@@ -150,8 +150,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `recruit_pool_pa` (constant) and the slow ledger's carbon out. (#NNN)
 - The phenology and the thermal acclimation read calendar days. The fast loop closes the day at each
   UTC midnight, whatever `dt_slow` is, and the slow step reads the last completed day: a one-day step
-  reads the day its own window completed, a longer step the mean temperature and light of its days and
-  the latest predawn leaf potential, a sub-daily step the last day completed. A PFT with a water cue
+  reads the day its own window completed, a longer step the mean temperature and light of the days
+  each cohort saw complete (a cohort born mid-step, the days after its birth) and the latest predawn
+  leaf potential, a sub-daily step the last day completed. A PFT with a water cue
   (`CUE_WATER` in its phenology masks) used to read the predawn potential of the window before the
   step; it reads its own window's, one day earlier. With `dt_slow = "1d"` and no water cue every
   result is bit for bit (the harness: 2926 variables identical, 0 differing, apart from the state

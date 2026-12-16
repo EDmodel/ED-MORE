@@ -21,7 +21,8 @@ drivers are the fast loop's last **completed calendar day** (see Drivers, below)
 of the canopy air around each cohort, each cohort's hours of light and its predawn leaf water potential.
 Each cue is what the cohort itself feels where it stands. The loop closes the day at each UTC midnight,
 whatever `dt_slow` is: a one-day step reads the day its own window completed, a longer step the mean
-temperature and light of the days it completed and the latest predawn potential, and a sub-daily step the
+temperature and light of the days it completed (per cohort: a cohort born mid-step averages the days
+it saw) and the latest predawn potential, and a sub-daily step the
 last day completed (a cohort that has seen none waits for one). A slow step with no fast loop does not
 advance the memory. The carbon layer (`leaf_turnover_step`) runs in the
 same slow step, inside the carbon allocation ([`plant_carbon_allocation.md`](plant_carbon_allocation.md)).
