@@ -176,3 +176,111 @@ def test_monthly_states(tmp_path):
     run(tmp_path, cfg)
     names = sorted(p.name[4:12] for p in (tmp_path / "out").glob("s-S-*.nc"))
     assert names == ["20010701", "20010801", "20010803"]
+
+
+#----- Cold runs: a layered snow pack on the ground, snow in the crowns, and a melt. -------------------#
+COLD_DAYS = 6
+SNOW_DAYS = 3        # days 0-2 are below freezing with snowfall; the days after warm up and melt
+
+
+def cold_forcing(path, start="2001-01-01", days=COLD_DAYS):
+    """An hourly forcing file at 0 E in winter: SNOW_DAYS days of frost with a snowfall in the first
+    hours of each, then days whose afternoons rise above freezing so the pack melts in part."""
+    t = np.arange(np.datetime64(start), np.datetime64(start) + np.timedelta64(days, "D"),
+                  np.timedelta64(1, "h"))
+    hour = (t - t.astype("datetime64[D]")).astype("timedelta64[h]").astype(int).astype(float)
+    day = (t.astype("datetime64[D]") - np.datetime64(start, "D")).astype(int)
+    frost = day < SNOW_DAYS
+    air = np.where(frost, 266.0, 272.5) + np.where(frost, 3.0, 6.0) * np.sin(np.pi * (hour - 9) / 12)
+    es = 610.8 * np.exp(17.27 * (air - 273.15) / (air - 35.86))
+    n = len(t)
+    arrays = {"Tair": air[:, None], "Qair": (0.8 * 0.622 * es / 1.0e5)[:, None],
+              "PSurf": np.full((n, 1), 1.0e5), "Wind": np.full((n, 1), 2.5),
+              "Rainf": np.where(frost & (hour < 6), 2.0e-3, 0.0)[:, None],
+              "SWdown": (0.6 * np.clip(500.0 * np.sin(np.pi * (hour - 8) / 8), 0, None))[:, None]}
+    attrs = {"title": "cold restart-test forcing", "source": "synthetic", "history": "test_restart_exact.py",
+             "timestep_seconds": 3600, "avg_convention": "begin", "sw_input_kind": "total",
+             "wind_meas_height_m": 10.0}
+    forcing.write_forcing_file(path, t, [(42.4, 0.0, 300.0)], arrays, attrs)
+
+
+COLD_VARIABLES = ["mean_canopy_snow_py", "mean_ice_melt_py", "mean_water_layer_mass_py", "mean_snowfall_py",
+                  "mean_precip_py", "mean_et_py", "mean_runoff_py", "mean_h_py", "mean_le_py"]
+
+
+def cold_config(run_dir, forcing_file, start, end, *, restart_file=None, n_threads=1):
+    """forced_config with the canopy's surface water on and a daily output file of COLD_VARIABLES."""
+    cfg = forced_config(run_dir, forcing_file, start, end, restart_file=restart_file)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    io_config = run_dir / "io_cold.toml"
+    io_config.write_text("[variables]\n" + "".join(f'{n} = "D"\n' for n in COLD_VARIABLES))
+    for key, value in {"fast.canopy_water_on": True, "run.n_threads": n_threads, "output.enabled": True,
+                       "output.io_config": str(io_config), "output.dir": str(run_dir / "out"),
+                       "output.prefix": "c"}.items():
+        cfg.set(key, value)
+    return cfg
+
+
+def read_daily(run_dir, name):
+    """One variable of the daily output files, one value per day, in time order."""
+    paths = sorted((run_dir / "out").glob("c-D-*.nc"))
+    assert paths, f"no daily file in {run_dir / 'out'}"
+    return np.concatenate([np.ma.filled(Dataset(p)[name][:], np.nan).ravel() for p in paths])
+
+
+def assert_cold_scenario(run_dir, restart_state):
+    """The cold run is what it claims: snow falls and melts, the crowns hold snow, and the state a restart
+    starts from holds a pack of more than one layer."""
+    assert read_daily(run_dir, "mean_snowfall_py").max() > 0.0, "no snow fell"
+    assert read_daily(run_dir, "mean_canopy_snow_py").max() > 0.0, "no snow in the crowns"
+    assert read_daily(run_dir, "mean_ice_melt_py").max() > 0.0, "no ice melted"
+    state, _ = read_state(restart_state)
+    slots = np.array(state["surface_layer_water_pa"])
+    water = slots.reshape(-1, slots.shape[-1])[:, 1:]   # a row per patch; slot 0 is the litter
+    assert np.all(np.sum(water > 0.0, axis=1) > 1), "the pack at the restart point has no more than one layer"
+    assert np.all(water.sum(axis=1) > 0.0), "no snow water equivalent at the restart point"
+
+
+def assert_same_files(a, b):
+    """Every state file and daily output file of run directory a equals b's, variable by variable, bit for bit."""
+    for pattern in ("s-S-*.nc", "c-D-*.nc"):
+        fa, fb = sorted((a / "out").glob(pattern)), sorted((b / "out").glob(pattern))
+        assert [p.name for p in fa] == [p.name for p in fb] and fa, pattern
+        for x, y in zip(fa, fb):
+            if pattern.startswith("s-"):
+                assert_same_state(x, y)
+                continue
+            with Dataset(x) as dx, Dataset(y) as dy:
+                assert dx.variables.keys() == dy.variables.keys()
+                differ = [k for k in dx.variables
+                          if not np.array_equal(np.ma.filled(dx[k][:], np.nan), np.ma.filled(dy[k][:], np.nan),
+                                                equal_nan=True)]
+                assert not differ, f"{x.name}: {differ}"
+
+
+def test_cold_restart_through_snow_pack_and_crown_ice(tmp_path):
+    """A restart while a layered snow pack lies on the ground and ice sits on the crowns, with part of
+    the pack melting, continues as the whole run does, bit for bit, in its state files and daily output."""
+    forcing_file = tmp_path / "cold.nc"
+    cold_forcing(forcing_file)
+    whole = tmp_path / "whole"
+    run(whole, cold_config(whole, forcing_file, "2001-01-01", "2001-01-07"))
+    daily = sorted((whole / "out").glob("s-S-*.nc"))
+    assert [p.name[4:12] for p in daily] == [f"2001010{d}" for d in range(2, 8)]
+    assert_cold_scenario(whole, daily[2])
+    second = tmp_path / "second"
+    run(second, cold_config(second, forcing_file, "2001-01-04", "2001-01-07", restart_file=str(daily[2])))
+    for name in ("s-S-20010105000000.nc", "s-S-20010106000000.nc", "s-S-20010107000000.nc"):
+        assert_same_state(whole / "out" / name, second / "out" / name)
+
+
+def test_cold_threads_match_one_thread(tmp_path):
+    """On four threads the cold run, through the same snow pack and crown ice, writes the state files and
+    daily output a single thread writes, bit for bit."""
+    forcing_file = tmp_path / "cold.nc"
+    cold_forcing(forcing_file)
+    one, four = tmp_path / "one", tmp_path / "four"
+    run(one, cold_config(one, forcing_file, "2001-01-01", "2001-01-07"))
+    run(four, cold_config(four, forcing_file, "2001-01-01", "2001-01-07", n_threads=4))
+    assert_cold_scenario(one, sorted((one / "out").glob("s-S-*.nc"))[2])
+    assert_same_files(one, four)
