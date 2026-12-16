@@ -26,7 +26,7 @@
 !      shrink, zero for a bare tissue.
 !---~---
 program test_plant_hydr_lib
-   use ed_test_assert,      only : check, check_true, test_report
+   use ed_test_assert,      only : check, check_true, test_report, fd_agrees
    use ed_kinds,            only : wp, ik
    use ed_constants,        only : pi, mmh2o, t_3ple
    use ed_plant_hydr_lib,   only : water_curve_t, tissue_psi_to_rwc, tissue_rwc_to_psi, tissue_psi_to_water,      &
@@ -48,12 +48,6 @@ program test_plant_hydr_lib
    call test_report('test_plant_hydr_lib')
 
 contains
-
-   !--- Relative agreement of an analytic derivative with a central difference.
-   logical function fd_agrees(analytic, numeric, rtol, atol)
-      real(wp), intent(in) :: analytic, numeric, rtol, atol
-      fd_agrees = abs(analytic - numeric) <= rtol * max(abs(analytic), abs(numeric)) + atol
-   end function fd_agrees
 
    !---~---
    !   1. A leaf of osmotic potential -1.5 MPa, elastic modulus 12 MPa, 30 % apoplast and 2 kg
@@ -93,7 +87,7 @@ contains
    !---~---
    subroutine test_tissue_water_relations()
       type(water_curve_t) :: leaf
-      real(wp) :: r, h, psi, dpsi, w, dw, psip, psim, wpl, wm, dum
+      real(wp) :: r, h, psi, dpsi, w, dw, psip, psim, wpl, wm, dum, dum_2
       integer  :: i
       logical  :: ok_d, ok_v
       print '(a)', '-- tissue relations --'
@@ -104,8 +98,8 @@ contains
          r = 0.01_wp * real(i, wp)                                  ! 0.01 .. 1.2
          call tissue_water_relations(leaf, 0.3_wp, 0.05_wp, r, psi, dpsi, w, dw)
          h = 1.0e-7_wp
-         call tissue_water_relations(leaf, 0.3_wp, 0.05_wp, r + h, psip, dum, wpl, dum)
-         call tissue_water_relations(leaf, 0.3_wp, 0.05_wp, r - h, psim, dum, wm, dum)
+         call tissue_water_relations(leaf, 0.3_wp, 0.05_wp, r + h, psip, dum, wpl, dum_2)
+         call tissue_water_relations(leaf, 0.3_wp, 0.05_wp, r - h, psim, dum, wm, dum_2)
          if (abs(r - (leaf%pi0 + leaf%elastic_mod) / leaf%elastic_mod) > 1.0e-6_wp) then
             if (.not. fd_agrees(dpsi, (psip - psim) / (2*h), 1.0e-5_wp, 1.0e-10_wp)) ok_d = .false.
          end if

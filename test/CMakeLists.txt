@@ -69,6 +69,14 @@ ed_fortran_flags(ed_testassert)
 add_library(ed_testsupport STATIC support/ed_test_support.f90)
 target_link_libraries(ed_testsupport PUBLIC ed_config ed_testassert)
 ed_fortran_flags(ed_testsupport)
+#----- A synthetic ED-MORE forcing file written to disk, for the fast driver and the met file tests. #
+add_library(ed_testforcing STATIC support/ed_test_forcing.f90)
+target_link_libraries(ed_testforcing PUBLIC ed_met)
+ed_fortran_flags(ed_testforcing)
+#----- The smallest slow-loop stand: one patch with one cohort, set up as a run sets one up. -------#
+add_library(ed_teststand STATIC support/ed_test_stand.f90)
+target_link_libraries(ed_teststand PUBLIC ed_model)
+ed_fortran_flags(ed_teststand)
 #----- The synthetic ED_ERA5land archive, shared by the reader, the maps and the region tests. ---#
 add_library(ed_testarchive STATIC support/ed_test_archive.f90)
 target_link_libraries(ed_testarchive PUBLIC ed_met)
@@ -92,6 +100,7 @@ foreach(t numerics therm_lib plant_hydr_lib soil_hydr_lib ground_surface_lib opt
    ed_add_test(${t} SOURCES share/test_${t}.f90 LINK ed_share ed_testassert LABELS unit)
 endforeach()
 target_link_libraries(test_optics_lib PRIVATE ed_config)
+ed_add_test(linear_algebra SOURCES share/test_linear_algebra.f90 LINK ed_share ed_testassert LABELS unit)
 #----- ed_allometry_lib: the size laws, and the shipped [allometry] block equal to the library's    #
 #      initializers (the Python library's config-free values), which are Chave 2014 in carbon and   #
 #      ED2's leaf fit over C2B. ed_config only for the TOML reader.                                  #
@@ -137,10 +146,15 @@ foreach(t fast_integ_kernels fast_integ_schemes fast_integ_step)
    ed_add_test(${t} SOURCES fast/test_${t}.f90 LINK ed_testfastfixture LABELS unit)
 endforeach()
 #----- The soil-plant water network on synthetic stands and soils, and the soil column alone. -----#
-ed_add_test(water_network SOURCES fast/test_water_network.f90 LINK ed_fast ed_testassert LABELS unit)
+add_library(ed_testwaternetwork STATIC support/ed_test_water_network.f90)
+target_link_libraries(ed_testwaternetwork PUBLIC ed_fast ed_testassert)
+ed_fortran_flags(ed_testwaternetwork)
+foreach(t fast_integ_derivs fast_integ_backward_euler)
+   ed_add_test(${t} SOURCES fast/test_${t}.f90 LINK ed_fast ed_testwaternetwork ed_testassert LABELS unit)
+endforeach()
 #----- The fast loop's driver (driver/) and the stepper that runs it, on a forcing file the test   #
 #      writes in a directory of its own in the build tree.                                         #
-ed_add_test(fast_driver SOURCES fast/test_fast_driver.f90 LINK ed_testsupport ed_model
+ed_add_test(fast_driver SOURCES fast/test_fast_driver.f90 LINK ed_testsupport ed_testforcing ed_model
             WORKDIR ${PROJECT_BINARY_DIR}/work/fast_driver LABELS integration)
 
 #==========================================================================================#
@@ -159,11 +173,11 @@ ed_add_test(plant_phenology SOURCES slow/test_plant_phenology.f90
 #----- The driver, one test per module of src/slow_dynamics/driver: ed_slow_state's steps, ----------#
 #      ed_slow_dynamics' step and boundary, ed_slow_update's operators (the cull included) and     #
 #      the slow-loop site conservation ledger.                                                      #
-ed_add_test(slow_state SOURCES slow/test_slow_state.f90 LINK ed_testsupport ed_model LABELS unit)
+ed_add_test(slow_state SOURCES slow/test_slow_state.f90 LINK ed_teststand ed_testsupport ed_model LABELS unit)
 foreach(t slow_dynamics slow_update)
-   ed_add_test(${t} SOURCES slow/test_${t}.f90 LINK ed_testpatchdiag ed_testsupport ed_model LABELS unit)
+   ed_add_test(${t} SOURCES slow/test_${t}.f90 LINK ed_teststand ed_testpatchdiag ed_testsupport ed_model LABELS unit)
 endforeach()
-ed_add_test(slow_ledger SOURCES slow/test_slow_ledger.f90 LINK ed_model ed_testsupport LABELS unit)
+ed_add_test(slow_ledger SOURCES slow/test_slow_ledger.f90 LINK ed_teststand ed_model ed_testsupport LABELS unit)
 
 #==========================================================================================#
 #  io/: the initial state, the forcing, the maps, the output and the state file (src/io).     #
@@ -173,7 +187,7 @@ ed_add_test(slow_ledger SOURCES slow/test_slow_ledger.f90 LINK ed_model ed_tests
 ed_add_test(init SOURCES io/test_init.f90 LINK ed_testsupport ed_model LABELS unit)
 #----- An ED-MORE forcing file: its contract, the reader, and the forcing at a site. The met tests #
 #      write their files in a directory of their own in the build tree.                            #
-ed_add_test(met_file SOURCES io/test_met_file.f90 LINK ed_met ed_testassert
+ed_add_test(met_file SOURCES io/test_met_file.f90 LINK ed_met ed_testassert ed_testforcing
             ARGS ${PROJECT_SOURCE_DIR}/data/co2/co2_cmip7_global_annual_1000-2022.txt
             WORKDIR ${PROJECT_BINARY_DIR}/work/met_file LABELS unit)
 #----- The ED_ERA5land reader, on the synthetic archive. -----------------------------------------#

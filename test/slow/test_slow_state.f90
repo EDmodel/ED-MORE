@@ -450,7 +450,7 @@ module test_slow_state_carbon
    use ed_slow_state,   only : advance_plant_traits, shed_turnover_water, reacclimate_plant_traits, &
                                slow_step_data_t, compute_carbon_allocation, clear_litter, fill_growth_water, &
                                record_wood_potential, draw_root_zone_water
-   use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
+   use ed_test_stand, only : one_stand
    use ed_stepper,                only : advance_one_step, run_ledgers_t
    use ed_test_support, only : banner, build_test_config, check, check_close
    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan, ieee_positive_inf
@@ -476,9 +476,7 @@ contains
 
       !--- 2. A step without the fast loop grows wood_carbon -> diameter; leaf_area stays leaf_carbon*sla.
       cfg%gpp_ref = 0.5_wp
-      call init_bare_ground(poly, cfg, 1_ik)
-      call add_cohort(poly, cfg, 1_ik, 3_ik, 0.1_wp, 20.0_wp)       ! climax cohort
-      call finalize_init(poly)
+      call one_stand(poly, cfg, 3_ik, 0.1_wp, 20.0_wp)   ! climax cohort
       wood0 = poly%cohort%wood_carbon(1)
       diameter0 = poly%cohort%diameter(1)
       do istep = 1_ik, 30_ik
@@ -573,9 +571,7 @@ contains
       !---~---
       block
          real(wp) :: gamma_toc, root_off_half, root_off_toc, root_on_half, root_on_toc
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, 1_ik, 0.3_wp, 16.0_wp)
-         call finalize_init(poly)
+         call one_stand(poly, cfg, 1_ik, 0.3_wp, 16.0_wp)
          gamma_toc = poly%cohort%pft_table%leaf_turnover_rate_toc(poly%cohort%pft(1))
          cfg%trait_dynamics%trait_plasticity_on = .true.
 
@@ -611,9 +607,7 @@ contains
          real(wp) :: leaf_water0, wood_water0, leaf_carbon0, fineroot_carbon0, nplant0
          real(wp) :: expect_leaf_shed, expect_wood_shed
 
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, 1_ik, 0.3_wp, 16.0_wp)
-         call finalize_init(poly)
+         call one_stand(poly, cfg, 1_ik, 0.3_wp, 16.0_wp)
          poly%cohort%leaf_water_mass(1) = 4.0_wp
          poly%cohort%wood_water_mass(1) = 9.0_wp
          leaf_carbon0     = poly%cohort%leaf_carbon(1)
@@ -690,9 +684,7 @@ contains
          type(slow_step_data_t) :: step
          type(water_curve_t)    :: leaf_own, wood_own, leaf_pft1, wood_pft1
          real(wp) :: wood_water0, wood_store, head, psi_wood0, psi_leaf, leaf_water, leaf_water_pft1
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, PFT, 0.3_wp, 16.0_wp)
-         call finalize_init(poly)
+         call one_stand(poly, cfg, PFT, 0.3_wp, 16.0_wp)
          leaf_own  = cfg%pft%hydro(PFT)%leaf_curve
          wood_own  = cfg%pft%hydro(PFT)%wood_curve
          leaf_pft1 = cfg%pft%hydro(1_ik)%leaf_curve
@@ -733,9 +725,7 @@ contains
          real(wp) :: demand(1), delivered(1), enthalpy(1), theta0(20), energy0(20), drawn(20), u0(20)
          real(wp) :: share, n, dz(20), theta_dry(20), spare(20)
          integer(ik) :: k, nsl, nrooted
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, 1_ik, 0.3_wp, 20.0_wp)
-         call finalize_init(poly)
+         call one_stand(poly, cfg, 1_ik, 0.3_wp, 20.0_wp)
          associate (soil => poly%patch%soil(1), prof => poly%site%surface(1)%soil_profile)
             nsl = prof%n_active
             dz(1:nsl)      = prof%dz(1:nsl)
@@ -794,9 +784,7 @@ contains
       !---~---
       block
          real(wp) :: carbon0, leaf0, store0
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, 2_ik, 0.5_wp, 3.0_wp)
-         call finalize_init(poly)
+         call one_stand(poly, cfg, 2_ik, 0.5_wp, 3.0_wp)
          poly%cohort%sla(1) = 2.0_wp * cfg%pft%sla(2_ik)       ! the file's SLA is half the cohort's
          leaf0  = poly%cohort%leaf_carbon(1)
          store0 = 0.25_wp * leaf0                              ! storage covers a quarter of the doubling

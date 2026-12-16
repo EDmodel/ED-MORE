@@ -14,7 +14,7 @@ module test_slow_update_commit
    use ed_polygon_state_vars,   only : polygon_t
    use ed_slow_update,          only : update_cohort_states, update_cohort_derivatives
    use ed_slow_state,           only : slow_step_data_t
-   use ed_init_bare_ground,     only : init_bare_ground, add_cohort, finalize_init
+   use ed_test_stand, only : one_stand
    use ed_test_support,         only : banner, build_test_config, check
    implicit none
    private
@@ -38,9 +38,7 @@ contains
       block
          real(wp) :: dt, diameter_c, h_c, ba_c, agb_c, la_c
          dt = 1.0_wp / 365.0_wp
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, 2_ik, 0.5_wp, 3.0_wp)
-         call finalize_init(poly)
+         call one_stand(poly, cfg, 2_ik, 0.5_wp, 3.0_wp)
          call cohort_deriv_alloc(poly%deriv, poly%cohort%n)
          !--- Shed a hair more leaf carbon than there is, as a rounded loss rate can.
          poly%deriv%d_leaf_carbon_dt(1)          = -poly%cohort%leaf_carbon(1) / dt * (1.0_wp + 1.0e-15_wp)
@@ -61,9 +59,7 @@ contains
          !   An overdraw beyond round-off is an operator bug: the applier does not floor it (a
          ! floor would create the carbon it took), and the bounds guard names the pool.
          !---~---
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, 2_ik, 0.5_wp, 3.0_wp)
-         call finalize_init(poly)
+         call one_stand(poly, cfg, 2_ik, 0.5_wp, 3.0_wp)
          call cohort_deriv_alloc(poly%deriv, poly%cohort%n)
          poly%deriv%d_leaf_carbon_dt(1)          = 0.0_wp
          poly%deriv%d_fineroot_carbon_dt(1)      = 0.0_wp
@@ -88,9 +84,7 @@ contains
       block
          real(wp) :: dt, tl, tw, t_wood, e_wood, c_wood
          dt = 1.0_wp / 365.0_wp
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, 1_ik, 0.3_wp, 20.0_wp)
-         call finalize_init(poly)
+         call one_stand(poly, cfg, 1_ik, 0.3_wp, 20.0_wp)
          call cohort_tissue_temps(poly%cohort, 1_ik, tl, tw)
          call check(tl == poly%cohort%leaf_temp(1) .and. tw == poly%cohort%wood_temp(1),               &
                     'held temperatures: a cohort is born with the temperatures its energies give')
@@ -129,9 +123,7 @@ contains
          type(slow_step_data_t) :: step
          real(wp) :: dt
          dt = 1.0_wp / 365.0_wp
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, 2_ik, 0.5_wp, 3.0_wp)
-         call finalize_init(poly)
+         call one_stand(poly, cfg, 2_ik, 0.5_wp, 3.0_wp)
          allocate(step%d_leaf(1), step%d_fineroot(1), step%d_wood(1), step%d_nonstructural(1))
          step%d_leaf(1)          = -poly%cohort%leaf_carbon(1) * (1.0_wp + 1.0e-15_wp)   ! a rounded full shed
          step%d_fineroot(1)      = 0.0_wp
@@ -161,9 +153,7 @@ contains
          do k = 1_ik, 200_ik
             !--- 200 starting densities across six decades, each aimed exactly at the floor.
             n0 = cfg%demography%negligible_nplant * 10.0_wp ** (6.0_wp * real(k, wp) / 200.0_wp)
-            call init_bare_ground(poly, cfg, 1_ik)
-            call add_cohort(poly, cfg, 1_ik, 2_ik, n0, 3.0_wp)
-            call finalize_init(poly)
+            call one_stand(poly, cfg, 2_ik, n0, 3.0_wp)
             call cohort_deriv_alloc(poly%deriv, poly%cohort%n)
             poly%deriv%d_leaf_carbon_dt(1)          = 0.0_wp
             poly%deriv%d_fineroot_carbon_dt(1)      = 0.0_wp
@@ -326,6 +316,7 @@ module test_slow_update_cohorts
    use ed_slow_update,   only : fill_cohort_deriv, fuse_2_cohorts, fuse_cohorts, split_cohorts,      &
                                 max_cohort_count
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
+   use ed_test_stand, only : one_stand
    use ed_output_reduce, only : total_nplant, total_agb
    use ed_diag_vars,        only : alloc_cohort_diag, cohort_diag_value, CO_LEAF_TEMP, CO_WOOD_TEMP
    use ed_allometry_lib,   only : storage_carbon_target
@@ -508,9 +499,7 @@ contains
       call check(poly%cohort%n == 2_ik, 'saplings 0.15 m apart not merged under a 60 cm tree')
 
       !--- 3. split_cohorts conserves N and AGB and increases the count.
-      call init_bare_ground(poly, cfg, 1_ik)
-      call add_cohort(poly, cfg, 1_ik, 3_ik, 2.0_wp, 50.0_wp)   ! nplant*leaf_area >> cohort_lai_cap
-      call finalize_init(poly)
+      call one_stand(poly, cfg, 3_ik, 2.0_wp, 50.0_wp)   ! nplant*leaf_area >> cohort_lai_cap
       n0   = total_nplant(poly)
       agb0 = total_agb(poly)
       !---~---
@@ -656,9 +645,7 @@ contains
       !---~---
       block
          real(wp) :: g0(5)
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, 2_ik, 0.4_wp, 17.3_wp)
-         call finalize_init(poly)
+         call one_stand(poly, cfg, 2_ik, 0.4_wp, 17.3_wp)
          g0 = [poly%cohort%diameter(1), poly%cohort%height(1), poly%cohort%basal_area(1),                    &
                poly%cohort%agb(1), poly%cohort%leaf_area(1)]
          call set_cohort_size_from_carbon(poly%cohort, 1_ik)
@@ -684,9 +671,7 @@ contains
          type(cohort_deriv_block) :: deriv
          integer(ik) :: k, pos, nwin
          real(wp)    :: sample
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, 1_ik, 0.4_wp, 17.3_wp)
-         call finalize_init(poly)
+         call one_stand(poly, cfg, 1_ik, 0.4_wp, 17.3_wp)
          nwin = int(size(poly%cohort%growth_hist, 1), ik)
          call cohort_deriv_alloc(deriv, poly%cohort%n)
          pos = 0_ik
@@ -1318,7 +1303,7 @@ module test_slow_update_birth
    use ed_soil_derive,          only : top_soil_psi
    use ed_cohort_state_vars,    only : init_cohort, expand_cohort_block
    use ed_plant_hydr_lib,       only : water_curve_t, tissue_water_to_psi
-   use ed_init_bare_ground,     only : init_bare_ground, add_cohort, finalize_init
+   use ed_test_stand, only : one_stand
    use ed_test_support,         only : banner, build_test_config, check_close
    implicit none
    private
@@ -1332,9 +1317,7 @@ contains
    subroutine run_birth_state()
       call banner('a recruit is born in its patch''s state')
       cfg = build_test_config()
-      call init_bare_ground(poly, cfg, 1_ik)
-      call add_cohort(poly, cfg, 1_ik, 2_ik, 0.3_wp, 18.0_wp)
-      call finalize_init(poly)
+      call one_stand(poly, cfg, 2_ik, 0.3_wp, 18.0_wp)
       call expand_cohort_block(poly%cohort, poly%cohort%n + 1_ik)   ! room for the recruit
       call check_birth_temp()
    end subroutine run_birth_state

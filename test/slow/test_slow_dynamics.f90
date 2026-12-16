@@ -13,6 +13,7 @@ module test_slow_dynamics_ledger_paths
    use ed_ground_surface_params, only : WATER_LAYER
    use ed_soil_params,        only : soil_profile_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
+   use ed_test_stand, only : one_stand
    use ed_cohort_state_vars,  only : hold_cohort_tissue_temps
    use ed_slow_update, only : fuse_2_patches
    use ed_slow_dynamics, only : vegetation_dynamics, restructure_stand
@@ -87,7 +88,7 @@ contains
    end subroutine run_ledger_paths
 
    subroutine check_routing()
-      real(wp) :: co2_on, co2_off, lit_lossy, lit_perfect, dummy
+      real(wp) :: co2_on, co2_off, lit_lossy, lit_perfect, dummy, dummy_2
       real(wp) :: lab0, lab1, wood0, wood1, n0, dd, dty
       !---~---
       !   Each variant runs on a FRESH stand. vegetation_dynamics COMMITS growth, so calling it
@@ -130,7 +131,7 @@ contains
       call check_close(co2_off, co2_on, 1.0e-9_wp,                                                 &
                        'sink limit: the exudate pays the growth respiration the wood would have')
       !--- An ABSOLUTE limit that binds grows the stem by exactly the limit: 0.2 cm/yr for a step.
-      call run_variant(0.3_wp, 1.0_wp, dummy, dummy, max_agr=0.2_wp, ddiameter=dd, dt_yr=dty, immortal=.true.)
+      call run_variant(0.3_wp, 1.0_wp, dummy, dummy_2, max_agr=0.2_wp, ddiameter=dd, dt_yr=dty, immortal=.true.)
       call check_close(dd, 0.2_wp * dty, 1.0e-9_wp, 'sink limit: a binding absolute limit grows diameter by rate x dt')
    end subroutine check_routing
    !--- One slow step on a FRESH stand, returning the two routed quantities (CO2 rate, litter).
@@ -213,9 +214,7 @@ contains
       c = build_test_config()
       c%fast_biophysics_on = .true.
       c%demography%demography_on      = .true.         ! the commit kills; the structural operators run at boundaries only
-      call init_bare_ground(st, c, 1_ik)
-      call add_cohort(st, c, 1_ik, 1_ik, 0.3_wp, 40.0_wp)
-      call finalize_init(st)
+      call one_stand(st, c, 1_ik, 0.3_wp, 40.0_wp)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp     ! grow, so p1 /= p0 and the basis matters
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -371,9 +370,7 @@ contains
       c%fast_biophysics_on = .true.
       c%demography%demography_on      = .true.         ! one step of growth, turnover and mortality, no boundary
       c%soil_carbon%soil_carbon_on     = soil_carbon_on
-      call init_bare_ground(st, c, 1_ik)
-      call add_cohort(st, c, 1_ik, 1_ik, 0.3_wp, 40.0_wp)
-      call finalize_init(st)
+      call one_stand(st, c, 1_ik, 0.3_wp, 40.0_wp)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -436,9 +433,7 @@ contains
       if (present(shade_decay)) c%pft%recruit_shade_decay(:) = shade_decay
       c%pft%seed_rain_recruits(:)      = 0.0_wp
       c%pft%leaf_turnover_rate_toc(:)  = 0.01_wp    ! [1/yr] keep turnover from eating the supply
-      call init_bare_ground(st, c, 1_ik)
-      call add_cohort(st, c, 1_ik, 1_ik, 0.3_wp, 40.0_wp)   ! above the reproduction height
-      call finalize_init(st)
+      call one_stand(st, c, 1_ik, 0.3_wp, 40.0_wp)   ! above the reproduction height
       if (present(lai)) lai = sum(st%cohort%nplant(1:st%cohort%n) * st%cohort%leaf_area(1:st%cohort%n))
       do k = 1_ik, nstep
          st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp
@@ -528,9 +523,7 @@ contains
       c%pft%leaf_turnover_rate_toc(:) = 0.01_wp
       c%pft%allom(2)%growth_form      = GROWTH_GRASS
       c%pft%allom(2)%hgt_max          = HGRASS
-      call init_bare_ground(st, c, 1_ik)
-      call add_cohort(st, c, 1_ik, 2_ik, NTILLER, 0.0_wp)
-      call finalize_init(st)
+      call one_stand(st, c, 2_ik, NTILLER, 0.0_wp)
       associate (co => st%cohort)
          call check(co%diameter(1) == 0.0_wp .and. co%wood_carbon(1) == 0.0_wp .and. co%agb(1) == 0.0_wp       &
                     .and. co%sapwood_area(1) == 0.0_wp .and. co%wood_area(1) == 0.0_wp,                 &
@@ -580,9 +573,7 @@ contains
       c%pft%allom(2)%growth_form      = GROWTH_MOSS
       c%pft%allom(2)%hgt_max          = HMOSS
       c%pft%root_to_leaf_ratio(2)     = 0.0_wp
-      call init_bare_ground(st, c, 1_ik)
-      call add_cohort(st, c, 1_ik, 2_ik, NSHOOT, 0.0_wp)
-      call finalize_init(st)
+      call one_stand(st, c, 2_ik, NSHOOT, 0.0_wp)
       associate (co => st%cohort)
          call check(co%diameter(1) == 0.0_wp .and. co%wood_carbon(1) == 0.0_wp .and. co%fineroot_carbon(1) == 0.0_wp, &
                     'frozen moss: born with no wood and no roots')
@@ -644,9 +635,7 @@ contains
       c%demography%demography_on       = demography_on
       c%pft%seed_rain_recruits(:)      = 0.0_wp
       c%pft%leaf_turnover_rate_toc(:)  = 0.01_wp    ! [1/yr] keep turnover from eating the supply
-      call init_bare_ground(st, c, 1_ik)
-      call add_cohort(st, c, 1_ik, 1_ik, 0.3_wp, 40.0_wp)
-      call finalize_init(st)
+      call one_stand(st, c, 1_ik, 0.3_wp, 40.0_wp)
       call alloc_cohort_diag(st%cohort%sdiag, st%cohort%n, .true., slow_rows=.true.)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -668,6 +657,7 @@ module test_slow_dynamics_mortality
    use ed_polygon_state_vars,    only : polygon_t
    use ed_diag_vars,             only : PA_MORT_C_BACKGROUND, PA_MORT_C_CULL, PA_MORT_C_DISTURB
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
+   use ed_test_stand, only : one_stand
    use ed_slow_update, only : apply_patch_disturbance
    use ed_slow_dynamics, only : advance_slow_dynamics, advance_boundary_dynamics
    use ed_test_support,        only : banner, build_test_config, check, check_close
@@ -759,9 +749,7 @@ contains
       !   ONE cohort, so the per-step sort_cohorts cannot permute the axis between the density
       ! captured before the step and the pools read after it.
       !---~---
-      call init_bare_ground(poly, cfg, 1_ik)
-      call add_cohort(poly, cfg, 1_ik, 2_ik, 0.50_wp, 20.0_wp)
-      call finalize_init(poly)
+      call one_stand(poly, cfg, 2_ik, 0.50_wp, 20.0_wp)
       call arm_patch_diag(poly, cfg)
       !---~---
       !   With the fast loop off, the slow step weights the block itself, so the fixture's
@@ -844,9 +832,7 @@ contains
       type(ed_config_t),   intent(in)    :: cfg
       real(wp),            intent(in)    :: storage
       real(wp), parameter :: STEM_RESP_DAY = 1.0e-3_wp   ! [kgC/plant] one day's stem respiration
-      call init_bare_ground(poly, cfg, 1_ik)
-      call add_cohort(poly, cfg, 1_ik, 2_ik, 0.05_wp, 20.0_wp)
-      call finalize_init(poly)
+      call one_stand(poly, cfg, 2_ik, 0.05_wp, 20.0_wp)
       poly%cohort%leaf_carbon(1)          = 0.0_wp
       poly%cohort%nonstructural_carbon(1) = storage
       call set_cohort_size_from_carbon(poly%cohort, 1_ik)
