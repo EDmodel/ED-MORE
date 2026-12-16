@@ -113,11 +113,11 @@ def write(cal, keys, values, out_dir: Path):
     for p, v in zip(keys, values):
         if p.file == "obs" or abs(v - p.default) <= 1e-12 * max(1.0, abs(p.default)):
             continue
-        text[p.file] = set_toml_text(text[p.file], p.key, v, index=p.pft - 1 if p.file == "pft" else None)
-        changed[p.file].append((label(p.key, p.file, p.pft), float(v), float(p.default),
-                                "EFFECTIVE" if p.kind == "effective" else ""))
-        if p.file == "pft":
-            moved.add((p.key, p.pft))
+        for (pft, x), (_, x0) in zip(p.writes(v), p.writes(p.default)):
+            text[p.file] = set_toml_text(text[p.file], p.key, x, index=pft - 1 if p.file == "pft" else None)
+            changed[p.file].append((label(p.key, p.file, pft), x, x0, "EFFECTIVE" if p.kind == "effective" else ""))
+            if p.file == "pft":
+                moved.add((p.key, pft))
     now, base = tomllib.loads(text["pft"]), tomllib.loads(cal.pft_path.read_text())
     for (key, pft), v in pft_traits.derive_changed(moved, lambda k, pf: pft_element(now, k, pf)).items():
         text["pft"] = set_toml_text(text["pft"], key, v, index=pft - 1)

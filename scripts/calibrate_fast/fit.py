@@ -177,14 +177,23 @@ def correlation(cov):
     return cov / np.outer(s, s)
 
 
+def alone_sd(cov_u) -> np.ndarray:
+    """Each key's posterior sd in u with every other key held at its value: 1 / sqrt of its diagonal
+    element of the posterior precision. Beside the posterior sd it tells a key the data inform only
+    jointly (small alone, large with the others free: other keys can take its part)."""
+    return 1.0 / np.sqrt(np.diag(np.linalg.inv(cov_u)))
+
+
 def intervals(fk: FreeKeys, u, cov_u) -> dict:
     """Per key: the MAP, its sd in u, the 68 % and 95 % intervals in its own units (asymmetric,
-    inside the range), and the posterior-to-prior sd ratio."""
+    inside the range), and the posterior-to-prior sd ratio, with the other keys free and held (alone)."""
     out = {}
+    alone = alone_sd(cov_u)
     for k, p in enumerate(fk.keys):
         sd = math.sqrt(cov_u[k, k])
         out[p.name] = {"map": float(p.to_value(u[k])), "sd_u": sd, "i68": interval(p, u[k], sd, 1.0),
                        "i95": interval(p, u[k], sd, 1.96), "sigma_ratio": sd / p.sd_u,
+                       "sigma_ratio_alone": float(alone[k] / p.sd_u),
                        "prior_centre": p.centre, "range": [p.lo, p.hi], "kind": p.kind}
     return out
 
@@ -198,6 +207,7 @@ def triage(fk: FreeKeys, J, smooth, rows_list, uninformed_sd_ratio=0.9, max_corr
     keys = fk.keys
     cov_u = posterior(J, fk.prior_sd)
     ratio = np.sqrt(np.diag(cov_u)) / fk.prior_sd
+    alone = alone_sd(cov_u) / fk.prior_sd
     corr = correlation(cov_u)
     sens = {}
     for j, p in enumerate(keys):
@@ -215,7 +225,9 @@ def triage(fk: FreeKeys, J, smooth, rows_list, uninformed_sd_ratio=0.9, max_corr
         elif np.isfinite(smooth[j]) and not 1 / 3 <= smooth[j] <= 3:
             why[j] = f"rough: the two one-sided slopes disagree (smoothness {smooth[j]:.2f}); make the model continuous"
         elif ratio[j] >= uninformed_sd_ratio:
-            why[j] = f"uninformed: posterior/prior sd ratio {ratio[j]:.2f} >= {uninformed_sd_ratio}"
+            why[j] = f"uninformed: posterior/prior sd ratio {ratio[j]:.2f} >= {uninformed_sd_ratio}" + (
+                f" ({alone[j]:.2f} with the other keys held: they take its part)"
+                if alone[j] < uninformed_sd_ratio else "")
     keep = [j for j in range(len(keys)) if j not in why]
     #----- correlated pairs among the rest: fix the less informed one, until none is left
     while len(keep) > 1:
@@ -230,6 +242,7 @@ def triage(fk: FreeKeys, J, smooth, rows_list, uninformed_sd_ratio=0.9, max_corr
         keep.remove(drop)
     report = {"keys": [p.name for p in keys],
               "sigma_ratio": {p.name: float(ratio[j]) for j, p in enumerate(keys)},
+              "sigma_ratio_alone": {p.name: float(alone[j]) for j, p in enumerate(keys)},
               "smoothness": {p.name: float(smooth[j]) for j, p in enumerate(keys)},
               "sensitivity": sens,
               "collinear": [(keys[a].name, keys[b].name, float(corr[a, b]))

@@ -249,6 +249,8 @@ def cmd_fit(args):
            "keys": {p.name: {"kind": p.kind, "scope": p.scope, "range": [p.lo, p.hi], "default": p.default,
                              "prior_centre": p.centre, "prior_sd_u": p.sd_u,
                              "prior_source": p.prior.get("source", p.source)} for p in keys},
+           "groups": {p.name: {"pfts": [k for k, _ in p.members], "transform": p.transform,
+                               "base_values": [x for _, x in p.members]} for p in keys if p.members},
            "climate_priors": cal.data.climate_priors,
            "kattge_knorr": [[f, k, i, v] for (f, k, i), v in cal.kattge_knorr.items()]}
     cp = cal.data.climate_priors or {}
@@ -307,6 +309,9 @@ def cmd_fit(args):
 
     after_the_fit(cal, fk, values_map, fit_rows, out, log)
     out["map"] = {p.name: float(values_map[i]) for i, p in enumerate(keys)}
+    for i, p in enumerate(keys):
+        if p.members:
+            out["groups"][p.name]["map_values"] = [x for _, x in p.writes(values_map[i])]
     out["default"] = {p.name: float(default[i]) for i, p in enumerate(keys)}
     out["start"] = {p.name: float(start[i]) for i, p in enumerate(keys)}
     if val_windows:
