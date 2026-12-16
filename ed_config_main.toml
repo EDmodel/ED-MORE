@@ -280,7 +280,8 @@ demography_on             = true     # false: the stand is frozen: no growth in 
 # restructure a census start, whatever demography_on is. The cull (min_cohort_carbon, negligible_nplant)
 # and patch termination (min_patch_area) have no switch of their own: they run whenever
 # demography_on does, to keep the blocks bounded. ----
-recruitment_on            = true     # monthly: a recruit pool of min_recruit_size founds a cohort
+recruitment_on            = true     # monthly: a recruit pool of min_recruit_size founds a cohort; false: the pool is not
+                                     #   credited, the recruits' carbon leaves the stand as frozen growth
 cohort_fusion_on          = true     # monthly, and yearly after patch fusion: similar cohorts fuse
 cohort_fission_on         = true     # monthly: a cohort above cohort_lai_cap splits
 patch_disturbance_on      = true     # yearly: treefall gaps

@@ -137,6 +137,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- `[demography].recruitment_on = false` no longer lets the recruit pool grow. The carbon the parents
+  give their recruits leaves the stand as frozen growth carbon, the way a frozen stand's does
+  (`demography_on = false`), the seed rain is not credited, and the pool stays as it was; before, the
+  pool filled for ever and the carbon sat in it. The trees, the fluxes and the soil do not change (nothing
+  read the pool), and with `recruitment_on = true` every result is bit for bit. What moves in a run with
+  it off, example 05's inventory run: the recruitment density flux (`mean_nplant_recruit_*`, zero now), the frozen
+  growth carbon (`mean_frozen_growth_carbon_*`, the recruits' share now), the state file's
+  `recruit_pool_pa` (constant) and the slow ledger's carbon out. (#NNN)
 - The phenology and the thermal acclimation read calendar days. The fast loop closes the day at each
   UTC midnight, whatever `dt_slow` is, and the slow step reads the last completed day: a one-day step
   reads the day its own window completed, a longer step the mean temperature and light of its days and

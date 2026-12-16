@@ -248,7 +248,8 @@ performs it first, before its fast loop (`advance_one_step` → `advance_boundar
 restructuring runs only with `[run].slow_on`, and each operator has its own switch besides.
 
 **At every month boundary** (`[demography].demography_on`), in order:
-1. recruitment from the recruit pools (`recruitment_on`);
+1. recruitment from the recruit pools (`recruitment_on`; off, the pool is not credited either: the
+   recruits' carbon leaves the stand as frozen growth, [demography](demography.md) §7);
 2. cohort fusion (`cohort_fusion_on`);
 3. culling of cohorts below the tracking floor: under its density-times-AGB floor, or at its density
    floor (`negligible_nplant`), where mortality stops a cohort that has died out;

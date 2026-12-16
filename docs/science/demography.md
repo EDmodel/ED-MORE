@@ -348,6 +348,11 @@ of the phenology, soil water and soil temperature before a run starts.
   from the air, so the canopy's CO₂ exchange is a growing stand's. The seed that fails to establish
   is litter, as in any step. `mean_frozen_growth_carbon_py` and `mean_frozen_growth_carbon_co`
   report it, on request ([diagnostics](diagnostics.md)).
+- **Recruitment off:** with `demography_on = true` and `recruitment_on = false` the stand grows and
+  dies, but no recruit pool is credited: the recruits' share of the reproduction carbon leaves the
+  stand as the same frozen growth carbon (the wood and the seed rain are not held, the seed rain is
+  not credited), the pool stays as it is (a state file's pool is never founded), and no monthly
+  recruitment runs.
 - **The growth memory:** the growth history (eq. (2)) records the diameter rate the unbuilt wood would
   have made, so a run that turns demography on from a frozen run's state starts with a growing
   stand's memory, not with a spell of zero growth that mortality would read as decline.

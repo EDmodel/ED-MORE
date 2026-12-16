@@ -116,7 +116,8 @@ would hide it. The declared terms:
 - **The frozen growth carbon** (grow+mortality, out): with the stand frozen
   (`[demography].demography_on = false`), the wood the allocation built and the recruits' share of the
   reproduction carbon, which the step does not apply ([demography](demography.md) §7). It leaves the
-  model, as wood would leave the air.
+  model, as wood would leave the air. With `recruitment_on = false` the recruits' share alone leaves
+  the same way, and no seed rain is taken in.
 - **A recruit's draw from outside the model** (recruit, in): its carbon beyond $`c_{\min}`$ per plant,
   its tissues' heat, less the enthalpy of the water its roots took from the soil, and the water the
   soil could not give ([demography](demography.md) §3). Recruitment is marked in a phase of its own

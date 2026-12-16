@@ -82,6 +82,7 @@ contains
       call check_litter_without_soil_carbon()
       call check_recruit_pool()
       call check_frozen_stand()
+      call check_recruitment_off()
       call check_frozen_grass()
       call check_frozen_moss()
       call check_cue_rows()
@@ -509,6 +510,46 @@ contains
       call check_close(frozen%cohort%growth_hist(pos, 1), pos_ring, 1.0e-10_wp,                           &
                        'frozen: the growth history records the diameter rate the step would have made')
    end subroutine check_frozen_stand
+
+   !---~---
+   !   Recruitment off ([demography].recruitment_on = false): one step on two copies of one stand,
+   ! recruitment on and off. With it off the stand grows and dies as before, the recruit pool is
+   ! not credited (it stays at what it held), the carbon the recruits would have had is held out
+   ! as frozen growth carbon, and the growth phase closes as the growing step's does.
+   !---~---
+   subroutine check_recruitment_off()
+      type(ed_config_t)   :: c_on, c_off
+      type(polygon_t)     :: grow, held_out
+      type(slow_ledger_t) :: lg_on, lg_off
+      real(wp), parameter :: POOL0 = 0.0125_wp
+      real(wp) :: n0, built, held
+      call frozen_fixture(.true., c_on,  grow)
+      call frozen_fixture(.true., c_off, held_out)
+      c_off%demography%recruitment_on = .false.
+      grow%patch%recruit_pool(1, 1)     = POOL0
+      held_out%patch%recruit_pool(1, 1) = POOL0
+      n0 = held_out%cohort%nplant(1)
+      lg_on%active = .true.
+      call slow_ledger_open(lg_on, grow, c_on)
+      call vegetation_dynamics(grow, c_on, lg_on)
+      lg_off%active = .true.
+      call slow_ledger_open(lg_off, held_out, c_off)
+      call vegetation_dynamics(held_out, c_off, lg_off)
+      call check(grow%patch%recruit_pool(1, 1) > POOL0, 'recruitment off: the recruiting step credits its pool')
+      call check(held_out%patch%recruit_pool(1, 1) == POOL0, 'recruitment off: the recruit pool is as it was')
+      call check(held_out%cohort%nplant(1) == grow%cohort%nplant(1) .and. held_out%cohort%nplant(1) < n0,         &
+                 'recruitment off: the stand still loses plants as before')
+      call check_close(held_out%cohort%wood_carbon(1), grow%cohort%wood_carbon(1), 1.0e-12_wp,                    &
+                       'recruitment off: the wood grows as before')
+      built = (grow%patch%recruit_pool(1, 1) - POOL0) * grow%cohort%pft_table%recruit_carbon(1) / n0
+      held  = held_out%cohort%sdiag%v(CO_FROZEN_GROWTH, 1) * c_off%dt_years
+      call check(built > 0.0_wp, 'recruitment off: the recruiting step took carbon for its recruits')
+      call check_close(held, built, 1.0e-10_wp, 'recruitment off: the carbon the recruits would have had is held out')
+      call check(slow_ledger_failures(lg_off, SLOW_PHASE_GROW) == 0_ik,                                           &
+                 'recruitment off: the growth phase closes')
+      call check_close(lg_off%resid_sum(SLOW_PHASE_GROW)%carbon, lg_on%resid_sum(SLOW_PHASE_GROW)%carbon,          &
+                       1.0e-12_wp, 'recruitment off: the growth phase closes as the recruiting step''s does')
+   end subroutine check_recruitment_off
 
    !---~---
    !   A grass in a frozen stand: a cohort with no wood, set at its PFT's height from a diameter of

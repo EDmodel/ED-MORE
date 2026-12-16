@@ -57,6 +57,7 @@ module ed_slow_state
    public :: advance_leaf_phenology, advance_plant_traits, reacclimate_plant_traits, acclimate_site_leaf_tables
    public :: rebuild_site_leaf_tables
    public :: compute_carbon_allocation, compute_vital_rates, accumulate_mortality_litter, hold_frozen_growth
+   public :: hold_unrecruited
    public :: record_wood_potential, shed_turnover_water, fill_growth_water, draw_root_zone_water
    public :: shed_mortality_water, shed_excess_tissue_water
    public :: advance_soil_carbon, fill_new_litter_water, decide_recruitment, decide_disturbance
@@ -602,6 +603,32 @@ contains
       end associate
       step%recruitment = 0.0_wp
    end subroutine hold_frozen_growth
+
+   !---~---
+   !   With recruitment off ([demography].recruitment_on = false) the stand still grows and dies,
+   ! but no recruit pool takes the reproduction carbon: the recruits' share of it is held out of
+   ! the stand as frozen growth carbon, as a frozen stand holds it (hold_frozen_growth), the
+   ! seed rain is not credited, and the pool stays as it is. `held` [kgC per polygon m2] is the
+   ! carbon the slow ledger declares out of the site (docs/science/demography.md §3, §7).
+   !---~---
+   subroutine hold_unrecruited(poly, cfg, step, held)
+      type(polygon_t),        intent(inout) :: poly   ! the slow cohort rows
+      type(ed_config_t),      intent(in)    :: cfg
+      type(slow_step_data_t), intent(inout) :: step   ! recruitment set to none
+      real(wp),               intent(out)   :: held
+      integer(ik) :: j
+      real(wp)    :: unrecruited
+
+      held = 0.0_wp
+      associate (cohort => poly%cohort)
+         do j = 1_ik, cohort%n
+            unrecruited = step%npp_repro(j) * min(max(step%recruit_efficiency(j), 0.0_wp), 1.0_wp)
+            held = held + unrecruited * cohort%nplant(j) * patch_polygon_area(poly, cohort%owner_patch(j))
+            if (cohort%sdiag%active) cohort%sdiag%v(CO_FROZEN_GROWTH, j) = unrecruited / cfg%dt_years
+         end do
+      end associate
+      step%recruitment = 0.0_wp
+   end subroutine hold_unrecruited
 
    !---~---
    !   Mortality litter: every pool of the plants that died this step, (n0 - n1).p1, on the pools
