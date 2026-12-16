@@ -307,7 +307,7 @@ A moss has no stomata (`[pft].growth_form = "moss"`, [plant_carbon_allocation](p
 h_L=\exp\!\left(\frac{g\,\psi_L}{R_v\,T_L}\right) \qquad(8a)
 ```
 
-of saturation (Kelvin's law; the soil's pores hold Philip's humidity by the same law, [soil_biophysics](soil_biophysics.md)), with $\psi_L$ as a head in metres. A moss's leaf transpires $\rho\,g_s\,(h_L\,q_{sat}(T_L)-q_{cas})$, so it stops drying at the potential where $h_L$ equals the air's relative humidity, tens of MPa below zero, and takes vapour up from air more humid than that, as dry mosses do. $h_L$ is read once per step at the step's start, as the stomatal control reads $\psi_L$. A leaf with stomata takes $h_L = 1$: at its potentials, a few MPa, $h_L$ is within a few percent of 1, and the model's vascular leaves neglect it, as land models do. Code: `plant_energy_env_t%leaf_humidity`, set in `tissue_coefficients` and used in `canopy_tissue_energy`'s dry latent pathway.
+of saturation (Kelvin's law; the soil's pores hold Philip's humidity by the same law, [soil_biophysics](soil_biophysics.md)), with $\psi_L$ as a head in metres. A moss's leaf transpires $\rho\,g_s\,(h_L\,q_{sat}(T_L)-q_{cas})$, so it stops drying at the potential where $h_L$ equals the air's relative humidity, tens of MPa below zero, and takes vapour up from air more humid than that, as dry mosses do. $h_L$ is read once per step at the step's start, as the stomatal control reads $\psi_L$. Every leaf holds it, a vascular leaf's too (§4.4): at its potentials, a few MPa, $h_L$ is within a few percent of 1. Code: `kelvin_humidity` in `ed_therm_lib`, `plant_energy_env_t%leaf_humidity`, set in `tissue_coefficients` and used in `canopy_tissue_energy`'s dry latent pathway.
 
 **A water film.** Water on a moss's shoots covers its cells, and CO₂ diffuses through liquid water about ten thousand times more slowly than through air, so a moss wetter than its optimum takes up less CO₂ while its conductance to water vapour holds (Williams & Flanagan 1996). The solve leaves the film out: at equilibrium the film holds the air's CO₂ (Henry's law), so it acts only as a further conductance in series with $g_0$, and a moss is wet mostly in rain and cloud, when light, not CO₂, limits it. Code: the solve's `gs_rule`, from `leaf_photo_pft_t%stomata`.
 
@@ -434,24 +434,23 @@ the shipped PFT file loses 0.35 mmol m⁻² s⁻¹, whereas a measured minimum c
 0.3 mmol m⁻² s⁻¹ loses about 0.01 mmol m⁻² s⁻¹. That is why $`g_0`$ should be set to a measured minimum
 conductance.
 
-**The substomatal air is taken as saturated.** It is in equilibrium with leaf water at $`\psi_{leaf}`$,
-so strictly its relative humidity is the Kelvin value $`\mathrm{RH}=\exp\!\big(\psi/(\rho_w R_v T)\big)`$
-and not 1. Transpiration on $`e_i=\mathrm{RH}\cdot e_{sat}`$ would shrink the vapour gradient
-continuously as the leaf dries and reverse it once $`e_i<e_a`$ (foliar water uptake), which would
-arrest transpiration with no threshold parameter, at $`\psi=\rho_w R_v T\ln(\mathrm{RH}_{air})`$. ED-MORE
-applies this relation to soil evaporation (`ground_evaporation_rate`, `alpha_soil`) but not to leaves.
+**The substomatal air holds Kelvin's humidity.** It is in equilibrium with the leaf's water at
+$`\psi_{leaf}`$, so its relative humidity is $`h_L`$, eq. (8a), and not 1, for every leaf. The leaf's latent
+flux through the stomata is built from $`h_L\,q_{sat}(T_{leaf})`$ and its temperature slope
+$`h_L\,dq_{sat}/dT`$, both linearised about the canopy air with $`h_L`$ held over the step
+(`latent_pathway_t`, [vegetation_energy_dynamics](vegetation_energy_dynamics.md)), so the vapour
+gradient shrinks continuously as the leaf dries and reverses once $`h_L\,q_{sat} < q_{cas}`$, at
+$`\psi = \rho_w R_v T \ln(\mathrm{RH}_{air})`$, where a leaf takes up vapour. At 25 °C, $`e_{sat} - e_i`$ is
+46 Pa at −2 MPa and 91 Pa at −4 MPa (1.4 % and 2.8 % of $`e_{sat}`$). Scaling the already linearised flux
+and its slope by $`h_L`$ would move the base point and the slope inconsistently and give condensation at
+midday on a nearly turgid leaf, so the flux is rebuilt from $`h_L\,q_{sat}`$ before it is linearised.
 
-The leaf humidity cannot simply scale the latent flux. A tissue's latent flux is linearised about the
-canopy-air temperature as $`\mathrm{ref}+\mathrm{slope}\,(T-T_{cas})`$ (`latent_pathway_t`,
-[vegetation_energy_dynamics](vegetation_energy_dynamics.md)), so scaling both terms by RH moves the
-base point and the slope inconsistently, and on a nearly turgid leaf it gives condensation at midday.
-The fault is the linearisation, not the magnitude. Doing it properly means rebuilding the flux and its
-temperature derivative from $`\mathrm{RH}\cdot q_{sat}(T_{leaf})`$ inside the leaf energy balance. Its
-likely value is as a route to foliar water uptake, not as a drought response.
-
-The Kelvin correction is kept out of the stomatal model on purpose: the Medlyn and Leuning $`g_1`$
-were calibrated against a VPD based on $`e_{sat}`$, so feeding them a corrected VPD would silently
-re-tune $`g_1`$.
+Two things stay at saturation on purpose. Water on the leaf's surface is free water, and evaporates at
+$`q_{sat}`$ (its own pathway). And the stomatal laws read $`e_{sat}(T_{leaf}) - e_a`$ for $D$ (and $D_s$,
+eq. (5a)): the Medlyn and Leuning $`g_1`$ and $`D_0`$ were fitted against a deficit on $`e_{sat}`$, so feeding
+them a Kelvin deficit would silently re-tune them. The transpiration the solve returns
+(`leaf_out_t%transpiration`, read by the C API) is on the same saturated deficit, so it is the stomata's
+demand, not the energy balance's flux.
 
 ---
 

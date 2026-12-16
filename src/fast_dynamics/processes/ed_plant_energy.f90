@@ -98,10 +98,10 @@ module ed_plant_energy
       !---~---
       real(wp), allocatable :: buried(:)          ! [-]
       !---~---
-      !   The air's humidity at each leaf's evaporating sites, a share of saturation: 1 for a leaf
-      ! with stomata, and for one without, a moss's, the humidity in equilibrium with its water,
-      ! exp(g psi_leaf / (R_v T_leaf)), so a drying moss stops drying at the air's humidity
-      ! (docs/science/leaf_gas_exchange.md §3.4).
+      !   The air's humidity at each leaf's evaporating sites, a share of saturation: Kelvin's,
+      ! exp(g psi_leaf / (R_v T_leaf)) (kelvin_humidity), so a drying leaf stops drying at the air's
+      ! humidity (docs/science/leaf_gas_exchange.md §3.4). Water on the leaf's surface is free water and
+      ! evaporates at saturation.
       !---~---
       real(wp), allocatable :: leaf_humidity(:)   ! [-]
    end type plant_energy_env_t

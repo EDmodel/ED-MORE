@@ -49,12 +49,17 @@
 !      cas_enthalpy_to_temp; docs/science/canopy_air_space_biophysics.md): it is the slope of
 !      the canopy air's enthalpy in temperature at fixed humidity, the dry air's at q = 0 and
 !      1.4 % above it at 17 g/kg; the enthalpy inverts to the temperature it came from.
+!  11. KELVIN'S HUMIDITY (kelvin_humidity; docs/science/leaf_gas_exchange.md eq. (8a)): it is exactly
+!      1 at zero potential, equals exp(psi / (rho_w R_v T)) with the potential in pascals (0.9856 at
+!      -2 MPa and 25 C), falls as the potential does, and is a function of the potential and the
+!      temperature only.
 !---~---
 program test_therm_lib
    use ed_test_assert,   only : check, check_true, test_report
    use ed_kinds,         only : wp, ik
    use ed_constants,     only : t_kelvin, t_3ple, r_wv, es_3ple, cp_ice, latent_heat_fusion, k_water, k_ice,   &
-                                h2o_dry_ratio, latent_heat_vap_3ple, grav, r_dry, cp_air, virtual_temp_factor
+                                h2o_dry_ratio, latent_heat_vap_3ple, grav, r_dry, cp_air, virtual_temp_factor,    &
+                                rho_h2o, grav_head, safe_exp
    use ed_therm_lib,     only : arrhenius_scale, peaked_arrhenius_scale, low_temperature_limit,                   &
                                 kattge_knorr_entropy,                                                              &
                                 temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,            &
@@ -66,7 +71,7 @@ program test_therm_lib
                                 internal_energy_liquid, latent_heat_vap, enthalpy_vapor, air_vpd,                 &
                                 vpd_to_vapor_pressure, dry_air_pressure, air_density,                             &
                                 specific_humidity_to_vapor_pressure, cas_heat_capacity, cas_temp_to_enthalpy,    &
-                                cas_enthalpy_to_temp, moist_gas_constant, dry_adiabat_pressure
+                                cas_enthalpy_to_temp, moist_gas_constant, dry_adiabat_pressure, kelvin_humidity
    implicit none
    real(wp), parameter :: SCAN_LO = 5.0_wp, SCAN_HI = 55.0_wp   ! [C] the optimum scan's range
 
@@ -83,6 +88,7 @@ program test_therm_lib
    call test_tissue_energy()
    call test_tissue_surface_water()
    call test_cas_heat_capacity()
+   call test_kelvin_humidity()
 
    call test_report('test_therm_lib')
 
@@ -562,5 +568,30 @@ contains
       call check_true('at 17 g/kg the canopy air''s specific heat is 1.4 % above the dry air''s',                  &
                       abs(cas_heat_capacity(0.017_wp) / cp_air - 1.0145_wp) < 5.0e-4_wp, cas_heat_capacity(0.017_wp))
    end subroutine test_cas_heat_capacity
+
+   !---~---
+   !   11. Kelvin's humidity: 1 at zero potential, the closed form at -2 MPa and 25 C, monotone in
+   ! the potential, and the expression the moss path computed inline, bit for bit.
+   !---~---
+   subroutine test_kelvin_humidity()
+      real(wp), parameter :: T25 = t_kelvin + 25.0_wp
+      real(wp) :: psi, prev, inline_h
+      integer  :: i
+      print '(a)', 'test_kelvin_humidity:'
+      call check('no potential, saturation', kelvin_humidity(0.0_wp, T25), 1.0_wp, 0.0_wp)
+      call check('-2 MPa at 25 C is exp(psi / (rho_w R_v T))', kelvin_humidity(-2.0_wp, T25),                &
+                 exp(-2.0e6_wp / (rho_h2o * r_wv * T25)), 1.0e-12_wp)
+      call check('-2 MPa at 25 C, the value the documentation quotes', kelvin_humidity(-2.0_wp, T25), 0.9856_wp, 1.0e-4_wp)
+      prev = 1.0_wp
+      do i = 1, 6
+         psi = -0.5_wp * real(i, wp)
+         call check_true('the humidity falls as the potential does', kelvin_humidity(psi, T25) < prev)
+         prev = kelvin_humidity(psi, T25)
+      end do
+      call check_true('a colder leaf holds the same water drier',                                               &
+                      kelvin_humidity(-2.0_wp, T25 - 20.0_wp) < kelvin_humidity(-2.0_wp, T25))
+      inline_h = safe_exp(-37.5_wp / grav_head * grav / (r_wv * 281.7_wp))
+      call check('the helper is the inline expression bit for bit', kelvin_humidity(-37.5_wp, 281.7_wp), inline_h, 0.0_wp)
+   end subroutine test_kelvin_humidity
 
 end program test_therm_lib

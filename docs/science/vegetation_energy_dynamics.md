@@ -54,7 +54,10 @@ dry share $`1-f_{wet}`$ transpires through boundary layer and stomata in series;
 $`f_{wet}`$ evaporates the intercepted surface water through the boundary layer alone. The leaf solve
 gives $`g_s`$ and takes $`g_b`$ in mol m⁻² s⁻¹ ([leaf_gas_exchange](leaf_gas_exchange.md)); both turn into
 the velocities of eq. (2) over one molar density, the canopy air's, $`\rho_{mol}=P/(R\,T_{cas})`$, the
-same air whose $\rho$ multiplies them there. $\rho/\rho_{mol}$ is then the molar mass of the moist air,
+same air whose $\rho$ multiplies them there. The dry share's pathway replaces $`q_{sat}`$ by $`h_L\,q_{sat}`$ in both terms
+of eq. (2), the humidity at the evaporating sites inside the leaf, Kelvin's $`h_L`$ held over the step
+([leaf_gas_exchange](leaf_gas_exchange.md) eq. (8a), §4.4); the surface-water pathway keeps $`q_{sat}`$, free
+water being saturated. $\rho/\rho_{mol}$ is then the molar mass of the moist air,
 so the transpiration $`\rho\,g\,\Delta q`$ is $`M_w\,g_{mol}\,\Delta e/P`$ to first order in the deficit,
 whatever the leaf's temperature. The surface
 water is part of its tissue, so this pathway pays $`h_v`$ less the liquid enthalpy the tissue's

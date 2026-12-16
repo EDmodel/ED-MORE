@@ -149,6 +149,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   was. The explicit laws find g_s from the deficit it sets (a bracketed solve inside each trial of the
   leaf's Ci solve); with the boundary layer off, every result is bit for bit. No shipped configuration
   turns it on. What moves is stated in the pull request. (#NNN)
+- Every leaf's evaporating sites hold Kelvin's humidity, h_L = exp(g psi_L / (R_v T_L)) of saturation, in the
+  energy balance's dry latent pathway (transpiration through the stomata): the leaf's transpiration demand
+  falls as its potential does, by 1.4 % at -2 MPa and 2.8 % at -4 MPa of the saturation vapour pressure,
+  and a leaf drier than the air takes vapour up. Only a leaf without stomata, a moss, held it before.
+  Water on the leaf's surface still evaporates at saturation, and the stomatal laws still read the
+  deficit on e_sat, whose fitted g1 and D0 it would re-tune. A moss's results are bit for bit.
+  There is no switch. (#109)
 
 - `[demography].recruitment_on = false` no longer lets the recruit pool grow. The carbon the parents
   give their recruits leaves the stand as frozen growth carbon, the way a frozen stand's does

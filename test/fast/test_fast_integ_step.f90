@@ -51,7 +51,7 @@ program test_fast_integ_step
    use ed_time,                 only : solar_cosz
    use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid, sat_specific_humidity,     &
                                        tissue_temp_to_energy, tissue_dry_heat_capacity, air_density,              &
-                                       cas_enthalpy_to_temp, cas_heat_capacity
+                                       cas_enthalpy_to_temp, cas_heat_capacity, kelvin_humidity
    use ed_soil_hydr_lib,        only : SOIL_RETENTION_CAMPBELL, SOIL_SPECIFIC_STORAGE, soil_theta_to_head
    use ed_soil_params,          only : soil_params_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER
    use ed_site_state_vars,      only : make_site_surface
@@ -59,6 +59,7 @@ program test_fast_integ_step
    use ed_plant_energy,         only : EFFAREA_HEAT, EFFAREA_TRANSP
    use ed_fast_integ_derivs,    only : surface_derivs
    use ed_plant_hydr_lib,       only : tissue_water_to_psi
+   use ed_plant_hydraulics,     only : leaf_node_psi
    use ed_fast_state,           only : derive_cohort_terms
    use ed_patch_state_vars,     only : cas_set_depth, set_surface_layer_temps, set_surface_layer_depth,      &
                                        surface_layer_of, ground_store_present, surface_layer_energy_at
@@ -342,6 +343,23 @@ contains
       col%cfg%pft%leaf_emissivity = eps_leaf0
       col%cfg%pft%wood_emissivity = eps_wood0
       call gather_column(col)
+      !---~---
+      !   A leaf with stomata takes Kelvin's humidity at the potential of its water, as a moss does: it is
+      ! below 1 at a potential below zero, and is the helper's value at the leaf's temperature.
+      !---~---
+      call reset_column(col)
+      call set_noon_forcing(col)
+      col%dynamic%leaf_water_mass(1) = 0.8_wp * col%dynamic%leaf_water_mass(1)
+      call frozen_record(col, fz, ys)
+      call check_true('build_frozen: a leaf with stomata holds Kelvin''s humidity, below saturation',            &
+                      fz%tissue%leaf_humidity(1) < 1.0_wp .and. fz%tissue%leaf_humidity(1) > 0.0_wp,            &
+                      fz%tissue%leaf_humidity(1))
+      call check('build_frozen: its humidity is kelvin_humidity at its potential and temperature',               &
+                 fz%tissue%leaf_humidity(1),                                                                     &
+                 kelvin_humidity(leaf_node_psi(col%dynamic%leaf_water_mass(1), col%static%bleaf(1),             &
+                                               col%dynamic%wood_water_mass(1), col%static%bwood_water(1),       &
+                                               col%static%height(1), col%cfg%pft%hydraulics%pft(col%static%pft(1))), &
+                                 col%dynamic%leaf_temp(1)), 0.0_wp)
    end subroutine test_the_column
 
    !--- 2. A DIURNAL DAY with a morning rain pulse (03:00-07:00), on ESDIRK2.

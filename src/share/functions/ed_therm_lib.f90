@@ -19,7 +19,7 @@ module ed_therm_lib
                               latent_heat_vap_3ple,                                               &
                               t_3ple, tsupercool_liq, tsupercool_vap, r_dry, r_wv, es_3ple,        &
                               rho_h2o, k_water, k_ice, c2b, r_gas, t_ref_photo, safe_exp,      &
-                              t_kelvin, grav,                                                       &
+                              t_kelvin, grav, grav_head,                                            &
                               h2o_dry_ratio, virtual_temp_factor
    implicit none
    private
@@ -29,7 +29,7 @@ module ed_therm_lib
    public :: latent_heat_vap, enthalpy_vapor, internal_energy_liquid, internal_energy_ice, liquid_energy_to_temp
    public :: precip_enthalpy, precip_phase
    !--- Moist air.
-   public :: sat_vapor_pressure, sat_specific_humidity, sat_vapor_pressure_temp_deriv
+   public :: sat_vapor_pressure, sat_specific_humidity, sat_vapor_pressure_temp_deriv, kelvin_humidity
    public :: sat_specific_humidity_temp_deriv, air_vpd, specific_humidity_to_vpd, vpd_to_vapor_pressure
    public :: vapor_pressure_to_specific_humidity, specific_humidity_to_vapor_pressure, rh_to_specific_humidity
    public :: dry_air_pressure, moist_gas_constant
@@ -309,6 +309,20 @@ contains
       end if
       dqsdt = h2o_dry_ratio * p_pa / max((p_pa - (1.0_wp - h2o_dry_ratio) * esat) ** 2, tiny_num) * desat
    end function sat_specific_humidity_temp_deriv
+
+   !---~---
+   !   The humidity of the air in equilibrium with liquid water held at potential psi (Kelvin's
+   ! law), as a share of its saturation over free water: exp(g psi / (R_v T)), psi as a head in
+   ! metres of water. It is 1 at psi = 0 and falls with the potential: at -2 MPa and 25 C, 0.9856.
+   ! The leaf's evaporating sites and the soil's pores hold it (docs/science/leaf_gas_exchange.md
+   ! eq. (8a)); free water, on a leaf or the ground, holds 1.
+   !---~---
+   elemental pure function kelvin_humidity(psi, t_k) result(h)
+      real(wp), intent(in) :: psi   ! [MPa] the water's potential (<= 0)
+      real(wp), intent(in) :: t_k   ! [K] its temperature
+      real(wp)             :: h     ! [-] the humidity as a share of saturation
+      h = safe_exp(psi / grav_head * grav / (r_wv * t_k))
+   end function kelvin_humidity
 
    !--- VPD [Pa] from temperature and the actual vapour pressure.
    pure elemental real(wp) function air_vpd(temp, e_vap) result(vpd)
