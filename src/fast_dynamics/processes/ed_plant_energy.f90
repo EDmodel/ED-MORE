@@ -24,7 +24,8 @@ module ed_plant_energy
    !---~---
    !   The leaves' sidedness (docs/science/vegetation_energy_dynamics.md eq. (1)): a flat leaf
    ! exchanges heat from both sides, and its surface water evaporates from one. The sides that
-   ! transpire are the PFT's trait (`[pft].transp_sides`), an argument of leaf_transp_coeff.
+   ! carry stomata are the PFT's trait (`[pft].transp_sides`): the gases cross that many boundary
+   ! layers in parallel (leaf_transp_coeff, and the leaf solve's boundary-layer conductance).
    !---~---
    real(wp), parameter :: EFFAREA_HEAT   = 2.0_wp   ! [-] sensible heat
    real(wp), parameter :: EFFAREA_EVAP   = 1.0_wp   ! [-] surface-water evaporation
@@ -533,15 +534,18 @@ contains
    end function sensible_heat_coeff
 
    !---~---
-   !   The leaves' transpiration conductance: the boundary layer and the stomata in series, over
-   ! the sides of the leaf that carry stomata (effarea_transp, the PFT's transp_sides, times the
-   ! leaf area index); 0 when both conductances are.
+   !   The leaves' transpiration conductance: the stomata in series with the boundary layers of the
+   ! sides that carry them; 0 when both conductances are. The stomatal conductance is the whole
+   ! leaf's, per leaf area, so stomata on both sides share it, each side behind its own boundary
+   ! layer: the two layers act in parallel, n_s g_bw (leaf_boundary_conductance).
    !---~---
-   pure function leaf_transp_coeff(effarea_transp, lai, gbw, gsw) result(g_tr)
-      real(wp), intent(in) :: effarea_transp, lai, gbw, gsw   ! [-], [m2/m2], [m/s], [m/s]
-      real(wp) :: g_tr                                         ! [m/s]
+   pure function leaf_transp_coeff(transp_sides, lai, gbw, gsw) result(g_tr)
+      real(wp), intent(in) :: transp_sides, lai, gbw, gsw   ! [-], [m2/m2], [m/s] one side's, [m/s]
+      real(wp) :: g_tr                                       ! [m/s]
+      real(wp) :: gbw_leaf                                   ! [m/s] the boundary layers of the stomatal sides
       g_tr = 0.0_wp
-      if (gbw + gsw > tiny_num) g_tr = effarea_transp * lai * gbw * gsw / (gbw + gsw)
+      gbw_leaf = transp_sides * gbw
+      if (gbw_leaf + gsw > tiny_num) g_tr = lai * gbw_leaf * gsw / (gbw_leaf + gsw)
    end function leaf_transp_coeff
 
    !---~---

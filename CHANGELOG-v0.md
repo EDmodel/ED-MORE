@@ -383,7 +383,8 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   temperatures, and a wet-bulb method is weight 1. The wet bulb comes from `wet_bulb_temperature`
   (`ed_therm_lib`), solved only when the weight is above 0. (#NNN)
 - The leaf sides that carry stomata are a PFT trait, `[pft].transp_sides` (1 to 2, optional, 1 where it is
-  absent): the transpiring area of a leaf is this times its leaf area index. It was a constant of 1; the
+  absent): the leaf's gases cross that many boundary layers in parallel, in the leaf solve and in the energy
+  balance, while the stomatal conductance stays the whole leaf's. It was a constant of 1; the
   shipped and example PFT files do not set it, so every result is bit for bit. The PFT parameter CSV a run
   writes gains a `transp_sides` column after `capacity_low_temp_slope`. (#NNN)
 - The PAR shares of shortwave, 0.43 of the beam and 0.52 of the diffuse, are the `[forcing]` keys

@@ -546,7 +546,7 @@ contains
       do i = 1_ik, n
          par_arr(i)      = cohort_leaf_par(forcing%abs_par(i), static%lai(i), forcing%par_per_w)
          vpd_arr(i)      = air_vpd(dynamic%leaf_temp(i), e_air)
-         gb_arr(i)       = aero%leaf_gbw(i) * rho_mol
+         gb_arr(i)       = static%transp_sides(i) * aero%leaf_gbw(i) * rho_mol   ! the stomatal sides' layers, in parallel
          psi_leaf_arr(i) = leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),                 &
                dynamic%wood_water_mass(i), static%bwood_water(i), static%height(i),              &
                hyd_table%pft(static%pft(i)))
