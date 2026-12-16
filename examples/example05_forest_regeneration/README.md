@@ -269,7 +269,7 @@ It draws six panels: aboveground biomass and leaf area by PFT over time, stem de
 diameter class (first against last record), biomass by class stacked over the run, and growth and
 mortality against size. Before drawing, it prints the closure identities the two axes promise: the
 sum over PFTs, and over classes, equals the polygon total
-([`diagnostics.md`](../../docs/science/diagnostics.md)); ctest `output_closure` checks them on every
+([`diagnostics.md`](../../docs/science/diagnostics.md)); ctest `output_files` checks them on every
 build. A variable the run did not enable is skipped.
 
 **Following a plant across records.** Every cohort and patch carries a persistent `global_id`,
