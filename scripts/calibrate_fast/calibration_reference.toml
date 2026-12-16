@@ -199,8 +199,14 @@ plant_type = ""                  # the plant type of the fitted PFT, for the reg
 # the same order; default plant_type for each) choosing each copy's meta-analysis prior. In keys / add / remove and
 # [priors.*] a registry name means every PFT's copy, a suffixed name that PFT's alone. Site keys (z0m_ratio, kappa)
 # are fitted once. A PFT is only constrained where it makes the fluxes: give windows in which it does.
+# `groups` lists PFTs of `pfts` the tower cannot tell apart (no window in which their shares of the fluxes differ;
+# the report's "sd ratio alone" shows it): each per-PFT key is fitted once for a group, `vcmax25_pft1+2`, as one
+# factor on its PFTs' base values (a log key scales them, a linear key shifts them: their ratios or differences stay
+# the PFT file's), with the PFTs' own priors as one piece of evidence (precision-weighted centre, mean precision). A
+# group fits a key on all its PFTs or on none.
 #   pfts        = [1, 2]
 #   plant_types = ["deciduous_broadleaf", "needleleaf"]
+#   groups      = [[1, 2]]
 uninformed_sd_ratio = 0.9        # the screening fixes at its prior's centre a key that is dead (a zero column), rough
                                  #   (the two one-sided slopes disagree 3x: make the model continuous), uninformed
                                  #   (posterior/prior sd ratio at least this) or the less informed of a pair correlated

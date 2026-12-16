@@ -178,6 +178,16 @@ python calibrate_fast.py fit ... --queue
   PFT's copy and a suffixed name that PFT's alone. Site keys (`z0m_ratio`, κ) are fitted once. A PFT's
   keys are informed only by windows in which it makes the fluxes: a bare deciduous canopy leaves the
   conifers to the tower.
+- **Groups of PFTs** the tower cannot tell apart, where no window sees their shares of the fluxes
+  change: `[fit].groups = [[1, 2, 3]]` fits each per-PFT key once for the group (`vcmax25_pft1+2+3`),
+  as one factor on its PFTs' values in the base PFT file. A log key scales them and a linear key
+  shifts them, so their ratios or differences stay the file's. Its range keeps every PFT inside its
+  own. Its prior is the PFTs' own priors (EEO centres and plant types included) as one piece of
+  evidence about the factor, in log value (a log key) or value: their precision-weighted centre with
+  their mean precision. They often share a source (the site's EEO optimum, a plant type's
+  meta-analysis), so they are not counted as independent. The report lists each PFT's value at the MAP. The report's "sd ratio alone" (the posterior sd with every
+  other key held, over the prior's) beside the sd ratio shows keys the data inform only jointly: a
+  PFT's copy informed alone but not with the others free is a candidate for a group.
 - **Keys fixed from coverage.** A key that acts through one process (the registry's `process`: wet
   canopy, night, snow, drought) is fixed when the kept records sample that process fewer than
   `[fit].min_process_records` (48) times.
