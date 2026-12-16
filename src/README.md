@@ -174,7 +174,7 @@ the last column is its `target_link_libraries` edges.
 | `ed_init` | `io/init/` | `ed_slow`, `ed_config`, `ed_netcdf_c` |
 | `ed_stepper` | `main/ed_stepper` | `ed_fast`, `ed_slow` |
 | `ed_model` (interface) | the coupled model, as one name | `ed_stepper`, `ed_fast`, `ed_slow`, `ed_init` |
-| `ed_output_stream` | `io/output/ed_output_stream`, the writer | `ed_netcdf_c`, `ed_output` |
+| `ed_output_stream` | `io/output/ed_output_stream`, the writer, and `ed_output_state`, the output's part of the state file | `ed_netcdf_c`, `ed_output` |
 | `ed_run` | `main/ed_polygon`, `main/ed_region` | `ed_model`, `ed_maps`, `ed_output_stream` |
 | `edmore` (program) | `main/edmore` | `ed_run` |
 | `ed_c_api` (objects) | `c_api/` | `ed_run` |
