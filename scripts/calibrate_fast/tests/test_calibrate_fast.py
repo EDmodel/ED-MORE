@@ -302,7 +302,8 @@ def test_a_group_key_sets_each_of_its_pfts(tmp_path):
     (tmp_path / "pft.toml").write_text(text)
     (tmp_path / "main.toml").write_text("[fast]\ncanopy_water_on = true\n")
     cal = SimpleNamespace(main_path=tmp_path / "main.toml", pft_path=tmp_path / "pft.toml", kattge_knorr={},
-                          kattge_knorr_replaced={}, overrides={}, settings={"calibrated": {}}, variant="")
+                          kattge_knorr_replaced={}, overrides={}, settings={"calibrated": {}}, variant="",
+                          base=base)
     calibrated_files.write(cal, [v, a], [0.5, -10.0], tmp_path)
     out = (tmp_path / "pft_parameters_calibrated.toml").read_text()
     assert tomllib.loads(out)["pft"]["vcmax25"] == [30.0, 40.0, 40.0]
