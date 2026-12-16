@@ -47,7 +47,9 @@ module ed_fast_integ_types
              WORK_WATER_FORCED_FAST, WORK_WATER_FORCED_CUT, WORK_WATER_FORCED_COHORT, WORK_WATER_NODE_UNSOLVED,  &
              WORK_WATER_FAST_POND, WORK_WATER_FAST_SLOT, WORK_WATER_FAST_LAYER, WORK_WATER_CUT_POND,             &
              WORK_WATER_CUT_SLOT, WORK_WATER_CUT_LAYER, WORK_STACK_NEWTON, WORK_STACK_FALLBACK,                  &
-             WORK_WATER_FORCED_HELD, WORK_WATER_LINE_SEARCH, WORK_WATER_BLOCK_SWEEP, WORK_WATER_HELD_OUT, N_WORK
+             WORK_WATER_FORCED_HELD, WORK_WATER_LINE_SEARCH, WORK_WATER_BLOCK_SWEEP, WORK_WATER_HELD_OUT, N_WORK,        &
+             WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE,         &
+             WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_SWEEP_CAP
    public :: GRP_ENTH, GRP_SHV, GRP_CO2, GRP_SE, GRP_LEAF_W, GRP_WOOD_W, GRP_THETA, N_TOL_GROUP
    public :: tol_set_t, error_control_t
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
@@ -362,7 +364,24 @@ module ed_fast_integ_types
    integer(ik), parameter :: WORK_WATER_LINE_SEARCH = 23_ik
    integer(ik), parameter :: WORK_WATER_BLOCK_SWEEP = 24_ik
    integer(ik), parameter :: WORK_WATER_HELD_OUT    = 25_ik
-   integer(ik), parameter :: N_WORK                 = 25_ik
+   !---~---
+   !   Where the fast step's numerics gave up on an exact answer, each over the committed march. The
+   ! stage Newton (newton_surface_solve) of the canopy air left unconverged, and the stages that
+   ! took its singular-Jacobian damped-diagonal step; the sub-steps accepted at the floor length
+   ! although their error was above tolerance, the non-finite sub-steps committed at the floor, and
+   ! the marches that stopped at the trial cap before the end of the interval; the soil heat's
+   ! Newton left unconverged (soil_energy_step_implicit); and the ground surface stack's
+   ! evaluations whose Gauss-Seidel sweeps reached their cap. The stage counts are of the ESDIRK2
+   ! stages of the accepted sub-steps.
+   !---~---
+   integer(ik), parameter :: WORK_STAGE_UNCONVERGED    = 26_ik
+   integer(ik), parameter :: WORK_STAGE_SINGULAR       = 27_ik
+   integer(ik), parameter :: WORK_MARCH_FLOOR_ERROR    = 28_ik
+   integer(ik), parameter :: WORK_MARCH_NONFINITE      = 29_ik
+   integer(ik), parameter :: WORK_MARCH_TRIAL_CAP      = 30_ik
+   integer(ik), parameter :: WORK_SOIL_HEAT_UNCONVERGED = 31_ik
+   integer(ik), parameter :: WORK_STACK_SWEEP_CAP      = 32_ik
+   integer(ik), parameter :: N_WORK                 = 32_ik
 
    !---~---
    !   The per-patch conservation ledgers. The per-kernel ledgers close by construction;
@@ -420,6 +439,8 @@ module ed_fast_integ_types
       real(wp)       :: sublimation_export  = 0.0_wp   ! [kg/m2] over this dt_fast (deposition < 0)
       real(wp)       :: shed_water_export   = 0.0_wp   ! [kg/m2] over this dt_fast
       real(wp)       :: veg_surface_overflow_export  = 0.0_wp   ! [kg/m2] over this dt_fast
+      real(wp)       :: veg_surface_cut_export  = 0.0_wp        ! [kg/m2] over this dt_fast: the part above capacity
+      real(wp)       :: veg_surface_fill_export = 0.0_wp        ! [kg/m2] over this dt_fast: the part below zero
       real(wp)       :: water_store_gain    = 0.0_wp   ! [kg/m2] over this dt_fast
       real(wp)       :: veg_surface_water_store          = 0.0_wp   ! [kg/m2] at the step's end
       real(wp)       :: soil_water_store    = 0.0_wp   ! [kg/m2] at the step's end
@@ -557,6 +578,7 @@ module ed_fast_integ_types
       type(store_exchange_t) :: stores        ! [W/m2], [kg/m2/s] each surface store's exchange (0 without it)
       integer(ik) :: stack_newton   = 0_ik    ! the ground surface stack's Newton iterations (surface_stack_balance)
       integer(ik) :: stack_fallback = 0_ik    ! 1 if it fell back to Gauss-Seidel sweeps
+      integer(ik) :: stack_sweep_cap = 0_ik   ! 1 if those sweeps reached their cap
       real(wp), allocatable :: leaf_temp(:)   ! [K]        diagnosed per-cohort leaf temperature
       real(wp), allocatable :: wood_temp(:)   ! [K]        diagnosed per-cohort wood temperature
       !---~---
@@ -846,6 +868,10 @@ module ed_fast_integ_types
       real(wp) :: whole_cond_enth = 0.0_wp                       ! [W/m2] its liquid enthalpy at the stage CAS temperature
       type(store_exchange_t) :: stores                           ! [W/m2], [kg/m2/s] each surface store's exchange
       integer(ik) :: stack_newton = 0_ik, stack_fallback = 0_ik   ! the stage's surface stack's work (surface_tend_t's)
+      integer(ik) :: stack_sweep_cap = 0_ik                       ! 1 if the stack's sweeps reached their cap
+      integer(ik) :: stage_unconverged = 0_ik     ! 1 if the stage's canopy-air Newton did not converge
+      integer(ik) :: stage_singular    = 0_ik     ! 1 if it took the singular-Jacobian damped-diagonal step
+      integer(ik) :: soil_heat_unconverged = 0_ik ! 1 if the stage's soil-heat Newton did not converge
       real(wp) :: veg_surface_evap = 0.0_wp                      ! [kg/m2/s] leaf and wood surface water evaporated (dew < 0)
       real(wp) :: h_canopy     = 0.0_wp                          ! [W/m2]    the leaves' and wood's sensible heat to the CAS
       real(wp) :: h_ground     = 0.0_wp                          ! [W/m2]    the ground's (layers, soil) sensible heat to the CAS
@@ -883,6 +909,8 @@ module ed_fast_integ_types
       !--- Each surface store's exchange over the step [J/m2, kg/m2], which the update commits to it.
       type(store_exchange_t) :: stores
       integer(ik) :: stack_newton = 0_ik, stack_fallback = 0_ik   ! the stages' surface stack's work, summed
+      integer(ik) :: stack_sweep_cap = 0_ik, stage_unconverged = 0_ik, stage_singular = 0_ik   ! the stages' counts, summed
+      integer(ik) :: soil_heat_unconverged = 0_ik
       real(wp) :: veg_surface_evap    = 0.0_wp    ! [kg/m2] leaf and wood surface water evaporated (dew < 0)
       real(wp) :: h_canopy     = 0.0_wp    ! [J/m2]  the leaves' and wood's sensible heat to the CAS
       real(wp) :: h_ground     = 0.0_wp    ! [J/m2]  the ground's (its layers, soil) sensible heat to the CAS
@@ -1308,6 +1336,10 @@ contains
       acc%stores%buried_heat = b2*s2%stores%buried_heat + b3*s3%stores%buried_heat
       acc%stack_newton      = s2%stack_newton + s3%stack_newton
       acc%stack_fallback    = s2%stack_fallback + s3%stack_fallback
+      acc%stack_sweep_cap   = s2%stack_sweep_cap + s3%stack_sweep_cap
+      acc%stage_unconverged = s2%stage_unconverged + s3%stage_unconverged
+      acc%stage_singular    = s2%stage_singular + s3%stage_singular
+      acc%soil_heat_unconverged = s2%soil_heat_unconverged + s3%soil_heat_unconverged
       acc%veg_surface_evap = b2*s2%veg_surface_evap + b3*s3%veg_surface_evap
       acc%h_canopy      = b2*s2%h_canopy      + b3*s3%h_canopy
       acc%h_ground      = b2*s2%h_ground      + b3*s3%h_ground
@@ -1355,6 +1387,10 @@ contains
       acc%stores%buried_heat = acc%stores%buried_heat + s%stores%buried_heat
       acc%stack_newton      = acc%stack_newton + s%stack_newton
       acc%stack_fallback    = acc%stack_fallback + s%stack_fallback
+      acc%stack_sweep_cap   = acc%stack_sweep_cap + s%stack_sweep_cap
+      acc%stage_unconverged = acc%stage_unconverged + s%stage_unconverged
+      acc%stage_singular    = acc%stage_singular + s%stage_singular
+      acc%soil_heat_unconverged = acc%soil_heat_unconverged + s%soil_heat_unconverged
       acc%veg_surface_evap = acc%veg_surface_evap + s%veg_surface_evap
       acc%h_canopy      = acc%h_canopy      + s%h_canopy
       acc%h_ground      = acc%h_ground      + s%h_ground

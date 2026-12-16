@@ -96,6 +96,7 @@ program test_output
    call test_soil_columns()
    !--- 3. The extract.
    call test_extract()
+   call test_work_counters()
    call test_fast_extract()
    !--- 4. The integration.
    call test_scalar_operators()
@@ -743,6 +744,58 @@ contains
 
       call free_polygon(poly)
    end subroutine test_extract
+
+   !---~---
+   !   The numerics counters of the fast step's fallbacks and caps: each is registered as a rate
+   ! and reads its polygon field, and the surface-water clamp's two parts are registered beside
+   ! their net.
+   !---~---
+   subroutine test_work_counters()
+      type(ed_config_t)       :: cfg
+      type(output_registry_t) :: reg
+      type(polygon_t)         :: poly
+      type(diag_setup_t)      :: dp
+      character(len=40), parameter :: NAMES(11) = [character(len=40) ::  &
+            'mean_work_stage_unconverged_py',  &
+            'mean_work_stage_singular_py',  &
+            'mean_work_march_floor_error_py',  &
+            'mean_work_march_nonfinite_py',  &
+            'mean_work_march_trial_cap_py',  &
+            'mean_work_soil_heat_fail_py',  &
+            'mean_work_stack_fallback_py',  &
+            'mean_work_stack_sweep_cap_py',  &
+            'mean_work_water_forced_newton_py',  &
+            'mean_work_water_forced_held_py',  &
+            'mean_work_water_held_out_py']
+      real(wp)    :: slab(64), scal
+      logical     :: vslab(64)
+      integer(ik) :: i, k, n_out
+      cfg = build_test_config(86400.0_wp)
+      call build_output_registry(reg, cfg)
+      call extract_fixture(poly)
+      poly%work_stage_unconverged = 1.0_wp
+      poly%work_stage_singular = 2.0_wp
+      poly%work_march_floor_error = 3.0_wp
+      poly%work_march_nonfinite = 4.0_wp
+      poly%work_march_trial_cap = 5.0_wp
+      poly%work_soil_heat_unconverged = 6.0_wp
+      poly%work_stack_fallback = 7.0_wp
+      poly%work_stack_sweep_cap = 8.0_wp
+      poly%work_water_forced_newton = 9.0_wp
+      poly%work_water_forced_held = 10.0_wp
+      poly%work_water_held_out = 11.0_wp
+      do i = 1_ik, size(NAMES, kind=ik)
+         k = find_var_index(reg, trim(NAMES(i)))
+         call check(k > 0_ik, trim(NAMES(i))//' registered')
+         if (k == 0_ik) cycle
+         call check(reg%var(k)%agg == AGG_RATE, trim(NAMES(i))//' is a rate: a count per fast step')
+         call extract_variable(poly, dp, reg%var(k), scal, slab, vslab, n_out)
+         call check_close(scal, real(i, wp) * reg%var(k)%scale, 1.0e-9_wp, trim(NAMES(i))//' reads its polygon field')
+      end do
+      call check(find_var_index(reg, 'mean_veg_surface_clamp_cut_py') > 0_ik, 'the clamp''s removed water registered')
+      call check(find_var_index(reg, 'mean_veg_surface_clamp_fill_py') > 0_ik, 'the clamp''s filled water registered')
+      call free_polygon(poly)
+   end subroutine test_work_counters
 
    !---~---
    !   extract_fast_scalar: a patch-block id reads its row of the sub-step's site mean, and a

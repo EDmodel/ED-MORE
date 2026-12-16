@@ -31,7 +31,7 @@
 !      and no table for a Campbell curve or an invalid van Genuchten one.
 !---~---
 program test_soil_hydr_lib
-   use ed_test_assert,     only : check_true, check_close, test_report
+   use ed_test_assert,     only : check_true, check_close, test_report, fd_agrees
    use ed_kinds,           only : wp, ik
    use ed_constants,       only : grav, grav_head, rho_h2o, t_3ple, latent_heat_fusion
    use ed_soil_hydr_lib,   only : soil_layer_curve_t, build_soil_layer_curve, soil_water_relations,           &
@@ -71,12 +71,6 @@ contains
       end if
    end function conductivity_ref
 
-   !--- Relative agreement of an analytic derivative with a central difference.
-   logical function fd_agrees(analytic, numeric, rtol, atol)
-      real(wp), intent(in) :: analytic, numeric, rtol, atol
-      fd_agrees = abs(analytic - numeric) <= rtol * max(abs(analytic), abs(numeric)) + atol
-   end function fd_agrees
-
    !---~---
    !   1. Each layer's relations in the solver's unknown tau for BCI's van Genuchten clay
    ! (example 04), a van Genuchten sand and a Campbell loam, from very dry, through the branch
@@ -88,7 +82,7 @@ contains
       type(soil_layer_curve_t) :: c(3)
       type(soil_ice_t)         :: no_ice
       character(len=24)  :: label(3)
-      real(wp) :: tau, h, psi, dpsi, w, dw, k, dk, psip, psim, wp_, wm, kp, km, dum1, dum2
+      real(wp) :: tau, h, psi, dpsi, w, dw, k, dk, psip, psim, wp_, wm, kp, km, dum1, dum1_2, dum2
       real(wp) :: theta, theta_ref, k_ref, tau_back, head
       real(wp) :: psi_lo, psi_hi, dpsi_lo, dpsi_hi, w_lo, w_hi, dw_lo, dw_hi
       integer  :: ic, i
@@ -111,8 +105,8 @@ contains
             if (abs(tau - (c(ic)%se_switch - c(ic)%slope_switch * c(ic)%head_switch)) < 1.0e-6_wp) cycle
             h = 1.0e-7_wp * max(abs(tau), 1.0e-3_wp)
             call soil_water_relations(c(ic), no_ice, tau, psi, dpsi, w, dw, k, dk)
-            call soil_water_relations(c(ic), no_ice, tau + h, psip, dum1, wp_, dum2, kp, dum1)
-            call soil_water_relations(c(ic), no_ice, tau - h, psim, dum1, wm, dum2, km, dum1)
+            call soil_water_relations(c(ic), no_ice, tau + h, psip, dum1, wp_, dum2, kp, dum1_2)
+            call soil_water_relations(c(ic), no_ice, tau - h, psim, dum1, wm, dum2, km, dum1_2)
             if (.not. fd_agrees(dpsi, (psip - psim) / (2*h), 1.0e-4_wp, 1.0e-12_wp)) ok_psi = .false.
             if (.not. fd_agrees(dw,   (wp_ - wm) / (2*h),    1.0e-4_wp, 1.0e-9_wp))  ok_w = .false.
             !---~---
@@ -185,7 +179,7 @@ contains
       type(soil_layer_curve_t) :: c(3)
       type(soil_ice_t)         :: ice, no_ice, zero_ice
       character(len=24)        :: label(3)
-      real(wp) :: theta_ice, tau, h, psi, dpsi, w, dw, k, dk, psip, psim, wp_, wm, kp, km, dum1, dum2
+      real(wp) :: theta_ice, tau, h, psi, dpsi, w, dw, k, dk, psip, psim, wp_, wm, kp, km, dum1, dum1_2, dum2, dum2_2
       real(wp) :: psi0, dpsi0, w0, dw0, k0, dk0, psi_lo, dpsi_lo, w_lo, psi_hi, dpsi_hi, w_hi
       real(wp) :: temp, theta_liq, dtheta, theta_p, theta_m, head, theta_ref, tau_back, theta, tau_zero
       integer  :: ic, i
@@ -246,8 +240,8 @@ contains
             if (abs(tau - c(ic)%se_switch) < 1.0e-6_wp) cycle
             h = 1.0e-7_wp * max(abs(tau), 1.0e-3_wp)
             call soil_water_relations(c(ic), ice, tau, psi, dpsi, w, dw, k, dk)
-            call soil_water_relations(c(ic), ice, tau + h, psip, dum1, wp_, dum2, kp, dum1)
-            call soil_water_relations(c(ic), ice, tau - h, psim, dum1, wm, dum2, km, dum1)
+            call soil_water_relations(c(ic), ice, tau + h, psip, dum1, wp_, dum2, kp, dum1_2)
+            call soil_water_relations(c(ic), ice, tau - h, psim, dum1, wm, dum2, km, dum1_2)
             if (.not. fd_agrees(dpsi, (psip - psim) / (2*h), 1.0e-4_wp, 1.0e-12_wp)) ok_fd = .false.
             if (.not. fd_agrees(dw,   (wp_ - wm) / (2*h),    1.0e-4_wp, 1.0e-9_wp))  ok_fd = .false.
             if (.not. fd_agrees(dk,   (kp - km) / (2*h),     1.0e-4_wp, 1.0e-20_wp)) ok_fd = .false.
@@ -260,9 +254,9 @@ contains
          call check_true(trim(label(ic))//': frozen slopes match finite differences', ok_fd)
          call check_true(trim(label(ic))//': frozen = liquid + ice, K x impedance', ok_add)
          call soil_water_relations(c(ic), ice, ice%tau_full * (1.0_wp - 1.0e-10_wp), psi_lo, dpsi_lo, w_lo, dum1, &
-                                   dum2, dum2)
+                                   dum2, dum2_2)
          call soil_water_relations(c(ic), ice, ice%tau_full * (1.0_wp + 1.0e-10_wp), psi_hi, dpsi_hi, w_hi, dum1, &
-                                   dum2, dum2)
+                                   dum2, dum2_2)
          call check_true(trim(label(ic))//': pores fill smoothly (potential, slope, water)',                    &
                          abs(psi_hi - psi_lo) <= 1.0e-6_wp * abs(psi_lo) + 1.0e-12_wp .and.                    &
                          abs(dpsi_hi - dpsi_lo) <= 1.0e-5_wp * abs(dpsi_lo) .and.                              &
@@ -297,7 +291,7 @@ contains
       type(soil_layer_curve_t) :: c(4)
       type(soil_ice_t)         :: ice, no_ice
       character(len=24)        :: label(4)
-      real(wp) :: theta_liq, dtheta, theta_ice, rdz, tau_m, tau_d, tau, h, theta, tau_back, dum
+      real(wp) :: theta_liq, dtheta, theta_ice, rdz, tau_m, tau_d, tau, h, theta, tau_back, dum, dum_2, dum_3
       real(wp) :: psi, dpsi, w, dw, k, dk, psi0, dpsi0, w0, dw0, k0, dk0, psip, psim, wp_, wm, kp, km
       real(wp) :: psi_lo, w_lo, k_lo, psi_hi, w_hi, k_hi
       real(wp) :: taus(6), thetas(4)
@@ -323,13 +317,13 @@ contains
          call check_close(trim(label(ic))//': start water = liquid + ice', w / rdz, theta_liq + theta_ice, 1.0e-10_wp)
          call check_true(trim(label(ic))//': start potential = the liquid''s', abs(psi - psi0) <= 1.0e-14_wp * abs(psi0))
          !--- The joins: at the start (plateau below, liquid above) and where the ice is gone.
-         call soil_water_relations(c(ic), ice, tau_m * (1.0_wp - 1.0e-10_wp), psi_lo, dum, w_lo, dum, k_lo, dum)
-         call soil_water_relations(c(ic), ice, tau_m * (1.0_wp + 1.0e-10_wp), psi_hi, dum, w_hi, dum, k_hi, dum)
+         call soil_water_relations(c(ic), ice, tau_m * (1.0_wp - 1.0e-10_wp), psi_lo, dum, w_lo, dum_2, k_lo, dum_3)
+         call soil_water_relations(c(ic), ice, tau_m * (1.0_wp + 1.0e-10_wp), psi_hi, dum, w_hi, dum_2, k_hi, dum_3)
          call check_true(trim(label(ic))//': the start joins (potential, water, conductivity)',               &
                          abs(psi_hi - psi_lo) <= 1.0e-6_wp * abs(psi_lo) + 1.0e-12_wp .and.                   &
                          abs(w_hi - w_lo) <= 1.0e-8_wp * w_lo .and. abs(k_hi - k_lo) <= 1.0e-6_wp * k_lo)
-         call soil_water_relations(c(ic), ice, tau_d * (1.0_wp - 1.0e-10_wp), psi_lo, dum, w_lo, dum, k_lo, dum)
-         call soil_water_relations(c(ic), ice, tau_d * (1.0_wp + 1.0e-10_wp), psi_hi, dum, w_hi, dum, k_hi, dum)
+         call soil_water_relations(c(ic), ice, tau_d * (1.0_wp - 1.0e-10_wp), psi_lo, dum, w_lo, dum_2, k_lo, dum_3)
+         call soil_water_relations(c(ic), ice, tau_d * (1.0_wp + 1.0e-10_wp), psi_hi, dum, w_hi, dum_2, k_hi, dum_3)
          call check_true(trim(label(ic))//': the ice runs out smoothly (potential, water, conductivity)',     &
                          abs(psi_hi - psi_lo) <= 1.0e-6_wp * abs(psi_lo) + 1.0e-12_wp .and.                   &
                          abs(w_hi - w_lo) <= 1.0e-8_wp * w_lo .and. abs(k_hi - k_lo) <= 1.0e-6_wp * k_lo)
@@ -356,8 +350,8 @@ contains
             call soil_water_relations(c(ic), ice, tau, psi, dpsi, w, dw, k, dk)
             if (tau >= tau_d) then
                h = 1.0e-7_wp * tau
-               call soil_water_relations(c(ic), ice, tau + h, psip, dum, wp_, dum, kp, dum)
-               call soil_water_relations(c(ic), ice, tau - h, psim, dum, wm, dum, km, dum)
+               call soil_water_relations(c(ic), ice, tau + h, psip, dum, wp_, dum_2, kp, dum_3)
+               call soil_water_relations(c(ic), ice, tau - h, psim, dum, wm, dum_2, km, dum_3)
                if (.not. fd_agrees(dpsi, (psip - psim) / (2*h), 1.0e-4_wp, 1.0e-12_wp)) ok_fd = .false.
                if (.not. fd_agrees(dw,   (wp_ - wm) / (2*h),    1.0e-4_wp, 1.0e-9_wp))  ok_fd = .false.
                if (.not. fd_agrees(dk,   (kp - km) / (2*h),     1.0e-4_wp, 1.0e-20_wp)) ok_fd = .false.
@@ -402,7 +396,7 @@ contains
    ! trips, and the depression store's half filled at 5 cm of head.
    !---~---
    subroutine test_pond_water_relations()
-      real(wp) :: h, psi, dpsi, w, dw, wpl, wm, dum, hh
+      real(wp) :: h, psi, dpsi, w, dw, wpl, wm, dum, dum_2, dum_3, hh
       integer  :: i
       logical  :: ok_d, ok_r
       ok_d = .true.
@@ -411,8 +405,8 @@ contains
          h = 1.0e-4_wp * real(i, wp) + 1.0e-7_wp               ! -2 mm .. 6 mm, off the corners
          call pond_water_relations(h, psi, dpsi, w, dw)
          hh = 1.0e-9_wp
-         call pond_water_relations(h + hh, dum, dum, wpl, dum)
-         call pond_water_relations(h - hh, dum, dum, wm, dum)
+         call pond_water_relations(h + hh, dum, dum_2, wpl, dum_3)
+         call pond_water_relations(h - hh, dum, dum_2, wm, dum_3)
          if (.not. fd_agrees(dw, (wpl - wm) / (2*hh), 1.0e-5_wp, 1.0e-6_wp)) ok_d = .false.
          if (h > 0.0_wp .and. abs(pond_water_to_head(w) - h) > 1.0e-12_wp) ok_r = .false.
       end do

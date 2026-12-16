@@ -14,6 +14,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- The diagnostic files gain the fast step's numerics counters (`mean_work_stage_unconverged_py` and
+  ten more) and `mean_veg_surface_clamp_cut_py` / `_fill_py`; no existing variable changes. A copy
+  of `ed_io_config.toml` made before this needs the new lines to set their tiers. (#117)
 - `[output.<tier>].file_chunk = "run"` is now `"all"`, one file for all of the run's records; `"run"`
   stops the run. A monthly file can no longer be a day long, nor an annual one shorter than a year.
 - A run stops before its first step if a diagnostic file it would write exists: remove the old files,
@@ -436,7 +439,34 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   also gives each key's posterior/prior sd ratio with the other keys held: a key informed alone but
   not jointly trades with others. (#116)
 
+- Eleven output variables count where the fast step's numerics settle for an answer that is not
+  solved. They are in the `numerics` group, written daily, monthly and yearly by default, as counts per fast
+  step. `mean_work_stage_unconverged_py` and `mean_work_stage_singular_py` count the ESDIRK2 stages
+  whose canopy-air Newton did not converge and those that took its singular-Jacobian step;
+  `mean_work_march_floor_error_py`, `_nonfinite_py` and `_trial_cap_py` count the sub-steps accepted
+  at the floor length with an error above tolerance, the non-finite ones committed there, and the
+  marches that stopped at the trial cap; `mean_work_soil_heat_fail_py` counts the soil-heat
+  Newton solves left unconverged; `mean_work_stack_fallback_py` and `_stack_sweep_cap_py` count the
+  ground surface stack's fall-backs to Gauss-Seidel sweeps and the sweeps that reached their cap;
+  `mean_work_water_forced_newton_py`, `_forced_held_py` and `_held_out_py` split the water
+  network's forced sub-steps. Two water variables, `mean_veg_surface_clamp_cut_py` and
+  `mean_veg_surface_clamp_fill_py`, give the two parts of the surface-water clamp whose net is
+  `mean_veg_surface_overflow_py`. Results are bit for bit. (#117)
+
 ### Changed
+
+- The test suite is consolidated and its gaps for a biophysics release are closed; no model result
+  changes. The fatal `check_close` fails on a NaN. The ground-exchange tests run on the shipped
+  layered snow pack as well as on one layer, with tests of conduction between layers, of water
+  moving through them and of a split and a fuse; the interception cascade, the cap on surface
+  evaporation and the surface-water clamp have unit tests; `restart_exact` has a cold case whose
+  restart and whose 4-thread run pass through a layered pack and crown snow; `example_configs_load`
+  reads every shipped example configuration. `test/slow` mirrors `src/slow_dynamics/driver`
+  (`test_slow_state`, `test_slow_dynamics`, `test_slow_update`, `test_slow_ledger`), the
+  water-network test is split by source file (`test_fast_integ_derivs`,
+  `test_fast_integ_backward_euler`, `test_linear_algebra`), and the C API's phenology shim has its
+  own test. Duplicate cases are removed (two refusal launches, the `output_closure` run, two cull
+  fixtures), and shared helpers (`fd_agrees`, `one_stand`, a forcing writer) replace copies. (#117)
 
 - The Fortran sources use one comment format: `!--- text` for a comment line, a comment of
   several lines between two `!---~---` lines, and a plain `! text` after a statement. Results are

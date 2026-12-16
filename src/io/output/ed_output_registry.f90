@@ -42,6 +42,12 @@ module ed_output_registry
                                      SRC_PY_WORK_STEPS, SRC_PY_WORK_REJ, SRC_PY_WORK_WATER_NSUB,                   &
                                      SRC_PY_WORK_WATER_NEWTON, SRC_PY_WORK_WATER_NFAIL, SRC_PY_WORK_WATER_REJECT,  &
                                      SRC_PY_WORK_RK45_RESCUE, SRC_PY_WORK_CLAMP_STAGE, SRC_F_SOIL_TEMP,            &
+                                     SRC_PY_WORK_STAGE_UNCONVERGED, SRC_PY_WORK_STAGE_SINGULAR,                    &
+                                     SRC_PY_WORK_MARCH_FLOOR_ERROR, SRC_PY_WORK_MARCH_NONFINITE,                   &
+                                     SRC_PY_WORK_MARCH_TRIAL_CAP, SRC_PY_WORK_SOIL_HEAT_UNCONVERGED,               &
+                                     SRC_PY_WORK_STACK_FALLBACK, SRC_PY_WORK_STACK_SWEEP_CAP,                      &
+                                     SRC_PY_WORK_WATER_FORCED_NEWTON, SRC_PY_WORK_WATER_FORCED_HELD,               &
+                                     SRC_PY_WORK_WATER_HELD_OUT,                                                   &
                                      SRC_F_SOIL_WATER, SRC_F_SOIL_LAYER, SRC_F_PY0, SRC_F_PA0, SRC_F_COH_GPP,      &
                                      SRC_F_COH_HEIGHT, SRC_F_COH_NPP, SRC_F_CO0, FLD_C_DIAG0, FLD_P_DIAG0,         &
                                      FLD_PY_DIAG0, FLD_SI_DIAG0, FLD_SI_GROWTH_TEMP
@@ -75,6 +81,7 @@ module ed_output_registry
                                     PA_STEM_RESP, PA_ROOT_RESP, PA_RHET, PA_ET, PA_RUNOFF_SURF, PA_DRAINAGE,      &
                                     PA_RUNOFF, PA_INTERCEPT, PA_THROUGHFALL, PA_INFILTRATION, PA_ICE_MELT,        &
                                     PA_WATER_LAYER_EVAP, PA_SHED_WATER, PA_VEG_SURFACE_OVERFLOW, PA_WATER_STORE_GAIN,  &
+                                    PA_VEG_SURFACE_CUT, PA_VEG_SURFACE_FILL,                                      &
                                     PA_GROWTH_WATER,                                                              &
                                     PA_VEG_SURFACE_WATER, PA_SOIL_WATER_TOTAL, PA_PLANT_WATER, CO_WET_FRACTION,   &
                                     PA_CANOPY_SNOW, PA_CANOPY_SUBLIMATION, PA_CANOPY_UNLOAD
@@ -567,16 +574,49 @@ contains
                         AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_NSUB, scale=dt_fast)
       call add_variable(reg, 'mean_work_water_newton_py', 'soil-plant water network Newton iterations per fast step', '1',      &
                         DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_NEWTON, scale=dt_fast)
-      call add_variable(reg, 'mean_work_water_reject_py',                                                                       &
-                        'soil-plant water network sub-steps rejected and retried shorter, per fast step', '1', DIM_SCALAR,      &
+      call add_variable(reg, 'mean_work_water_reject_py', &
+                        'soil-plant water network sub-steps rejected and retried shorter, per fast step', '1', DIM_SCALAR, &
                         AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_REJECT, scale=dt_fast)
-      call add_variable(reg, 'mean_work_water_nfail_py',                                                                        &
-                        'soil-plant water network sub-steps taken although unconverged, per fast step', '1', DIM_SCALAR,        &
+      call add_variable(reg, 'mean_work_water_nfail_py', &
+                        'soil-plant water network sub-steps taken although unconverged, per fast step', '1', DIM_SCALAR, &
                         AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_NFAIL, scale=dt_fast)
       call add_variable(reg, 'mean_work_rk45_rescue_py', 'RK45 steps rescued to the implicit path, per fast step', '1',         &
                         DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_RK45_RESCUE, scale=dt_fast)
       call add_variable(reg, 'mean_work_clamp_stage_py', 'stage-input clamp activations per fast step', '1', DIM_SCALAR,        &
                         AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_CLAMP_STAGE, scale=dt_fast)
+      call add_variable(reg, 'mean_work_stage_unconverged_py', &
+                        'canopy-air stage Newton solves left unconverged, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_STAGE_UNCONVERGED, scale=dt_fast)
+      call add_variable(reg, 'mean_work_stage_singular_py', &
+                        'stages that took the singular-Jacobian damped-diagonal step, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_STAGE_SINGULAR, scale=dt_fast)
+      call add_variable(reg, 'mean_work_march_floor_error_py', &
+                        'sub-steps accepted at the floor length with an error above tolerance, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_MARCH_FLOOR_ERROR, scale=dt_fast)
+      call add_variable(reg, 'mean_work_march_nonfinite_py', &
+                        'non-finite sub-steps committed at the floor length, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_MARCH_NONFINITE, scale=dt_fast)
+      call add_variable(reg, 'mean_work_march_trial_cap_py', &
+                        'marches that stopped at the trial cap before the step end, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_MARCH_TRIAL_CAP, scale=dt_fast)
+      call add_variable(reg, 'mean_work_soil_heat_fail_py', &
+                        'soil-heat Newton solves left unconverged, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_SOIL_HEAT_UNCONVERGED, scale=dt_fast)
+      call add_variable(reg, 'mean_work_stack_fallback_py', &
+                        'ground surface stack solves that fell back to Gauss-Seidel sweeps, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_STACK_FALLBACK, scale=dt_fast)
+      call add_variable(reg, 'mean_work_stack_sweep_cap_py', &
+                        'ground surface stack sweeps that reached their cap, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_STACK_SWEEP_CAP, scale=dt_fast)
+      call add_variable(reg, 'mean_work_water_forced_newton_py', &
+                        'water network sub-steps forced through with an unconverged Newton, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_FORCED_NEWTON, scale=dt_fast)
+      call add_variable(reg, 'mean_work_water_forced_held_py', &
+                        'water network forced sub-steps over which the network held still, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_FORCED_HELD, scale=dt_fast)
+      call add_variable(reg, 'mean_work_water_held_out_py', &
+                        'water network core nodes held out of the solve, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_HELD_OUT, scale=dt_fast)
    end subroutine register_numerics
 
 
@@ -870,6 +910,12 @@ contains
                         AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_GROWTH_WATER, flux=.true.)
       call add_variable(reg, 'mean_veg_surface_overflow_py', 'leaf and wood surface water above capacity, removed',         &
                         'kg/m2/s', DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_VEG_SURFACE_OVERFLOW,       &
+                        flux=.true.)
+      call add_variable(reg, 'mean_veg_surface_clamp_cut_py', 'leaf and wood surface water the clamp removed above capacity',  &
+                        'kg/m2/s', DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_VEG_SURFACE_CUT,            &
+                        flux=.true.)
+      call add_variable(reg, 'mean_veg_surface_clamp_fill_py', 'leaf and wood surface water the clamp filled from below zero', &
+                        'kg/m2/s', DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_VEG_SURFACE_FILL,           &
                         flux=.true.)
       call add_variable(reg, 'mean_water_store_gain_py', 'gain of every water store', 'kg/m2/s', DIM_SCALAR, AGG_TMEAN,     &
                         GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_WATER_STORE_GAIN, flux=.true.)

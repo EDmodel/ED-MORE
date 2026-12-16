@@ -82,8 +82,7 @@ program test_fast_driver
    use ed_diag_vars,             only : PY_TAIR, PY_QAIR, PY_PAR_BEAM, PY_COSZ, PY_SW_IN, PY_LWDOWN, PY_PAR_DIFFUSE, PY_RHO_AIR, &
                                         PY_WIND, PA_CAS_TEMP, PA_SKIN_TEMP, PA_LW_UP
    use ed_constants,             only : stefan_boltzmann, n_soil_layer_max
-   use ed_netcdf_c
-   use iso_c_binding,            only : c_int, c_size_t, c_double
+   use ed_test_forcing,          only : write_forcing_one_grid
    use ed_slow_ledger,  only : slow_ledger_t
    implicit none
    character(len=*), parameter :: FORCING_FILE = 'test_fast_driver_forcing.nc'
@@ -934,6 +933,9 @@ program test_fast_driver
                poly%cohort%leaf_surf_water(imoss) * poly%cohort%nplant(imoss), ' kg/m2, GPP ',                 &
                poly%cohort%gpp_accum(imoss), ' kgC/plant)'
          call check(nfail == 0_ik .and. we < 1.0e-3_wp .and. ww < 1.0e-8_wp, 'moss carpet: a window closes every budget')
+         !--- A 4 cm carpet is coupled to the canopy air through its own thin boundary layer: it ends each window within 2 K of it.
+         call check(abs(poly%cohort%leaf_temp(imoss) - poly%patch%cas(1)%can_temp) < 2.0_wp,                       &
+                    'moss carpet: its leaves stay within 2 K of the canopy air')
          if (iwin == 1_ik) then
             call check(poly%cohort%leaf_water_mass(imoss) * poly%cohort%nplant(imoss) > cells0,                     &
                        'moss carpet: its cells refilled from the water on its leaves')
@@ -981,86 +983,21 @@ contains
    subroutine write_diurnal_forcing(path)
       character(len=*), intent(in) :: path
       integer, parameter :: NT = 25
-      integer(c_int) :: st, ncid, td, gd, vt, vla, vlo, vv(7), dims2(2), dims1(1)
-      integer(c_size_t) :: s1(1), c1(1), s2(2), c2(2)
-      real(c_double) :: tsec(NT), dat(1, NT)
-      integer :: it, k
-      real(wp) :: hh, sw
-      character(len=8), parameter :: NM(7) = ['Tair    ','Qair    ','PSurf   ','Wind    ',        &
-                                              'Rainf   ','SWdown  ','LWdown  ']
-      st = nc_create_f(path, NC_NETCDF4, ncid)
-      call nc_check(st,'c')
-      st = nc_def_dim_f(ncid,'time',int(NT,c_size_t),td)
-      call nc_check(st,'t')
-      st = nc_def_dim_f(ncid,'grid',1_c_size_t,gd)
-      call nc_check(st,'g')
-      dims1(1)=td
-      st = nc_def_var_f(ncid,'time',NC_DOUBLE,1,dims1,vt)
-      call nc_check(st,'tv')
-      st = nc_put_att_text_f(ncid,vt,'units',int(len_trim('seconds since 2020-07-01 00:00:00'),c_size_t), &
-                             'seconds since 2020-07-01 00:00:00')
-                             call nc_check(st,'u')
-      dims1(1)=gd
-      st = nc_def_var_f(ncid,'latitude',NC_DOUBLE,1,dims1,vla)
-      call nc_check(st,'la')
-      st = nc_def_var_f(ncid,'longitude',NC_DOUBLE,1,dims1,vlo)
-      call nc_check(st,'lo')
-      dims2(1)=td
-      dims2(2)=gd
-      do k=1,7
-         st = nc_def_var_f(ncid,trim(NM(k)),NC_DOUBLE,2,dims2,vv(k))
-         call nc_check(st,'v')
+      real(wp) :: values(NT, 7), hh, sw
+      integer :: it
+      do it = 1, NT
+         hh = real(it - 1, wp)
+         sw = max(0.0_wp, 850.0_wp * sin(3.14159265_wp * (hh - 11.0_wp) / 12.0_wp))
+         if (hh < 11.0_wp .or. hh > 23.0_wp) sw = 0.0_wp
+         values(it, 1) = 290.0_wp + 6.0_wp * sin(2.0_wp * 3.14159265_wp * (hh - 15.0_wp) / 24.0_wp)   ! Tair
+         values(it, 2) = 0.010_wp                                                                      ! Qair
+         values(it, 3) = 97500.0_wp                                                                    ! PSurf
+         values(it, 4) = 2.5_wp                                                                        ! Wind
+         values(it, 5) = 0.0_wp                                                                        ! Rainf
+         values(it, 6) = sw                                                                            ! SWdown
+         values(it, 7) = 340.0_wp                                                                      ! LWdown
       end do
-      st = nc_put_att_text_f(ncid,NC_GLOBAL,'time_zone',3_c_size_t,'UTC')
-      call nc_check(st,'tz')
-      st = nc_enddef(ncid)
-      call nc_check(st,'e')
-      do it=1,NT
-         tsec(it)=real(it-1,c_double)*3600.0_c_double
-      end do
-      s1=0_c_size_t
-      c1(1)=int(NT,c_size_t)
-      st=nc_put_vara_double(ncid,vt,s1,c1,tsec)
-      call nc_check(st,'tw')
-      c1(1)=1_c_size_t
-      block
-         real(c_double) :: la(1),lo(1)
-         la=42.44_c_double
-         lo=-76.50_c_double
-         st=nc_put_vara_double(ncid,vla,s1,c1,la)
-         call nc_check(st,'law')
-         st=nc_put_vara_double(ncid,vlo,s1,c1,lo)
-         call nc_check(st,'low')
-         end block
-      s2=0_c_size_t
-      c2=[int(NT,c_size_t),1_c_size_t]
-      do k=1,7
-         do it=1,NT
-            hh=real(it-1,wp)
-            sw = max(0.0_wp, 850.0_wp*sin(3.14159265_wp*(hh-11.0_wp)/12.0_wp))
-            if (hh<11.0_wp .or. hh>23.0_wp) sw=0.0_wp
-            select case (k)
-            case(1)
-               dat(1,it)=290.0_wp + 6.0_wp*sin(2.0_wp*3.14159265_wp*(hh-15.0_wp)/24.0_wp)
-            case(2)
-               dat(1,it)=0.010_wp
-            case(3)
-               dat(1,it)=97500.0_wp
-            case(4)
-               dat(1,it)=2.5_wp
-            case(5)
-               dat(1,it)=0.0_wp
-            case(6)
-               dat(1,it)=sw
-            case(7)
-               dat(1,it)=340.0_wp
-            end select
-         end do
-         st=nc_put_vara_double(ncid,vv(k),s2,c2,dat)
-         call nc_check(st,'vw')
-      end do
-      st = nc_close(ncid)
-      call nc_check(st,'cl')
+      call write_forcing_one_grid(path, NT, 3600.0_wp, 'seconds since 2020-07-01 00:00:00', values)
    end subroutine write_diurnal_forcing
 
 end program test_fast_driver

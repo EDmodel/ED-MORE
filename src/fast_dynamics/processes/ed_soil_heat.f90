@@ -56,6 +56,7 @@ module ed_soil_heat
       real(wp) :: energy_resid = 0.0_wp                     ! [J/m2] closed-budget residual (~0)
       real(wp) :: heat_capacity = 0.0_wp                    ! [J/m2/K] the column's, at the step's start
       integer(ik) :: iterations = 0_ik                      ! Newton iterations the step took
+      logical     :: converged  = .true.                    ! the column's balance is solved to its tolerance
    end type soil_heat_out_t
 
    !---~---
@@ -300,6 +301,8 @@ contains
          now = try
          flux%iterations = it
       end do
+      !--- Out of iterations or of halvings, the iterate is committed as it stands; the flag says so.
+      flux%converged = now%norm <= SOIL_STEP_TOL
 
       !--- Conservative commit: each layer's energy from the faces at the solution.
       e0 = 0.0_wp

@@ -390,7 +390,7 @@ of the phenology, soil water and soil temperature before a run starts.
 | the overtopping LAI, eq. (11) | `ed_slow_update`: `update_overtopping_lai`; `ed_numerics`: `equal_height_layers` |
 | the order of the operators | `ed_slow_dynamics`: `vegetation_dynamics`, `restructure_stand` |
 | the frozen stand (§7) | `ed_slow_state`: `hold_frozen_growth`; the growth memory in `ed_slow_update`: `update_cohort_derivatives` |
-| tests | `test/slow/test_demography.f90` (the laws), `test/slow/test_slow_update.f90` (the operators), `test/slow/test_slow_step.f90` (the step) |
+| tests | `test/slow/test_demography.f90` (the laws), `test/slow/test_slow_update.f90` (the operators), `test/slow/test_slow_dynamics.f90` (the step) |
 
 ## References
 

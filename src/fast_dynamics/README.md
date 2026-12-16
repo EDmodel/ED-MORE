@@ -70,8 +70,8 @@ step is in [`order_of_processes.md`](../../docs/science/order_of_processes.md) Â
 One test per process module, named after it, in `test/fast/`: `test_canopy_aerodynamics`,
 `test_canopy_air_space`, `test_canopy_radiation`, `test_canopy_water`, `test_leaf_gas_exchange`,
 `test_plant_energy`, `test_plant_hydraulics`, `test_respiration`, `test_soil_heat`, `test_soil_water`
-and `test_surface`; the laws in `src/share/functions/` are in `test/share/`. `test_water_network` tests
-the water network and the soil column alone. The integrator has one test per concern on the shared
+and `test_surface`; the laws in `src/share/functions/` are in `test/share/`. The water network and the soil
+column alone are in `test_fast_integ_derivs` and `test_fast_integ_backward_euler`. The integrator has one test per concern on the shared
 fixture `ed_test_fast_fixture`: `test_fast_integ_kernels` (the right-hand sides, the backward-Euler
 stage, the state vector and the error control), `test_fast_integ_schemes` (ESDIRK2, RK45 and the
 adaptive march) and `test_fast_integ_step` (one fast step end to end). The driver's test is

@@ -233,8 +233,7 @@ program test_sites
               'each patch keeps its site')
    do is = 1_ik, 2_ik
       call check(back%site%patch_count(is) == mixed%site%patch_count(is), 'each site keeps its patches')
-      call check_close(site_carbon(back, is), site_carbon(mixed, is), RTOL,                         &
-                       'each site keeps its plant carbon')
+      call check(site_carbon(back, is) == site_carbon(mixed, is), 'each site keeps its plant carbon')
       call check(site_water(back, is) == site_water(mixed, is), 'each site keeps its soil water')
    end do
 

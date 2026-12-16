@@ -318,32 +318,38 @@ module ed_diag_vars
    integer(ik), parameter, public :: PA_CANOPY_SNOW          = 72_ik  ! [kg/m2] the crowns' snow
    integer(ik), parameter, public :: PA_CANOPY_SUBLIMATION   = 73_ik  ! [kg/m2/s] the crowns' snow -> canopy air (deposition < 0)
    integer(ik), parameter, public :: PA_CANOPY_UNLOAD        = 74_ik  ! [kg/m2/s] snow the wind unloads from the crowns
-   integer(ik), parameter, public :: N_PA_FAST_ROWS         = 74_ik  ! the fast loop's last row; the slow rows follow
+   !---~---
+   !   The two parts of the surface-water clamp whose net is PA_VEG_SURFACE_OVERFLOW: the water the
+   ! clamp removed above the capacities, and the shortfall below zero it filled.
+   !---~---
+   integer(ik), parameter, public :: PA_VEG_SURFACE_CUT      = 75_ik  ! [kg/m2/s] their surface water above capacity, removed
+   integer(ik), parameter, public :: PA_VEG_SURFACE_FILL     = 76_ik  ! [kg/m2/s] their surface water below zero, filled
+   integer(ik), parameter, public :: N_PA_FAST_ROWS         = 76_ik  ! the fast loop's last row; the slow rows follow
    !--- 8. SLOW rows: litter
    !---~---
    !   SLOW-loop patch diagnostics. They share this block (and its weight) with the fast rows
    ! above because the reader normalizes by w either way, and the slow driver writes them as
    ! a dt-weighted contribution over the same slow step the fast rows span.
    !---~---
-   integer(ik), parameter, public :: PA_LITTER_LEAF          = 75_ik  ! [kgC/m2/yr] leaf litterfall (after resorption)
-   integer(ik), parameter, public :: PA_LITTER_FINEROOT      = 76_ik  ! [kgC/m2/yr] fine-root litter (after resorption)
+   integer(ik), parameter, public :: PA_LITTER_LEAF          = 77_ik  ! [kgC/m2/yr] leaf litterfall (after resorption)
+   integer(ik), parameter, public :: PA_LITTER_FINEROOT      = 78_ik  ! [kgC/m2/yr] fine-root litter (after resorption)
    !---~---
    !   Litter by the tissue it came from, completing PA_LITTER_LEAF / PA_LITTER_FINEROOT:
    ! with mean_root_exudate_py they sum to the carbon entering the soil pools
    ! (docs/science/soil_carbon.md §5).
    !---~---
-   integer(ik), parameter, public :: PA_LITTER_WOOD          = 77_ik  ! [kgC/m2/yr] wood + storage of dead plants
-   integer(ik), parameter, public :: PA_LITTER_REPRO         = 78_ik  ! [kgC/m2/yr] fruit and seed that made no recruit
-   integer(ik), parameter, public :: PA_LITTER_STRUCT        = 79_ik  ! [kgC/m2/yr] structural litter + CWD
+   integer(ik), parameter, public :: PA_LITTER_WOOD          = 79_ik  ! [kgC/m2/yr] wood + storage of dead plants
+   integer(ik), parameter, public :: PA_LITTER_REPRO         = 80_ik  ! [kgC/m2/yr] fruit and seed that made no recruit
+   integer(ik), parameter, public :: PA_LITTER_STRUCT        = 81_ik  ! [kgC/m2/yr] structural litter + CWD
    !--- 9. SLOW rows: demography
-   integer(ik), parameter, public :: PA_RECRUIT_NPLANT       = 80_ik  ! [plant/m2/yr] recruitment density flux
-   integer(ik), parameter, public :: PA_DISTURB_AREA         = 81_ik  ! [1/yr] area fraction disturbed
+   integer(ik), parameter, public :: PA_RECRUIT_NPLANT       = 82_ik  ! [plant/m2/yr] recruitment density flux
+   integer(ik), parameter, public :: PA_DISTURB_AREA         = 83_ik  ! [1/yr] area fraction disturbed
    !---~---
    !   MORTALITY CARBON BY PATHWAY: the three ways an ED-MORE plant can die, kept apart so a
    ! user can tell a stand thinning continuously from one being knocked over. The three
    ! are mutually exclusive and jointly exhaustive -- every kilogram of carbon that
    ! leaves the live pools as a whole-individual death passes through exactly one of
-   ! them -- so they SUM to the total, which is the property test_slow_step
+   ! them -- so they SUM to the total, which is the property test_slow_dynamics
    ! asserts.
    !
    !   Written UNCONDITIONALLY, unlike the litter each pathway also generates: two of the
@@ -352,16 +358,16 @@ module ed_diag_vars
    ! are switched off. Whole-individual death carries every pool (leaf + fine root +
    ! wood + storage), as the litter partitioning does.
    !---~---
-   integer(ik), parameter, public :: PA_MORT_C_BACKGROUND    = 82_ik  ! [kgC/m2/yr] continuous hazard mortality
-   integer(ik), parameter, public :: PA_MORT_C_CULL          = 83_ik  ! [kgC/m2/yr] cohorts culled below the tracking floor
-   integer(ik), parameter, public :: PA_MORT_C_DISTURB       = 84_ik  ! [kgC/m2/yr] canopy killed by patch disturbance
+   integer(ik), parameter, public :: PA_MORT_C_BACKGROUND    = 84_ik  ! [kgC/m2/yr] continuous hazard mortality
+   integer(ik), parameter, public :: PA_MORT_C_CULL          = 85_ik  ! [kgC/m2/yr] cohorts culled below the tracking floor
+   integer(ik), parameter, public :: PA_MORT_C_DISTURB       = 86_ik  ! [kgC/m2/yr] canopy killed by patch disturbance
    !---~---
    !   10. SLOW rows: water. The water new tissue takes from the rooted soil (growth and
    ! recruits), a transfer inside the column that no whole-column budget sees: a budget of
    ! the soil or the plants alone needs it (docs/science/diagnostics.md §4, The budgets).
    !---~---
-   integer(ik), parameter, public :: PA_GROWTH_WATER         = 85_ik  ! [kg/m2/s] soil water drawn into new tissue
-   integer(ik), parameter, public :: N_PA_ROWS              = 85_ik
+   integer(ik), parameter, public :: PA_GROWTH_WATER         = 87_ik  ! [kg/m2/s] soil water drawn into new tissue
+   integer(ik), parameter, public :: N_PA_ROWS              = 87_ik
 
    !---~---
    !   PER-POLYGON diagnostic fields: quantities that are the same everywhere in the polygon,

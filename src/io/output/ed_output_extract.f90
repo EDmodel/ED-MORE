@@ -53,6 +53,17 @@ module ed_output_extract
    public :: SRC_PY_WORK_STEPS, SRC_PY_WORK_REJ, SRC_PY_WORK_WATER_NSUB,                              &
              SRC_PY_WORK_WATER_NEWTON, SRC_PY_WORK_WATER_NFAIL, SRC_PY_WORK_WATER_REJECT
    public :: SRC_PY_WORK_RK45_RESCUE, SRC_PY_WORK_CLAMP_STAGE
+   public :: SRC_PY_WORK_STAGE_UNCONVERGED,                                                                  &
+             SRC_PY_WORK_STAGE_SINGULAR,                                                                  &
+             SRC_PY_WORK_MARCH_FLOOR_ERROR,                                                                  &
+             SRC_PY_WORK_MARCH_NONFINITE,                                                                  &
+             SRC_PY_WORK_MARCH_TRIAL_CAP,                                                                  &
+             SRC_PY_WORK_SOIL_HEAT_UNCONVERGED,                                                                  &
+             SRC_PY_WORK_STACK_FALLBACK,                                                                  &
+             SRC_PY_WORK_STACK_SWEEP_CAP,                                                                  &
+             SRC_PY_WORK_WATER_FORCED_NEWTON,                                                                  &
+             SRC_PY_WORK_WATER_FORCED_HELD,                                                                  &
+             SRC_PY_WORK_WATER_HELD_OUT
    !--- FAST-tier sources (5000-5999): read from the fast loop's staging.
    public :: SRC_F_SOIL_TEMP, SRC_F_SOIL_WATER, SRC_F_SOIL_LAYER
    public :: SRC_F_COH_GPP, SRC_F_COH_HEIGHT, SRC_F_COH_NPP, SRC_F_CO0
@@ -186,6 +197,17 @@ module ed_output_extract
    integer(ik), parameter :: SRC_PY_WORK_RK45_RESCUE = 4035_ik
    integer(ik), parameter :: SRC_PY_WORK_CLAMP_STAGE = 4036_ik
    integer(ik), parameter :: SRC_PY_WORK_WATER_REJECT = 4040_ik
+   integer(ik), parameter :: SRC_PY_WORK_STAGE_UNCONVERGED = 4041_ik
+   integer(ik), parameter :: SRC_PY_WORK_STAGE_SINGULAR = 4042_ik
+   integer(ik), parameter :: SRC_PY_WORK_MARCH_FLOOR_ERROR = 4043_ik
+   integer(ik), parameter :: SRC_PY_WORK_MARCH_NONFINITE = 4044_ik
+   integer(ik), parameter :: SRC_PY_WORK_MARCH_TRIAL_CAP = 4045_ik
+   integer(ik), parameter :: SRC_PY_WORK_SOIL_HEAT_UNCONVERGED = 4046_ik
+   integer(ik), parameter :: SRC_PY_WORK_STACK_FALLBACK = 4047_ik
+   integer(ik), parameter :: SRC_PY_WORK_STACK_SWEEP_CAP = 4048_ik
+   integer(ik), parameter :: SRC_PY_WORK_WATER_FORCED_NEWTON = 4049_ik
+   integer(ik), parameter :: SRC_PY_WORK_WATER_FORCED_HELD = 4050_ik
+   integer(ik), parameter :: SRC_PY_WORK_WATER_HELD_OUT = 4051_ik
 
    !---~---
    !   FAST-tier staged sources (SRCK_FAST): read from the fast loop's staging, never from the
@@ -716,6 +738,28 @@ contains
          val = poly%work_rk45_rescue
       case (SRC_PY_WORK_CLAMP_STAGE)
          val = poly%work_clamp_stage
+      case (SRC_PY_WORK_STAGE_UNCONVERGED)
+         val = poly%work_stage_unconverged
+      case (SRC_PY_WORK_STAGE_SINGULAR)
+         val = poly%work_stage_singular
+      case (SRC_PY_WORK_MARCH_FLOOR_ERROR)
+         val = poly%work_march_floor_error
+      case (SRC_PY_WORK_MARCH_NONFINITE)
+         val = poly%work_march_nonfinite
+      case (SRC_PY_WORK_MARCH_TRIAL_CAP)
+         val = poly%work_march_trial_cap
+      case (SRC_PY_WORK_SOIL_HEAT_UNCONVERGED)
+         val = poly%work_soil_heat_unconverged
+      case (SRC_PY_WORK_STACK_FALLBACK)
+         val = poly%work_stack_fallback
+      case (SRC_PY_WORK_STACK_SWEEP_CAP)
+         val = poly%work_stack_sweep_cap
+      case (SRC_PY_WORK_WATER_FORCED_NEWTON)
+         val = poly%work_water_forced_newton
+      case (SRC_PY_WORK_WATER_FORCED_HELD)
+         val = poly%work_water_forced_held
+      case (SRC_PY_WORK_WATER_HELD_OUT)
+         val = poly%work_water_held_out
       case default
          if (source_id > FLD_PY_DIAG0 .and. source_id <= FLD_PY_DIAG0 + N_PY_ROWS) then
             val = MISSING_VALUE
