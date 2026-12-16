@@ -442,7 +442,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   whose canopy-air Newton did not converge and those that took its singular-Jacobian step;
   `mean_work_march_floor_error_py`, `_nonfinite_py` and `_trial_cap_py` count the sub-steps accepted
   at the floor length with an error above tolerance, the non-finite ones committed there, and the
-  marches that stopped at the trial cap; `mean_work_soil_heat_unconverged_py` counts the soil-heat
+  marches that stopped at the trial cap; `mean_work_soil_heat_fail_py` counts the soil-heat
   Newton solves left unconverged; `mean_work_stack_fallback_py` and `_stack_sweep_cap_py` count the
   ground surface stack's fall-backs to Gauss-Seidel sweeps and the sweeps that reached their cap;
   `mean_work_water_forced_newton_py`, `_forced_held_py` and `_held_out_py` split the water

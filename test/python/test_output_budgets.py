@@ -26,7 +26,7 @@ ENERGY_OUT = ["mean_h_py", "mean_le_py", "mean_outflow_enth_py", "mean_heat_gain
               "mean_heat_gain_surface_py"]
 CLAMP = ["mean_veg_surface_clamp_cut_py", "mean_veg_surface_clamp_fill_py"]
 COUNTERS = ["mean_work_stage_unconverged_py", "mean_work_stage_singular_py", "mean_work_march_floor_error_py",
-            "mean_work_march_nonfinite_py", "mean_work_march_trial_cap_py", "mean_work_soil_heat_unconverged_py",
+            "mean_work_march_nonfinite_py", "mean_work_march_trial_cap_py", "mean_work_soil_heat_fail_py",
             "mean_work_stack_fallback_py", "mean_work_stack_sweep_cap_py", "mean_work_water_forced_newton_py",
             "mean_work_water_forced_held_py", "mean_work_water_held_out_py"]
 BUDGETS = [("water", WATER_IN, WATER_OUT, "mean_resid_water_py"),

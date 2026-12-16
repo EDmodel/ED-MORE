@@ -527,7 +527,7 @@ solved; each is a count per fast step, summed over the polygon's patches.
 | `mean_work_march_floor_error_py` | sub-steps accepted at the floor length with an error above 1 |
 | `mean_work_march_nonfinite_py` | non-finite sub-steps committed at the floor length |
 | `mean_work_march_trial_cap_py` | marches that stopped at the trial cap before the end of the step |
-| `mean_work_soil_heat_unconverged_py` | stages whose soil-heat Newton did not converge, its last iterate kept |
+| `mean_work_soil_heat_fail_py` | stages whose soil-heat Newton did not converge, its last iterate kept |
 | `mean_work_stack_fallback_py` | ground surface stack solves that fell back to Gauss-Seidel sweeps |
 | `mean_work_stack_sweep_cap_py` | those whose sweeps reached their cap with a node still moving |
 | `mean_work_water_nfail_py` | water network sub-steps taken at the shortest length although unconverged |

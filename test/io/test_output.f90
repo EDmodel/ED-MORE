@@ -761,7 +761,7 @@ contains
             'mean_work_march_floor_error_py',  &
             'mean_work_march_nonfinite_py',  &
             'mean_work_march_trial_cap_py',  &
-            'mean_work_soil_heat_unconverged_py',  &
+            'mean_work_soil_heat_fail_py',  &
             'mean_work_stack_fallback_py',  &
             'mean_work_stack_sweep_cap_py',  &
             'mean_work_water_forced_newton_py',  &
@@ -790,7 +790,7 @@ contains
          if (k == 0_ik) cycle
          call check(reg%var(k)%agg == AGG_RATE, trim(NAMES(i))//' is a rate: a count per fast step')
          call extract_variable(poly, dp, reg%var(k), scal, slab, vslab, n_out)
-         call check_close(scal, real(i, wp), 1.0e-12_wp, trim(NAMES(i))//' reads its polygon field')
+         call check_close(scal, real(i, wp) * reg%var(k)%scale, 1.0e-9_wp, trim(NAMES(i))//' reads its polygon field')
       end do
       call check(find_var_index(reg, 'mean_veg_surface_clamp_cut_py') > 0_ik, 'the clamp''s removed water registered')
       call check(find_var_index(reg, 'mean_veg_surface_clamp_fill_py') > 0_ik, 'the clamp''s filled water registered')

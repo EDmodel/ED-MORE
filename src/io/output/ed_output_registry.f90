@@ -599,7 +599,7 @@ contains
       call add_variable(reg, 'mean_work_march_trial_cap_py', &
                         'marches that stopped at the trial cap before the step end, per fast step', '1', DIM_SCALAR, &
                         AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_MARCH_TRIAL_CAP, scale=dt_fast)
-      call add_variable(reg, 'mean_work_soil_heat_unconverged_py', &
+      call add_variable(reg, 'mean_work_soil_heat_fail_py', &
                         'soil-heat Newton solves left unconverged, per fast step', '1', DIM_SCALAR, &
                         AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_SOIL_HEAT_UNCONVERGED, scale=dt_fast)
       call add_variable(reg, 'mean_work_stack_fallback_py', &

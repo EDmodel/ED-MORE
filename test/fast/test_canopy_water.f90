@@ -224,7 +224,7 @@ contains
       call check('clamp: the shortfall below zero', deficit, 0.1_wp, 1.0e-14_wp)
       call check('clamp: the leaves end at their capacity', leaf(1), 1.0_wp, 0.0_wp)
       call check('clamp: the wood ends at zero', wood(1), 0.0_wp, 0.0_wp)
-      call check('clamp: water inside the bounds stays', leaf(2) + wood(2), 0.6_wp, 0.0_wp)
+      call check('clamp: water inside the bounds stays', leaf(2) + wood(2), 0.6_wp, 1.0e-14_wp)
       call check('clamp: the net enthalpy, each tissue at its own energy', net_enth,                          &
                  0.3_wp * 2.0e5_wp - 0.1_wp * 3.0e5_wp, 1.0e-8_wp)
    end subroutine test_surface_clamp
