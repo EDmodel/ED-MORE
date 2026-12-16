@@ -37,8 +37,9 @@ def run(run_dir):
     forcing = run_dir / "forcing.nc"
     synthetic_forcing(forcing)
     io_config = run_dir / "io_budgets.toml"
-    names = [n for _, i, o, r in BUDGETS for n in (*i, *o, r)] + CLAMP + COUNTERS
-    io_config.write_text("[variables]\n" + "".join(f'{n} = "F D"\n' for n in names))
+    names = [n for _, i, o, r in BUDGETS for n in (*i, *o, r)] + CLAMP
+    io_config.write_text("[variables]\n" + "".join(f'{n} = "F D"\n' for n in names)
+                         + "".join(f'{n} = "D"\n' for n in COUNTERS))   # the counters have no sub-daily value
     cfg = forced_config(run_dir, forcing, "2001-06-01", "2001-06-07")
     for key, value in {"fast.canopy_water_on": True, "output.state_write": False, "output.enabled": True,
                        "output.fast.enabled": True, "output.io_config": str(io_config),
