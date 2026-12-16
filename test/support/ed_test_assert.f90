@@ -64,7 +64,8 @@ contains
       character(len=*), intent(in) :: msg
       real(wp) :: tol
       tol = rtol * max(abs(b), 1.0e-30_wp) + 1.0e-12_wp
-      if (abs(a - b) > tol) then
+      !--- Written as "not within" so that a NaN, which compares false with anything, fails.
+      if (.not. (abs(a - b) <= tol)) then
          write(*,'(2a)') 'FAIL: ', msg
          write(*,'(a,es16.8,a,es16.8,a,es10.2)') '   got=', a, ' expected=', b, ' rtol=', rtol
          error stop 1
