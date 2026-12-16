@@ -26,7 +26,7 @@
 !      crown head; with leaves it reads the leaf curve.
 !---~---
 program test_plant_hydraulics
-   use ed_test_assert,        only : check, check_true, test_report
+   use ed_test_assert,        only : check, check_true, test_report, fd_agrees
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : grav_head, pi
    use ed_plant_hydr_lib,     only : conductance_retained_fraction, xylem_max_conductance, rhizosphere_conductance,  &
@@ -65,12 +65,6 @@ contains
       p%specific_root_length = 2.0e4_wp
       p%fine_root_radius = 2.5e-4_wp
    end subroutine defaults
-
-   !--- Relative agreement of an analytic derivative with a central difference.
-   logical function fd_agrees(analytic, numeric, rtol, atol)
-      real(wp), intent(in) :: analytic, numeric, rtol, atol
-      fd_agrees = abs(analytic - numeric) <= rtol * max(abs(analytic), abs(numeric)) + atol
-   end function fd_agrees
 
    subroutine test_xylem_kirchhoff_mean()
       real(wp), parameter :: PSI50 = -2.0_wp, KEXP = 2.0_wp, KCOND = 3.0e-3_wp

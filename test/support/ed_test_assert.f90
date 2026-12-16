@@ -29,6 +29,7 @@ module ed_test_assert
 
    public :: check, check_close, check_true, check_int, banner
    public :: test_report, test_reset, test_failures
+   public :: fd_agrees
 
    !---~---
    !   Failure counter for the ACCUMULATING family. Module state on purpose: it is what
@@ -48,6 +49,12 @@ module ed_test_assert
    end interface check_close
 
 contains
+
+   !--- Relative agreement of an analytic derivative with a finite difference (no counting: the caller asserts).
+   logical function fd_agrees(analytic, numeric, rtol, atol)
+      real(wp), intent(in) :: analytic, numeric, rtol, atol
+      fd_agrees = abs(analytic - numeric) <= rtol * max(abs(analytic), abs(numeric)) + atol
+   end function fd_agrees
 
    !--- FATAL family -- stops at the first failure.
    subroutine check_cond(cond, msg)

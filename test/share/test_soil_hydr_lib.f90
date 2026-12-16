@@ -31,7 +31,7 @@
 !      and no table for a Campbell curve or an invalid van Genuchten one.
 !---~---
 program test_soil_hydr_lib
-   use ed_test_assert,     only : check_true, check_close, test_report
+   use ed_test_assert,     only : check_true, check_close, test_report, fd_agrees
    use ed_kinds,           only : wp, ik
    use ed_constants,       only : grav, grav_head, rho_h2o, t_3ple, latent_heat_fusion
    use ed_soil_hydr_lib,   only : soil_layer_curve_t, build_soil_layer_curve, soil_water_relations,           &
@@ -70,12 +70,6 @@ contains
          k = c%ksat * se ** VG_PORE_CONNECTIVITY * (1.0_wp - (1.0_wp - se ** (1.0_wp / m)) ** m) ** 2
       end if
    end function conductivity_ref
-
-   !--- Relative agreement of an analytic derivative with a central difference.
-   logical function fd_agrees(analytic, numeric, rtol, atol)
-      real(wp), intent(in) :: analytic, numeric, rtol, atol
-      fd_agrees = abs(analytic - numeric) <= rtol * max(abs(analytic), abs(numeric)) + atol
-   end function fd_agrees
 
    !---~---
    !   1. Each layer's relations in the solver's unknown tau for BCI's van Genuchten clay

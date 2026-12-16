@@ -36,7 +36,7 @@
 !      humidity; and the slopes match finite differences.
 !---~---
 program test_soil_water
-   use ed_test_assert,     only : check_true, check_close, test_report
+   use ed_test_assert,     only : check_true, check_close, test_report, fd_agrees
    use ed_kinds,           only : wp, ik
    use ed_constants,       only : grav, grav_head, rho_h2o, r_wv, p_std, n_soil_layer_max, t_3ple, h2o_dry_ratio
    use ed_soil_hydr_lib,   only : SOIL_RETENTION_VG, soil_theta_to_head, soil_liquid_capacity, soil_ice_state,  &
@@ -63,12 +63,6 @@ program test_soil_water
    call test_report('test_soil_water')
 
 contains
-
-   !--- Relative agreement of an analytic derivative with a central difference.
-   logical function fd_agrees(analytic, numeric, rtol, atol)
-      real(wp), intent(in) :: analytic, numeric, rtol, atol
-      fd_agrees = abs(analytic - numeric) <= rtol * max(abs(analytic), abs(numeric)) + atol
-   end function fd_agrees
 
    !---~---
    !   1. Darcy flow across the face between two layers 0.4 m apart (the geometric-mean face),
