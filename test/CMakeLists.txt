@@ -69,6 +69,10 @@ ed_fortran_flags(ed_testassert)
 add_library(ed_testsupport STATIC support/ed_test_support.f90)
 target_link_libraries(ed_testsupport PUBLIC ed_config ed_testassert)
 ed_fortran_flags(ed_testsupport)
+#----- A synthetic ED-MORE forcing file written to disk, for the fast driver and the met file tests. #
+add_library(ed_testforcing STATIC support/ed_test_forcing.f90)
+target_link_libraries(ed_testforcing PUBLIC ed_met)
+ed_fortran_flags(ed_testforcing)
 #----- The synthetic ED_ERA5land archive, shared by the reader, the maps and the region tests. ---#
 add_library(ed_testarchive STATIC support/ed_test_archive.f90)
 target_link_libraries(ed_testarchive PUBLIC ed_met)
@@ -146,7 +150,7 @@ foreach(t fast_integ_derivs fast_integ_backward_euler)
 endforeach()
 #----- The fast loop's driver (driver/) and the stepper that runs it, on a forcing file the test   #
 #      writes in a directory of its own in the build tree.                                         #
-ed_add_test(fast_driver SOURCES fast/test_fast_driver.f90 LINK ed_testsupport ed_model
+ed_add_test(fast_driver SOURCES fast/test_fast_driver.f90 LINK ed_testsupport ed_testforcing ed_model
             WORKDIR ${PROJECT_BINARY_DIR}/work/fast_driver LABELS integration)
 
 #==========================================================================================#
@@ -179,7 +183,7 @@ ed_add_test(slow_ledger SOURCES slow/test_slow_ledger.f90 LINK ed_model ed_tests
 ed_add_test(init SOURCES io/test_init.f90 LINK ed_testsupport ed_model LABELS unit)
 #----- An ED-MORE forcing file: its contract, the reader, and the forcing at a site. The met tests #
 #      write their files in a directory of their own in the build tree.                            #
-ed_add_test(met_file SOURCES io/test_met_file.f90 LINK ed_met ed_testassert
+ed_add_test(met_file SOURCES io/test_met_file.f90 LINK ed_met ed_testassert ed_testforcing
             ARGS ${PROJECT_SOURCE_DIR}/data/co2/co2_cmip7_global_annual_1000-2022.txt
             WORKDIR ${PROJECT_BINARY_DIR}/work/met_file LABELS unit)
 #----- The ED_ERA5land reader, on the synthetic archive. -----------------------------------------#

@@ -39,6 +39,7 @@ program test_met_file
                                      MET_ERR_CO2_FILE, MET_ERR_CO2_NOT_COVERED, MET_ERR_CO2_IN_MET_FILE, &
                                      MET_ERR_NOT_UTC, MET_ERR_HUMIDITY
    use ed_netcdf_c
+   use ed_test_forcing,       only : write_forcing_one_grid
    use iso_c_binding,         only : c_int, c_size_t, c_double
    use, intrinsic :: ieee_arithmetic, only : ieee_is_nan
    implicit none
@@ -1093,81 +1094,21 @@ contains
    subroutine write_yearfile(path, year)
       character(len=*), intent(in) :: path
       integer(ik),      intent(in) :: year
-      integer, parameter :: NT = 365, NG = 1
-      integer(c_int)    :: st, ncid, td, gd, vt, vla, vlo, vv(7), dims2(2), dims1(1)
-      integer(c_size_t) :: start2(2), count2(2), start1(1), count1(1)
-      real(c_double)    :: tsec(NT), la(NG), lo(NG), dat(NG, NT)
-      integer :: it, k
-      character(len=8), parameter :: VNAMES(7) = ['Tair    ','Qair    ','PSurf   ','Wind    ', &
-                                                  'Rainf   ','SWdown  ','LWdown  ']
+      integer, parameter :: NT = 365
+      real(wp)          :: values(NT, 7)
+      integer           :: it
       character(len=40) :: units
       write(units,'(a,i0,a)') 'seconds since ', year, '-01-01 00:00:00'
-      st = nc_create_f(path, NC_NETCDF4, ncid)
-      call nc_check(st, 'yf: create')
-      st = nc_def_dim_f(ncid, 'time', int(NT,c_size_t), td)
-      call nc_check(st, 'yf: time dim')
-      st = nc_def_dim_f(ncid, 'grid', int(NG,c_size_t), gd)
-      call nc_check(st, 'yf: grid dim')
-      dims1(1) = td
-      st = nc_def_var_f(ncid, 'time', NC_DOUBLE, 1, dims1, vt)
-      call nc_check(st, 'yf: time var')
-      st = nc_put_att_text_f(ncid, vt, 'units', int(len_trim(units),c_size_t), trim(units))
-      call nc_check(st, 'yf: units')
-      dims1(1) = gd
-      st = nc_def_var_f(ncid, 'latitude',  NC_DOUBLE, 1, dims1, vla)
-      call nc_check(st, 'yf: lat var')
-      st = nc_def_var_f(ncid, 'longitude', NC_DOUBLE, 1, dims1, vlo)
-      call nc_check(st, 'yf: lon var')
-      dims2(1) = td
-      dims2(2) = gd
-      do k = 1, 7
-         st = nc_def_var_f(ncid, trim(VNAMES(k)), NC_DOUBLE, 2, dims2, vv(k))
-         call nc_check(st, 'yf: var')
-      end do
-      st = nc_put_att_text_f(ncid, NC_GLOBAL, 'time_zone', 3_c_size_t, 'UTC')
-      call nc_check(st, 'yf: time_zone')
-      st = nc_enddef(ncid)
-      call nc_check(st, 'yf: enddef')
       do it = 1, NT
-         tsec(it) = real(it-1, c_double) * 86400.0_c_double
+         values(it, 1) = 280.0_wp + real(it-1, wp)           ! Tair encodes the day index (unique per day)
       end do
-      la = 42.44_c_double
-      lo = -76.50_c_double
-      start1(1) = 0_c_size_t
-      count1(1) = int(NT,c_size_t)
-      st = nc_put_vara_double(ncid, vt, start1, count1, tsec)
-      call nc_check(st, 'yf: time vals')
-      count1(1) = int(NG,c_size_t)
-      st = nc_put_vara_double(ncid, vla, start1, count1, la)
-      call nc_check(st, 'yf: lat vals')
-      st = nc_put_vara_double(ncid, vlo, start1, count1, lo)
-      call nc_check(st, 'yf: lon vals')
-      start2 = [0_c_size_t, 0_c_size_t]
-      count2 = [int(NT,c_size_t), int(NG,c_size_t)]
-      do k = 1, 7
-         do it = 1, NT
-            select case (k)
-            case (1)
-               dat(1,it) = 280.0_wp + real(it-1, wp)           ! Tair encodes the day index (unique per day)
-            case (2)
-               dat(1,it) = 0.006_wp                            ! Qair
-            case (3)
-               dat(1,it) = 99000.0_wp                          ! PSurf
-            case (4)
-               dat(1,it) = 2.0_wp                              ! Wind
-            case (5)
-               dat(1,it) = 0.0_wp                              ! Rainf
-            case (6)
-               dat(1,it) = 200.0_wp                            ! SWdown (daily mean)
-            case (7)
-               dat(1,it) = 300.0_wp                            ! LWdown
-            end select
-         end do
-         st = nc_put_vara_double(ncid, vv(k), start2, count2, dat)
-         call nc_check(st, 'yf: vals')
-      end do
-      st = nc_close(ncid)
-      call nc_check(st, 'yf: close')
+      values(:, 2) = 0.006_wp                                ! Qair
+      values(:, 3) = 99000.0_wp                              ! PSurf
+      values(:, 4) = 2.0_wp                                  ! Wind
+      values(:, 5) = 0.0_wp                                  ! Rainf
+      values(:, 6) = 200.0_wp                                ! SWdown (daily mean)
+      values(:, 7) = 300.0_wp                                ! LWdown
+      call write_forcing_one_grid(path, NT, 86400.0_wp, units, values)
    end subroutine write_yearfile
 
 
