@@ -203,6 +203,9 @@ ed_add_test(output SOURCES io/test_output.f90 LINK ed_output ed_testsupport LABE
 #----- The serializer's round trip: writes and reopens netCDF, so it links the io layer. ---------#
 ed_add_test(output_roundtrip SOURCES io/test_output_roundtrip.f90 LINK ed_output_stream ed_testsupport
             LABELS unit)
+#----- The diagnostic output's running state in the state file: written and read back. -----------#
+ed_add_test(output_state SOURCES io/test_output_state.f90 LINK ed_output_stream ed_testsupport
+            WORKDIR ${PROJECT_BINARY_DIR}/work/output_state LABELS unit)
 #----- The state file: written, read back and written again, every variable (links the IO layer). #
 ed_add_test(state_file SOURCES io/test_state_file.f90 LINK ed_model ed_output_stream ed_testsupport
             WORKDIR ${PROJECT_BINARY_DIR}/work/state_file LABELS unit)

@@ -47,7 +47,8 @@ module ed_region
                                            RUN_OK, RUN_FINISHED, RUN_ERR_NAN, RUN_ERR_AREA, RUN_ERR_BOUNDS
    use ed_output_types,             only : output_files_t, output_buffers_t
    use ed_output_params,            only : output_params_t, STATE_DAYS, STATE_MONTHS, STATE_YEARS, N_FREQ
-   use ed_output_stream,            only : output_serialize, output_close, output_file_path
+   use ed_output_stream,            only : output_serialize, output_close, output_file_path, continuation_problem
+   use ed_output_state,             only : output_state_write, output_state_read
    use ed_output_setup,             only : open_output_files, attach_output
    use ed_toml,                     only : toml_write_record
    implicit none
@@ -197,7 +198,7 @@ contains
          write(*,'(a,f0.2,a,i0)') ' span  : ', years_between(reg%now, cfg%end_time), ' yr  steps/yr~',    &
                max(1_ik, nint(yr_day / real(reg%step_days, wp), ik))
       end if
-      call open_files(reg, ids, places)
+      call open_files(reg, ids, places, slot)
       if (reg%verbose .and. places%ncell == 1_ik) then
          write(*,'(a)') '-----------------------------------------------------------------------------'
          call print_summary(reg%poly(1), 'start')
@@ -385,10 +386,11 @@ contains
    ! setting the loader read, from which file, set or defaulted, and its value, so a caller
    ! can tell whether a key was read.
    !---~---
-   subroutine open_files(reg, ids, places)
+   subroutine open_files(reg, ids, places, slot)
       type(ed_region_t),   intent(inout) :: reg
       integer(ik),         intent(in)    :: ids(:)
       type(met_cells_t),   intent(in)    :: places
+      integer(ik),         intent(in)    :: slot(:)   ! each polygon's row of the state file it restarts from
       integer(ik) :: p
       associate (cfg => reg%cfg, out => reg%cfg%output)
       if (out%state_write) then
@@ -400,10 +402,19 @@ contains
          call ensure_output_dir(trim(out%dir))
          call open_output_files(cfg, reg%out_files, reg%verbose, ids, reg%poly(:)%site%n, places%lat,    &
                                 places%lon, places%row, places%col)
-         call refuse_existing_output(reg%out_files, cfg%start_time, cfg%end_time)
          do p = 1_ik, size(reg%poly, kind=ik)
             call attach_output(cfg, reg%out_files, reg%out_bufs(p), reg%poly(p), p)
          end do
+         !---~---
+         !   A restart takes the output's open periods and closed records from the state file, so
+         ! the files it writes are the run's it continues (diagnostics.md §4, Restarting), and
+         ! decides before the first step which existing files it may continue.
+         !---~---
+         if (cfg%init%init_mode == INIT_RESTART) then
+            reg%out_files%restarted = .true.
+            call output_state_read(trim(cfg%init%restart_file), reg%out_files, reg%out_bufs, slot, cfg%start_time)
+         end if
+         call refuse_existing_output(reg%out_files, reg%out_bufs(1), cfg%start_time, cfg%end_time)
          if (reg%verbose) write(*,'(a)') ' output: diagnostic aggregation ON ([output])'
       end if
       if (out%enabled) call toml_write_record(trim(out%dir)//'/'//trim(out%prefix)//'_parameters.csv')
@@ -417,35 +428,74 @@ contains
    ! run never overwrites output unless [output].overwrite says so. A run resubmitted from a
    ! state file into the folder of the run it continues would otherwise replace that run's
    ! files that share a name with its own, losing their earlier records (docs/configuration.md,
-   ! [output]). Each day of the run is the stamp of some record of each tier, so walking the
-   ! days lists every file.
+   ! [output]). Each day from a tier's first record to the run's end is the stamp of some record
+   ! of it, so walking the days lists every file.
+   !   A run that starts from a state file may continue one file of each tier, the one that holds
+   ! the tier's first record (the first record queued, else the open period's, else the run's
+   ! start), if it is the tier's file where that record belongs and ends where the record begins
+   ! (continuation_problem). Any other existing file is refused, with the condition that failed.
    !---~---
-   subroutine refuse_existing_output(files, start, end)
-      type(output_files_t), intent(in) :: files
-      type(ed_time_t),      intent(in) :: start, end
-      type(ed_time_t)     :: day
-      character(len=512)  :: path, last(N_FREQ)
+   subroutine refuse_existing_output(files, bufs, start, end)
+      type(output_files_t),   intent(in) :: files
+      type(output_buffers_t), intent(in) :: bufs     ! a polygon's: every polygon closes its periods together
+      type(ed_time_t),        intent(in) :: start, end
+      type(ed_time_t)     :: day, first
+      character(len=512)  :: path, last, first_path
+      character(len=:), allocatable :: why
       integer(ik)         :: t
       logical             :: there
       if (files%overwrite) return
-      last = ''
-      day = ed_time_t(year=start%year, month=start%month, day=start%day)
-      do while (time_lt(day, end))
-         do t = 1_ik, N_FREQ
-            if (files%reg%nidx(t) == 0_ik) cycle
+      do t = 1_ik, N_FREQ
+         if (files%reg%nidx(t) == 0_ik) cycle
+         first = first_record_start(bufs, t, start)
+         first_path = output_file_path(files, t, first)
+         last = ''
+         day = ed_time_t(year=first%year, month=first%month, day=first%day)
+         do while (time_lt(day, end))
             path = output_file_path(files, t, day)
-            if (path == last(t)) cycle
-            last(t) = path
-            inquire(file=trim(path), exist=there)
-            if (there) then
-               write(*,'(3a)') ' output: ', trim(path), ' exists; a run never overwrites output. Move or '//  &
-                               'remove it, give [output].dir or prefix another value, or set [output].overwrite.'
-               error stop 'ed_region: an output file this run would write exists (see the message above)'
+            if (path /= last) then
+               last = path
+               inquire(file=trim(path), exist=there)
+               if (there) then
+                  if (.not. files%restarted) then
+                     why = ''
+                  else if (path == first_path) then
+                     why = continuation_problem(files, t, first)
+                     if (len(why) == 0) then
+                        day = time_advance_days(day, 1_ik)
+                        cycle
+                     end if
+                  else
+                     why = 'a restarted run continues only '//trim(first_path)//', the file of its first record'
+                  end if
+                  if (files%restarted) then
+                     write(*,'(5a)') ' output: ', trim(path), ' exists and cannot be continued: ', why,        &
+                                     '. Move or remove it, give [output].dir or prefix another value, or set [output].overwrite.'
+                  else
+                     write(*,'(3a)') ' output: ', trim(path), ' exists; a run never overwrites output. Move or '//  &
+                                     'remove it, give [output].dir or prefix another value, or set [output].overwrite.'
+                  end if
+                  error stop 'ed_region: an output file this run would write exists (see the message above)'
+               end if
             end if
+            day = time_advance_days(day, 1_ik)
          end do
-         day = time_advance_days(day, 1_ik)
       end do
    end subroutine refuse_existing_output
+
+   !--- Where the tier's first record of this run starts: its first queued record, else its open period, else the run.
+   pure function first_record_start(bufs, t, start) result(first)
+      type(output_buffers_t), intent(in) :: bufs
+      integer(ik),            intent(in) :: t
+      type(ed_time_t),        intent(in) :: start
+      type(ed_time_t) :: first
+      first = start
+      if (bufs%queue(t)%n > 0_ik) then
+         first = bufs%queue(t)%rec(1)%t_open
+      else if (bufs%has_data(t)) then
+         first = bufs%t_open(t)
+      end if
+   end function first_record_start
 
    !---~---
    !   Create an output directory that does not exist yet. The model's libraries never touch
@@ -676,7 +726,7 @@ contains
       !---~---
       if (cfg%output%enabled .and. (last%new_month .or. status /= RUN_OK .or. region_done(reg)))  &
          call output_serialize(reg%out_files, reg%out_bufs)
-      if (state_file_due(cfg%output, reg%istep, last, reg%imonth, reg%iyear)) call write_state_file(reg)
+      if (state_file_due(cfg%output, reg%istep, last, reg%imonth, reg%iyear)) call write_state_file(reg, terminal=.false.)
       end associate
    end subroutine step_polygons
 
@@ -704,10 +754,14 @@ contains
    !---~---
    !   The state file: every polygon's row, at the current date (ed_init_restart). The
    ! cohort, patch and site axes are the largest polygon's. The restructuring it owes is the
-   ! calendar's (the run's), which a polygon that has failed no longer tracks.
+   ! calendar's (the run's), which a polygon that has failed no longer tracks. With the
+   ! diagnostic output on, the file also holds the output's open periods and its closed records
+   ! not yet written (ed_output_state), unless it is the run's last: that run writes its
+   ! partial periods itself.
    !---~---
-   subroutine write_state_file(reg)
+   subroutine write_state_file(reg, terminal)
       type(ed_region_t), intent(in) :: reg
+      logical,           intent(in) :: terminal   ! the run's last: its open output periods are written as partial records
       type(restart_file_t)       :: sf
       integer(ik), allocatable :: ids(:)
       real(wp),    allocatable :: lat(:), lon(:)
@@ -732,6 +786,9 @@ contains
          call restart_file_write(sf, reg%poly(p), reg%now, p)
       end do
       call restart_file_close(sf)
+      !--- The diagnostic output's open periods and closed records, for a restart that continues the files.
+      if (reg%cfg%output%enabled)                                                                  &
+         call output_state_write(sf%path, reg%out_files, reg%out_bufs, open_periods=.not. terminal)
    end subroutine write_state_file
 
    !---~---
@@ -778,7 +835,7 @@ contains
       n_bad = 0_ik
       failed = any(reg%run(:)%status /= RUN_OK)
       !--- The true terminal state, so a restart resumes exactly here.
-      if (reg%cfg%output%state_write .and. .not. failed) call write_state_file(reg)
+      if (reg%cfg%output%state_write .and. .not. failed) call write_state_file(reg, terminal=.true.)
       if (size(reg%poly) == 1) then
          associate (poly => reg%poly(1), run => reg%run(1))
             if (reg%verbose) call print_summary(poly, 'final')
