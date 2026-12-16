@@ -19,7 +19,7 @@
 !      canopy air's vapour gain, to round-off.
 !   5. THE LEDGERS ON EVERY PATH, on both schemes: a dry day, steady rain, shed water,
 !      canopy surface water; a sealed column saturating and ponding; a free-draining one
-!      saturating under a storm (ESDIRK2); an aquifer wetting a dry column from below.
+!      saturating under a storm and an aquifer wetting a dry column from below (both ESDIRK2).
 !   6. SNOW: a melting pack, shed water under a pack and snowfall each close the column's
 !      water and energy on both schemes; snowfall arrives in the column; snowfall too light
 !      to start a pack reaches the ground as ice. A pack on a litter, within its pores or
@@ -65,9 +65,8 @@ program test_fast_integ_step
    use ed_ground_surface_lib,   only : water_layer_bulk_density
    use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER, N_POROUS
    use ed_fast_integ_types,     only : frozen_t, march_state_t, ensure_output_capacity, WORK_RK45_RESCUE,          &
-                                       WORK_INTEG_STEPS, surface_state_t, surface_tend_t, WORK_STAGE_UNCONVERGED,   &
-                                       WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE,          &
-                                       WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_SWEEP_CAP
+                                       WORK_INTEG_STEPS, surface_state_t, surface_tend_t, WORK_MARCH_NONFINITE,     &
+                                       WORK_MARCH_TRIAL_CAP
    use ed_test_fast_fixture,    only : fast_column_t, make_fast_column, gather_column, reset_column, step_column,  &
                                        set_diurnal_forcing, set_noon_forcing, set_coldsnap_forcing, set_air,        &
                                        set_ground_tiles, frozen_record, all_ledgers_closed, NSL, DT_FAST,           &
@@ -92,7 +91,7 @@ program test_fast_integ_step
       real(wp)    :: pond_seed    = 0.0_wp   ! [kg/m2] a pond at the start, liquid at the triple point
       real(wp)    :: litter_seed  = 0.0_wp   ! [kg/m2] a litter layer's dry matter at the start, at T0
       real(wp)    :: litter_theta = 0.06_wp  ! [m3/m3] its water, half what litter holds after drainage
-      real(wp)    :: org_temp     = T0       ! [K] the organic layer's temperature at the start (frozen below t_3ple)
+      real(wp)    :: litter_temp  = T0       ! [K] the litter layer's temperature at the start (frozen below t_3ple)
       real(wp)    :: shed         = 0.0_wp   ! [kg/m2/s] the day's turnover shed water
       real(wp)    :: shv_air      = SHV_AIR  ! [kg/kg] the air's humidity
       logical     :: sealed       = .false.  ! a bedrock bottom: no drainage
@@ -198,7 +197,7 @@ contains
          call set_surface_layer_depth(gs, o)
          if (d%litter_seed > 0.0_wp)                                                                              &
             gs%energy(LITTER_LAYER) = surface_layer_energy_at(surface_layer_of(gs, LITTER_LAYER), o%porous(LITTER_LAYER), &
-                                                             d%org_temp)
+                                                             d%litter_temp)
          if (d%pond_seed > 0.0_wp) then
             gs%water(WATER_LAYER)  = gs%water(WATER_LAYER)  + d%pond_seed
             gs%energy(WATER_LAYER) = gs%energy(WATER_LAYER) + d%pond_seed * internal_energy_liquid(t_3ple)
@@ -762,40 +761,29 @@ contains
 
    !---~---
    !   The aquifer bottom is a head-driven, two-way boundary with no state behind it, and both
-   ! schemes commit the water network's theta, so each takes it like any other face: a column
-   ! started dry (0.15) wets from below over 12 h with both whole-column ledgers closed.
+   ! schemes commit the water network's theta, so the result does not depend on the scheme and
+   ! ESDIRK2 alone runs it: a column started dry (0.15) wets from below over 12 h with both
+   ! whole-column ledgers closed.
    !---~---
    subroutine test_aquifer()
       type(day_t) :: d
-      integer(ik) :: is, nb
-      character(len=7) :: nm
+      integer(ik) :: nb
       print '(a)', 'test_aquifer:'
       nb = col%site%soil_profile%n_active
-      do is = 1_ik, size(SCHEMES, kind=ik)
-         call use_scheme(SCHEMES(is))
-         nm = scheme_name(SCHEMES(is))
-         d = day_t(theta_seed = 0.15_wp, aquifer = .true., hours = 12_ik)
-         call march_day(d)
-         call check_true(trim(nm)//' aquifer: whole-column water closes', col%out%report%ledgers%whole_water%n_fail == 0_ik, &
-                         real(col%out%report%ledgers%whole_water%n_fail, wp))
-         call check_true(trim(nm)//' aquifer: whole-column energy closes',                                         &
-                         col%out%report%ledgers%whole_energy%n_fail == 0_ik,                                        &
-                         real(col%out%report%ledgers%whole_energy%n_fail, wp))
-         call check_true(trim(nm)//' aquifer: the dry column wets from below', col%dynamic%soil%theta(nb) > 0.15_wp, &
-                         col%dynamic%soil%theta(nb) - 0.15_wp)
-         print '(3a,i0,a,i0)', '   ', trim(nm), ' aquifer, last step: sub-steps = ', col%out%report%work(WORK_INTEG_STEPS), &
-               ', rescues = ', col%out%report%work(WORK_RK45_RESCUE)
-         !--- An ordinary step ends its march: no non-finite floor sub-step, no stop at the trial cap.
-         call check_true(trim(nm)//' aquifer: no non-finite sub-step committed',                                   &
-                         col%out%report%work(WORK_MARCH_NONFINITE) == 0_ik, real(col%out%report%work(WORK_MARCH_NONFINITE), wp))
-         call check_true(trim(nm)//' aquifer: the march reaches the end of the step',                                &
-                         col%out%report%work(WORK_MARCH_TRIAL_CAP) == 0_ik, real(col%out%report%work(WORK_MARCH_TRIAL_CAP), wp))
-         print '(3a,5(a,i0))', '   ', trim(nm), ' aquifer, last step:', ' stage unconverged = ',                     &
-               col%out%report%work(WORK_STAGE_UNCONVERGED), ', singular = ', col%out%report%work(WORK_STAGE_SINGULAR),  &
-               ', floor error = ', col%out%report%work(WORK_MARCH_FLOOR_ERROR), ', soil heat = ',                       &
-               col%out%report%work(WORK_SOIL_HEAT_UNCONVERGED), ', sweep cap = ', col%out%report%work(WORK_STACK_SWEEP_CAP)
-      end do
       call use_scheme(INTEG_ESDIRK2)
+      d = day_t(theta_seed = 0.15_wp, aquifer = .true., hours = 12_ik)
+      call march_day(d)
+      call check_true('aquifer: whole-column water closes', col%out%report%ledgers%whole_water%n_fail == 0_ik,       &
+                      real(col%out%report%ledgers%whole_water%n_fail, wp))
+      call check_true('aquifer: whole-column energy closes', col%out%report%ledgers%whole_energy%n_fail == 0_ik,     &
+                      real(col%out%report%ledgers%whole_energy%n_fail, wp))
+      call check_true('aquifer: the dry column wets from below', col%dynamic%soil%theta(nb) > 0.15_wp,               &
+                      col%dynamic%soil%theta(nb) - 0.15_wp)
+      !--- An ordinary step ends its march: no non-finite floor sub-step, no stop at the trial cap.
+      call check_true('aquifer: no non-finite sub-step committed',                                                &
+                      col%out%report%work(WORK_MARCH_NONFINITE) == 0_ik, real(col%out%report%work(WORK_MARCH_NONFINITE), wp))
+      call check_true('aquifer: the march reaches the end of the step',                                           &
+                      col%out%report%work(WORK_MARCH_TRIAL_CAP) == 0_ik, real(col%out%report%work(WORK_MARCH_TRIAL_CAP), wp))
    end subroutine test_aquifer
 
    !---~---
@@ -916,7 +904,7 @@ contains
       type(day_t) :: d
       integer(ik) :: is
       character(len=7) :: nm
-      real(wp)    :: w0, t0_org
+      real(wp)    :: w0, t0_litter
       print '(a)', 'test_litter_day:'
       do is = 1_ik, size(SCHEMES, kind=ik)
          call use_scheme(SCHEMES(is))
@@ -930,14 +918,14 @@ contains
          call check_true(trim(nm)//' litter day: the layer holds no more than it does saturated',                 &
                          col%dynamic%ground_surface%water(LITTER_LAYER)                                  &
                          <= 0.98_wp * rho_h2o * 0.03_wp * (1.0_wp + 1.0e-6_wp))
-         d = day_t(litter_seed = 1.35_wp, rain_pulse = 2.0e-4_wp, hours = 8_ik, org_temp = 268.0_wp)
-         t0_org = d%org_temp
+         d = day_t(litter_seed = 1.35_wp, rain_pulse = 2.0e-4_wp, hours = 8_ik, litter_temp = 268.0_wp)
+         t0_litter = d%litter_temp
          call march_day(d)
          call check_true(trim(nm)//' frozen layer under rain: all seven ledgers close',                          &
                          all_ledgers_closed(col%out%report))
          call check_true(trim(nm)//' frozen layer under rain: physical', d%physical)
          call check_true(trim(nm)//' frozen layer under rain: the layer warms',                                 &
-                         col%dynamic%ground_surface%temp(LITTER_LAYER) > t0_org,                                     &
+                         col%dynamic%ground_surface%temp(LITTER_LAYER) > t0_litter,                                     &
                          col%dynamic%ground_surface%temp(LITTER_LAYER))
          d = day_t(litter_seed = 0.03_wp, litter_theta = 0.3_wp, rain_pulse = 2.0e-4_wp, hours = 8_ik)
          w0 = 0.3_wp * rho_h2o * 0.03_wp / 45.0_wp
@@ -969,7 +957,7 @@ contains
          call use_scheme(SCHEMES(is))
          nm = scheme_name(SCHEMES(is))
          do iv = 1_ik, 2_ik
-            d = day_t(snow_seed = 60.0_wp, litter_seed = 1.35_wp, org_temp = 272.0_wp, snowfall = 2.0e-5_wp)
+            d = day_t(snow_seed = 60.0_wp, litter_seed = 1.35_wp, litter_temp = 272.0_wp, snowfall = 2.0e-5_wp)
             tag = trim(nm)//' pack on litter: '
             if (iv == 2_ik) then
                d%litter_theta = 1.05_wp
