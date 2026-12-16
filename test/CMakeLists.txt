@@ -153,9 +153,9 @@ foreach(t plant_carbon_allocation plant_traits demography soil_carbon)
    ed_add_test(${t} SOURCES slow/test_${t}.f90 LINK ed_fast_kernels ed_slow_kernels ed_testassert
                LABELS unit)
 endforeach()
-#----- The phenology kernel and its C-API shim, so the shim compiles under ctest. ----------------#
+#----- The phenology kernel; its C-API shim is tested under c_api/. ------------------------------#
 ed_add_test(plant_phenology SOURCES slow/test_plant_phenology.f90
-            LINK ed_slow_kernels ed_c_api ed_testassert LABELS unit)
+            LINK ed_slow_kernels ed_testassert LABELS unit)
 #----- The driver, one test per module of src/slow_dynamics/driver: ed_slow_state's steps, ----------#
 #      ed_slow_dynamics' step and boundary, ed_slow_update's operators (the cull included) and     #
 #      the slow-loop site conservation ledger.                                                      #
@@ -222,6 +222,10 @@ ed_add_test(region SOURCES driver/test_region.f90 LINK ed_run ed_testassert ed_t
 #      file it names, relative to it, and writes nothing.                                           #
 ed_add_test(c_api_leaf SOURCES c_api/test_c_api_leaf.f90 LINK ed_testsupport ed_c_api
             WORKDIR ${PROJECT_SOURCE_DIR} LABELS unit)
+#----- The phenology shim: it only has to compile and link here, and its bind(c) mirrors carry the #
+#      values to the kernel and back.                                                               #
+ed_add_test(c_api_phenology SOURCES c_api/test_c_api_phenology.f90 LINK ed_testsupport ed_c_api
+            LABELS unit)
 #----- Runs from the SOURCE dir: it loads examples/example03_demography's shipped config, which    #
 #      gives that config a build-time consumer. A config nothing loads drifts behind the schema     #
 #      exactly like a shim nothing compiles.                                                         #
