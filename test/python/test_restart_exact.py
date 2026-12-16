@@ -169,6 +169,29 @@ def test_forced_daily_states_restart_exactly(tmp_path):
         assert_same_state(whole / "out" / name, second / "out" / name)
 
 
+def test_forced_restart_with_thermal_acclimation(tmp_path):
+    """With thermal acclimation on (the peaked form), a restart at a daily state continues as the whole
+    run does, bit for bit: the state holds the growth temperature, and the site's leaf table the first
+    window reads is rebuilt from it."""
+    forcing = tmp_path / "forcing.nc"
+    synthetic_forcing(forcing)
+
+    def acclimating(run_dir, start, end, restart_file=None):
+        cfg = forced_config(run_dir, forcing, start, end, restart_file=restart_file)
+        cfg.set("leaf_physiology.thermal_acclimation", True)
+        return cfg
+
+    whole = tmp_path / "whole"
+    run(whole, acclimating(whole, "2001-06-01", "2001-06-05"))
+    daily = sorted((whole / "out").glob("s-S-*.nc"))
+    values, _ = read_state(daily[1])
+    assert np.all((values["t_growth_avg_si"] > 250.0) & (values["t_growth_avg_si"] < 330.0)), "acclimation did not run"
+    second = tmp_path / "second"
+    run(second, acclimating(second, "2001-06-03", "2001-06-05", restart_file=str(daily[1])))
+    for name in ("s-S-20010604000000.nc", "s-S-20010605000000.nc"):
+        assert_same_state(whole / "out" / name, second / "out" / name)
+
+
 def test_monthly_states(tmp_path):
     """[output].state_interval = "1 month": a state file at each month boundary and one at the end."""
     cfg = base_config(tmp_path, "2001-06-01", "2001-08-03", slow_on=True)

@@ -14,14 +14,17 @@ module ed_polygon_state_vars
    use ed_pft_params,           only : pft_table_t
    use ed_pft_derive,           only : derive_recruit_carbon
    use ed_cohort_state_vars,    only : cohort_block, cohort_deriv_block, alloc_cohort_block, free_cohort_block, reorder_cohort_block
-   use ed_patch_state_vars,     only : patch_block, alloc_patch_block, free_patch_block
+   use ed_patch_state_vars,     only : patch_block, alloc_patch_block, free_patch_block, clear_owed_rates,        &
+                                       decomp_xi_t, litter_input_t
+   use ed_state_defaults,       only : UNSET_POSITIVE, is_unset_negative
+   use ed_state_coupling,       only : deferred_t
    use ed_site_state_vars,      only : site_block, alloc_site_block, free_site_block
    implicit none
    private
 
    public :: polygon_t, alloc_polygon, free_polygon, rebuild_patch_map, rebuild_cohort_map
    public :: patch_polygon_area, patch_polygon_areas
-   public :: assign_cohort_id, assign_patch_id, reset_step_diagnostics
+   public :: assign_cohort_id, assign_patch_id, reset_step_diagnostics, drop_undelivered, open_step
 
    type :: polygon_t
       !--- 0. THE BLOCKS IT HOLDS
@@ -47,21 +50,29 @@ module ed_polygon_state_vars
       !---~---
       integer(ik)        :: growth_hist_pos = 0_ik
       !---~---
-      !   The calendar restructuring the last step's end owes: set when a step ends on a month
-      ! (and, with restructure_new_year, a year) boundary, run at the start of the next step,
-      ! before its fast loop. Between the two sit the output tick, the I/O phase and any
-      ! checkpoint, so a checkpoint holds the stand before the restructuring together with
-      ! this flag, and a run resumed from it restructures first, exactly as the continuous run
-      ! does.
+      !   What a step defers to the next (ed_state_coupling): the calendar restructuring its end
+      ! owes, set when it ends on a month (or a year) boundary and run at the start of the next
+      ! step, before its fast loop; and the canopy air a bare-ground or census start owes its
+      ! first forcing sample, which the first window seeds. Between steps sit the output tick,
+      ! the I/O phase and any checkpoint, so a checkpoint holds the stand before the
+      ! restructuring together with the flag, and a run resumed from it restructures first,
+      ! exactly as the continuous run does. Both are restart state.
       !---~---
-      logical            :: restructure_pending  = .false.
-      logical            :: restructure_new_year = .false.
+      type(deferred_t)   :: deferred
       !---~---
-      !   A bare-ground or census start owes its canopy air the first forcing sample: the fast
-      ! loop's first window seeds it and clears this flag. A restart's state file holds the
-      ! canopy air, so a restart owes nothing, and no state file is written before that window.
+      !   How many seconds of the step the fast loop covered: 0 when it did not run. Each step
+      ! opens it at 0 (open_step) and the fast loop sets it, so a consumer asks whether a window
+      ! happened, not whether a switch is on. Never restart state.
       !---~---
-      logical            :: seed_canopy_air = .false.
+      real(wp)           :: fast_seconds = 0.0_wp
+      !---~---
+      !   The calendar day the fast loop closes at each midnight (docs/science/plant_phenology.md
+      ! §1). day_open_seconds is how many seconds of the day in progress the loop has covered,
+      ! which the day's mean temperature divides by; a day open at a state write is restart state.
+      ! days_closed counts the days the step completed (a step accumulator, emptied by open_step).
+      !---~---
+      real(wp)           :: day_open_seconds = 0.0_wp   ! [s]
+      integer(ik)        :: days_closed = 0_ik
       !--- 4. THE FORCING'S MEMORY
       !---~---
       !   The last daytime clearness index, which the longwave synthesis holds through the night
@@ -282,5 +293,52 @@ contains
       call reset_polygon_diag(poly%diag)
       call reset_site_diag(poly%site%diag)
    end subroutine reset_step_diagnostics
+
+   !---~---
+   !   Open a step: empty every accumulator the fast loop fills and the slow step reads, so
+   ! nothing from the last step is left in it, and record that no fast window has run yet. The
+   ! stepper and the C API's slow entry call it first, every step.
+   !   The accumulators are the cohorts' GPP and respiration sums, the patches' decomposition
+   ! scalars and litter, and the step's count of completed days with the site air temperature
+   ! of those days. The calendar day in progress (the phenology's light hours, temperature and
+   ! running maximum of the leaf potential, and the sites' air-temperature sums) is not
+   ! emptied: it belongs to the day, not the step, and the fast loop closes it at midnight.
+   ! The last completed day's predawn leaf potential rolls into the value the stomata read
+   ! this step; a cohort with no completed day keeps its own.
+   !---~---
+   subroutine open_step(poly)
+      type(polygon_t), intent(inout) :: poly
+      integer(ik) :: n, i
+      n = poly%cohort%n
+      poly%fast_seconds = 0.0_wp
+      poly%days_closed  = 0_ik
+      poly%cohort%gpp_accum(1:n)         = 0.0_wp
+      poly%cohort%leaf_resp_accum(1:n)   = 0.0_wp
+      poly%cohort%stem_resp_accum(1:n)   = 0.0_wp
+      poly%cohort%root_resp_accum(1:n)   = 0.0_wp
+      poly%cohort%days_seen(1:n)         = 0_ik
+      do i = 1_ik, n
+         if (.not. is_unset_negative(poly%cohort%predawn_psi_leaf(i)))                              &
+            poly%cohort%dmax_psi_leaf(i) = poly%cohort%predawn_psi_leaf(i)
+      end do
+      poly%patch%decomp_xi(1:poly%patch%n)  = decomp_xi_t()
+      poly%patch%litter_in(1:poly%patch%n)  = litter_input_t()
+      poly%site%tair_closed(1:poly%site%n)  = UNSET_POSITIVE
+   end subroutine open_step
+
+   !---~---
+   !   Empty every patch's owed rates, for a step whose fast loop does not deliver them: the
+   ! fast loop is off, or slow_on is off and the slow step that made them is not part of the
+   ! run. The slow ledger declared them out when they were made, so nothing is booked here
+   ! (docs/science/conservation.md §3). An owed amount reaches the ground and the canopy air
+   ! only through a window of a run with both tiers on.
+   !---~---
+   subroutine drop_undelivered(poly)
+      type(polygon_t), intent(inout) :: poly
+      integer(ik) :: ip
+      do ip = 1_ik, poly%patch%n
+         call clear_owed_rates(poly%patch, ip)
+      end do
+   end subroutine drop_undelivered
 
 end module ed_polygon_state_vars

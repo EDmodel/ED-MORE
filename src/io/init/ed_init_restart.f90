@@ -17,7 +17,8 @@ module ed_init_restart
    use ed_therm_lib,        only : internal_energy_to_temp
    use ed_ground_surface_params, only : WATER_LAYER, N_WATER_MAX, N_SURFACE_LAYER_MAX, SURFACE_LAYER_KINDS
    use ed_ground_surface_lib,    only : matrix_depth_update, new_snow_radius
-   use ed_state_defaults,   only : is_unset_positive
+   use ed_state_defaults,   only : is_unset_positive, DMAX_PSI_LEAF_ACCUM_RESET
+   use ed_state_coupling,   only : restructure_text, restructure_from_text, RESTRUCTURE_NONE
    use ed_config,           only : ed_config_t, growth_window_steps
    use ed_time,             only : ed_time_t, time_to_stamp, time_to_decimal_year
    use ed_soil_params,      only : SOIL_BC_DRAIN, SOIL_BC_AQUIFER
@@ -33,6 +34,7 @@ module ed_init_restart
    use ed_site_state_vars,              only : make_site_surface
    use ed_cohort_state_vars,            only : set_cohort_size_from_carbon, cohort_tissue_state
    use ed_slow_update, only : sort_cohorts
+   use ed_slow_state,  only : rebuild_site_leaf_tables
    implicit none
    private
 
@@ -80,14 +82,14 @@ contains
    ! file.
    !---~---
    subroutine restart_file_open(sf, dir, prefix, now, n_pft, n_window, n_cohort, n_patch, n_site,     &
-                              polygon_id, polygon_lat, polygon_lon, restructure_pending, restructure_new_year)
+                              polygon_id, polygon_lat, polygon_lon, restructure)
       type(restart_file_t),  intent(out) :: sf
       character(len=*),      intent(in)  :: dir, prefix
       type(ed_time_t),       intent(in)  :: now
       integer(ik),           intent(in)  :: n_pft, n_window, n_cohort, n_patch, n_site
       integer(ik),           intent(in)  :: polygon_id(:)                  ! the polygons' ids ...
       real(wp),              intent(in)  :: polygon_lat(:), polygon_lon(:)  ! ... and locations [deg]
-      logical,     optional, intent(in)  :: restructure_pending, restructure_new_year
+      integer(ik), optional, intent(in)  :: restructure   ! RESTRUCTURE_*: what the file's last step owes
       type(file_dims_t) :: d
       character(len=5)  :: pending
       integer(c_int)    :: ncid
@@ -114,13 +116,8 @@ contains
       call define_patch_vars(d)
       call put_global_text(ncid, 'title', STATE_TITLE)
       call put_global_text(ncid, 'surface_layers', SURFACE_LAYER_KINDS)
-      pending = 'none'
-      if (present(restructure_pending)) then
-         if (restructure_pending) pending = 'month'
-         if (restructure_pending .and. present(restructure_new_year)) then
-            if (restructure_new_year) pending = 'year'
-         end if
-      end if
+      pending = restructure_text(RESTRUCTURE_NONE)
+      if (present(restructure)) pending = restructure_text(restructure)
       call put_global_text(ncid, 'restructure_pending', trim(pending))
       call nc_check(nc_enddef(ncid), 'state enddef')
       call write_polygon_axis(ncid, polygon_id, polygon_lat, polygon_lon)
@@ -435,6 +432,9 @@ contains
       call def_var(d, 'growth_hist_pos_py', NC_INT, [d%meta_real], 'ring-buffer write slot (element 1)')
       !--- 4. The forcing's memory.
       call def_polygon_var(d, 'kt_last_day_py', NC_DOUBLE, 'the last daytime clearness index [-]')
+      !--- The calendar day in progress: the seconds the fast loop has covered of it, and (sites, cohorts) its sums.
+      call def_polygon_var(d, 'seed_canopy_air_py', NC_INT, 'the canopy air still owes its first forcing sample (0 or 1)')
+      call def_polygon_var(d, 'day_open_seconds_py', NC_DOUBLE, 'seconds of the calendar day in progress the fast loop covered [s]')
       !---~---
       !   The sites: 1. each one's area and 3. the surface it was made with, as the diagnostic
       ! files carry them (its layer count is checked on read); 4. thermal acclimation's
@@ -443,6 +443,9 @@ contains
       call define_site_statics(d%ncid, d%polygon, d%site, [SOIL_BC_DRAIN, SOIL_BC_AQUIFER], 'drain aquifer',    &
                                by_row=.true., deflate=RESTART_DEFLATE)
       call def_var(d, 't_growth_avg_si', NC_DOUBLE, [d%site], 'the site''s running-mean growth temperature [K]')
+      call def_var(d, 'tair_day_sum_si', NC_DOUBLE, [d%site],                                                      &
+                   'sum of the site''s air-temperature samples of the day in progress [K]')
+      call def_var(d, 'tair_day_n_si', NC_INT, [d%site], 'the site''s air-temperature samples of the day in progress')
    end subroutine define_polygon_vars
 
    subroutine put_polygon_vars(r, poly, now)
@@ -466,6 +469,8 @@ contains
       call put_int(r, 'growth_hist_pos_py', [poly%growth_hist_pos])
       !--- 4. The forcing's memory.
       call put_polygon_dbl(r, 'kt_last_day_py', poly%kt_last_day)
+      call put_polygon_dbl(r, 'day_open_seconds_py', poly%day_open_seconds)
+      call put_polygon_int(r, 'seed_canopy_air_py', merge(1_ik, 0_ik, poly%deferred%seed_canopy_air))
       !--- The sites, the surface's numbers through contiguous buffers.
       do is = 1_ik, ns
          associate (surf => poly%site%surface(is))
@@ -482,6 +487,8 @@ contains
       end do
       call write_site_statics(r%ncid, r%row - 1_ik, area, elev, slope, aspect, nsoil, depth, bc, drain, tdeep)
       call put_dbl(r, 't_growth_avg_si', poly%site%t_growth_avg(1:ns))
+      call put_dbl(r, 'tair_day_sum_si', poly%site%tair_day_sum(1:ns))
+      call put_int(r, 'tair_day_n_si', poly%site%tair_day_n(1:ns))
    end subroutine put_polygon_vars
 
    !---~---
@@ -535,6 +542,8 @@ contains
                          cfg%pft, n_site=ns)
       poly%cohort%n = meta_i(1)
       poly%kt_last_day = get_polygon_dbl(r, 'kt_last_day_py')
+      if (has_var(r%ncid, 'day_open_seconds_py')) poly%day_open_seconds = get_polygon_dbl(r, 'day_open_seconds_py')
+      if (has_var(r%ncid, 'seed_canopy_air_py')) poly%deferred%seed_canopy_air = get_polygon_int(r, 'seed_canopy_air_py') /= 0_ik
       poly%patch%n = meta_i(2)
       poly%next_cohort_id = meta_i(4)
       poly%next_patch_id = meta_i(5)
@@ -542,8 +551,7 @@ contains
                                hour=meta_i(9), minute=meta_i(10), second=meta_i(11))
       !--- 3. Calendar: the restructuring owed (the ring's slot comes with the rings, section 2).
       call nc_check(nc_get_att_text_f(r%ncid, NC_GLOBAL, 'restructure_pending', pending), 'state restructure_pending')
-      poly%restructure_pending  = trim(pending) == 'month' .or. trim(pending) == 'year'
-      poly%restructure_new_year = trim(pending) == 'year'
+      poly%deferred%restructure = restructure_from_text(pending)
       !---~---
       !   The sites: 3. each surface; 1. each area, and each site's soil state is per layer of
       ! the column it was written on.
@@ -568,8 +576,16 @@ contains
             end if
          end do
       end block
-      !--- 4. Growth temperature.
+      !---~---
+      !   4. Growth temperature. Each site's leaf table is derived from it, so it is rebuilt here
+      ! and not stored: the first window of the restarted run sees the table the continuous run's does.
+      !---~---
       call get_dbl(r, 't_growth_avg_si', poly%site%t_growth_avg(1:ns))
+      if (has_var(r%ncid, 'tair_day_sum_si')) then
+         call get_dbl(r, 'tair_day_sum_si', poly%site%tair_day_sum(1:ns))
+         call get_int(r, 'tair_day_n_si', poly%site%tair_day_n(1:ns))
+      end if
+      if (cfg%leaf_physiology%thermal_acclimation) call rebuild_site_leaf_tables(poly, cfg%leaf_physiology)
    end subroutine get_polygon_vars
 
    !--- 2. THE COHORTS, in ed_cohort_state_vars' section order
@@ -633,9 +649,16 @@ contains
       call def_var(d, 'growth_accum_co', NC_DOUBLE, [d%cohort], 'running sum of the growth window [cm/yr]')
       call def_var(d, 'growth_count_co', NC_INT,    [d%cohort], 'samples in the growth window')
       call def_var(d, 'growth_hist_co',  NC_DOUBLE, [d%cohort, d%growth_window], 'growth-rate ring buffer [cm/yr]')
-      !--- 9. Fast-to-slow accumulators: the day's running maximum leaf potential.
+      !--- 9. The phenology's calendar day: the day in progress and the last completed day.
       call def_var(d, 'dmax_psi_leaf_accum_co', NC_DOUBLE, [d%cohort],                                             &
-                   'running daily-max leaf water potential accumulator [MPa]')
+                   'running daily-max leaf water potential accumulator of the day in progress [MPa]')
+      call def_var(d, 'light_hours_accum_co', NC_DOUBLE, [d%cohort], 'hours of light so far in the day in progress [h]')
+      call def_var(d, 'pheno_temp_accum_co', NC_DOUBLE, [d%cohort],                                                &
+                   'canopy-air temperature integrated over the day in progress [K h]')
+      call def_var(d, 'light_hours_day_co', NC_DOUBLE, [d%cohort], 'hours of light of the last completed day [h]')
+      call def_var(d, 'pheno_temp_day_co', NC_DOUBLE, [d%cohort], 'canopy-air temperature of the last completed day [K]')
+      call def_var(d, 'predawn_psi_leaf_co', NC_DOUBLE, [d%cohort],                                                &
+                   'maximum leaf water potential of the last completed day [MPa]')
    end subroutine define_cohort_vars
 
    subroutine put_cohort_vars(r, poly)
@@ -697,6 +720,11 @@ contains
          end if
          !--- 9. Fast-to-slow accumulators.
          call put_dbl(r, 'dmax_psi_leaf_accum_co', c%dmax_psi_leaf_accum(1:ncoh))
+         call put_dbl(r, 'light_hours_accum_co',   c%light_hours_accum(1:ncoh))
+         call put_dbl(r, 'pheno_temp_accum_co',    c%pheno_temp_accum(1:ncoh))
+         call put_dbl(r, 'light_hours_day_co',     c%light_hours_day(1:ncoh))
+         call put_dbl(r, 'pheno_temp_day_co',      c%pheno_temp_day(1:ncoh))
+         call put_dbl(r, 'predawn_psi_leaf_co',    c%predawn_psi_leaf(1:ncoh))
       end associate
    end subroutine put_cohort_vars
 
@@ -776,6 +804,18 @@ contains
          end if
          !--- 9. Fast-to-slow accumulators.
          call get_dbl(r, 'dmax_psi_leaf_accum_co', c%dmax_psi_leaf_accum(1:ncoh))
+         if (has_var(r%ncid, 'predawn_psi_leaf_co')) then
+            call get_dbl(r, 'light_hours_accum_co', c%light_hours_accum(1:ncoh))
+            call get_dbl(r, 'pheno_temp_accum_co',  c%pheno_temp_accum(1:ncoh))
+            call get_dbl(r, 'light_hours_day_co',   c%light_hours_day(1:ncoh))
+            call get_dbl(r, 'pheno_temp_day_co',    c%pheno_temp_day(1:ncoh))
+            call get_dbl(r, 'predawn_psi_leaf_co',  c%predawn_psi_leaf(1:ncoh))
+         else
+            !--- A file from before the calendar day: its accumulator holds the last window's maximum.
+            where (c%dmax_psi_leaf_accum(1:ncoh) > 0.5_wp * DMAX_PSI_LEAF_ACCUM_RESET)                  &
+               c%predawn_psi_leaf(1:ncoh) = c%dmax_psi_leaf_accum(1:ncoh)
+            c%dmax_psi_leaf_accum(1:ncoh) = DMAX_PSI_LEAF_ACCUM_RESET
+         end if
       end associate
    end subroutine get_cohort_vars
 
@@ -905,9 +945,9 @@ contains
          buf = p%soil_carbon(1:npat)%lignin(2)
          call put_dbl(r, 'soilc_lignin_soil_pa', buf)
          !--- 8. Daily slow-to-fast rates.
-         call put_dbl(r, 'shed_water_rate_pa', p%shed_water_rate(1:npat))
-         call put_dbl(r, 'shed_water_enth_pa', p%shed_water_enth(1:npat))
-         call put_dbl(r, 'slow_co2_rate_pa',   p%slow_co2_rate(1:npat))
+         call put_dbl(r, 'shed_water_rate_pa', p%owed(1:npat)%water_rate)
+         call put_dbl(r, 'shed_water_enth_pa', p%owed(1:npat)%enthalpy_rate)
+         call put_dbl(r, 'slow_co2_rate_pa',   p%owed(1:npat)%co2_rate)
          !--- 10. Solver memory.
          call put_dbl(r, 'adapt_dt_last_pa', p%adapt_dt_last(1:npat))
       end associate
@@ -1034,9 +1074,9 @@ contains
          call get_dbl(r, 'soilc_lignin_soil_pa', buf)
          p%soil_carbon(1:npat)%lignin(2) = buf
          !--- 8. Daily slow-to-fast rates.
-         call get_dbl(r, 'shed_water_rate_pa', p%shed_water_rate(1:npat))
-         call get_dbl(r, 'shed_water_enth_pa', p%shed_water_enth(1:npat))
-         call get_dbl(r, 'slow_co2_rate_pa',   p%slow_co2_rate(1:npat))
+         call get_dbl(r, 'shed_water_rate_pa', p%owed(1:npat)%water_rate)
+         call get_dbl(r, 'shed_water_enth_pa', p%owed(1:npat)%enthalpy_rate)
+         call get_dbl(r, 'slow_co2_rate_pa',   p%owed(1:npat)%co2_rate)
          !--- 10. Solver memory.
          call get_dbl(r, 'adapt_dt_last_pa', p%adapt_dt_last(1:npat))
       end associate

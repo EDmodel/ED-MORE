@@ -17,10 +17,13 @@ phenology scheme switch. An evergreen is a PFT whose senescence stops at a **lea
 **Timescale and inputs.** The cue kernel runs once per slow step (`[run].dt_slow`, a day by default),
 at the start of the vegetation phase, before trait acclimation and carbon allocation
 (`ed_slow_dynamics`: `vegetation_dynamics`; [`order_of_processes.md`](order_of_processes.md)). Its
-drivers are accumulated by the fast loop over the step's fast steps (see Drivers, below): the mean
-temperature of the canopy air around each cohort, each cohort's hours of light and its predawn leaf
-water potential. Each cue is what the cohort itself feels where it stands. A slow step
-with no fast steps does not advance the memory. The carbon layer (`leaf_turnover_step`) runs in the
+drivers are the fast loop's last **completed calendar day** (see Drivers, below): the mean temperature
+of the canopy air around each cohort, each cohort's hours of light and its predawn leaf water potential.
+Each cue is what the cohort itself feels where it stands. The loop closes the day at each UTC midnight,
+whatever `dt_slow` is: a one-day step reads the day its own window completed, a longer step the mean
+temperature and light of the days it completed (per cohort: a cohort born mid-step averages the days
+it saw) and the latest predawn potential (a cohort that has seen no completed day waits for one). A slow step with no fast loop does not
+advance the memory. The carbon layer (`leaf_turnover_step`) runs in the
 same slow step, inside the carbon allocation ([`plant_carbon_allocation.md`](plant_carbon_allocation.md)).
 Phenology never reads soil data.
 
@@ -301,11 +304,13 @@ with the listed key it most likely meant.
 
 | cue | driver | source |
 |---|---|---|
-| TEMP | the daily-mean temperature of the canopy air around the cohort | its patch's canopy-air temperature (`cas%can_temp`), time-integrated per fast step in `pheno_temp_accum` |
-| LIGHT | the hours a day the visible light (beam + downward diffuse) reaching the top of the cohort's layer exceeds `par_min` | two-stream `incid_top`, counted per fast step in `light_hours_accum` |
-| WATER | the cohort's predawn (daily-maximum) leaf water potential | `dmax_psi_leaf`, the last completed day's maximum, the same value that drives the stomatal stress limb |
+| TEMP | the daily-mean temperature of the canopy air around the cohort | its patch's canopy-air temperature (`cas%can_temp`), time-integrated per fast step in `pheno_temp_accum` over the day in progress; at midnight its mean over the time observed is `pheno_temp_day` |
+| LIGHT | the hours a day the visible light (beam + downward diffuse) reaching the top of the cohort's layer exceeds `par_min` | two-stream `incid_top`, counted per fast step in `light_hours_accum`; at midnight `light_hours_day` |
+| WATER | the cohort's predawn (daily-maximum) leaf water potential | the running maximum `dmax_psi_leaf_accum`; at midnight `predawn_psi_leaf`. The slow step of the window that completed the day reads it, and the next step's stomata read it as `dmax_psi_leaf` ([leaf gas exchange](leaf_gas_exchange.md) §4.2) |
 
-The fast loop gathers each driver over its window; the slow step that follows reads them. No cue
+The fast loop closes each driver's day at midnight (`close_cohort_day`); the slow step that follows reads
+the last completed one. The sums of the day in progress are state, so a state file written part-way
+through a day resumes it. No cue
 reads soil data. The two tendencies and all the cue sums and the light mean are
 per-cohort state and are written to the state file.
 
@@ -319,7 +324,7 @@ per-cohort state and are written to the state file.
 | cue bits | `ed_pft_params`: `CUE_*`, beside the cue masks |
 | helpers | `ed_numerics`: `logistic`, `clamp01`; `ed_time`: `doy_effective` |
 | per-cohort advance (slow step) | `ed_slow_state`: `advance_leaf_phenology` |
-| canopy-air temperature around each cohort | `ed_fast_state`: `accumulate_fast_to_slow` (`pheno_temp_accum`) |
+| canopy-air temperature around each cohort | `ed_fast_state`: `accumulate_fast_to_slow` (`pheno_temp_accum`); the day's close `plan_day_closes`, `close_cohort_day` |
 | hours of light at each cohort's top | `ed_canopy_radiation`: `rad_out_t%incid_top`; `ed_fast_forcing` (`par_top`); `ed_fast_state`: `accumulate_fast_to_slow` (`light_hours_accum`) |
 | what each cohort's cues read (outputs, off by default) | `mean_pheno_temp_co` [K], `mean_pheno_light_hours_co` [h/day] (slow rows `CO_PHENO_TEMP`, `CO_PHENO_LIGHT`) |
 | turnover-first carbon demand | `ed_plant_carbon_allocation`: `cohort_carbon_demand` (called from `ed_slow_state`: `compute_carbon_allocation`) |

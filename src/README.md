@@ -46,7 +46,9 @@ src/
 │                  ed_site_state_vars: the site block;
 │                  ed_polygon_state_vars: polygon_t; ed_diag_vars: the
 │                  diagnostic accumulators; ed_state_defaults: the values
-│                  a field holds before it has a real one
+│                  a field holds before it has a real one; ed_state_coupling:
+│                  what crosses a boundary between the tiers and the steps
+│                  (owed amounts, deferred flags) and the rules for each
 │
 │  ── PROCESSES, timescale first ──────────────────────────────────────────────
 ├── fast_dynamics/       sub-daily, one dt_fast per step

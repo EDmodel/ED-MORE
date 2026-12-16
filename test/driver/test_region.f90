@@ -40,6 +40,7 @@ program test_region
    use iso_c_binding,              only : c_int, c_size_t, c_double
    use ed_kinds,                   only : wp, ik
    use ed_biogeochem_params,       only : IP_SLOW
+   use ed_state_coupling,          only : restructure_due
    use ed_test_assert,             only : check_true, test_report
    use ed_test_run,                only : derive_config, main_refuses
    use ed_test_archive,            only : write_archive, write_map, write_surface_maps, deep_temp_at, &
@@ -239,11 +240,11 @@ program test_region
       call region_step(site_run, st)
    end do
    call check_true('a run ending on the 1st leaves its boundary''s restructuring owed',              &
-                   site_run%poly(1)%restructure_pending)
+                   restructure_due(site_run%poly(1)%deferred))
    call region_finalize(site_run, st)
    call region_free(site_run)
    call region_open(trim(work)//'/reuse.toml', site_run, ok, verbose=.false.)
-   call check_true('a reused run opens owing no restructuring', ok .and. .not. site_run%poly(1)%restructure_pending)
+   call check_true('a reused run opens owing no restructuring', ok .and. .not. restructure_due(site_run%poly(1)%deferred))
    call region_finalize(site_run, st)
    call region_free(site_run)
 

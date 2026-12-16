@@ -32,6 +32,8 @@ program test_state_file
    use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER, SURFACE_LAYER_KINDS
    use ed_patch_state_vars,     only : set_surface_layer_depth
    use ed_polygon_state_vars,   only : polygon_t, alloc_polygon
+   use ed_state_coupling,       only : restructure_due, restructure_in_year, RESTRUCTURE_NONE, RESTRUCTURE_MONTH,   &
+                                       RESTRUCTURE_YEAR
    use ed_site_state_vars,      only : make_site_surface
    use ed_cohort_state_vars,    only : hold_cohort_tissue_temps, set_cohort_size_from_carbon
    use ed_init_bare_ground,     only : init_bare_sites, add_cohort, finalize_init
@@ -126,6 +128,11 @@ contains
       call write_state(back, 'test_sf_b', .true., .true.)
       call compare_files(FILE_A, FILE_B, names, same)
       call check_true('the file holds variables', size(names) > 50)
+      !--- The owed rates and the canopy air a start owes keep the names an earlier file wrote them under.
+      call check_true('the owed shed water, its enthalpy and the owed CO2 keep their variable names',       &
+                      any(names == 'shed_water_rate_pa') .and. any(names == 'shed_water_enth_pa')  &
+                      .and. any(names == 'slow_co2_rate_pa'))
+      call check_true('the canopy air owed to a start is in the file', any(names == 'seed_canopy_air_py'))
       do k = 1, size(names)
          call check_true(trim(names(k))//' is read back bit for bit', same(k))
       end do
@@ -159,16 +166,15 @@ contains
    subroutine test_restructuring_owed()
       print '(a)', '-- 3. the restructuring owed --'
       call read_restart_file(back, cfg, FILE_A, rt, found, polygon=1_ik)
-      call check_true('a year''s restructuring owed reads so', found .and. back%restructure_pending .and.  &
-                      back%restructure_new_year)
+      call check_true('a year''s restructuring owed reads so', found .and. restructure_due(back%deferred) .and.  &
+                      restructure_in_year(back%deferred))
       call write_state(poly, 'test_sf_a', .true., .false.)
       call read_restart_file(back, cfg, FILE_A, rt, found, polygon=1_ik)
-      call check_true('a month''s reads so', found .and. back%restructure_pending .and.                  &
-                      .not. back%restructure_new_year)
+      call check_true('a month''s reads so', found .and. restructure_due(back%deferred) .and.                  &
+                      .not. restructure_in_year(back%deferred))
       call write_state(poly, 'test_sf_a', .false., .false.)
       call read_restart_file(back, cfg, FILE_A, rt, found, polygon=1_ik)
-      call check_true('none owed reads so', found .and. .not. back%restructure_pending .and.             &
-                      .not. back%restructure_new_year)
+      call check_true('none owed reads so', found .and. .not. restructure_due(back%deferred))
       call check_true('the file''s time is read', rt%year == 2000 .and. rt%month == 1 .and. rt%day == 1)
    end subroutine test_restructuring_owed
 
@@ -387,6 +393,10 @@ contains
       p%kt_last_day = 0.61_wp
       p%growth_hist_pos = 7_ik
       p%site%t_growth_avg(1:2) = [296.5_wp, 297.25_wp]
+      p%day_open_seconds = 21600.0_wp
+      p%deferred%seed_canopy_air = .true.
+      p%site%tair_day_sum(1:2) = [1170.5_wp, 1180.25_wp]
+      p%site%tair_day_n(1:2)   = [4_ik, 4_ik]
       nwin = int(size(p%cohort%growth_hist, 1), ik)
       do i = 1_ik, p%cohort%n
          x = 0.01_wp * real(i, wp)
@@ -399,6 +409,11 @@ contains
             !--- Negative and distinct: both sentinels have the other sign.
             c%dmax_psi_leaf(i)       = -0.75_wp - x
             c%dmax_psi_leaf_accum(i) = -0.40_wp - x
+            c%light_hours_accum(i)   = 2.5_wp + x
+            c%pheno_temp_accum(i)    = 1700.0_wp + x
+            c%light_hours_day(i)     = 11.5_wp + x
+            c%pheno_temp_day(i)      = 291.25_wp + x
+            c%predawn_psi_leaf(i)    = -0.35_wp - x
             c%leaf_temp(i)           = 291.5_wp + real(i, wp)
             c%wood_temp(i)           = 289.5_wp + real(i, wp)
             c%sla(i)                 = 21.0_wp + x
@@ -455,9 +470,9 @@ contains
                                                                  k = 1_ik, n_soil_layer_max)]
             pa%soil(ip)%fliq(1:n_soil_layer_max) = 0.9_wp + x
             !--- The daily slow-to-fast rates.
-            pa%shed_water_rate(ip) = 3.0e-8_wp + 1.0e-9_wp * x
-            pa%shed_water_enth(ip) = pa%shed_water_rate(ip) * 1.1e5_wp
-            pa%slow_co2_rate(ip)   = 0.8_wp + x
+            pa%owed(ip)%water_rate = 3.0e-8_wp + 1.0e-9_wp * x
+            pa%owed(ip)%enthalpy_rate = pa%owed(ip)%water_rate * 1.1e5_wp
+            pa%owed(ip)%co2_rate   = 0.8_wp + x
             pa%adapt_dt_last(ip)   = 120.0_wp + x
             pa%soil_carbon(ip)%carbon(1:N_SOIL_POOL) = [(0.10_wp + 0.01_wp * real(k, wp) + x, k = 1_ik, N_SOIL_POOL)]
             pa%soil_carbon(ip)%lignin(1:2) = [0.03_wp + x, 0.04_wp + x]
@@ -473,7 +488,9 @@ contains
       type(restart_file_t) :: sf
       call restart_file_open(sf, '.', prefix, now, s%n_pft, int(size(s%cohort%growth_hist, 1), ik),            &
                              s%cohort%n, s%patch%n, s%site%n, polygon_id=[0_ik], polygon_lat=[0.0_wp],        &
-                             polygon_lon=[0.0_wp], restructure_pending=pending, restructure_new_year=new_year)
+                             polygon_lon=[0.0_wp],                                                           &
+                             restructure=merge(RESTRUCTURE_YEAR, merge(RESTRUCTURE_MONTH, RESTRUCTURE_NONE, pending), &
+                                               pending .and. new_year))
       call restart_file_write(sf, s, now, 1_ik)
       call restart_file_close(sf)
    end subroutine write_state

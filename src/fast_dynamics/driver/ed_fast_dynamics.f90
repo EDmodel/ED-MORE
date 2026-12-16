@@ -12,13 +12,13 @@ module ed_fast_dynamics
    use ed_numerics,             only : ascending_order
    use ed_config,               only : ed_config_t
    use ed_budget_check,         only : budget_t, budget_merge
-   use ed_time,                 only : ed_time_t
+   use ed_time,                 only : ed_time_t, seconds_into_day
    use ed_output_types,         only : output_buffers_t
    use ed_met_types,            only : met_source_t, met_cursor_t, met_forcing_t
    use ed_met,                  only : met_co2
    use ed_forcing_params,       only : CO2_SOURCE_FILE
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
-   use ed_patch_state_vars,     only : surface_layer_top_temp
+   use ed_patch_state_vars,     only : surface_layer_top_temp, clear_owed_rates
    use ed_fast_integ_types,         only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,   &
                                        fast_workspace_t, step_report_t, surface_source_slopes_t,                 &
                                        ensure_static_capacity,                                                   &
@@ -30,8 +30,8 @@ module ed_fast_dynamics
                                        WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP,    &
                                        WORK_WATER_FORCED_NEWTON, WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT
    use ed_fast_integ_stepper,          only : fast_step
-   use ed_fast_state,           only : reset_fast_to_slow, gather_patch, scatter_patch, accumulate_fast_to_slow,  &
-                                       seed_start_canopy_air
+   use ed_fast_state,           only : gather_patch, scatter_patch, accumulate_fast_to_slow,  &
+                                       seed_start_canopy_air, plan_day_closes, close_cohort_day
    use ed_fast_forcing,         only : sample_window, site_forcing, patch_forcing
    use ed_fast_diag,            only : size_staging, record_substep, fold_window
    !$ use omp_lib,               only : omp_get_thread_num
@@ -75,11 +75,45 @@ module ed_fast_dynamics
 contains
 
    !---~---
+   !   The sites' air temperature by calendar day. tsum and tn hold each site's samples by the day
+   ! segment they fall in (segment 0 continues the day open at the window's start, segment j
+   ! starts after the j-th midnight). The open day takes segment 0, each midnight closes it into
+   ! the step's mean temperature of completed days (the first replaces it, later ones keep a
+   ! running mean), and the last segment is the day left open. A site with no sample in a day
+   ! (no patch) has no mean to close.
+   !---~---
+   subroutine fold_site_air_days(poly, tsum, tn, nclose)
+      type(polygon_t), intent(inout) :: poly
+      real(wp),        intent(in)    :: tsum(:,0:)
+      integer(ik),     intent(in)    :: tn(:,0:)
+      integer(ik),     intent(in)    :: nclose
+      integer(ik) :: is, j, k
+      real(wp)    :: t_day
+      do is = 1_ik, poly%site%n
+         poly%site%tair_day_sum(is) = poly%site%tair_day_sum(is) + tsum(is, 0)
+         poly%site%tair_day_n(is)   = poly%site%tair_day_n(is)   + tn(is, 0)
+         do j = 1_ik, nclose
+            if (poly%site%tair_day_n(is) > 0_ik) then
+               t_day = poly%site%tair_day_sum(is) / real(poly%site%tair_day_n(is), wp)
+               k = poly%days_closed + j
+               if (k <= 1_ik) then
+                  poly%site%tair_closed(is) = t_day
+               else
+                  poly%site%tair_closed(is) = poly%site%tair_closed(is) + (t_day - poly%site%tair_closed(is)) / real(k, wp)
+               end if
+            end if
+            poly%site%tair_day_sum(is) = tsum(is, j)
+            poly%site%tair_day_n(is)   = tn(is, j)
+         end do
+      end do
+   end subroutine fold_site_air_days
+
+   !---~---
    !   Advance every patch of the polygon by one slow step of fast biophysics:
    ! n_fast_per_slow sub-steps on the forcing source's samples, or on one fixed record
    ! without one. The optional outputs report the worst whole-column budget residuals and
    ! the failure count, for a caller that asserts conservation. A start's first window
-   ! (poly%seed_canopy_air) puts the canopy air at the window's first sample and clears
+   ! (poly%deferred%seed_canopy_air) puts the canopy air at the window's first sample and clears
    ! the flag.
    !---~---
    subroutine fast_dynamics(poly, cfg, met_src, met_cur, step_start, worst_energy, worst_water,  &
@@ -138,6 +172,13 @@ contains
       real(wp),    allocatable :: neg_cost(:)
       integer(lk) :: tick0, tick1, tick_rate
       logical     :: do_forcing, do_fast
+      !--- The calendar-day clock of the window (plan_day_closes) and the sites' air temperature by day.
+      real(wp),    allocatable :: closed_sec(:)        ! (sub-step) [s] covered by the day the sub-step completes; 0: none
+      integer(ik), allocatable :: day_seg(:)           ! (sub-step) days completed before it: the day it belongs to
+      real(wp),    allocatable :: tsum(:,:)            ! (site, day segment) [K] sum of the samples
+      integer(ik), allocatable :: tn(:,:)              ! (site, day segment) samples
+      real(wp)    :: open_sec
+      integer(ik) :: nclose
 
       !---~---
       !   Live forcing drives the sub-steps when it is on and a source, cursor and step time are
@@ -155,7 +196,26 @@ contains
       n_thread = 1_ik
       if (present(patch_threads)) n_thread = max(1_ik, patch_threads)
 
-      call reset_fast_to_slow(poly, cfg)
+      poly%fast_seconds = real(nsub, wp) * cfg%dt_fast   ! the window the slow step reads
+      !---~---
+      !   The calendar days the window completes: its sub-steps are placed in the UTC day by the
+      ! step's start (midnight when the window has no clock), whatever dt_slow is.
+      !---~---
+      allocate(closed_sec(nsub), day_seg(nsub))
+      open_sec = poly%day_open_seconds
+      if (present(step_start)) then
+         call plan_day_closes(seconds_into_day(step_start), open_sec, nsub, cfg%dt_fast, closed_sec)
+      else
+         call plan_day_closes(0.0_wp, open_sec, nsub, cfg%dt_fast, closed_sec)
+      end if
+      nclose = 0_ik
+      do isub = 1_ik, nsub
+         day_seg(isub) = nclose
+         if (closed_sec(isub) > 0.0_wp) nclose = nclose + 1_ik
+      end do
+      allocate(tsum(max(poly%site%n, 1_ik), 0_ik:nclose), tn(max(poly%site%n, 1_ik), 0_ik:nclose))
+      tsum = 0.0_wp
+      tn   = 0_ik
       !--- FAST-tier staging, filled when the F tier or a snapshot of a fast-loop value reads it.
       do_fast = present(out_bufs)
       if (do_fast) do_fast = out_bufs%fast_on
@@ -174,9 +234,9 @@ contains
       !   A start's canopy air is the air of the window's first sample (docs/science/
       ! canopy_air_space_biophysics.md, the start).
       !---~---
-      if (poly%seed_canopy_air) then
+      if (poly%deferred%seed_canopy_air) then
          call seed_start_canopy_air(poly, met_site(1, :))
-         poly%seed_canopy_air = .false.
+         poly%deferred%seed_canopy_air = .false.
       end if
 
       !--- The per-(sub-step, patch) reduction staging; every cell is assigned, so none is zeroed.
@@ -259,8 +319,12 @@ contains
                                               sd%out%report%exports%porous_layer_cover)
             call accumulate_fast_to_slow(poly, cfg, ip, sd%forcing, sd%out, sd%dynamic%cas%can_temp,           &
                                          sd%static%exposed(1:sd%static%n), t_buried)
+            !--- A sub-step that ends at midnight completes the calendar day.
+            if (closed_sec(isub) > 0.0_wp) call close_cohort_day(poly, ip, closed_sec(isub))
          end do
          call scatter_patch(sd%dynamic, poly, ip)
+         !--- The window has delivered the patch's owed rates; the next slow step fills them again.
+         call clear_owed_rates(poly%patch, ip)
 
          associate (ledgers => sd%out%report%ledgers)
             red_worst_energy(ip)  = ledgers%whole_energy%worst
@@ -282,8 +346,6 @@ contains
       ! (docs/science/numerical_scheme.md §6a). A site's patches share its air temperature,
       ! so the mean over (patch, sub-step) samples is the daily mean.
       !---~---
-      poly%site%tair_day_sum = 0.0_wp
-      poly%site%tair_day_n   = 0_ik
       poly%work_integ_steps    = 0.0_wp
       poly%work_integ_rej      = 0.0_wp
       poly%work_water_nsub     = 0.0_wp
@@ -306,8 +368,8 @@ contains
       do ip = 1_ik, npatch
          do isub = 1_ik, nsub
             associate (is_s => poly%patch%owner_site(ip))
-               poly%site%tair_day_sum(is_s) = poly%site%tair_day_sum(is_s) + red_site(RED_TAIR_DAY, isub, ip)
-               poly%site%tair_day_n(is_s)   = poly%site%tair_day_n(is_s) + 1_ik
+               tsum(is_s, day_seg(isub)) = tsum(is_s, day_seg(isub)) + red_site(RED_TAIR_DAY, isub, ip)
+               tn(is_s, day_seg(isub))   = tn(is_s, day_seg(isub)) + 1_ik
             end associate
             associate (w => red_site(RED_WORK + 1_ik:RED_WORK + N_WORK, isub, ip))
                poly%work_integ_steps  = poly%work_integ_steps  + w(WORK_INTEG_STEPS)
@@ -332,6 +394,9 @@ contains
             end associate
          end do
       end do
+      call fold_site_air_days(poly, tsum, tn, nclose)
+      poly%days_closed      = poly%days_closed + nclose
+      poly%day_open_seconds = open_sec
       !--- The precipitation split each sub-step's patches received, for the forcing echo.
       allocate(rain_sub(nsub), snow_sub(nsub))
       do isub = 1_ik, nsub

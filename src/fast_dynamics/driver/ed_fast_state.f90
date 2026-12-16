@@ -5,9 +5,11 @@
 ! structure fixes -- roots, water paths, dry heat capacities (derive_cohort_terms) -- the
 ! canopy geometry and canopy-air top, the slow loop's daily inputs, the site's leaf table)
 ! and its dynamic state (the patch's stores and its cohorts' tissue state); scatter_patch
-! writes the dynamic state back. reset_fast_to_slow and accumulate_fast_to_slow keep the
+! writes the dynamic state back. accumulate_fast_to_slow keeps the
 ! window's sums the slow step reads: GPP, maintenance respiration, light hours, the
-! predawn leaf potential and the decomposition scalars. seed_start_canopy_air puts a
+! predawn leaf potential and the decomposition scalars. The calendar day's sums (light hours,
+! temperature, predawn potential) close at each midnight: plan_day_closes says after which
+! sub-steps, close_cohort_day folds a patch's cohorts. seed_start_canopy_air puts a
 ! start's canopy air at the first forcing sample. static_state_fixture builds a test's
 ! static state through the birth path.
 !---~---
@@ -26,7 +28,7 @@ module ed_fast_state
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
                                         set_cohort_tissue_temps, hold_cohort_tissue_temps
    use ed_met_types,             only : met_forcing_t
-   use ed_patch_state_vars,      only : decomp_xi_t, pack_matrix_depth
+   use ed_patch_state_vars,      only : pack_matrix_depth
    use ed_polygon_state_vars,    only : polygon_t
    use ed_state_defaults,        only : DMAX_PSI_LEAF_ACCUM_RESET
    use ed_canopy_aerodynamics,   only : canopy_roughness, open_canopy_fraction, canopy_burial_fraction
@@ -35,7 +37,8 @@ module ed_fast_state
    implicit none
    private
 
-   public :: reset_fast_to_slow, gather_patch, scatter_patch, accumulate_fast_to_slow, seed_start_canopy_air
+   public :: gather_patch, scatter_patch, accumulate_fast_to_slow, seed_start_canopy_air
+   public :: plan_day_closes, close_cohort_day
    public :: derive_cohort_terms
    public :: static_state_fixture   ! used only by the tests
 
@@ -68,28 +71,6 @@ contains
          end associate
       end do
    end subroutine seed_start_canopy_air
-
-   !---~---
-   !   Open the window: zero the fast->slow sums the slow step reads after it, and roll the
-   ! predawn water status over. Today's maximum leaf potential becomes the value the slow
-   ! stomatal control uses tomorrow (docs/science/leaf_gas_exchange.md §4.2); a cohort with no
-   ! sample today keeps its value (psi_leaf <= 0, so the guard tests the reset value).
-   !---~---
-   subroutine reset_fast_to_slow(poly, cfg)
-      type(polygon_t),     intent(inout) :: poly
-      type(ed_config_t), intent(in)      :: cfg
-      poly%cohort%gpp_accum(1:poly%cohort%n)       = 0.0_wp
-      poly%cohort%leaf_resp_accum(1:poly%cohort%n) = 0.0_wp
-      poly%cohort%stem_resp_accum(1:poly%cohort%n) = 0.0_wp
-      poly%cohort%root_resp_accum(1:poly%cohort%n) = 0.0_wp
-      poly%cohort%light_hours_accum(1:poly%cohort%n) = 0.0_wp
-      poly%cohort%pheno_temp_accum(1:poly%cohort%n)  = 0.0_wp
-      where (poly%cohort%dmax_psi_leaf_accum(1:poly%cohort%n) > 0.5_wp * DMAX_PSI_LEAF_ACCUM_RESET)          &
-         poly%cohort%dmax_psi_leaf(1:poly%cohort%n) = poly%cohort%dmax_psi_leaf_accum(1:poly%cohort%n)
-      poly%cohort%dmax_psi_leaf_accum(1:poly%cohort%n) = DMAX_PSI_LEAF_ACCUM_RESET
-      !--- The day's decomposition scalars ([soil_carbon].soil_carbon_on).
-      if (cfg%soil_carbon%soil_carbon_on) poly%patch%decomp_xi(1:poly%patch%n) = decomp_xi_t()
-   end subroutine reset_fast_to_slow
 
    !---~---
    !   Gather patch ip for the window. The static state: the cohorts and what they fix on the
@@ -162,9 +143,9 @@ contains
       ! shed water and the slow-step CO2 rate.
       !---~---
       static%soil_carbon     = poly%patch%soil_carbon(ip)
-      static%shed_water_rate = poly%patch%shed_water_rate(ip)
-      static%shed_water_enth = poly%patch%shed_water_enth(ip)
-      static%slow_co2_rate   = poly%patch%slow_co2_rate(ip)
+      static%shed_water_rate = poly%patch%owed(ip)%water_rate
+      static%shed_water_enth = poly%patch%owed(ip)%enthalpy_rate
+      static%slow_co2_rate   = poly%patch%owed(ip)%co2_rate
       !--- The site's leaf table, acclimated to its growth temperature by the slow step.
       static%leaf_photo = poly%site%leaf_photo(poly%patch%owner_site(ip))
 
@@ -302,6 +283,72 @@ contains
          poly%cohort%dmax_psi_leaf_accum(i) = max(poly%cohort%dmax_psi_leaf_accum(i), out%psi_leaf_coh(j))
       end do
    end subroutine accumulate_fast_to_slow
+
+   !---~---
+   !   The calendar-day clock of one fast window: after which sub-steps a day completes, and how
+   ! many seconds of it the loop covered. The window starts `start_sec` seconds into its
+   ! calendar (UTC) day, with `open_sec` seconds of that day already covered, and runs `nsub`
+   ! sub-steps of `dt` seconds. closed_sec(isub) is the seconds covered by the day the sub-step
+   ! completes (its end reaches midnight), 0 when it completes none; `open_sec` returns as the
+   ! seconds covered of the day left open. The clock depends on the window's place in the day,
+   ! not on dt_slow: a 12 h window completes a day every second window, a 2-day window two.
+   !---~---
+   pure subroutine plan_day_closes(start_sec, open_sec, nsub, dt, closed_sec)
+      real(wp),    intent(in)    :: start_sec     ! [s] into the window's first day
+      real(wp),    intent(inout) :: open_sec      ! [s] covered of the open day: in, then out
+      integer(ik), intent(in)    :: nsub
+      real(wp),    intent(in)    :: dt            ! [s] a sub-step
+      real(wp),    intent(out)   :: closed_sec(:) ! (sub-step) [s]
+      real(wp)    :: tod
+      integer(ik) :: isub
+      tod = start_sec
+      do isub = 1_ik, nsub
+         tod      = tod + dt
+         open_sec = open_sec + dt
+         closed_sec(isub) = 0.0_wp
+         if (tod >= day_sec) then
+            closed_sec(isub) = open_sec
+            open_sec = 0.0_wp
+            tod      = tod - day_sec
+         end if
+      end do
+   end subroutine plan_day_closes
+
+   !---~---
+   !   Close the calendar day for one patch's cohorts. `covered` is the seconds the day was
+   ! observed. Each cohort counts the days it saw complete this step (`days_seen`): its first
+   ! sets the completed-day values and later ones keep their running mean, so a step of several
+   ! days reads the mean temperature and light of the days the cohort saw (a cohort born
+   ! mid-step, the days after its birth) and the latest predawn potential. The day's sums then
+   ! start again.
+   !---~---
+   subroutine close_cohort_day(poly, ip, covered)
+      type(polygon_t), intent(inout) :: poly
+      integer(ik),     intent(in)    :: ip
+      real(wp),        intent(in)    :: covered   ! [s]
+      integer(ik) :: i, i0, k
+      real(wp)    :: t_mean
+      i0 = poly%patch%cohort_offset(ip)
+      do i = i0, i0 + poly%patch%cohort_count(ip) - 1_ik
+         t_mean = poly%cohort%pheno_temp_accum(i) / (covered / 3600.0_wp)
+         poly%cohort%days_seen(i) = poly%cohort%days_seen(i) + 1_ik
+         k = poly%cohort%days_seen(i)
+         if (k <= 1_ik) then
+            poly%cohort%pheno_temp_day(i)  = t_mean
+            poly%cohort%light_hours_day(i) = poly%cohort%light_hours_accum(i)
+         else
+            poly%cohort%pheno_temp_day(i)  = poly%cohort%pheno_temp_day(i)                                 &
+                                             + (t_mean - poly%cohort%pheno_temp_day(i)) / real(k, wp)
+            poly%cohort%light_hours_day(i) = poly%cohort%light_hours_day(i)                                &
+                  + (poly%cohort%light_hours_accum(i) - poly%cohort%light_hours_day(i)) / real(k, wp)
+         end if
+         if (poly%cohort%dmax_psi_leaf_accum(i) > 0.5_wp * DMAX_PSI_LEAF_ACCUM_RESET)                      &
+            poly%cohort%predawn_psi_leaf(i) = poly%cohort%dmax_psi_leaf_accum(i)
+         poly%cohort%light_hours_accum(i)   = 0.0_wp
+         poly%cohort%pheno_temp_accum(i)    = 0.0_wp
+         poly%cohort%dmax_psi_leaf_accum(i) = DMAX_PSI_LEAF_ACCUM_RESET
+      end do
+   end subroutine close_cohort_day
 
    !---~---
    !   Copy one patch's contiguous cohort section [i0, i0+ncoh-1] into the static state. Each

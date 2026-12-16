@@ -5,7 +5,7 @@ science pages give each process's equations; this one gives their sequence. Thre
 
 - a **fast step** (one `[fast].dt_fast`, 900 s in the shipped configs) advances each patch's surface:
   canopy air, leaves and wood, soil and snow;
-- a **slow step** (one `[run].dt_slow`, a day in the shipped configs; `"12h"` and `"7d"` are accepted)
+- a **slow step** (one `[run].dt_slow`, a whole number of days: a day in the shipped configs)
   runs `n_fast_per_slow` (= `dt_slow / dt_fast`) fast steps, then the vegetation and soil-carbon
   dynamics, then the output;
 - the **calendar boundaries** between two slow steps restructure the stand: monthly for cohorts,
@@ -74,20 +74,35 @@ partial windows are written.
 
 ## 2. One slow step
 
-`polygon_step` advances one polygon over one slow step, in this order. Items 1–5 are
+`polygon_step` advances one polygon over one slow step, in this order. Items 0–5 are
 `advance_one_step` (`ed_stepper`), the step the tests drive too:
 
-1. **The boundary the last step ended on**, if it owes one (`restructure_pending`), and only with
+0. **Open the step** (`open_step`): empty every accumulator the fast loop fills and the slow
+   dynamics read, and set the fast loop's covered seconds to 0. The accumulators are each cohort's gross
+   GPP, leaf, stem and root respiration, the patches' soil-carbon environment and
+   heterotrophic-respiration integrals and litter, and the count of calendar days the step completed
+   with their site air temperature, and each cohort's count of the days it saw complete. The last completed day's predawn leaf water potential rolls into the
+   value the stomata read this step. The calendar day in progress (the phenology's hours of light,
+   temperature and running maximum of the leaf potential, and the sites' air-temperature sums) is not
+   emptied here: the fast loop closes it at each midnight ([§3](#3-the-fast-loop)).
+1. **The boundary the last step ended on**, if it owes one (`deferred%restructure`), and only with
    `[run].slow_on`: the stand's monthly and yearly restructuring
    ([§5](#5-the-calendar-boundary)).
-2. **Growth-temperature acclimation** (opt-in, `[leaf_physiology].thermal_acclimation`): advance each
-   site's running mean with the previous step's daily mean air temperature, and refresh its leaf
-   photosynthesis table.
-3. **Tissue water settled**, when `[fast].fast_biophysics_on` (`settle_tissue_water`): water above the
+2. **Tissue water settled**, when `[fast].fast_biophysics_on` (`settle_tissue_water`): water above the
    capacity each cohort's biomass now allows, left by the last slow step or the boundary, is shed to
    the ground ([soil_plant_water](soil_plant_water.md) §2). The slow ledger books it as a phase of its
    own.
-4. **The fast loop** ([§3](#3-the-fast-loop)), when `fast_biophysics_on`.
+3. **The fast loop** ([§3](#3-the-fast-loop)), when `fast_biophysics_on`. Its windows deliver what the slow
+   step owes (the shed tissue water with its heat to the ground, the growth respiration to the canopy air)
+   and clear it. Nothing else delivers it: with the fast loop off, or `slow_on = false`, what is owed is
+   dropped before the step, a state file's last slow step's included. The slow ledger declared it out when
+   it was made ([conservation](conservation.md) §3).
+4. **Growth-temperature acclimation** (opt-in, `[leaf_physiology].thermal_acclimation`): advance each
+   site's running mean with the mean air temperature of the calendar days the fast loop just completed
+   (none, none changes), weighted by their number, and refresh
+   its leaf photosynthesis table. The next window reads the table, and a state file written after the
+   step holds the mean it came from. Acclimation runs with `slow_on = false`: its input and its
+   consumer are both in the fast tier.
 5. **The slow dynamics** ([§4](#4-the-slow-dynamics)), when `slow_on`.
 6. **Output** (`output_tick`), when output is enabled:
    - replay the fast loop's staged sub-step samples into the sub-daily (F) output tier;
@@ -95,8 +110,8 @@ partial windows are written.
      period the step's end has left. A record holds the steps that start in its period
      ([diagnostics](diagnostics.md) §4).
 7. **Zero the step diagnostic blocks**, which the output has now read. If the step ends on a month
-   boundary, mark the restructuring as owed (`restructure_pending`), and at a year boundary mark
-   `restructure_new_year` as well.
+   boundary, mark the restructuring as owed (a month's, a year's at a year boundary), and only with
+   `[run].slow_on`: with the stand frozen nothing is ever owed, so a state file records `none`.
 8. **Guards**, every step:
    - the run's energy and water ledgers are finite (with the fast loop on);
    - each cohort's state is finite and in bounds: density, carbon, SLA, tissue water and surface water
@@ -113,10 +128,9 @@ partial windows are written.
 
 **Before the fast steps, once per slow step:**
 
-1. **Reset what the fast loop hands to the slow dynamics** (`reset_fast_to_slow`):
-   - each cohort's gross GPP, leaf, stem and root respiration, and hours of light;
-   - the soil-carbon environment and heterotrophic-respiration integrals;
-   - the predawn leaf water potential, which takes yesterday's daily maximum, and its accumulator.
+1. **Record the window** (`poly%fast_seconds`): the seconds of the step the fast loop covers. A step
+   opens with 0 (`open_step`, [§2](#2-one-slow-step)), and a consumer asking whether the fast loop
+   covered the step reads this, not a switch.
 2. **Size the diagnostic blocks** to today's stand. They are not zeroed here ([§6](#6-output-and-io)).
 3. **Sample the forcing** for every fast step `k = 1 … n_fast_per_slow`, at the slow step's start plus
    `(k − 1 + forcing_sample_frac)·dt_fast` ([forcing](forcing.md)), and move each sample to each
@@ -163,9 +177,12 @@ the slow step: the soil-carbon pools, the tissue water the turnover shed, and th
    6. The update commits the step and closes the ledgers.
 3. **Record** (`record_substep`, `accumulate_fast_to_slow`):
    - the sub-daily output samples and the step diagnostic blocks, each weighted by `dt_fast`;
-   - for the slow dynamics: each cohort's gross GPP and maintenance respiration, hours of light, the
-     running daily maximum of leaf water potential, and the soil-carbon environment scalar and
-     heterotrophic respiration;
+   - for the slow dynamics: each cohort's gross GPP and maintenance respiration, and the soil-carbon
+     environment scalar and heterotrophic respiration; and for the calendar day in progress the hours of
+     light, the canopy-air temperature and the running daily maximum of leaf water potential. A sub-step
+     that ends at UTC midnight (`plan_day_closes`) completes the day: its sums become the last completed
+     day's values (the mean of the days, for a step of several), the site's air temperature likewise, and
+     the day's sums start again. This is the calendar, not `dt_slow`: a 2-day step completes two days;
    - the patch's evapotranspiration, runoff, drainage and the integrator's work counters go to a
      staging array.
 
@@ -182,10 +199,11 @@ residuals into the run's ledgers.
 which advances the cohorts by one slow step:
 
 1. **Leaf phenology**: one slow step of the flush and senescence tendencies, from the step's start day
-   of year, the day's mean air temperature, and each cohort's daily PAR hours at its top and predawn
-   leaf water potential ([plant_phenology](plant_phenology.md)). A caller with no calendar (the C
-   API's carbon mode) passes no day of year, and the tendencies stay as they are; so does a step in
-   which no fast step supplied an air temperature.
+   of year, and each cohort's completed calendar days: their mean air temperature and daily PAR hours
+   at its top (the days it saw complete this step; the last day completed, when the step completed
+   none) and its latest predawn leaf water potential ([plant_phenology](plant_phenology.md)). A caller with
+   no calendar (the C API's carbon mode) passes no day of year, and the tendencies stay as they are; so
+   does a step with no fast loop, and a cohort that has seen no completed day.
 2. **Leaf-trait plasticity** (opt-in, `[trait_dynamics].trait_plasticity_on`): acclimate the traits
    toward their shaded targets ([plant_traits](plant_traits.md)).
 3. **Carbon allocation**:
@@ -230,7 +248,8 @@ performs it first, before its fast loop (`advance_one_step` → `advance_boundar
 restructuring runs only with `[run].slow_on`, and each operator has its own switch besides.
 
 **At every month boundary** (`[demography].demography_on`), in order:
-1. recruitment from the recruit pools (`recruitment_on`);
+1. recruitment from the recruit pools (`recruitment_on`; off, the pool is not credited either: the
+   recruits' carbon leaves the stand as frozen growth, [demography](demography.md) §7);
 2. cohort fusion (`cohort_fusion_on`);
 3. culling of cohorts below the tracking floor: under its density-times-AGB floor, or at its density
    floor (`negligible_nplant`), where mortality stops a cohort that has died out;
@@ -257,7 +276,10 @@ Three consequences:
   January daily state ([diagnostics](diagnostics.md) §4).
 - **A state file written on a boundary holds the stand before the restructuring.** Its global attribute
   `restructure_pending` (`none`, `month` or `year`) records what is owed, and a run resumed from it
-  performs that first, as the continuous run does.
+  performs that first, as the continuous run does. What crosses a boundary this way, an owed
+  amount, a step's accumulator, a deferred flag or a derived table, and what fusion keeps, is stated
+  once in `ed_state_coupling`. A start's canopy air, still owed its first forcing sample, is in the
+  file too (`seed_canopy_air_py`).
 
 ---
 
@@ -311,8 +333,9 @@ Each group of variables is stored because the rest of the state cannot rebuild i
   ([leaf gas exchange](leaf_gas_exchange.md) §4.2). The predawn potential is yesterday's daily
   maximum, a maximum over time rather than a function of the instantaneous state. Without it a
   restart seeds it from the top soil layer's potential, which reads as unstressed and re-opens
-  stomata the running model had closed. Without the accumulator, a restart away from midnight loses
-  the part of today's maximum already seen, and the value handed to tomorrow is too negative.
+  stomata the running model had closed. Without the day's sums (the accumulator, the hours of light,
+  the temperature, the sites' air-temperature sum and the seconds covered), a restart away from
+  midnight loses the part of today already seen, and the value handed to tomorrow is too negative.
 - **The phenology memory** ([leaf phenology](plant_phenology.md) §2). The cue sums and the running
   light mean are integrals over the past season. Without them every cohort restarts at its birth
   state, flushing with empty sums, and a deciduous stand restarted in January leafs out in midwinter.
@@ -348,7 +371,8 @@ file's instant, so none carries `mean_`.
 |---|---|---|
 | run setup, loop, finish | `region_open` (`choose_polygons`, `open_forcing`, `start_polygons`, `open_files`), `region_step_month` / `region_step` → `list_steps`, `step_polygons`, `region_finalize` | `ed_region` |
 | one slow step | `polygon_step` | `ed_polygon` |
-| the coupled step: the owed restructuring, the acclimation, the fast loop, the slow dynamics | `advance_one_step` | `ed_stepper` |
+| the coupled step: opening the accumulators, the owed restructuring, the fast loop, the acclimation, the slow dynamics | `advance_one_step` | `ed_stepper` |
+| opening a step's accumulators; dropping what no window delivers | `open_step`; `drop_undelivered` | `ed_polygon_state_vars` |
 | the fast loop | `fast_dynamics` | `ed_fast_dynamics` |
 | the forcing window, each site's and each patch's sample | `sample_window`, `site_forcing`, `patch_forcing` | `ed_fast_forcing` |
 | the ground's stage and the radiation, at the step's start | `ground_stage`; `canopy_ground_radiation` | `ed_fast_integ_frozen`; `ed_fast_integ_radiation` |

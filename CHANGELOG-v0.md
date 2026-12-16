@@ -14,6 +14,17 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- `[run].dt_slow` must be a whole number of days (`"1d"`, `"7d"`); a sub-daily value such as `"12h"`
+  stops the run. The calendar already advanced by whole days, so such a run was not what its
+  configuration said. (#118)
+- A state file holds the canopy air a start still owes its first window (`seed_canopy_air_py`), and
+  with `[run].slow_on = false` it records `restructure_pending = "none"`: nothing runs a
+  restructuring, so none is raised. A state file without `seed_canopy_air_py` still loads. (#118)
+- State files gain the calendar day in progress and the last completed one: `day_open_seconds_py`,
+  `tair_day_sum_si`, `tair_day_n_si`, and per cohort `light_hours_accum_co`, `pheno_temp_accum_co`,
+  `light_hours_day_co`, `pheno_temp_day_co` and `predawn_psi_leaf_co`; a state file without them still
+  loads (the last window's `dmax_psi_leaf_accum_co` becomes the predawn value, and the other sums start
+  empty). A state file written at midnight holds an empty `dmax_psi_leaf_accum_co`. (#118)
 - The diagnostic files gain the fast step's numerics counters (`mean_work_stage_unconverged_py` and
   ten more) and `mean_veg_surface_clamp_cut_py` / `_fill_py`; no existing variable changes. A copy
   of `ed_io_config.toml` made before this needs the new lines to set their tiers. (#117)
@@ -132,6 +143,41 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- `[demography].recruitment_on = false` no longer lets the recruit pool grow. The carbon the parents
+  give their recruits leaves the stand as frozen growth carbon, the way a frozen stand's does
+  (`demography_on = false`), the seed rain is not credited, and the pool stays as it was; before, the
+  pool filled for ever and the carbon sat in it. The trees, the fluxes and the soil do not change (nothing
+  read the pool), and with `recruitment_on = true` every result is bit for bit. What moves in a run with
+  it off, example 05's inventory run: the recruitment density flux (`mean_nplant_recruit_*`, zero now), the frozen
+  growth carbon (`mean_frozen_growth_carbon_*`, the recruits' share now), the state file's
+  `recruit_pool_pa` (constant) and the slow ledger's carbon out. (#118)
+- The phenology and the thermal acclimation read calendar days. The fast loop closes the day at each
+  UTC midnight, whatever `dt_slow` is, and the slow step reads the last completed day: a one-day step
+  reads the day its own window completed, a longer step the mean temperature and light of the days
+  each cohort saw complete (a cohort born mid-step, the days after its birth) and the latest predawn
+  leaf potential, a sub-daily step the last day completed. A PFT with a water cue
+  (`CUE_WATER` in its phenology masks) used to read the predawn potential of the window before the
+  step; it reads its own window's, one day earlier. With `dt_slow = "1d"` and no water cue every
+  result is bit for bit (the harness: 2926 variables identical, 0 differing, apart from the state
+  files' empty `dmax_psi_leaf_accum_co`, which holds the running maximum of the day in progress, and
+  an empty one at midnight). In a six-day run of the synthetic-forcing test with every PFT given a
+  water cue and a turgor-loss point near 0, the shed tendency of day 6 is 0.00589 against 0.00559,
+  the flush tendency, GPP and the energy fluxes agree to the fifth digit and net ecosystem exchange
+  differs by 0.015 % on day 3. (#118)
+- With `[leaf_physiology].thermal_acclimation = true`, the site growth temperature
+  (`t_growth_avg`, in the output and the state file) is one step earlier: it takes a step's daily
+  mean air temperature at that step's end, and used to take it at the next step's start. The
+  trajectory is bit for bit. A restart of such a run now continues exactly as the run that wrote
+  its state; it used to start its first window on the un-acclimated leaf table and miss one update
+  of the running mean, a difference that decayed over the acclimation window. (#118)
+- A run with `[run].slow_on = false` does not repeat the last slow step's growth respiration and shed
+  water every window: what a state file owes is dropped when the run starts, and the fast loop's own
+  tissue-water settle is still delivered. Net ecosystem exchange in such runs (the `calibrate_fast`
+  trials) falls by the growth respiration the state file carried, 0.14 to 2.5 umol m-2 s-1 in the
+  state files of 151 calibration chains; the shed water was at most 0.004 mm/day, and latent heat,
+  sensible heat and GPP barely move. Runs with both tiers on, and with the fast loop off, are bit for
+  bit.
+  (#118)
 - The latent heat flux (`mean_le_pa`, `mean_le_py`) rises by 13 % on average (January 2021: 16.6 to
   18.8 W/m2), and by at most 3.2 W/m2 on a day, in the region test's synthetic January-February
   2021 run, where the canopy air is mostly below freezing and the vapour takes the latent heat of
@@ -455,6 +501,31 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Changed
 
+- What crosses a boundary between the tiers and the steps is stated in one place, `ed_state_coupling`,
+  with the rules for each kind (an owed amount crosses one boundary, is restart state, is cleared on
+  delivery and delivered only when both tiers run; a step accumulator is filled and read within a
+  step; a deferred flag is restart state; a derived table is rebuilt) and what fusion keeps and
+  blends. The patch holds its owed rates as one record, `owed`, and the polygon holds its deferred
+  flags as one, `deferred` (the restructuring owed and the canopy air a start owes its first
+  window); the growth ring buffer's clock advances in one routine, used by the slow step and the C
+  API. Results are bit for bit, and the state file keeps its names for the owed rates
+  (`shed_water_rate_pa`, `shed_water_enth_pa`, `slow_co2_rate_pa`). New tests check that a patch
+  fusion and a treefall gap conserve each owed channel and that the survivor of a cohort fusion keeps
+  what the rules say. (#118)
+- The calendar day is one clock in the fast loop (`plan_day_closes`, `close_cohort_day`): the day's
+  hours of light, canopy-air temperature, the sites' air temperature and the running maximum of the
+  leaf potential close at each midnight, and the slow phenology, the stomata and the acclimation read
+  the closed day. A day open at a state write is restart state. Thermal acclimation advances only when
+  a day completed, weighted by the days. (#118)
+- One routine, `open_step`, empties every accumulator the fast loop fills and the slow step reads
+  (the cohorts' GPP and respiration, the patches' decomposition scalars and litter, the step's count
+  of completed days) at the start of every step; the stepper and the C API's slow step call it. It replaces the reset at the
+  fast window's open, the one at its end, the litter clear at the slow step's end and the C API's
+  own. The step records how many seconds the fast loop covered (`fast_seconds`), and the stand-ins
+  for an absent window (`gpp_ref`, `spinup_xi`) and the phenology and acclimation gates read that,
+  not a config switch or a temperature count. The accumulators' fusion rule is one routine
+  (`fuse_step_accumulators`). Results are bit for bit. The C API's slow step reads the stand-ins
+  whatever the config's fast switch says, as no window ran. (#118)
 - The test suite is consolidated and its gaps for a biophysics release are closed; no model result
   changes. The fatal `check_close` fails on a NaN. The ground-exchange tests run on the shipped
   layered snow pack as well as on one layer, with tests of conduction between layers, of water
@@ -530,6 +601,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- A restart is exact with thermal acclimation on: the thermal acclimation runs after the fast loop
+  of its step, and the state file's growth temperature rebuilds each site's leaf table when the
+  file is read. `test_restart_exact` has a case with acclimation on. (#118)
+- The rates the slow step owes the next fast window (shed tissue water, its heat, growth respiration)
+  are cleared once a window has delivered them, by one writer (`add_owed_rates`), and are blended in
+  `blend_patch_stores` at a fusion; they were overwritten each slow step and, without one, stale. The
+  C API's slow step drops them, as there is no fast loop to deliver them. Results are bit for bit with
+  both tiers on and with the fast loop off. (#118)
 - `calibrate_fast` with a base config that restarts from a state file (`[init].init_mode = 2`) runs: a
   restart continues from its state's time, so the parameter record's run and every chain now start at the
   state's date and keep the restart. The record run started at the first window and stopped in the forcing

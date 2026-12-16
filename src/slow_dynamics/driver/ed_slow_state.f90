@@ -13,6 +13,7 @@
 !---~---
 module ed_slow_state
    use ed_kinds,                     only : wp, ik
+   use ed_state_coupling,       only : next_growth_slot
    use ed_constants,                 only : day_sec, tiny_num, grav_head, kgc_2_umol, rho_h2o, cp_ice,    &
                                             n_soil_layer_max
    use ed_config,                    only : ed_config_t, growth_window_steps
@@ -32,7 +33,8 @@ module ed_slow_state
                                             CO_PHENO_TEMP, CO_PHENO_LIGHT,                                &
                                             PA_MORT_C_BACKGROUND, PA_GROWTH_WATER
    use ed_leaf_params,               only : leaf_physiology_params_t
-   use ed_patch_state_vars,          only : litter_input_t, add_shed_water, soil_carbon_state_t,         &
+   use ed_pft_params,                only : leaf_photo_table_t
+   use ed_patch_state_vars,          only : add_shed_water, add_owed_rates, soil_carbon_state_t,         &
                                             surface_layer_curve, surface_layer_of, set_surface_layer_water
    use ed_soil_hydr_lib,             only : soil_layer_curve_t, soil_theta_to_head, soil_head_to_theta,  &
                                             PSI_AIR_DRY
@@ -54,11 +56,13 @@ module ed_slow_state
 
    public :: slow_step_data_t
    public :: advance_leaf_phenology, advance_plant_traits, reacclimate_plant_traits, acclimate_site_leaf_tables
+   public :: rebuild_site_leaf_tables
    public :: compute_carbon_allocation, compute_vital_rates, accumulate_mortality_litter, hold_frozen_growth
+   public :: hold_unrecruited
    public :: record_wood_potential, shed_turnover_water, fill_growth_water, draw_root_zone_water
    public :: shed_mortality_water, shed_excess_tissue_water
    public :: advance_soil_carbon, fill_new_litter_water, decide_recruitment, decide_disturbance
-   public :: kill_report_t, open_kill_report, report_kill, kill_litter, clear_litter
+   public :: kill_report_t, open_kill_report, report_kill, kill_litter
 
    !---~---
    !   One slow step's working record: what the processes decided, per cohort unless noted,
@@ -116,11 +120,12 @@ module ed_slow_state
 contains
 
    !---~---
-   !   Advance every cohort's leaf phenology one slow step (docs/science/plant_phenology.md): build
-   ! the daily drivers from the fast loop's accumulators (each cohort's own: the canopy air it
-   ! sits in and the hours of light at its top) and the cohort's predawn leaf psi, run the kernel,
-   ! and write back the tendencies and cue memory. No carbon moves here. A step with no fast
-   ! sub-steps is skipped, so the memory never advances on a 0/0 mean.
+   !   Advance every cohort's leaf phenology one slow step (docs/science/plant_phenology.md): take
+   ! the daily drivers from the last completed calendar day the fast loop closed (each cohort's
+   ! own: the canopy air it sits in, the hours of light at its top and its predawn leaf psi),
+   ! run the kernel, and write back the tendencies and cue memory. No carbon moves here. A step
+   ! with no fast window is skipped, and so is a cohort that has seen no completed day, so the
+   ! memory never advances on a 0/0 mean.
    !---~---
    subroutine advance_leaf_phenology(poly, cfg, doy)
       type(polygon_t),     intent(inout) :: poly
@@ -133,7 +138,7 @@ contains
       real(wp)    :: dt_days
       logical     :: north
 
-      if (all(poly%site%tair_day_n(1:poly%site%n) < 1_ik)) return   ! no fast sub-steps -> no drivers
+      if (poly%fast_seconds <= 0.0_wp) return   ! no fast window this step -> no drivers
       dt_days  = cfg%dt_slow / day_sec
       north = poly%latitude_deg >= 0.0_wp   ! the season windows' hemisphere
 
@@ -141,18 +146,20 @@ contains
          pf = poly%cohort%pft(i)
 
          !---~---
-         !   The daily drivers. dmax_psi_leaf is the last completed predawn value; a cohort born
-         ! today reads 0, well watered, for one day, as in the leaf kernel.
+         !   The daily drivers, all of the last completed calendar day. A cohort that has seen no
+         ! completed day waits for one; one with no predawn value yet reads 0, well watered, as
+         ! in the leaf kernel.
          !---~---
-         !--- The mean canopy-air temperature of the cohort's patch over the step.
-         env%temp_day         = poly%cohort%pheno_temp_accum(i) / (24.0_wp * dt_days)
-         !--- Hours the PAR at the cohort's top exceeded par_min over the step, per day.
-         env%par_hours        = poly%cohort%light_hours_accum(i) / dt_days
+         if (is_unset_positive(poly%cohort%pheno_temp_day(i))) cycle
+         !--- The mean canopy-air temperature of the cohort's patch over the day.
+         env%temp_day         = poly%cohort%pheno_temp_day(i)
+         !--- Hours the PAR at the cohort's top exceeded par_min over the day.
+         env%par_hours        = poly%cohort%light_hours_day(i)
          if (poly%cohort%sdiag%active) then
             poly%cohort%sdiag%v(CO_PHENO_TEMP,  i) = env%temp_day
             poly%cohort%sdiag%v(CO_PHENO_LIGHT, i) = env%par_hours
          end if
-         env%predawn_leaf_psi = min(0.0_wp, poly%cohort%dmax_psi_leaf(i))
+         env%predawn_leaf_psi = min(0.0_wp, poly%cohort%predawn_psi_leaf(i))
          env%doy              = doy
          env%hemis_north      = north
 
@@ -275,19 +282,20 @@ contains
 
    !---~---
    !   acclimate_site_leaf_tables -- advance each site's growth-temperature running mean
-   ! (weight dt/window, on the last fast loop's daily mean) and acclimate its leaf table
+   ! (weight days/window, on the mean of the days the fast loop completed this step) and
+   ! acclimate its leaf table
    ! (leaf_gas_exchange.md §2 "Thermal acclimation", eq. (4)). An unset mean takes the
    ! first day's value, so the optimum starts from the site's own climate.
    !---~---
-   subroutine acclimate_site_leaf_tables(poly, lp, step_days)
+   subroutine acclimate_site_leaf_tables(poly, lp)
       type(polygon_t),                intent(inout) :: poly
       type(leaf_physiology_params_t), intent(in)    :: lp          ! [leaf_physiology]
-      integer(ik),                    intent(in)    :: step_days
       real(wp)    :: t_day, w
-      integer(ik) :: is
+      integer(ik) :: is, step_days
+      step_days = poly%days_closed
       do is = 1_ik, poly%site%n
-         if (poly%site%tair_day_n(is) < 1_ik) cycle      ! no fast sub-steps ran: nothing to average
-         t_day = site_air_temp_day(poly, is)
+         if (is_unset_positive(poly%site%tair_closed(is))) cycle   ! no completed day: nothing to average
+         t_day = poly%site%tair_closed(is)
          associate (t_growth => poly%site%t_growth_avg(is))
             if (is_unset_positive(t_growth)) then
                t_growth = t_day
@@ -295,22 +303,35 @@ contains
                w = real(step_days, wp) / max(lp%acclim_window_days, real(step_days, wp))
                t_growth = t_growth + w * (t_day - t_growth)
             end if
-            call acclimate_leaf_photo_table(t_growth, lp%acclim_ds_vcmax_a, lp%acclim_ds_vcmax_b,            &
-                                            lp%acclim_ds_jmax_a, lp%acclim_ds_jmax_b, lp%acclim_jv_a,        &
-                                            lp%acclim_jv_b, poly%site%leaf_photo(is))
+            call set_leaf_table(t_growth, lp, poly%site%leaf_photo(is))
          end associate
       end do
    end subroutine acclimate_site_leaf_tables
 
    !---~---
-   !   A site's daily-mean air temperature [K] over the fast loop's sub-steps: its own forcing,
-   ! after its terrain. Phenology and thermal acclimation both read it.
+   !   Rebuild each site's leaf table from its stored growth temperature: the table is derived
+   ! from it, so a state file holds the temperature and not the table. A site whose mean is
+   ! still unset (no day has been averaged) keeps the PFT table.
    !---~---
-   pure real(wp) function site_air_temp_day(poly, is) result(t_day)
-      type(polygon_t), intent(in) :: poly
-      integer(ik),     intent(in) :: is
-      t_day = poly%site%tair_day_sum(is) / real(max(poly%site%tair_day_n(is), 1_ik), wp)
-   end function site_air_temp_day
+   subroutine rebuild_site_leaf_tables(poly, lp)
+      type(polygon_t),                intent(inout) :: poly
+      type(leaf_physiology_params_t), intent(in)    :: lp          ! [leaf_physiology]
+      integer(ik) :: is
+      do is = 1_ik, poly%site%n
+         if (is_unset_positive(poly%site%t_growth_avg(is))) cycle
+         call set_leaf_table(poly%site%t_growth_avg(is), lp, poly%site%leaf_photo(is))
+      end do
+   end subroutine rebuild_site_leaf_tables
+
+   !--- A leaf table acclimated to a growth temperature [K] by [leaf_physiology]'s coefficients.
+   subroutine set_leaf_table(t_growth, lp, table)
+      real(wp),                       intent(in)    :: t_growth
+      type(leaf_physiology_params_t), intent(in)    :: lp
+      type(leaf_photo_table_t),       intent(inout) :: table
+      call acclimate_leaf_photo_table(t_growth, lp%acclim_ds_vcmax_a, lp%acclim_ds_vcmax_b,                &
+                                      lp%acclim_ds_jmax_a, lp%acclim_ds_jmax_b, lp%acclim_jv_a,            &
+                                      lp%acclim_jv_b, table)
+   end subroutine set_leaf_table
 
    !---~---
    !   Each cohort's carbon for the step: gather the day's GPP and maintenance respiration, apply
@@ -350,7 +371,7 @@ contains
       ! growth_hist_pos the same way): the sink limit's window leaves out its old sample.
       !---~---
       n_window = growth_window_steps(cfg)
-      next_pos = mod(poly%growth_hist_pos, n_window) + 1_ik
+      next_pos = next_growth_slot(poly%growth_hist_pos, n_window)
       associate (cohort => poly%cohort, pft => poly%cohort%pft_table, lit => poly%patch%litter_in)
          do j = 1_ik, n
             pf  = cohort%pft(j)
@@ -371,7 +392,7 @@ contains
             root_turn = pft%fineroot_turnover_rate(pf)
             if (cfg%trait_dynamics%fineroot_turnover_plastic)                                                     &
                root_turn = root_turn * cohort%leaf_turnover_rate(j) / pft%leaf_turnover_rate_toc(pf)
-            call cohort_carbon_supply(cohort, j, cfg%fast_biophysics_on, cfg%gpp_ref, dt_yr,       &
+            call cohort_carbon_supply(cohort, j, poly%fast_seconds > 0.0_wp, cfg%gpp_ref, dt_yr,       &
                                       gross_gpp, resp_maint)
             call cohort_carbon_demand(cohort%leaf_flush_tendency(j), cohort%leaf_shed_tendency(j), &
                      pft%pheno(pf)%flush_rate_max, pft%pheno(pf)%shed_rate_max, leaf_turn,         &
@@ -465,7 +486,7 @@ contains
 
       !--- The CO2 owed as a molar rate [umol/m2/s] the next fast window emits.
       do ip = 1_ik, poly%patch%n
-         poly%patch%slow_co2_rate(ip) = co2_owed(ip) / cfg%dt_slow * kgc_2_umol
+         call add_owed_rates(poly%patch, ip, co2_rate = co2_owed(ip) / cfg%dt_slow * kgc_2_umol)
       end do
    end subroutine compute_carbon_allocation
 
@@ -585,6 +606,32 @@ contains
    end subroutine hold_frozen_growth
 
    !---~---
+   !   With recruitment off ([demography].recruitment_on = false) the stand still grows and dies,
+   ! but no recruit pool takes the reproduction carbon: the recruits' share of it is held out of
+   ! the stand as frozen growth carbon, as a frozen stand holds it (hold_frozen_growth), the
+   ! seed rain is not credited, and the pool stays as it is. `held` [kgC per polygon m2] is the
+   ! carbon the slow ledger declares out of the site (docs/science/demography.md §3, §7).
+   !---~---
+   subroutine hold_unrecruited(poly, cfg, step, held)
+      type(polygon_t),        intent(inout) :: poly   ! the slow cohort rows
+      type(ed_config_t),      intent(in)    :: cfg
+      type(slow_step_data_t), intent(inout) :: step   ! recruitment set to none
+      real(wp),               intent(out)   :: held
+      integer(ik) :: j
+      real(wp)    :: unrecruited
+
+      held = 0.0_wp
+      associate (cohort => poly%cohort)
+         do j = 1_ik, cohort%n
+            unrecruited = step%npp_repro(j) * min(max(step%recruit_efficiency(j), 0.0_wp), 1.0_wp)
+            held = held + unrecruited * cohort%nplant(j) * patch_polygon_area(poly, cohort%owner_patch(j))
+            if (cohort%sdiag%active) cohort%sdiag%v(CO_FROZEN_GROWTH, j) = unrecruited / cfg%dt_years
+         end do
+      end associate
+      step%recruitment = 0.0_wp
+   end subroutine hold_unrecruited
+
+   !---~---
    !   Mortality litter: every pool of the plants that died this step, (n0 - n1).p1, on the pools
    ! and the density drop of the commit it follows, so litter is valued on the new pools and a
    ! cohort the floor stopped gets none (docs/science/demography.md eq. (9)). It goes to the same
@@ -673,8 +720,8 @@ contains
       end associate
 
       do ip = 1_ik, poly%patch%n
-         poly%patch%shed_water_rate(ip) = patch_total(ip) / cfg%dt_slow
-         poly%patch%shed_water_enth(ip) = patch_enth(ip)  / cfg%dt_slow
+         call add_owed_rates(poly%patch, ip, water_rate = patch_total(ip) / cfg%dt_slow,    &
+                                             enthalpy_rate = patch_enth(ip) / cfg%dt_slow)
       end do
 
       !--- The shed water and its enthalpy: a declared handoff (docs/science/conservation.md §3).
@@ -1006,7 +1053,7 @@ contains
       do ip = 1_ik, poly%patch%n
          call build_litter_input(poly%patch%litter_in(ip), u, lignin_in)
          associate (xa => poly%patch%decomp_xi(ip))
-            if (cfg%fast_biophysics_on) then
+            if (poly%fast_seconds > 0.0_wp) then
                xi_int = xa%xi_days
             else
                xi_int = cfg%soil_carbon%spinup_xi * cfg%dt_slow / day_sec
@@ -1019,7 +1066,7 @@ contains
             ! debit, should equal the fast loop's accumulated Rh.
             !---~---
             out%rh_seam_gap = 0.0_wp
-            if (cfg%fast_biophysics_on) out%rh_seam_gap = rh_today - xa%rh_fast
+            if (poly%fast_seconds > 0.0_wp) out%rh_seam_gap = rh_today - xa%rh_fast
             call slow_ledger_soil_check(ledger, out, poly%patch%n)
             !---~---
             !   Declare the matrix's own Rh debit (conservation.md §3): what is left in
@@ -1121,14 +1168,5 @@ contains
          end do
       end associate
    end subroutine kill_litter
-
-   !---~---
-   !   The step's litter has gone to the soil pools or, with soil carbon off, left the
-   ! model: the accumulator starts the next step empty (soil_carbon.md §5).
-   !---~---
-   subroutine clear_litter(poly)
-      type(polygon_t), intent(inout) :: poly
-      poly%patch%litter_in(1:poly%patch%n) = litter_input_t()
-   end subroutine clear_litter
 
 end module ed_slow_state

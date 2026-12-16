@@ -41,6 +41,7 @@ program test_sites
    use ed_config,               only : ed_config_t
    use ed_config_io,            only : load_ed_config
    use ed_polygon_state_vars,   only : polygon_t
+   use ed_state_coupling,       only : raise_restructure
    use ed_init_bare_ground,     only : init_bare_sites, add_cohort, finalize_init
    use ed_init,                 only : init_fast_state
    use ed_init_restart,         only : restart_file_t, restart_file_open, restart_file_write, restart_file_close, &
@@ -389,8 +390,7 @@ contains
       integer(ik) :: day
       do day = 1_ik, N_DAY
          call advance_one_step(poly, cfg, ledgers, patch_threads=patch_threads)
-         poly%restructure_pending  = mod(day, 15_ik) == 0_ik
-         poly%restructure_new_year = mod(day, 30_ik) == 0_ik
+         call raise_restructure(poly%deferred, mod(day, 15_ik) == 0_ik, mod(day, 30_ik) == 0_ik, .true.)
       end do
    end subroutine run
 

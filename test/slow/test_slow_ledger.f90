@@ -162,6 +162,7 @@ program test_slow_ledger
    !--- 4. The fast->slow handover is nplant- and area-weighted.
    cfg%fast_biophysics_on = .true.
    poly%cohort%gpp_accum(1:2)       = 1.0e-3_wp
+   poly%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
    poly%cohort%leaf_resp_accum(1:2) = 2.0e-4_wp
    poly%cohort%stem_resp_accum(1:2) = 1.0e-4_wp
    poly%cohort%root_resp_accum(1:2) = 1.0e-4_wp
@@ -270,6 +271,7 @@ contains
       st%cohort%leaf_flush_tendency(1) = 0.0_wp
       st%cohort%leaf_shed_tendency(1)  = 1.0_wp
       st%cohort%gpp_accum(1)       = 0.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1) = 0.0_wp
       st%cohort%stem_resp_accum(1) = 0.0_wp
       st%cohort%root_resp_accum(1) = 0.0_wp
@@ -343,6 +345,7 @@ contains
       st%cohort%leaf_flush_tendency(1) = 1.0_wp
       st%cohort%leaf_shed_tendency(1)  = 0.0_wp
       st%cohort%gpp_accum(1)       = 0.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1) = 0.0_wp
       st%cohort%stem_resp_accum(1) = 0.0_wp
       st%cohort%root_resp_accum(1) = 0.0_wp
@@ -426,7 +429,7 @@ contains
       !--- What the fast tier takes in over the day it reads the rate, summed over the patches.
       fast_in = 0.0_wp
       do ip = 1_ik, poly%patch%n
-         fast_in = fast_in + patch_polygon_area(poly, ip) * poly%patch%shed_water_enth(ip) * cfg%dt_slow
+         fast_in = fast_in + patch_polygon_area(poly, ip) * poly%patch%owed(ip)%enthalpy_rate * cfg%dt_slow
       end do
       call check_close(fast_in, lg%decl_gross(SLOW_PHASE_ALLOCATE)%energy, 1.0e-12_wp,                  &
                        'shed heat: the fast tier takes in the enthalpy the shed handed off')
@@ -438,7 +441,7 @@ contains
       integer(ik) :: ip
       w = 0.0_wp
       do ip = 1_ik, st%patch%n
-         w = w + st%patch%area(ip) * st%patch%shed_water_rate(ip) * c%dt_slow
+         w = w + st%patch%area(ip) * st%patch%owed(ip)%water_rate * c%dt_slow
       end do
    end function shed_total
    !---~---

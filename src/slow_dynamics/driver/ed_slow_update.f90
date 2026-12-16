@@ -14,6 +14,7 @@
 !---~---
 module ed_slow_update
    use ed_kinds,                only : wp, ik
+   use ed_state_coupling,       only : next_growth_slot
    use ed_constants,            only : tiny_num, lnexp_min, lnexp_max, almost_one, yr_sec, rho_air_ref, umol_2_kgc, &
                                        c2b
    use ed_ground_surface_params, only : ground_surface_layer_params_t
@@ -76,7 +77,7 @@ contains
       integer(ik) :: n_window
 
       n_window = growth_window_steps(cfg)
-      poly%growth_hist_pos = mod(poly%growth_hist_pos, n_window) + 1_ik
+      poly%growth_hist_pos = next_growth_slot(poly%growth_hist_pos, n_window)
       call cohort_deriv_alloc(poly%deriv, poly%cohort%n)
       call update_cohort_derivatives(poly, step, cfg%dt_years, n_window, poly%growth_hist_pos)
       step%nplant_before      = poly%cohort%nplant(1:poly%cohort%n)
@@ -623,9 +624,9 @@ contains
             patch%dist_type(newp)      = DIST_TREEFALL
             patch%owner_site(newp)     = is
             !--- The handoffs, set from the donors' below; the integrator's seed starts cold.
-            patch%shed_water_rate(newp) = 0.0_wp
-            patch%shed_water_enth(newp) = 0.0_wp
-            patch%slow_co2_rate(newp)   = 0.0_wp
+            patch%owed(newp)%water_rate = 0.0_wp
+            patch%owed(newp)%enthalpy_rate = 0.0_wp
+            patch%owed(newp)%co2_rate   = 0.0_wp
             patch%adapt_dt_last(newp)   = 0.0_wp   ! a fresh gap cold-starts the controller
             patch%fast_cost(newp)       = 0.0_wp   ! and is not yet measured
             patch%n = newp
@@ -640,15 +641,16 @@ contains
             !---~---
             atot = sum(patch%area(p0:p1))                       ! donors still hold pre-disturbance area here
             if (atot > tiny_num) then
-               patch%shed_water_rate(newp) = sum(patch%area(p0:p1) * patch%shed_water_rate(p0:p1)) / atot
-               patch%shed_water_enth(newp) = sum(patch%area(p0:p1) * patch%shed_water_enth(p0:p1)) / atot
-               patch%slow_co2_rate(newp)   = sum(patch%area(p0:p1) * patch%slow_co2_rate(p0:p1)) / atot
                call blend_patch_stores(patch, newp, patch%area(p0) / atot, p0, 0.0_wp, p0,                   &
                                        cfg%ground_surface%water%refrozen_radius)
                do d = p0 + 1_ik, p1
                   call blend_patch_stores(patch, newp, 1.0_wp, newp, patch%area(d) / atot, d,                   &
                                           cfg%ground_surface%water%refrozen_radius)
                end do
+               !--- The owed rates are summed over the donors in one pass, in place of the blend's running mean.
+               patch%owed(newp)%water_rate = sum(patch%area(p0:p1) * patch%owed(p0:p1)%water_rate) / atot
+               patch%owed(newp)%enthalpy_rate = sum(patch%area(p0:p1) * patch%owed(p0:p1)%enthalpy_rate) / atot
+               patch%owed(newp)%co2_rate   = sum(patch%area(p0:p1) * patch%owed(p0:p1)%co2_rate) / atot
                call settle_patch_stores(patch, newp, poly%site%surface(is), cfg%ground_surface)
             end if
 
@@ -1290,16 +1292,12 @@ contains
          !--- 1. The age, area-weighted.
          patch%age(recp)            = rawgt * patch%age(recp)            + dawgt * patch%age(donp)
          !---~---
-         !   3-7, 9. The stores, area-weighted, which conserves each; then what they imply is read
+         !   3-9. The stores and the owed rates, area-weighted, which conserves each; then what they imply is read
          ! off them (settle_patch_stores), as a fused cohort's size and temperatures are read off
          ! its merged carbon and energy.
          !---~---
          call blend_patch_stores(patch, recp, rawgt, recp, dawgt, donp, params%water%refrozen_radius)
          call settle_patch_stores(patch, recp, poly%site%surface(patch%owner_site(recp)), params)
-         !--- 8. The shed water, its enthalpy and the CO2 owed are per-area rates: area-weighted.
-         patch%shed_water_rate(recp) = rawgt*patch%shed_water_rate(recp) + dawgt*patch%shed_water_rate(donp)
-         patch%shed_water_enth(recp) = rawgt*patch%shed_water_enth(recp) + dawgt*patch%shed_water_enth(donp)
-         patch%slow_co2_rate(recp)   = rawgt*patch%slow_co2_rate(recp)   + dawgt*patch%slow_co2_rate(donp)
          !--- 10. adapt_dt_last only seeds the step controller; area-weighted to be deterministic.
          patch%adapt_dt_last(recp)   = rawgt*patch%adapt_dt_last(recp)   + dawgt*patch%adapt_dt_last(donp)
          !--- fast_cost orders the fast loop only: the fused patch carries both patches' work.

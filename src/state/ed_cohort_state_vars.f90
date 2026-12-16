@@ -110,7 +110,14 @@ module ed_cohort_state_vars
       real(wp),    allocatable :: growth_accum(:)     ! [cm/yr] sum of the samples in the window
       integer(ik), allocatable :: growth_count(:)     ! samples in the window
       real(wp),    allocatable :: growth_hist(:,:)    ! [cm/yr] (window, cohort) ring buffer of samples
-      !--- 9. FAST-TO-SLOW ACCUMULATORS (summed by the fast loop, then read and reset)
+      !---~---
+      !   9. FAST-TO-SLOW ACCUMULATORS. The step's sums (GPP and respiration) are emptied at the
+      ! start of every step. The phenology's three, light hours, temperature and the running
+      ! maximum of the leaf potential, belong to the calendar day: the fast loop fills them for
+      ! the day in progress (state a file holds) and, at each midnight, folds them into the
+      ! `_day` values of the last COMPLETED day, which the slow step reads
+      ! (docs/science/plant_phenology.md §1).
+      !---~---
       real(wp),    allocatable :: gpp_accum(:)            ! [kgC/plant] gross GPP
       real(wp),    allocatable :: leaf_resp_accum(:)      ! [kgC/plant] leaf dark respiration
       real(wp),    allocatable :: stem_resp_accum(:)      ! [kgC/plant] stem maintenance respiration
@@ -118,6 +125,10 @@ module ed_cohort_state_vars
       real(wp),    allocatable :: light_hours_accum(:)    ! [h] time the PAR at its top exceeded par_min
       real(wp),    allocatable :: pheno_temp_accum(:)     ! [K h] its patch's canopy-air temperature, time-integrated
       real(wp),    allocatable :: dmax_psi_leaf_accum(:)  ! [MPa] today's running max leaf potential
+      real(wp),    allocatable :: light_hours_day(:)      ! [h] hours of light in the last completed day
+      real(wp),    allocatable :: pheno_temp_day(:)       ! [K] canopy-air temperature of that day; UNSET_POSITIVE before one
+      real(wp),    allocatable :: predawn_psi_leaf(:)     ! [MPa] that day's maximum leaf potential; UNSET_NEGATIVE before one
+      integer(ik), allocatable :: days_seen(:)            ! days it saw complete this step (not restarted)
       !--- 10. OUTPUT ACCUMULATORS (ed_diag_vars; never restarted)
       type(cohort_diag_block) :: diag    ! fast-loop diagnostics
       type(cohort_diag_block) :: sdiag   ! slow-step diagnostics: growth, mortality, NPP allocation
@@ -227,7 +238,8 @@ contains
       !--- 9. Fast-to-slow accumulators
       allocate(cohort%gpp_accum(cap), cohort%leaf_resp_accum(cap), cohort%stem_resp_accum(cap),                &
                cohort%root_resp_accum(cap), cohort%light_hours_accum(cap), cohort%pheno_temp_accum(cap),     &
-               cohort%dmax_psi_leaf_accum(cap))
+               cohort%dmax_psi_leaf_accum(cap), cohort%light_hours_day(cap), cohort%pheno_temp_day(cap),   &
+               cohort%predawn_psi_leaf(cap), cohort%days_seen(cap))
       cohort%gpp_accum = 0.0_wp
       cohort%leaf_resp_accum = 0.0_wp
       cohort%stem_resp_accum = 0.0_wp
@@ -235,6 +247,10 @@ contains
       cohort%light_hours_accum = 0.0_wp
       cohort%pheno_temp_accum = 0.0_wp
       cohort%dmax_psi_leaf_accum = DMAX_PSI_LEAF_ACCUM_RESET
+      cohort%light_hours_day = 0.0_wp
+      cohort%pheno_temp_day = UNSET_POSITIVE
+      cohort%predawn_psi_leaf = UNSET_NEGATIVE
+      cohort%days_seen = 0_ik
    end subroutine alloc_cohort_block
 
    !--- Free every per-cohort array.
@@ -261,7 +277,9 @@ contains
                                                cohort%gpp_accum, cohort%leaf_resp_accum,                       &
                                                cohort%stem_resp_accum, cohort%root_resp_accum,                 &
                                                cohort%light_hours_accum, cohort%pheno_temp_accum,        &
-                                               cohort%dmax_psi_leaf_accum)
+                                               cohort%dmax_psi_leaf_accum, cohort%light_hours_day,             &
+                                               cohort%pheno_temp_day, cohort%predawn_psi_leaf,        &
+                                               cohort%days_seen)
    end subroutine free_cohort_block
 
    !---~---
@@ -350,6 +368,10 @@ contains
       tmp%light_hours_accum(1:m)   = cohort%light_hours_accum(1:m)
       tmp%pheno_temp_accum(1:m)    = cohort%pheno_temp_accum(1:m)
       tmp%dmax_psi_leaf_accum(1:m) = cohort%dmax_psi_leaf_accum(1:m)
+      tmp%light_hours_day(1:m)     = cohort%light_hours_day(1:m)
+      tmp%pheno_temp_day(1:m)      = cohort%pheno_temp_day(1:m)
+      tmp%predawn_psi_leaf(1:m)    = cohort%predawn_psi_leaf(1:m)
+      tmp%days_seen(1:m)           = cohort%days_seen(1:m)
       !--- 10. Output accumulators
       !---~---
       !   Carry the (already grown) diagnostic block over the fresh tmp, whose own diag is
@@ -425,6 +447,10 @@ contains
       call move_alloc(src%light_hours_accum, dst%light_hours_accum)
       call move_alloc(src%pheno_temp_accum, dst%pheno_temp_accum)
       call move_alloc(src%dmax_psi_leaf_accum, dst%dmax_psi_leaf_accum)
+      call move_alloc(src%light_hours_day, dst%light_hours_day)
+      call move_alloc(src%pheno_temp_day, dst%pheno_temp_day)
+      call move_alloc(src%predawn_psi_leaf, dst%predawn_psi_leaf)
+      call move_alloc(src%days_seen, dst%days_seen)
    end subroutine move_cohort_block
 
    !---~---
@@ -495,6 +521,10 @@ contains
       cohort%light_hours_accum(1:m)   = cohort%light_hours_accum(perm(1:m))
       cohort%pheno_temp_accum(1:m)    = cohort%pheno_temp_accum(perm(1:m))
       cohort%dmax_psi_leaf_accum(1:m) = cohort%dmax_psi_leaf_accum(perm(1:m))
+      cohort%light_hours_day(1:m)     = cohort%light_hours_day(perm(1:m))
+      cohort%pheno_temp_day(1:m)      = cohort%pheno_temp_day(perm(1:m))
+      cohort%predawn_psi_leaf(1:m)    = cohort%predawn_psi_leaf(perm(1:m))
+      cohort%days_seen(1:m)           = cohort%days_seen(perm(1:m))
       !--- 10. Output accumulators
       !---~---
       !   The diagnostic accumulators ride the SAME permutation. One call, and it cannot omit
@@ -585,6 +615,10 @@ contains
       cohort%light_hours_accum(dst)   = cohort%light_hours_accum(src)
       cohort%pheno_temp_accum(dst)    = cohort%pheno_temp_accum(src)
       cohort%dmax_psi_leaf_accum(dst) = cohort%dmax_psi_leaf_accum(src)
+      cohort%light_hours_day(dst)     = cohort%light_hours_day(src)
+      cohort%pheno_temp_day(dst)      = cohort%pheno_temp_day(src)
+      cohort%predawn_psi_leaf(dst)    = cohort%predawn_psi_leaf(src)
+      cohort%days_seen(dst)           = cohort%days_seen(src)
       !--- 10. Output accumulators
       call copy_cohort_diag(cohort%diag,  dst, src)
       call copy_cohort_diag(cohort%sdiag, dst, src)
@@ -867,6 +901,10 @@ contains
       !---~---
       cohort%dmax_psi_leaf(m)   = UNSET_NEGATIVE
       cohort%dmax_psi_leaf_accum(m) = DMAX_PSI_LEAF_ACCUM_RESET
+      cohort%light_hours_day(m)     = 0.0_wp
+      cohort%pheno_temp_day(m)      = UNSET_POSITIVE      ! no completed day yet: the phenology waits for one
+      cohort%predawn_psi_leaf(m)    = UNSET_NEGATIVE
+      cohort%days_seen(m)           = 0_ik                 ! it has seen no day complete
       cohort%growth_accum(m)     = 0.0_wp
       cohort%growth_count(m)     = 0_ik
       cohort%growth_hist(:, m)   = 0.0_wp             ! a reused slot keeps a dead cohort's samples otherwise
@@ -937,31 +975,13 @@ contains
       !---~---
       call blend(cohort%leaf_energy,      np_r, np_d)
       call blend(cohort%wood_energy,      np_r, np_d)
-      !---~---
-      !   EXTENSIVE: tissue water and the surface water [kg/plant], and the per-plant flux
-      ! accumulators.
-      !---~---
+      !--- EXTENSIVE: tissue water and the surface water [kg/plant].
       call blend(cohort%leaf_water_mass,  np_r, np_d)
       call blend(cohort%wood_water_mass,  np_r, np_d)
-      call blend(cohort%gpp_accum,        np_r, np_d)
-      call blend(cohort%leaf_resp_accum,  np_r, np_d)
-      call blend(cohort%stem_resp_accum,  np_r, np_d)
-      call blend(cohort%root_resp_accum,  np_r, np_d)
       call blend(cohort%leaf_surf_water,  np_r, np_d)
       call blend(cohort%wood_surf_water,  np_r, np_d)
-      !---~---
-      !   SURVIVOR-KEEPS, declared rather than left implicit: the phenology memories
-      ! (the two tendencies, the degree-day and psi sums, the light mean), light_hours_accum and
-      ! pheno_temp_accum (already consumed this step) and dmax_psi_leaf are absent from this
-      ! routine ON PURPOSE,
-      ! so the survivor keeps its own. Two cohorts only fuse when they already match in size,
-      ! height and PFT, and every one of these is driven by a signal both of them saw (the PAR at a
-      ! shared height included), so the two memories are near-identical at fusion and a blend would
-      ! move nothing. Blending is also not obviously right for a sum that resets on a trigger:
-      ! an nplant-weighted average of a sum that has just reset and one that has not is a
-      ! history neither cohort had. If a future cue is driven by something genuinely
-      ! per-cohort and slow, revisit this -- and add it here rather than leaving it implicit.
-      !---~---
+      !--- The step accumulators follow their own rule.
+      call fuse_step_accumulators(cohort, recc, donc, np_r, np_d)
    contains
       pure subroutine blend(a, wr, wd)
          real(wp), intent(inout) :: a(:)
@@ -969,6 +989,29 @@ contains
          a(recc) = pair_mean(a(recc), wr, a(donc), wd)
       end subroutine blend
    end subroutine fuse_cohort_fast_state
+
+   !---~---
+   !   The fusion rule of the fast-to-slow accumulators, in one place. The per-plant sums (GPP and
+   ! the three respirations, kgC/plant) are extensive: nplant-weighted. The phenology's hours of
+   ! light and temperature sums, the predawn leaf potential and their completed-day values are SURVIVOR-KEEPS, absent from
+   ! this routine on purpose: two cohorts only fuse when they already match in size, height and
+   ! PFT, and every one of these is driven by a signal both of them saw (the PAR at a shared
+   ! height included), so the two are near-identical at fusion and a blend would move nothing.
+   ! Blending is also not obviously right for a sum that resets on a trigger: an nplant-weighted
+   ! average of a sum that has just reset and one that has not is a history neither cohort had.
+   ! The phenology memories (the two tendencies, the degree-day and psi sums, the light mean)
+   ! keep the survivor's own for the same reason. A field added to the accumulators needs a line
+   ! here, or a sentence saying it is the survivor's.
+   !---~---
+   pure subroutine fuse_step_accumulators(cohort, recc, donc, np_r, np_d)
+      type(cohort_block), intent(inout) :: cohort
+      integer(ik),        intent(in)    :: recc, donc   ! survivor, donor
+      real(wp),           intent(in)    :: np_r, np_d   ! nplant weights
+      cohort%gpp_accum(recc)       = pair_mean(cohort%gpp_accum(recc),       np_r, cohort%gpp_accum(donc),       np_d)
+      cohort%leaf_resp_accum(recc) = pair_mean(cohort%leaf_resp_accum(recc), np_r, cohort%leaf_resp_accum(donc), np_d)
+      cohort%stem_resp_accum(recc) = pair_mean(cohort%stem_resp_accum(recc), np_r, cohort%stem_resp_accum(donc), np_d)
+      cohort%root_resp_accum(recc) = pair_mean(cohort%root_resp_accum(recc), np_r, cohort%root_resp_accum(donc), np_d)
+   end subroutine fuse_step_accumulators
 
    !--- BOUNDS: the check the driver runs every step
 
@@ -1077,18 +1120,18 @@ contains
 
    !---~---
    !   Cohort i's carbon for the slow step [kgC/plant]: the fast loop's GPP and maintenance
-   ! respiration, or, with the fast loop off, gpp_ref per unit leaf area and no maintenance
+   ! respiration, or, when no window ran this step, gpp_ref per unit leaf area and no maintenance
    ! (docs/science/plant_carbon_allocation.md §1). The allocator and the slow ledger both
    ! read it, so the ledger declares what the allocator consumes.
    !---~---
-   pure subroutine cohort_carbon_supply(cohort, i, fast_biophysics_on, gpp_ref, dt_yr, gross_gpp, resp_maint)
+   pure subroutine cohort_carbon_supply(cohort, i, window_ran, gpp_ref, dt_yr, gross_gpp, resp_maint)
       type(cohort_block), intent(in)  :: cohort
       integer(ik),        intent(in)  :: i
-      logical,            intent(in)  :: fast_biophysics_on
+      logical,            intent(in)  :: window_ran   ! the fast loop covered this step
       real(wp),           intent(in)  :: gpp_ref      ! [kgC/m2 leaf/yr] the fast-off stub's GPP
       real(wp),           intent(in)  :: dt_yr        ! [yr] the slow step
       real(wp),           intent(out) :: gross_gpp, resp_maint
-      if (fast_biophysics_on) then
+      if (window_ran) then
          gross_gpp  = cohort%gpp_accum(i)
          resp_maint = cohort%leaf_resp_accum(i) + cohort%stem_resp_accum(i) + cohort%root_resp_accum(i)
       else

@@ -28,12 +28,13 @@ module ed_slow_dynamics
                                        SLOW_PHASE_COHORT, SLOW_PHASE_DISTURB, SLOW_PHASE_PATCH,          &
                                        slow_co2_handoff, litter_carbon_total
    use ed_slow_state,           only : slow_step_data_t, decide_recruitment, decide_disturbance,         &
-                                       kill_report_t, kill_litter, clear_litter,                         &
+                                       kill_report_t, kill_litter,                         &
                                        advance_leaf_phenology, advance_plant_traits,                     &
                                        compute_carbon_allocation, shed_turnover_water,                   &
                                        compute_vital_rates, record_wood_potential, fill_growth_water,    &
                                        accumulate_mortality_litter, shed_mortality_water,                &
                                        shed_excess_tissue_water, advance_soil_carbon, hold_frozen_growth, &
+                                       hold_unrecruited, &
                                        fill_new_litter_water
    use ed_slow_update,          only : accumulate_recruit_pool, commit_vegetation_step, sort_cohorts,    &
                                        update_overtopping_lai, age_patches, refresh_canopy_depth,        &
@@ -89,7 +90,6 @@ contains
       end if
       call follow_litter_pool(poly, cfg, ledger, cfg%soil_carbon%soil_carbon_on)
       call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_SOILC)
-      call clear_litter(poly)
    end subroutine advance_slow_dynamics
 
    !---~---
@@ -160,14 +160,17 @@ contains
       ! as carbon in: no parent at the site paid for it (docs/science/demography.md §2). With
       ! the stand frozen ([demography].demography_on = false) nothing recruits, grows or dies:
       ! the wood growth and the recruits' share of the reproduction are held out of the stand
-      ! as frozen growth carbon, declared out below (demography.md §7).
+      ! as frozen growth carbon, declared out below (demography.md §7). With recruitment off
+      ! the recruits' share alone is held out, and the pool does not grow.
       !---~---
       frozen_carbon = 0.0_wp
-      if (cfg%demography%demography_on) then
+      if (.not. cfg%demography%demography_on) then
+         call hold_frozen_growth(poly, cfg, step, frozen_carbon)
+      else if (cfg%demography%recruitment_on) then
          call accumulate_recruit_pool(poly, cfg, step%recruitment, cfg%dt_years, seed_rain_carbon)
          call slow_ledger_declare(ledger, carbon_in = seed_rain_carbon)
       else
-         call hold_frozen_growth(poly, cfg, step, frozen_carbon)
+         call hold_unrecruited(poly, cfg, step, frozen_carbon)
       end if
 
       !---~---

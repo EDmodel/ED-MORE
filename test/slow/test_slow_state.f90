@@ -80,7 +80,7 @@ contains
          sh_before  = poly%cohort%leaf_shed_tendency(1)
          gdd_before = poly%cohort%growing_degree_days(1)
          call set_daily_drivers(poly, 0.0_wp, 0.0_wp)
-         poly%site%tair_day_n(1) = 0_ik                            ! no fast sub-steps ran
+         poly%fast_seconds = 0.0_wp                                ! no fast window ran
          call advance_leaf_phenology(poly, cfg, 1_ik)
          call check_true('no-temperature step leaves the flush tendency unchanged', &
                          abs(poly%cohort%leaf_flush_tendency(1) - fl_before) < tiny(1.0_wp))
@@ -95,7 +95,7 @@ contains
       !---~---
       !   4a. Temperature: 10 days at 288.15 K add 10 x (288.15 - 278.15) to the warmth sum;
       ! before midsummer the cold sum stays 0, after it 10 days at 280.15 K add
-      ! 10 x (290.37 - 280.15). Each cohort reads the canopy air around it (pheno_temp_accum):
+      ! 10 x (290.37 - 280.15). Each cohort reads the canopy air around it (pheno_temp_day):
       ! cohort 2, 5 K cooler, sums its own warmth.
       !---~---
       block
@@ -105,7 +105,7 @@ contains
          call reset_pheno_memory(poly)
          do doy = 100_ik, 109_ik
             call set_daily_drivers(poly, 288.15_wp, 12.0_wp)
-            poly%cohort%pheno_temp_accum(2) = 283.15_wp * 24.0_wp * cfg%dt_slow / day_sec
+            poly%cohort%pheno_temp_day(2) = 283.15_wp
             call advance_leaf_phenology(poly, cfg, doy)
          end do
          call check_close('warmth sum after 10 days 10 K above base', poly%cohort%growing_degree_days(1), &
@@ -133,14 +133,16 @@ contains
          poly%cohort%pft_table%pheno(1)%shed_cue_mask  = CUE_WATER
          tlp = pft_leaf_psi_tlp(cfg%pft, 1_ik)
          call reset_pheno_memory(poly)
-         poly%cohort%dmax_psi_leaf(1) = tlp - 1.0_wp           ! 1 MPa below the TLP
+         poly%cohort%predawn_psi_leaf(1) = tlp - 1.0_wp           ! 1 MPa below the TLP
+         poly%cohort%dmax_psi_leaf(1)    = 0.0_wp                 ! the stomata's value is yesterday's, and not read here
          do doy = 1_ik, 7_ik
             call set_daily_drivers(poly, 290.0_wp, 12.0_wp)
             call advance_leaf_phenology(poly, cfg, 200_ik)
          end do
          dry7 = poly%cohort%dry_psi_sum(1)
-         call check_close('dry sum after 7 days 1 MPa below the TLP', dry7, 7.0_wp, 1.0e-12_wp)
-         poly%cohort%dmax_psi_leaf(1) = tlp + 0.5_wp           ! one wet day
+         call check_close('the step reads the completed day''s predawn potential (dry sum after 7 days 1 MPa below the TLP)', &
+                          dry7, 7.0_wp, 1.0e-12_wp)
+         poly%cohort%predawn_psi_leaf(1) = tlp + 0.5_wp           ! one wet day
          call set_daily_drivers(poly, 290.0_wp, 12.0_wp)
          call advance_leaf_phenology(poly, cfg, 200_ik)
          call check_close('one wet day adds wet credit', poly%cohort%wet_psi_sum(1), 0.5_wp, 1.0e-12_wp)
@@ -150,7 +152,7 @@ contains
       !---~---
       !   4c. Light: x += w*(h - x) with w = dt/window. From x = 0 with a constant input h
       ! and w = 0.1, after n days x = h*(1 - 0.9^n) EXACTLY. Each cohort reads its OWN
-      ! hours of light (light_hours_accum, counted at its top): a shaded cohort's mean
+      ! hours of light (light_hours_day, counted at its top): a shaded cohort's mean
       ! stays lower. A cohort with no light memory starts from its first day's hours.
       !---~---
       block
@@ -165,7 +167,7 @@ contains
          poly%cohort%light_hours_mean(1:2) = 0.0_wp
          do doy = 1_ik, 5_ik
             call set_daily_drivers(poly, 290.0_wp, 12.0_wp)
-            poly%cohort%light_hours_accum(2) = 3.0_wp * cfg%dt_slow / day_sec    ! cohort 2 in shade
+            poly%cohort%light_hours_day(2) = 3.0_wp    ! cohort 2 in shade
             call advance_leaf_phenology(poly, cfg, 200_ik)
          end do
          expect = 12.0_wp * (1.0_wp - 0.9_wp**5)
@@ -189,20 +191,20 @@ contains
          poly%cohort%pft_table%pheno(1)%shed_cue_mask  = CUE_WATER
          tlp = pft_leaf_psi_tlp(cfg%pft, 1_ik)
          call reset_pheno_memory(poly)
-         poly%cohort%dmax_psi_leaf(1) = 0.5_wp * tlp               ! well watered
+         poly%cohort%predawn_psi_leaf(1) = 0.5_wp * tlp               ! well watered
          do d = 1_ik, 60_ik
             call set_daily_drivers(poly, 295.0_wp, 12.0_wp)
             call advance_leaf_phenology(poly, cfg, 200_ik)
          end do
          shed_wet = poly%cohort%leaf_shed_tendency(1)
-         poly%cohort%dmax_psi_leaf(1) = tlp - 2.0_wp               ! sustained drought, past the TLP
+         poly%cohort%predawn_psi_leaf(1) = tlp - 2.0_wp               ! sustained drought, past the TLP
          do d = 1_ik, 30_ik
             call set_daily_drivers(poly, 295.0_wp, 12.0_wp)
             call advance_leaf_phenology(poly, cfg, 200_ik)
          end do
          shed_dry  = poly%cohort%leaf_shed_tendency(1)
          flush_dry = poly%cohort%leaf_flush_tendency(1)
-         poly%cohort%dmax_psi_leaf(1) = 0.5_wp * tlp               ! rewet
+         poly%cohort%predawn_psi_leaf(1) = 0.5_wp * tlp               ! rewet
          do d = 1_ik, 30_ik
             call set_daily_drivers(poly, 295.0_wp, 12.0_wp)
             call advance_leaf_phenology(poly, cfg, 200_ik)
@@ -250,10 +252,9 @@ contains
    subroutine set_daily_drivers(poly, tair, hours)
       type(polygon_t), intent(inout) :: poly
       real(wp),     intent(in)    :: tair, hours
-      poly%site%tair_day_sum(1) = tair
-      poly%site%tair_day_n(1) = 1_ik
-      poly%cohort%pheno_temp_accum(1:poly%cohort%n)  = tair * 24.0_wp * cfg%dt_slow / day_sec
-      poly%cohort%light_hours_accum(1:poly%cohort%n) = hours * cfg%dt_slow / day_sec
+      poly%fast_seconds = cfg%dt_slow
+      poly%cohort%pheno_temp_day(1:poly%cohort%n)  = tair
+      poly%cohort%light_hours_day(1:poly%cohort%n) = hours
    end subroutine set_daily_drivers
    !--- Clear every phenology memory so each cue block starts from a known state.
    subroutine reset_pheno_memory(poly)
@@ -278,7 +279,7 @@ end module test_slow_state_phenology
 
 !---~---
 !   Thermal acclimation's wiring (ed_slow_state's acclimate_site_leaf_tables, and its
-! switch in advance_one_step; docs/science/leaf_gas_exchange.md §2): each site's growth
+! rebuild on read; docs/science/leaf_gas_exchange.md §2): each site's growth
 ! temperature starts from its own first day and follows its own days as a running mean,
 ! and each site's leaf table is the PFT table acclimated at its own mean; a site whose
 ! fast loop did not run keeps both; with acclimation off every table stays the PFT's own.
@@ -289,11 +290,10 @@ module test_slow_state_acclimation
    use ed_config,               only : ed_config_t
    use ed_pft_params,           only : leaf_photo_table_t
    use ed_polygon_state_vars,   only : polygon_t
-   use ed_state_defaults,       only : is_unset_positive
+   use ed_state_defaults,       only : UNSET_POSITIVE
    use ed_init_bare_ground,     only : init_bare_sites, finalize_init
    use ed_plant_traits,         only : acclimate_leaf_photo_table
-   use ed_slow_state,           only : acclimate_site_leaf_tables
-   use ed_stepper,              only : advance_one_step, run_ledgers_t
+   use ed_slow_state,           only : acclimate_site_leaf_tables, rebuild_site_leaf_tables
    use ed_test_support,         only : banner, build_test_config, check_close, check_true
    implicit none
    private
@@ -309,7 +309,6 @@ contains
    subroutine run_thermal_acclimation()
       type(ed_config_t)        :: cfg
       type(polygon_t)          :: poly
-      type(run_ledgers_t)      :: ledgers   ! never activated: the steps book nothing
       type(leaf_photo_table_t) :: warm_table
       real(wp)    :: t_new, gap0
       integer(ik) :: iday, is
@@ -325,7 +324,7 @@ contains
       !---~---
       call two_sites(cfg, poly)
       call set_day(poly, [T_COOL, T_WARM])
-      call acclimate_site_leaf_tables(poly, cfg%leaf_physiology, 1_ik)
+      call acclimate_site_leaf_tables(poly, cfg%leaf_physiology)
       call check_close('an unset mean takes the cool site''s first day', poly%site%t_growth_avg(1), T_COOL, 0.0_wp)
       call check_close('an unset mean takes the warm site''s first day', poly%site%t_growth_avg(2), T_WARM, 0.0_wp)
       call check_tables_follow(poly, cfg, 'first day')
@@ -343,8 +342,8 @@ contains
       warm_table = poly%site%leaf_photo(2)
       do iday = 1_ik, 30_ik
          call set_day(poly, [t_new, T_COOL])
-         poly%site%tair_day_n(2) = 0_ik
-         call acclimate_site_leaf_tables(poly, cfg%leaf_physiology, 1_ik)
+         poly%site%tair_closed(2) = UNSET_POSITIVE                 ! no completed day at the warm site
+         call acclimate_site_leaf_tables(poly, cfg%leaf_physiology)
       end do
       call check_close('a month later (29/30)**30 of the gap is left', poly%site%t_growth_avg(1) - t_new,       &
                        gap0 * (1.0_wp - 1.0_wp / WINDOW)**30, 1.0e-9_wp)
@@ -353,33 +352,34 @@ contains
       call check_true('and its table', same_acclimated(poly%site%leaf_photo(2), warm_table))
 
       !--- 3. A step longer than the window takes the day's mean outright.
-      call set_day(poly, [T_WARM, T_WARM])
-      call acclimate_site_leaf_tables(poly, cfg%leaf_physiology, 2_ik * nint(WINDOW, ik))
+      call set_day(poly, [T_WARM, T_WARM], 2_ik * nint(WINDOW, ik))
+      call acclimate_site_leaf_tables(poly, cfg%leaf_physiology)
       call check_close('a step longer than the window takes the day''s mean', poly%site%t_growth_avg(1), T_WARM,  &
                        1.0e-12_wp)
 
       !---~---
-      !   4. Through advance_one_step, after a fast loop that saw 10 C and 30 C: with acclimation
-      ! off every site's mean stays unset and its table the PFT's own; on, the same step seeds
-      ! the means and acclimates the tables.
+      !   5. A table is derived from its site's mean, so a state file holds the mean and the reader
+      ! rebuilds the table: from the PFT table's own, the rebuild gives the tables the step made.
       !---~---
-      cfg%leaf_physiology%thermal_acclimation = .false.
-      call two_sites(cfg, poly)
-      call set_day(poly, [T_COOL, T_WARM])
-      call advance_one_step(poly, cfg, ledgers)
-      do is = 1_ik, poly%site%n
-         call check_true('acclimation off: the mean stays unset', is_unset_positive(poly%site%t_growth_avg(is)),  &
-                         poly%site%t_growth_avg(is))
-         call check_true('acclimation off: the table is the PFT''s own',                                          &
-                         same_acclimated(poly%site%leaf_photo(is), cfg%pft%leaf_photo))
-      end do
-      cfg%leaf_physiology%thermal_acclimation = .true.
-      call two_sites(cfg, poly)
-      call set_day(poly, [T_COOL, T_WARM])
-      call advance_one_step(poly, cfg, ledgers)
-      call check_close('acclimation on: the step seeds the cool site''s mean', poly%site%t_growth_avg(1), T_COOL,  &
-                       0.0_wp)
-      call check_tables_follow(poly, cfg, 'through the step')
+      block
+         type(leaf_photo_table_t) :: made(2)
+         call two_sites(cfg, poly)
+         call set_day(poly, [T_COOL, T_WARM])
+         call acclimate_site_leaf_tables(poly, cfg%leaf_physiology)
+         made = poly%site%leaf_photo(1:2)
+         do is = 1_ik, poly%site%n
+            poly%site%leaf_photo(is) = cfg%pft%leaf_photo
+         end do
+         call rebuild_site_leaf_tables(poly, cfg%leaf_physiology)
+         do is = 1_ik, poly%site%n
+            call check_true('a rebuilt table is the one the step made', same_acclimated(poly%site%leaf_photo(is), made(is)), &
+                            poly%site%t_growth_avg(is))
+         end do
+         call two_sites(cfg, poly)
+         call rebuild_site_leaf_tables(poly, cfg%leaf_physiology)
+         call check_true('a site with no mean yet keeps the PFT table',                                  &
+                         same_acclimated(poly%site%leaf_photo(1), cfg%pft%leaf_photo), 0.0_wp)
+      end block
    end subroutine run_thermal_acclimation
 
    !--- A polygon of two bare sites, each half of it, on the run's config.
@@ -390,12 +390,14 @@ contains
       call finalize_init(poly)
    end subroutine two_sites
 
-   !--- Each site's daily-mean air temperature [K], as the last fast loop's one sub-step.
-   subroutine set_day(poly, t_air)
+   !--- Each site's mean air temperature [K] over the days the step completed: one, or `days`.
+   subroutine set_day(poly, t_air, days)
       type(polygon_t), intent(inout) :: poly
       real(wp),        intent(in)    :: t_air(:)
-      poly%site%tair_day_sum(1:2) = t_air
-      poly%site%tair_day_n(1:2)   = 1_ik
+      integer(ik),     intent(in), optional :: days
+      poly%site%tair_closed(1:2) = t_air
+      poly%days_closed = 1_ik
+      if (present(days)) poly%days_closed = days
    end subroutine set_day
 
    !--- Each site's table is the PFT table acclimated at that site's running mean.
@@ -444,11 +446,11 @@ module test_slow_state_carbon
    use ed_config,                 only : ed_config_t
    use ed_cohort_state_vars,   only : cohort_bad_field, cohort_field_finite, cohort_field_name, &
                                       hold_cohort_tissue_temps
-   use ed_patch_state_vars,    only : canopy_air_bad_field
-   use ed_polygon_state_vars, only : polygon_t
+   use ed_patch_state_vars,    only : canopy_air_bad_field, clear_owed_rates
+   use ed_polygon_state_vars, only : polygon_t, open_step
    use ed_slow_update, only : commit_trait_carbon
    use ed_slow_state,   only : advance_plant_traits, shed_turnover_water, reacclimate_plant_traits, &
-                               slow_step_data_t, compute_carbon_allocation, clear_litter, fill_growth_water, &
+                               slow_step_data_t, compute_carbon_allocation, fill_growth_water, &
                                record_wood_potential, draw_root_zone_water
    use ed_test_stand, only : one_stand
    use ed_stepper,                only : advance_one_step, run_ledgers_t
@@ -640,16 +642,20 @@ contains
                           / (poly%cohort%sapwood_carbon(1) + 0.9_wp * fineroot_carbon0),               &
                           wood_water0 / (poly%cohort%sapwood_carbon(1) + fineroot_carbon0), 1.0e-12_wp,   &
                           'shed_turnover_water: the wood store keeps its water per unit carbon')
-         call check_close(poly%patch%shed_water_rate(1),                                              &
+         call check_close(poly%patch%owed(1)%water_rate,                                              &
                           nplant0 * (expect_leaf_shed + expect_wood_shed) / cfg%dt_slow, 1.0e-9_wp,    &
                           'shed_turnover_water: patch rate = nplant-weighted shed amount / dt_slow')
-         call check_close(poly%patch%shed_water_enth(1),                                              &
+         call check_close(poly%patch%owed(1)%enthalpy_rate,                                              &
                           nplant0 * (expect_leaf_shed * internal_energy_liquid(poly%cohort%leaf_temp(1))  &
                                    + expect_wood_shed * internal_energy_liquid(poly%cohort%wood_temp(1))) &
                           / cfg%dt_slow, 1.0e-9_wp,                                                   &
                           'shed_turnover_water: the water leaves with its enthalpy at its tissue''s temperature')
 
-         !--- (b) Net GAIN: touches nothing (mass conserved; the larger capacity reads a lower rwc).
+         !---~---
+         !   (b) Net GAIN: touches nothing (mass conserved; the larger capacity reads a lower rwc),
+         ! and owes the ground nothing: the channel, emptied as a fast window empties it, stays empty.
+         !---~---
+         call clear_owed_rates(poly%patch, 1_ik)
          poly%cohort%leaf_water_mass(1) = leaf_water0    ! reset
          poly%cohort%wood_water_mass(1) = wood_water0
          step%d_leaf(1)     = 0.01_wp * leaf_carbon0
@@ -659,8 +665,8 @@ contains
                           'shed_turnover_water: net GAIN leaves leaf water mass untouched')
          call check_close(poly%cohort%wood_water_mass(1), wood_water0, 1.0e-12_wp,                    &
                           'shed_turnover_water: net GAIN leaves wood water mass untouched')
-         call check_close(poly%patch%shed_water_rate(1), 0.0_wp, 1.0e-12_wp,                           &
-                          'shed_turnover_water: net GAIN sets patch rate back to 0 (SET, not accumulated)')
+         call check_close(poly%patch%owed(1)%water_rate, 0.0_wp, 1.0e-12_wp,                           &
+                          'shed_turnover_water: net GAIN owes the ground nothing')
 
          !--- (c) Full snap-to-bare (net loss == the entire pool): sheds to EXACTLY 0.
          poly%cohort%leaf_water_mass(1) = leaf_water0
@@ -808,7 +814,7 @@ contains
       type(polygon_t),     intent(inout) :: poly
       type(ed_config_t), intent(in)      :: cfg
       type(slow_step_data_t) :: step
-      call clear_litter(poly)
+      call open_step(poly)
       call compute_carbon_allocation(poly, cfg, step)
       shed = poly%patch%litter_in(1)%fineroot_c
    end function fineroot_litter

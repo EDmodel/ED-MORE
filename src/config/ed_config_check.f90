@@ -319,6 +319,8 @@ contains
       type(ed_config_t), intent(in) :: cfg
       if (.not. time_lt(cfg%start_time, cfg%end_time)) error stop TAG//'end_time must be after start_time'
       if (cfg%dt_slow <= 0.0_wp)                       error stop TAG//'dt_slow <= 0'
+      !--- The calendar advances by whole days, so a slow step is one or more of them.
+      if (mod(cfg%dt_slow, day_sec) /= 0.0_wp)         error stop TAG//'dt_slow must be a whole number of days'
       if (cfg%n_threads < 1_ik)                        error stop TAG//'n_threads < 1'
    end subroutine check_run
 

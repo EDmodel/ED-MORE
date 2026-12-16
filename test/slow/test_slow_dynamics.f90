@@ -82,6 +82,7 @@ contains
       call check_litter_without_soil_carbon()
       call check_recruit_pool()
       call check_frozen_stand()
+      call check_recruitment_off()
       call check_frozen_grass()
       call check_frozen_moss()
       call check_cue_rows()
@@ -97,7 +98,7 @@ contains
       !---~---
       call run_variant(0.3_wp, 1.0_wp, co2_on,  dummy)
       call run_variant(0.0_wp, 1.0_wp, co2_off, dummy)
-      call check(co2_on > 0.0_wp, 'routing: growth respiration reaches patch%slow_co2_rate')
+      call check(co2_on > 0.0_wp, 'routing: growth respiration reaches the owed CO2')
       call check(abs(co2_off) < abs(co2_on),                                                       &
                  'routing: zero construction cost => nothing owed (the channel is not a constant)')
 
@@ -182,6 +183,7 @@ contains
       call add_cohort(st, c, 1_ik, 1_ik, 0.3_wp, 40.0_wp)
       call finalize_init(st)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp      ! generous: a clear surplus to allocate
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -189,6 +191,7 @@ contains
          if (starve) then
             !--- No photosynthate, a real maintenance bill, and no reserves to pay it with.
             st%cohort%gpp_accum(1:st%cohort%n)            = 0.0_wp
+            st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
             st%cohort%leaf_resp_accum(1:st%cohort%n)      = 1.0_wp
             st%cohort%nonstructural_carbon(1:st%cohort%n) = 0.0_wp
          end if
@@ -199,7 +202,7 @@ contains
       if (present(ddiameter)) ddiameter = st%cohort%diameter(1) - diameter_start
       if (present(lab_soil)) lab_soil = st%patch%litter_in(1)%labile_soil
       if (present(wood))     wood     = st%cohort%wood_carbon(1)
-      co2_rate     = st%patch%slow_co2_rate(1)
+      co2_rate     = st%patch%owed(1)%co2_rate
       !---~---
       !   The litter accumulator is patch state, so it is read off the site rather than
       ! returned: st%patch%litter_in(1), in lockstep with patch 1.
@@ -216,6 +219,7 @@ contains
       c%demography%demography_on      = .true.         ! the commit kills; the structural operators run at boundaries only
       call one_stand(st, c, 1_ik, 0.3_wp, 40.0_wp)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp     ! grow, so p1 /= p0 and the basis matters
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -269,7 +273,7 @@ contains
       integer(ik) :: ip
       w = 0.0_wp
       do ip = 1_ik, st%patch%n
-         w = w + st%patch%area(ip) * st%patch%shed_water_rate(ip) * c%dt_slow
+         w = w + st%patch%area(ip) * st%patch%owed(ip)%water_rate * c%dt_slow
       end do
    end function shed_total
    !---~---
@@ -304,6 +308,7 @@ contains
       call add_cohort(st, c, 2_ik, 1_ik, 0.3_wp, 35.0_wp)
       call finalize_init(st)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -372,6 +377,7 @@ contains
       c%soil_carbon%soil_carbon_on     = soil_carbon_on
       call one_stand(st, c, 1_ik, 0.3_wp, 40.0_wp)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -437,6 +443,7 @@ contains
       if (present(lai)) lai = sum(st%cohort%nplant(1:st%cohort%n) * st%cohort%leaf_area(1:st%cohort%n))
       do k = 1_ik, nstep
          st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp
+         st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
          st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
          st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
          st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -505,6 +512,46 @@ contains
    end subroutine check_frozen_stand
 
    !---~---
+   !   Recruitment off ([demography].recruitment_on = false): one step on two copies of one stand,
+   ! recruitment on and off. With it off the stand grows and dies as before, the recruit pool is
+   ! not credited (it stays at what it held), the carbon the recruits would have had is held out
+   ! as frozen growth carbon, and the growth phase closes as the growing step's does.
+   !---~---
+   subroutine check_recruitment_off()
+      type(ed_config_t)   :: c_on, c_off
+      type(polygon_t)     :: grow, held_out
+      type(slow_ledger_t) :: lg_on, lg_off
+      real(wp), parameter :: POOL0 = 0.0125_wp
+      real(wp) :: n0, built, held
+      call frozen_fixture(.true., c_on,  grow)
+      call frozen_fixture(.true., c_off, held_out)
+      c_off%demography%recruitment_on = .false.
+      grow%patch%recruit_pool(1, 1)     = POOL0
+      held_out%patch%recruit_pool(1, 1) = POOL0
+      n0 = held_out%cohort%nplant(1)
+      lg_on%active = .true.
+      call slow_ledger_open(lg_on, grow, c_on)
+      call vegetation_dynamics(grow, c_on, lg_on)
+      lg_off%active = .true.
+      call slow_ledger_open(lg_off, held_out, c_off)
+      call vegetation_dynamics(held_out, c_off, lg_off)
+      call check(grow%patch%recruit_pool(1, 1) > POOL0, 'recruitment off: the recruiting step credits its pool')
+      call check(held_out%patch%recruit_pool(1, 1) == POOL0, 'recruitment off: the recruit pool is as it was')
+      call check(held_out%cohort%nplant(1) == grow%cohort%nplant(1) .and. held_out%cohort%nplant(1) < n0,         &
+                 'recruitment off: the stand still loses plants as before')
+      call check_close(held_out%cohort%wood_carbon(1), grow%cohort%wood_carbon(1), 1.0e-12_wp,                    &
+                       'recruitment off: the wood grows as before')
+      built = (grow%patch%recruit_pool(1, 1) - POOL0) * grow%cohort%pft_table%recruit_carbon(1) / n0
+      held  = held_out%cohort%sdiag%v(CO_FROZEN_GROWTH, 1) * c_off%dt_years
+      call check(built > 0.0_wp, 'recruitment off: the recruiting step took carbon for its recruits')
+      call check_close(held, built, 1.0e-10_wp, 'recruitment off: the carbon the recruits would have had is held out')
+      call check(slow_ledger_failures(lg_off, SLOW_PHASE_GROW) == 0_ik,                                           &
+                 'recruitment off: the growth phase closes')
+      call check_close(lg_off%resid_sum(SLOW_PHASE_GROW)%carbon, lg_on%resid_sum(SLOW_PHASE_GROW)%carbon,          &
+                       1.0e-12_wp, 'recruitment off: the growth phase closes as the recruiting step''s does')
+   end subroutine check_recruitment_off
+
+   !---~---
    !   A grass in a frozen stand: a cohort with no wood, set at its PFT's height from a diameter of
    ! 0, is born on its allometry with the whole plant its recruit carbon, and takes a step
    ! with its structure unchanged. It builds no wood, so the carbon its leaves, roots,
@@ -537,6 +584,7 @@ contains
       end associate
       call alloc_cohort_diag(st%cohort%sdiag, st%cohort%n, .true., slow_rows=.true.)
       st%cohort%gpp_accum(1:st%cohort%n)       = 0.05_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -586,6 +634,7 @@ contains
       end associate
       call alloc_cohort_diag(st%cohort%sdiag, st%cohort%n, .true., slow_rows=.true.)
       st%cohort%gpp_accum(1:st%cohort%n)       = 0.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -614,10 +663,8 @@ contains
       type(polygon_t)     :: st
       type(slow_ledger_t) :: lg
       call frozen_fixture(.true., c, st)
-      st%site%tair_day_sum(1)        = 290.0_wp
-      st%site%tair_day_n(1)          = 1_ik
-      st%cohort%pheno_temp_accum(1)  = 288.0_wp * 24.0_wp * c%dt_slow / day_sec
-      st%cohort%light_hours_accum(1) = 13.0_wp * c%dt_slow / day_sec
+      st%cohort%pheno_temp_day(1)    = 288.0_wp
+      st%cohort%light_hours_day(1)   = 13.0_wp
       call vegetation_dynamics(st, c, lg, 150_ik)
       call check_close(st%cohort%sdiag%v(CO_PHENO_TEMP, 1), 288.0_wp, 1.0e-12_wp,                         &
                        'cue rows: the phenology temperature reaches its slow row')
@@ -638,6 +685,7 @@ contains
       call one_stand(st, c, 1_ik, 0.3_wp, 40.0_wp)
       call alloc_cohort_diag(st%cohort%sdiag, st%cohort%n, .true., slow_rows=.true.)
       st%cohort%gpp_accum(1:st%cohort%n)       = 1.0_wp
+      st%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       st%cohort%leaf_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%stem_resp_accum(1:st%cohort%n) = 0.0_wp
       st%cohort%root_resp_accum(1:st%cohort%n) = 0.0_wp
@@ -838,6 +886,7 @@ contains
       call set_cohort_size_from_carbon(poly%cohort, 1_ik)
       poly%cohort%leaf_flush_tendency(1) = 0.0_wp      ! dormant: no flush, no turnover
       poly%cohort%gpp_accum(1)           = 0.0_wp
+      poly%fast_seconds = 86400.0_wp   ! a window covered the step, so the allocator reads the sums
       poly%cohort%leaf_resp_accum(1)     = 0.0_wp
       poly%cohort%stem_resp_accum(1)     = STEM_RESP_DAY
       poly%cohort%root_resp_accum(1)     = 0.0_wp
@@ -1206,7 +1255,7 @@ end module test_slow_dynamics_diag
 module test_slow_dynamics_restructure
    use ed_kinds,                only : wp, ik
    use ed_config,               only : ed_config_t
-   use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
+   use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area, open_step
    use ed_biogeochem_params,    only : N_SOIL_POOL, IP_FAST_GRND
    use ed_constants,            only : c2b
    use ed_patch_state_vars,     only : set_litter_layer_from_carbon
@@ -1290,8 +1339,9 @@ contains
       call advance_slow_dynamics(poly, cfg, led)
       call check(soil_carbon_total(poly) - soil0 >= litter0 * (1.0_wp - 1.0e-12_wp),                    &
                  'the next soil step takes the boundary''s dead carbon up')
+      call open_step(poly)
       call check(litter_carbon_total(poly, poly%patch%litter_in) == 0.0_wp,                             &
-                 'the litter accumulator ends the step empty')
+                 'the next step opens with the litter accumulator empty')
       do k = 1_ik, size(IN_STEP, kind=ik)
          call check(slow_ledger_failures(led, IN_STEP(k)) == 0_ik,                                         &
                     'the step''s '//trim(STEP_NAME(k))//' phase closes on carbon, water and energy')

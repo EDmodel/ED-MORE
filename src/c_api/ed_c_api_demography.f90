@@ -24,16 +24,16 @@
 module ed_c_api_demography
    use iso_c_binding
    use ed_kinds,                    only : wp, ik
+   use ed_state_coupling,       only : next_growth_slot
    use ed_constants,                only : tiny_num
    use ed_config,                   only : ed_config_t, growth_window_steps
    use ed_config_io,                only : load_ed_config
    use ed_cohort_state_vars,         only : cohort_deriv_alloc
-   use ed_polygon_state_vars,        only : polygon_t, free_polygon
+   use ed_polygon_state_vars,        only : polygon_t, free_polygon, drop_undelivered, open_step
    use ed_init_bare_ground, only : init_bare_ground
    use ed_init_census, only : init_from_census, restructure_census_stand
    use ed_slow_dynamics,   only : vegetation_dynamics, restructure_stand
    use ed_slow_ledger,     only : slow_ledger_t
-   use ed_slow_state,      only : clear_litter
    use ed_slow_update,   only : accumulate_recruit_pool, update_cohort_states, fill_cohort_deriv,        &
                                 age_patches, update_overtopping_lai, sort_cohorts
    use ed_output_reduce,   only : total_agb, total_lai, total_nplant, total_basal_area
@@ -151,7 +151,8 @@ contains
       ! path steps the stand's demography alone and runs no soil step. The accumulator starts
       ! each step empty.
       !---~---
-      call clear_litter(g_poly(sh))
+      call open_step(g_poly(sh))
+      call drop_undelivered(g_poly(sh))   ! no fast loop here delivers what the last step owed
       call vegetation_dynamics(g_poly(sh), g_cfg(ch), no_ledger)
       call age_patches(g_poly(sh)%patch, g_cfg(ch)%dt_years)
       call restructure_stand(g_poly(sh), g_cfg(ch), is_new_month /= 0_c_int, is_new_year /= 0_c_int, no_ledger)
@@ -192,9 +193,9 @@ contains
             end do
          end do
 
-         call clear_litter(poly)   ! the accumulator starts each step empty, as on the carbon path
+         call open_step(poly)      ! the accumulators start each step empty, as on the carbon path
          n_window = growth_window_steps(cfg)
-         poly%growth_hist_pos = mod(poly%growth_hist_pos, n_window) + 1_ik
+         poly%growth_hist_pos = next_growth_slot(poly%growth_hist_pos, n_window)
          !---~---
          !   Empirical growth + mortality via the TENDENCY seam: per cohort, forward-derive the
          ! on-allometry pools of the new size from the SUPPLIED growth rate [cm/yr] (mirrors

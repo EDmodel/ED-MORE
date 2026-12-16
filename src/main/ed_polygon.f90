@@ -22,6 +22,7 @@ module ed_polygon
    use ed_cohort_state_vars,          only : cohort_bad_field, cohort_field_finite, cohort_field_name
    use ed_patch_state_vars,           only : canopy_air_bad_field, canopy_air_field_name
    use ed_polygon_state_vars,         only : polygon_t, reset_step_diagnostics
+   use ed_state_coupling,             only : restructure_due, raise_restructure
    use ed_stepper,                    only : run_ledgers_t, advance_one_step
    use ed_fast_integ_types,           only : WORK_WATER_NFAIL, WORK_WATER_FORCED_NEWTON, WORK_WATER_FORCED_FAST,   &
                                              WORK_WATER_FORCED_CUT, WORK_WATER_FORCED_COHORT,                      &
@@ -126,7 +127,7 @@ contains
       ! output reads them, and the slow dynamics. The daily step neither adds nor removes
       ! patches or cohorts, so the most a restructuring left are counted after it.
       !---~---
-      restructured = poly%restructure_pending
+      restructured = restructure_due(poly%deferred)
       call advance_one_step(poly, cfg, run%ledgers, met_src=met_src, met_cur=run%met_cur,               &
                             step_start=step%start, out_bufs=out_bufs, patch_threads=run%patch_threads)
       if (restructured) then
@@ -155,8 +156,7 @@ contains
       ! begins (docs/science/diagnostics.md §4).
       !---~---
       call reset_step_diagnostics(poly)
-      poly%restructure_pending  = step%new_month
-      poly%restructure_new_year = step%new_year
+      call raise_restructure(poly%deferred, step%new_month, step%new_year, cfg%slow_on)
 
       status = check_polygon_state(cfg, poly, run, step%end)
       run%status = status

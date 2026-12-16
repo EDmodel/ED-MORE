@@ -214,9 +214,14 @@ Three choices here are deliberate:
 The running mean is prognostic and slow, so it is written to the state file; rebuilding a month of
 memory after every restart would make the acclimated optimum jump. A mean not yet seeded takes the
 first day's value outright, so the optimum starts from the site's own climate. It is applied by
-refreshing the per-PFT leaf table once per slow step from the reference coefficients in the
-configuration, which are never overwritten, so the refresh is idempotent (`acclimate_site_leaf_tables`
-in `ed_slow_state`, `acclimate_leaf_photo_table` in `ed_plant_traits`). `thermal_acclimation`
+refreshing the per-PFT leaf table after the step's fast loop, once the loop has completed a calendar
+day (the mean air temperature of the days it completed, weighted by their number), from the reference
+coefficients in the configuration, which are never overwritten, so the refresh is idempotent
+(`acclimate_site_leaf_tables` in `ed_slow_state`, `acclimate_leaf_photo_table` in `ed_plant_traits`).
+The table is derived from the mean, so a state file holds the mean and the reader rebuilds the table
+(`rebuild_site_leaf_tables`): a restarted run's first window reads the table the continuous run's
+does. Acclimation runs with `[run].slow_on = false`: its input, the fast loop's air temperature, and
+its consumer, the leaf, are both in the fast tier. `thermal_acclimation`
 requires the peaked form: with the Arrhenius form there is no $`\Delta S`$ to shift, and the loader
 refuses the combination.
 
@@ -353,8 +358,12 @@ from seconds in wet soil to days in dry soil, so a droughted cohort does not equ
 This mirrors ED2's Katul `stoma_beta` ($`s_{ref}\,e`$ is ED2's `stoma_beta`, and $\psi$ is ED2's
 `dmax_leaf_psi`); the differences are in §4.3.
 
-The value is carried on the cohort block as two fields, `dmax_psi_leaf`, the published value the
-kernel reads, and `dmax_psi_leaf_accum`, the running accumulator. They are a double buffer, not a
+The value is carried on the cohort block as three fields: `dmax_psi_leaf`, the published value the
+kernel reads; `dmax_psi_leaf_accum`, the running accumulator of the calendar day in progress; and
+`predawn_psi_leaf`, the maximum of the last completed day. The fast loop closes the day at each UTC
+midnight, moving the accumulator to `predawn_psi_leaf`; the next step's opening publishes it as
+`dmax_psi_leaf`, so a window's stomata read a value fixed for the whole window, and the slow phenology
+reads `predawn_psi_leaf` the step the day completes. The first two are a double buffer, not a
 redundant pair. Within a day one is read-only and the other write-only. A single field cannot do both:
 reset at the start of the day, it leaves nothing to read; never reset, its running maximum ratchets to
 the least negative $`\psi`$ the run has ever seen and disables the closure. Merging them would also

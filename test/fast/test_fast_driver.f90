@@ -48,6 +48,14 @@
 !      leaves, through a day from the late morning its cells refill, its wood holds no water, and
 !      it loses water to the air and takes none from the soil; through two days it assimilates,
 !      holds water and keeps a physical temperature, and every budget closes.
+!  13. OWED RATES (fast_dynamics, advance_one_step): a window delivers each patch's owed rates and
+!      clears them, so the next window delivers none; a run with the stand frozen (slow_on off)
+!      delivers none at all; with both tiers on, a window delivers what the slow step before it owed.
+!  15. THE CALENDAR DAY: the window that ends at midnight completes the day (plan_day_closes, the
+!      fast loop's close); one inside the day leaves it open; the clock is the same for any step length.
+!  14. THERMAL ACCLIMATION THROUGH THE STEPPER (advance_one_step): after the step's fast loop each
+!      site's growth temperature is the loop's own daily-mean air temperature and its leaf table is the
+!      PFT's acclimated to it; with acclimation off the mean stays unset and the table the PFT's own.
 !---~---
 program test_fast_driver
    use ed_kinds,                 only : wp, ik
@@ -57,7 +65,7 @@ program test_fast_driver
                                         build_soil_profile
    use ed_soil_params,           only : soil_profile_t
    use ed_cohort_state_vars,     only : set_cohort_size_from_carbon, hold_cohort_tissue_temps
-   use ed_polygon_state_vars,    only : polygon_t
+   use ed_polygon_state_vars,    only : polygon_t, open_step
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_test_soil_grid, only : geometric_layer_bottoms
    use ed_soil_hydr_lib,     only : SOIL_RETENTION_VG
@@ -79,9 +87,15 @@ program test_fast_driver
    use ed_met_types,       only : met_source_t, met_cursor_t, met_forcing_t
    use ed_met,          only : met_open, met_cursor_init, met_close, met_advance, met_instant
    use ed_output_types,          only : output_buffers_t
-   use ed_diag_vars,             only : PY_TAIR, PY_QAIR, PY_PAR_BEAM, PY_COSZ, PY_SW_IN, PY_LWDOWN, PY_PAR_DIFFUSE, PY_RHO_AIR, &
+   use ed_patch_state_vars,      only : add_owed_rates
+   use ed_pft_params,            only : leaf_photo_table_t
+   use ed_fast_state,            only : plan_day_closes, close_cohort_day
+   use ed_plant_traits,          only : acclimate_leaf_photo_table
+   use ed_state_defaults,        only : is_unset_positive
+   use ed_diag_vars,             only : alloc_patch_diag, reset_patch_diag, patch_diag_value, PA_SHED_WATER, PA_NEE,  &
+                                        PY_TAIR, PY_QAIR, PY_PAR_BEAM, PY_COSZ, PY_SW_IN, PY_LWDOWN, PY_PAR_DIFFUSE, PY_RHO_AIR, &
                                         PY_WIND, PA_CAS_TEMP, PA_SKIN_TEMP, PA_LW_UP
-   use ed_constants,             only : stefan_boltzmann, n_soil_layer_max
+   use ed_constants,             only : stefan_boltzmann, n_soil_layer_max, day_sec
    use ed_test_forcing,          only : write_forcing_one_grid
    use ed_slow_ledger,  only : slow_ledger_t
    implicit none
@@ -94,6 +108,7 @@ program test_fast_driver
    type(ed_time_t),   parameter :: DAY       = ed_time_t(2020_ik,   7_ik, 1_ik, 15_ik)
    type(ed_time_t),   parameter :: NOON      = ed_time_t(2020_ik,   7_ik, 1_ik, 17_ik)
    type(ed_time_t),   parameter :: AFTERNOON = ed_time_t(2020_ik,   7_ik, 1_ik, 19_ik)
+   type(ed_time_t),   parameter :: LATE      = ed_time_t(2020_ik,   7_ik, 1_ik, 22_ik)   ! the window ends at midnight
    type(slow_ledger_t) :: no_ledger    ! inactive: a test step books nothing
    type(run_ledgers_t) :: ledgers      ! never activated: the coupled steps book nothing
    type(met_source_t)  :: src          ! the forcing file, opened once, as a run opens it
@@ -648,7 +663,7 @@ program test_fast_driver
                        cfg%pft%hydraulics%pft(1)%leaf_curve%water_sat                               &
                        * poly%cohort%leaf_carbon(1), 1.0e-12_wp,                                    &
                        'seam test: the settle capped the leaf water at its new saturation')
-      call check(poly%patch%shed_water_rate(1) > 0.0_wp, 'seam test: the excess went to the ground')
+      call check(poly%patch%owed(1)%water_rate > 0.0_wp, 'seam test: the excess went to the ground')
       call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=NOON, worst_energy=we, worst_water=ww, &
                          n_budget_fail=n_budget_fail)
       call check(n_budget_fail == 0_ik, 'seam test: whole-column budgets still close after the forced collapse')
@@ -953,12 +968,216 @@ program test_fast_driver
       cfg = cfg_tree
    end block
 
+   !---~---
+   !   13. OWED RATES. Patch 2 is bare, so what it is owed is all it can show: the shed water
+   ! reaches the ground (PA_SHED_WATER) and the growth respiration the canopy air (PA_NEE, with
+   ! no soil carbon and no leaves to add to it).
+   !---~---
+   block
+      real(wp)    :: owed_w(2), owed_h(2), owed_c(2), x(2), nee_none, nee_owed, shed_none
+      integer(ik) :: np, ip
+      type(ed_config_t) :: cfg_keep
+      cfg_keep = cfg
+      owed_w = [2.0e-6_wp, 5.0e-7_wp]
+      owed_h = owed_w * 1.0e5_wp
+      owed_c = [3.0_wp, 4.0_wp]
+
+      !--- A window delivers the owed rates and clears them; the next window delivers none.
+      call fresh_two_patches()
+      do ip = 1_ik, 2_ik
+         call add_owed_rates(poly%patch, ip, owed_w(ip), owed_h(ip), owed_c(ip))
+      end do
+      call site_cursor(cur)
+      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call check_close(x(2), owed_w(2), 1.0e-9_wp * owed_w(2), 'owed rates: a window delivers the owed shed water')
+      call check(all(poly%patch%owed(1:2)%water_rate == 0.0_wp) .and. all(poly%patch%owed(1:2)%enthalpy_rate == 0.0_wp) &
+                 .and. all(poly%patch%owed(1:2)%co2_rate == 0.0_wp), 'owed rates: the window cleared every channel')
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      nee_owed = x(2)
+      call reset_patch_diag(poly%patch%diag)
+      call site_cursor(cur)
+      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=NOON)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call check(x(1) == 0.0_wp .and. x(2) == 0.0_wp, 'owed rates: the next window delivers no shed water')
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      nee_none = x(2)
+      call check_close(nee_owed - nee_none, owed_c(2), 1.0e-9_wp, 'owed rates: a window delivers the owed CO2 to the canopy air')
+
+      !--- With the stand frozen (slow_on off) a state file's owed amounts are dropped: no window delivers them.
+      cfg%slow_on = .false.
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      shed_none = x(1)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      nee_none = x(2)
+      call fresh_two_patches()
+      do ip = 1_ik, 2_ik
+         call add_owed_rates(poly%patch, ip, owed_w(ip), owed_h(ip), owed_c(ip))
+      end do
+      call site_cursor(cur)
+      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call check(x(1) == shed_none .and. x(2) == 0.0_wp, 'slow_on off: no window delivers a state file''s owed shed water')
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      call check(x(2) == nee_none, 'slow_on off: no window delivers a state file''s owed CO2')
+      call check(all(poly%patch%owed(1:2)%co2_rate == 0.0_wp), 'slow_on off: the owed channels are empty after the step')
+      cfg = cfg_keep
+
+      !--- Both tiers on: a window delivers what the slow step before it owed, per patch.
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=NIGHT)
+      do ip = 1_ik, 2_ik
+         call add_owed_rates(poly%patch, ip, owed_w(ip), owed_h(ip), owed_c(ip))
+      end do
+      owed_w = poly%patch%owed(1:2)%water_rate
+      call reset_patch_diag(poly%patch%diag)      ! the step's own window is not the one measured
+      call site_cursor(cur)
+      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call check_close(x(1), owed_w(1), 1.0e-9_wp * owed_w(1), 'both tiers on: a window delivers the patch 1 owed water')
+      call check_close(x(2), owed_w(2), 1.0e-9_wp * owed_w(2), 'both tiers on: a window delivers the patch 2 owed water')
+      cfg = cfg_keep
+   end block
+
+   !--- 14. THERMAL ACCLIMATION: the step's own fast loop gives the day the mean and the table follow.
+   block
+      type(leaf_photo_table_t) :: expect
+      type(ed_config_t)        :: cfg_keep
+      cfg_keep = cfg
+      cfg%n_fast_per_slow = 48_ik        ! a 2 h window, so one can end at midnight and another not reach it
+      cfg%leaf_physiology%thermal_acclimation = .false.
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+      call check(is_unset_positive(poly%site%t_growth_avg(1)), 'acclimation off: the growth temperature stays unset')
+      call check(all(poly%site%leaf_photo(1)%pft%ds_vcmax == cfg%pft%leaf_photo%pft%ds_vcmax),              &
+                 'acclimation off: the site''s leaf table is the PFT''s own')
+      !--- A window that does not reach midnight completes no day: nothing to average.
+      cfg%leaf_physiology%thermal_acclimation = .true.
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+      call check(is_unset_positive(poly%site%t_growth_avg(1)), 'acclimation on, no day completed: the mean stays unset')
+      !--- The window that ends at midnight completes the day, and the step's mean follows it.
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=LATE)
+      call check_close(poly%site%t_growth_avg(1), poly%site%tair_closed(1),  &
+                       1.0e-12_wp, 'acclimation on: the step seeds the growth temperature with its own day''s mean')
+      call check(.not. is_unset_positive(poly%site%t_growth_avg(1)), 'acclimation on: the mean is set by the completed day')
+      expect = cfg%pft%leaf_photo
+      call acclimate_leaf_photo_table(poly%site%t_growth_avg(1), cfg%leaf_physiology%acclim_ds_vcmax_a,       &
+                                      cfg%leaf_physiology%acclim_ds_vcmax_b, cfg%leaf_physiology%acclim_ds_jmax_a, &
+                                      cfg%leaf_physiology%acclim_ds_jmax_b, cfg%leaf_physiology%acclim_jv_a,  &
+                                      cfg%leaf_physiology%acclim_jv_b, expect)
+      call check(all(poly%site%leaf_photo(1)%pft%ds_vcmax == expect%pft%ds_vcmax)                            &
+                 .and. any(expect%pft%ds_vcmax /= cfg%pft%leaf_photo%pft%ds_vcmax),                          &
+                 'acclimation on: the site''s leaf table is the PFT''s acclimated to that growth temperature')
+      cfg = cfg_keep
+   end block
+
+   !---~---
+   !   15. THE CALENDAR DAY (docs/science/plant_phenology.md §1): a window that ends at midnight
+   ! completes the day and the loop folds the day's sums into its last completed values; one that
+   ! does not leaves the day open. The clock does not depend on the step length (plan_day_closes).
+   !---~---
+   block
+      real(wp)          :: closed(48), open_sec, closed2(96)
+      type(ed_config_t) :: cfg_keep
+      cfg_keep = cfg
+      cfg%n_fast_per_slow = 48_ik        ! a 2 h window
+      !--- The clock: a 12 h window completes no day, and the next one that reaches midnight does.
+      open_sec = 0.0_wp
+      call plan_day_closes(0.0_wp, open_sec, 12_ik, 3600.0_wp, closed(1:12))
+      call check(all(closed(1:12) == 0.0_wp) .and. open_sec == 12.0_wp * 3600.0_wp, '12 h step from midnight: no day completes')
+      call plan_day_closes(12.0_wp * 3600.0_wp, open_sec, 12_ik, 3600.0_wp, closed(1:12))
+      call check(closed(12) == day_sec .and. all(closed(1:11) == 0.0_wp) .and. open_sec == 0.0_wp,                 &
+                 '12 h step to midnight: the day completes at its last sub-step, with 24 h covered')
+      !--- A window that starts after a gap covers only the part of the day it saw.
+      open_sec = 0.0_wp
+      call plan_day_closes(18.0_wp * 3600.0_wp, open_sec, 12_ik, 3600.0_wp, closed(1:12))
+      call check(closed(6) == 6.0_wp * 3600.0_wp .and. open_sec == 6.0_wp * 3600.0_wp,                            &
+                 'a window from 18 h: the day it closes covers 6 h, 6 h of the next are left open')
+      !--- Two days in one window complete two.
+      open_sec = 0.0_wp
+      call plan_day_closes(0.0_wp, open_sec, 96_ik, 1800.0_wp, closed2)
+      call check(count(closed2 > 0.0_wp) == 2 .and. closed2(48) == day_sec .and. closed2(96) == day_sec           &
+                 .and. open_sec == 0.0_wp, 'a 2-day window completes two days of 24 h')
+      !--- The window and the state: DAY (15-17 UTC) leaves the day open ...
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call open_step(poly)
+      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
+      call check(poly%days_closed == 0_ik .and. poly%day_open_seconds == 7200.0_wp,                              &
+                 'a window inside the day completes none and leaves 2 h open')
+      call check(is_unset_positive(poly%cohort%pheno_temp_day(1)), 'no completed day: the phenology has none to read')
+      call check(poly%cohort%light_hours_accum(1) > 0.0_wp .and. poly%site%tair_day_n(1) == 96_ik,               &
+                 'the open day holds the window''s hours of light and samples')
+      !--- ... and the next, to midnight, completes it.
+      call site_cursor(cur)
+      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=LATE)
+      call check(poly%days_closed == 1_ik .and. poly%day_open_seconds == 0.0_wp, 'the window to midnight completes the day')
+      call check(poly%cohort%light_hours_day(1) > 0.0_wp .and. poly%cohort%light_hours_accum(1) == 0.0_wp,         &
+                 'the completed day holds the hours of light and the open day starts again')
+      call check(poly%cohort%pheno_temp_day(1) > 250.0_wp .and. poly%cohort%pheno_temp_day(1) < 330.0_wp,         &
+                 'the completed day holds the canopy-air temperature of its 4 h')
+      call check(poly%cohort%predawn_psi_leaf(1) <= 0.0_wp .and. poly%cohort%predawn_psi_leaf(1) > -50.0_wp,      &
+                 'the completed day holds its maximum leaf potential')
+      call check(poly%site%tair_day_n(1) == 0_ik .and. .not. is_unset_positive(poly%site%tair_closed(1)),        &
+                 'the site''s open air-temperature day is empty and the completed day has a mean')
+      !--- The next step opens: the stomata's predawn value is the day's, the day closed is forgotten.
+      call open_step(poly)
+      call check(poly%cohort%dmax_psi_leaf(1) == poly%cohort%predawn_psi_leaf(1) .and. poly%days_closed == 0_ik,  &
+                 'the next step rolls the completed day into the stomata''s predawn value')
+      !--- A step of two days reads the mean of its two days' temperature and light, and the second's predawn.
+      call open_step(poly)
+      poly%cohort%pheno_temp_accum(1)    = 288.0_wp * 24.0_wp
+      poly%cohort%light_hours_accum(1)   = 10.0_wp
+      poly%cohort%dmax_psi_leaf_accum(1) = -0.5_wp
+      call close_cohort_day(poly, 1_ik, day_sec)
+      poly%cohort%pheno_temp_accum(1)    = 292.0_wp * 24.0_wp
+      poly%cohort%light_hours_accum(1)   = 14.0_wp
+      poly%cohort%dmax_psi_leaf_accum(1) = -0.2_wp
+      call close_cohort_day(poly, 1_ik, day_sec)
+      call check_close(poly%cohort%pheno_temp_day(1), 290.0_wp, 1.0e-12_wp, 'a 2-day step: mean temperature')
+      call check_close(poly%cohort%light_hours_day(1), 12.0_wp, 1.0e-12_wp, 'a 2-day step: mean hours of light')
+      call check_close(poly%cohort%predawn_psi_leaf(1), -0.2_wp, 1.0e-12_wp, 'a 2-day step: the second day''s predawn')
+      !--- A cohort that saw only the second day averages that one day.
+      call open_step(poly)
+      poly%cohort%pheno_temp_accum(1)    = 288.0_wp * 24.0_wp
+      poly%cohort%light_hours_accum(1)   = 10.0_wp
+      call close_cohort_day(poly, 1_ik, day_sec)
+      poly%cohort%days_seen(1) = 0_ik            ! as a cohort born after the first day
+      poly%cohort%pheno_temp_accum(1)    = 292.0_wp * 24.0_wp
+      poly%cohort%light_hours_accum(1)   = 14.0_wp
+      call close_cohort_day(poly, 1_ik, day_sec)
+      call check_close(poly%cohort%pheno_temp_day(1), 292.0_wp, 1.0e-12_wp, 'a cohort born mid-step uses the days it saw')
+      cfg = cfg_keep
+   end block
+
    call met_close(src)
    write(*,'(a)')          '   PASS'
    write(*,'(a,f7.2,a,f7.2,a)') '   (patch-1 CAS temp ', t_cas0, ' -> ', t_cas1, ' K)'
    write(*,'(a,es10.3,a,es10.3,a)') '   (worst whole-column resid: energy=', we, ' J/m2  water=', ww, ' kg/m2)'
 
 contains
+
+   !--- Two patches, patch 1 with a tree and patch 2 bare, with the patch diagnostics on.
+   subroutine fresh_two_patches()
+      call init_bare_ground(poly, cfg, 2_ik)
+      call use_test_column(poly)
+      call add_cohort(poly, cfg, 1_ik, 1_ik, 0.3_wp, 16.0_wp)
+      call finalize_init(poly)
+      call init_fast_state(poly, cfg)
+      call alloc_patch_diag(poly%patch%diag, max(poly%patch%cap, 1_ik), .true.)
+   end subroutine fresh_two_patches
 
    !---~---
    !   The test's hand-built soil column is the site's, which the fast loop runs on, starting

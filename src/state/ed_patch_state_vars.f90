@@ -29,6 +29,7 @@ module ed_patch_state_vars
                                         WATER_LAYER, N_WATER_MAX, N_SURFACE_LAYER_MAX, MASS_FROM_METABOLIC_LITTER
    use ed_diag_vars,          only : patch_diag_block, expand_patch_diag, reorder_patch_diag
    use ed_state_defaults,     only : UNSET_POSITIVE, CAN_CO2_UNSEEDED, CAN_DEPTH_UNSET
+   use ed_state_coupling,     only : owed_t, owe, clear_owed, blend_owed
    use ed_soil_derive,        only : top_soil_psi
    use ed_site_state_vars,      only : site_surface_t
    use ed_biogeochem_params,    only : N_SOIL_POOL
@@ -49,6 +50,7 @@ module ed_patch_state_vars
    public :: blend_ground_surface, blend_soil, blend_soil_carbon
    public :: soil_water_store, soil_energy_store
    public :: blend_decomp_xi, blend_litter_input, blend_patch_stores, settle_patch_stores, add_shed_water
+   public :: add_owed_rates, clear_owed_rates
    public :: patch_block, alloc_patch_block, expand_patch_block, reorder_patch_block, free_patch_block
    public :: patch_physical_state
    public :: canopy_air_bad_field, canopy_air_field_name
@@ -173,7 +175,7 @@ module ed_patch_state_vars
       real(wp) :: exudate_c  = 0.0_wp      ! root exudate (carbon the growth sink could not use)
       !---~---
       !   [J/m2] The dry heat labile_grnd brings the litter layer: each tissue's matter at its own
-      ! temperature as it falls, as shed water carries its enthalpy (shed_water_enth).
+      ! temperature as it falls, as shed water carries its enthalpy (owed%enthalpy_rate).
       !---~---
       real(wp) :: heat_grnd  = 0.0_wp
    end type litter_input_t
@@ -205,10 +207,8 @@ module ed_patch_state_vars
       type(soil_state_t),         allocatable :: soil(:)         ! soil water and heat
       !--- 7. SOIL CARBON
       type(soil_carbon_state_t),  allocatable :: soil_carbon(:)  ! soil-carbon pools
-      !--- 8. DAILY SLOW-TO-FAST RATES (set once per slow step, held fixed all day)
-      real(wp),    allocatable :: shed_water_rate(:)   ! [kg/m2/s] water of shed tissue, to the ground (soil_plant_water.md)
-      real(wp),    allocatable :: shed_water_enth(:)   ! [W/m2] its enthalpy, at the temperatures of the tissues it left
-      real(wp),    allocatable :: slow_co2_rate(:)     ! [umol/m2/s] growth respiration less starvation deficit, to the canopy air
+      !--- 8. OWED RATES: made at the slow step, delivered by the next fast window, then cleared
+      type(owed_t), allocatable :: owed(:)   ! shed water and its enthalpy, growth respiration (ed_state_coupling)
       !--- 9. WITHIN-STEP ACCUMULATORS (reset each step, never restarted)
       !---~---
       !   On the patch, not local to the slow driver, so a patch made or fused partway
@@ -953,10 +953,7 @@ contains
       !--- 7. Soil carbon
       allocate(patch%soil_carbon(cap))                           ! default-initialised by its type
       !--- 8. Daily slow-to-fast rates
-      allocate(patch%shed_water_rate(cap), patch%shed_water_enth(cap), patch%slow_co2_rate(cap))
-      patch%shed_water_rate = 0.0_wp
-      patch%shed_water_enth = 0.0_wp
-      patch%slow_co2_rate = 0.0_wp
+      allocate(patch%owed(cap))                                   ! empty by default
       !--- 9. Within-step accumulators
       allocate(patch%decomp_xi(cap), patch%litter_in(cap))       ! default-initialised by its type
       !--- 10. Solver memory
@@ -1002,9 +999,7 @@ contains
       !--- 7. Soil carbon
       tmp%soil_carbon(1:m) = patch%soil_carbon(1:m)
       !--- 8. Daily slow-to-fast rates
-      tmp%shed_water_rate(1:m) = patch%shed_water_rate(1:m)
-      tmp%shed_water_enth(1:m) = patch%shed_water_enth(1:m)
-      tmp%slow_co2_rate(1:m)   = patch%slow_co2_rate(1:m)
+      tmp%owed(1:m) = patch%owed(1:m)
       !--- 9. Within-step accumulators
       tmp%decomp_xi(1:m) = patch%decomp_xi(1:m)
       tmp%litter_in(1:m) = patch%litter_in(1:m)
@@ -1033,9 +1028,7 @@ contains
       !--- 7. Soil carbon
       call move_alloc(tmp%soil_carbon, patch%soil_carbon)
       !--- 8. Daily slow-to-fast rates
-      call move_alloc(tmp%shed_water_rate, patch%shed_water_rate)
-      call move_alloc(tmp%shed_water_enth, patch%shed_water_enth)
-      call move_alloc(tmp%slow_co2_rate, patch%slow_co2_rate)
+      call move_alloc(tmp%owed, patch%owed)
       !--- 9. Within-step accumulators
       call move_alloc(tmp%decomp_xi, patch%decomp_xi)
       call move_alloc(tmp%litter_in, patch%litter_in)
@@ -1074,9 +1067,7 @@ contains
       !--- 7. Soil carbon
       patch%soil_carbon(1:m) = patch%soil_carbon(perm(1:m))
       !--- 8. Daily slow-to-fast rates
-      patch%shed_water_rate(1:m) = patch%shed_water_rate(perm(1:m))
-      patch%shed_water_enth(1:m) = patch%shed_water_enth(perm(1:m))
-      patch%slow_co2_rate(1:m)   = patch%slow_co2_rate(perm(1:m))
+      patch%owed(1:m) = patch%owed(perm(1:m))
       !--- 9. Within-step accumulators
       patch%decomp_xi(1:m) = patch%decomp_xi(perm(1:m))
       patch%litter_in(1:m) = patch%litter_in(perm(1:m))
@@ -1097,8 +1088,7 @@ contains
                                             patch%age,                                                         &
                                             patch%cohort_offset, patch%cohort_count, patch%recruit_pool,       &
                                             patch%cas, patch%ground_surface, patch%soil,                       &
-                                            patch%soil_carbon, patch%shed_water_rate, patch%shed_water_enth,   &
-                                            patch%slow_co2_rate,                                               &
+                                            patch%soil_carbon, patch%owed,                                      &
                                             patch%decomp_xi, patch%litter_in, patch%adapt_dt_last,      &
                                             patch%fast_cost)
    end subroutine free_patch_block
@@ -1155,7 +1145,7 @@ contains
    !---~---
    !   Patch dst's stores as w1 x src1's plus w2 x src2's, in the file's section order: the
    ! recruit pool, the canopy air, the ground's surface layers, soil water and heat, soil carbon, the day's
-   ! decomposition integral and litter. Patch fusion and a new treefall gap both blend
+   ! decomposition integral and litter, and the owed rates. Patch fusion and a new treefall gap both blend
    ! through it, so a store added to the patch is blended in both. Ice that freezes as the packs
    ! mix has grains of refrozen_radius [m] (blend_ground_surface).
    !---~---
@@ -1172,6 +1162,8 @@ contains
       patch%soil_carbon(dst) = blend_soil_carbon(w1, patch%soil_carbon(src1), w2, patch%soil_carbon(src2))
       patch%decomp_xi(dst)   = blend_decomp_xi(w1, patch%decomp_xi(src1), w2, patch%decomp_xi(src2))
       patch%litter_in(dst)   = blend_litter_input(w1, patch%litter_in(src1), w2, patch%litter_in(src2))
+      !--- The owed rates are per m2 of ground, so they blend on area like the stores.
+      patch%owed(dst) = blend_owed(w1, patch%owed(src1), w2, patch%owed(src2))
    end subroutine blend_patch_stores
 
    !---~---
@@ -1202,6 +1194,27 @@ contains
    end subroutine settle_patch_stores
 
    !---~---
+   !   Add to patch ip's owed rates: the water of shed tissue [kg/m2/s] and its enthalpy [W/m2]
+   ! to the ground, and the growth respiration [umol/m2/s] to the canopy air. This is the only
+   ! writer of the three channels. A channel is empty when the slow step fills it (the fast
+   ! window clears it once it has delivered), so adding is the same as setting, and a second
+   ! writer in the same step (mortality, a gap's kill) lands on top (conservation.md §3).
+   !---~---
+   pure subroutine add_owed_rates(patch, ip, water_rate, enthalpy_rate, co2_rate)
+      type(patch_block), intent(inout) :: patch
+      integer(ik),       intent(in)    :: ip
+      real(wp), optional, intent(in)   :: water_rate, enthalpy_rate, co2_rate
+      call owe(patch%owed(ip), water_rate, enthalpy_rate, co2_rate)
+   end subroutine add_owed_rates
+
+   !--- Empty patch ip's owed rates: its fast window has delivered them, or none runs to.
+   pure subroutine clear_owed_rates(patch, ip)
+      type(patch_block), intent(inout) :: patch
+      integer(ik),       intent(in)    :: ip
+      call clear_owed(patch%owed(ip))
+   end subroutine clear_owed_rates
+
+   !---~---
    !   Add water [kg/m2 of patch] and its enthalpy [J/m2] to patch ip's shed channel, as rates
    ! over the slow step; the next fast window lands them on the ground (conservation.md §3).
    !---~---
@@ -1209,8 +1222,7 @@ contains
       type(patch_block), intent(inout) :: patch
       integer(ik),       intent(in)    :: ip
       real(wp),          intent(in)    :: water, enthalpy, dt_slow
-      patch%shed_water_rate(ip) = patch%shed_water_rate(ip) + water / dt_slow
-      patch%shed_water_enth(ip) = patch%shed_water_enth(ip) + enthalpy / dt_slow
+      call add_owed_rates(patch, ip, water_rate = water / dt_slow, enthalpy_rate = enthalpy / dt_slow)
    end subroutine add_shed_water
 
 end module ed_patch_state_vars

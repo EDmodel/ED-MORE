@@ -264,7 +264,7 @@ Structure-of-Arrays. This is the only plant-flux call on the slow carbon path.
 
 | input | source |
 |---|---|
-| `gpp`, `resp_maint` | fast-loop accumulators on the cohort (`gpp_accum`, `leaf_resp_accum`, `stem_resp_accum`, `root_resp_accum`) when `fast_biophysics_on`; otherwise `gpp_ref` × leaf area × step, and no maintenance (`cohort_carbon_supply`) |
+| `gpp`, `resp_maint` | fast-loop accumulators on the cohort (`gpp_accum`, `leaf_resp_accum`, `stem_resp_accum`, `root_resp_accum`) when the fast loop covered the step (`poly%fast_seconds > 0`); otherwise `gpp_ref` × leaf area × step, and no maintenance (`cohort_carbon_supply`) |
 | `leaf_demand`, `fineroot_demand` | allometric deficit (`size_to_leaf_carbon`, using the **plastic** `cohort%sla`) after this step's shed, **flush-capped** by the phenology flush rate |
 | `storage_demand`, `storage`, `repro_frac` | cohort state (`nonstructural_carbon`) + PFT traits (`storage_cushion`, `reproduction_investment_fraction`, zero below `min_repro_height`) |
 | `growth_resp_frac` | PFT trait `growth_resp_factor` |

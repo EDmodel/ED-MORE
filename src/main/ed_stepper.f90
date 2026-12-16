@@ -2,16 +2,16 @@
 !---~---
 !   ed_stepper -- one coupled slow step of one polygon, in the order of processes
 ! (docs/science/order_of_processes.md §2): the restructuring the last step's boundary
-! owes, the thermal acclimation, the fast loop, the slow dynamics. A library of its own,
+! owes, the fast loop, the thermal acclimation, the slow dynamics. A library of its own,
 ! so the tests drive the same step the run does.
 !---~---
 module ed_stepper
-   use ed_kinds,                only : ik
-   use ed_constants,            only : day_sec
+   use ed_kinds,                only : wp, ik
    use ed_config,               only : ed_config_t
    use ed_time,                 only : ed_time_t
    use ed_budget_check,         only : budget_t
-   use ed_polygon_state_vars,   only : polygon_t
+   use ed_polygon_state_vars,   only : polygon_t, drop_undelivered, open_step
+   use ed_state_coupling,       only : restructure_due, restructure_in_year, clear_restructure
    use ed_slow_dynamics,        only : advance_slow_dynamics, advance_boundary_dynamics, settle_tissue_water
    use ed_slow_state,           only : acclimate_site_leaf_tables
    use ed_slow_ledger,          only : slow_ledger_t
@@ -54,30 +54,33 @@ contains
       type(output_buffers_t), intent(inout), optional :: out_bufs       ! this polygon's FAST-tier staging
       integer(ik),            intent(in),    optional :: patch_threads  ! the patch loop's threads (default 1)
 
+      !--- Every accumulator the fast loop fills and the slow step reads starts the step empty.
+      call open_step(poly)
+
       !---~---
       !   The restructuring the last step's boundary owes (docs/science/order_of_processes.md
       ! §5), before this step's fast loop sees the stand, unless the master slow_on freeze
       ! holds the stand.
       !---~---
-      if (poly%restructure_pending) then
-         if (cfg%slow_on) call advance_boundary_dynamics(poly, cfg, .true., poly%restructure_new_year,   &
+      if (restructure_due(poly%deferred)) then
+         if (cfg%slow_on) call advance_boundary_dynamics(poly, cfg, .true., restructure_in_year(poly%deferred),   &
                                                          ledgers%slow)
-         poly%restructure_pending  = .false.
-         poly%restructure_new_year = .false.
+         call clear_restructure(poly%deferred)
       end if
 
       !---~---
-      !   Thermal acclimation (docs/science/leaf_gas_exchange.md §2): each site's
-      ! growth-temperature mean takes the daily mean the last step's fast loop accumulated,
-      ! and its leaf table follows. The mean tracks the preceding weeks, so one step's delay
-      ! is a thirtieth of its window.
+      !   What the slow step owes the ground and the canopy air reaches them only through a
+      ! window of a run with both tiers on (docs/science/order_of_processes.md §2). Without
+      ! the fast loop nothing delivers it, and with the stand frozen the slow step that made
+      ! it, a state file's last, is not part of this run: it is dropped, and the slow ledger
+      ! has already declared it out.
       !---~---
-      if (cfg%leaf_physiology%thermal_acclimation)                                                  &
-         call acclimate_site_leaf_tables(poly, cfg%leaf_physiology, max(1_ik, nint(cfg%dt_slow / day_sec, ik)))
+      if (.not. (cfg%fast_biophysics_on .and. cfg%slow_on)) call drop_undelivered(poly)
 
       !---~---
       !   The fast loop. The tissue water above what each cohort's biomass now holds is shed
-      ! first, and the slow ledger books it (docs/science/order_of_processes.md §2).
+      ! first, and the slow ledger books it (docs/science/order_of_processes.md §2); it is
+      ! produced and delivered in this step, so a frozen stand's window still delivers it.
       !---~---
       if (cfg%fast_biophysics_on) then
          call settle_tissue_water(poly, cfg, ledgers%slow)
@@ -86,6 +89,18 @@ contains
                             run_water_budget=ledgers%water, run_face_budget=ledgers%face,               &
                             patch_threads=patch_threads, run_work=ledgers%work)
       end if
+
+      !---~---
+      !   Thermal acclimation (docs/science/leaf_gas_exchange.md §2): each site's
+      ! growth-temperature mean takes the daily mean of the calendar days this step's fast loop
+      ! completed, and its leaf table follows; a step that completed none changes
+      ! nothing. The next window reads the table, so the table a
+      ! window uses is built from the step before it, and a state file written after the step
+      ! holds the mean that table came from. Acclimation belongs to the fast tier (its input is
+      ! the fast loop's air temperature, its consumer the leaf), so it runs with slow_on off.
+      !---~---
+      if (cfg%leaf_physiology%thermal_acclimation .and. poly%days_closed > 0_ik)                    &
+         call acclimate_site_leaf_tables(poly, cfg%leaf_physiology)
 
       !---~---
       !   The slow dynamics, unless slow_on freezes the stand while the fast loop runs: leaf

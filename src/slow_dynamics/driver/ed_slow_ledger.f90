@@ -398,7 +398,7 @@ contains
          i1 = i0 + poly%patch%cohort_count(ip) - 1_ik
          associate (ch => poly%cohort)
             do i = i0, i1
-               call cohort_carbon_supply(ch, i, cfg%fast_biophysics_on, cfg%gpp_ref, cfg%dt_years,     &
+               call cohort_carbon_supply(ch, i, poly%fast_seconds > 0.0_wp, cfg%gpp_ref, cfg%dt_years,     &
                                          gross_gpp, resp_maint)
                net_c = net_c + a * ch%nplant(i) * (gross_gpp - resp_maint)
             end do
@@ -418,7 +418,7 @@ contains
       integer(ik) :: ip
       c = 0.0_wp
       do ip = 1_ik, poly%patch%n
-         c = c + patch_polygon_area(poly, ip) * poly%patch%slow_co2_rate(ip) * umol_2_kgc * cfg%dt_slow
+         c = c + patch_polygon_area(poly, ip) * poly%patch%owed(ip)%co2_rate * umol_2_kgc * cfg%dt_slow
       end do
    end function slow_co2_handoff
 

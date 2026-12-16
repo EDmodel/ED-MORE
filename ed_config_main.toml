@@ -8,7 +8,7 @@
 # resolve against the directory edmore runs from.
 
 [run]
-dt_slow    = "1d"              # slow step: "1d" | "7d" | "12h" | seconds
+dt_slow    = "1d"              # slow step, a whole number of days: "1d" | "7d"
 start_time = "2000-01-01"      # first simulated instant ("YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS")
 end_time   = "2250-01-01"      # end, exclusive: a 250-year spin-up
 # mode     = "site"            # "site": one location, from [site] | "region": every selected cell of
@@ -280,7 +280,8 @@ demography_on             = true     # false: the stand is frozen: no growth in 
 # restructure a census start, whatever demography_on is. The cull (min_cohort_carbon, negligible_nplant)
 # and patch termination (min_patch_area) have no switch of their own: they run whenever
 # demography_on does, to keep the blocks bounded. ----
-recruitment_on            = true     # monthly: a recruit pool of min_recruit_size founds a cohort
+recruitment_on            = true     # monthly: a recruit pool of min_recruit_size founds a cohort; false: the pool is not
+                                     #   credited, the recruits' carbon leaves the stand as frozen growth
 cohort_fusion_on          = true     # monthly, and yearly after patch fusion: similar cohorts fuse
 cohort_fission_on         = true     # monthly: a cohort above cohort_lai_cap splits
 patch_disturbance_on      = true     # yearly: treefall gaps

@@ -708,7 +708,8 @@ With the stand frozen (`[demography].demography_on = false`), the wood and the r
 allocation made leave the model instead of the stand: `mean_frozen_growth_carbon_py` (per m² of ground)
 and `mean_frozen_growth_carbon_co` (per plant), both on request ([demography](demography.md) §7). In a
 frozen run `mean_npp_wood_py` and `mean_npp_repro_py` are still the allocation's split, so the
-budget closes with them; the stand's wood does not change.
+budget closes with them; the stand's wood does not change. With `recruitment_on = false` the
+recruits' carbon alone is held out, and the same variables report it.
 
 The three `mean_mort_carbon_*_py` pathways (background, cull, disturbance) are exclusive and together
 the whole-individual mortality carbon, every pool of the plant included. They are reported apart
