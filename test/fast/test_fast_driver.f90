@@ -934,6 +934,9 @@ program test_fast_driver
                poly%cohort%leaf_surf_water(imoss) * poly%cohort%nplant(imoss), ' kg/m2, GPP ',                 &
                poly%cohort%gpp_accum(imoss), ' kgC/plant)'
          call check(nfail == 0_ik .and. we < 1.0e-3_wp .and. ww < 1.0e-8_wp, 'moss carpet: a window closes every budget')
+         !--- A 4 cm carpet is coupled to the canopy air through its own thin boundary layer: it ends each window within 2 K of it.
+         call check(abs(poly%cohort%leaf_temp(imoss) - poly%patch%cas(1)%can_temp) < 2.0_wp,                       &
+                    'moss carpet: its leaves stay within 2 K of the canopy air')
          if (iwin == 1_ik) then
             call check(poly%cohort%leaf_water_mass(imoss) * poly%cohort%nplant(imoss) > cells0,                     &
                        'moss carpet: its cells refilled from the water on its leaves')
