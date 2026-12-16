@@ -1306,7 +1306,7 @@ contains
       type(soil_params_t)  :: opts
       type(stand_t)        :: col
       real(wp), parameter  :: T_FROZEN = 271.15_wp
-      real(wp) :: theta(10), theta_liq, dtheta, w0, evap, evap_first, psi0, buffer, crossed, dum
+      real(wp) :: theta(10), theta_liq, dtheta, w0, evap, evap_first, psi0, buffer, crossed, dum, dum_2, dum_3, dum_4, dum_5
       integer(ik) :: step, nfail
       theta = 0.30_wp
       call make_column(col, theta)
@@ -1320,7 +1320,7 @@ contains
       buffer = rho_h2o * soil%dz(1) * (theta_liq - soil%theta_res(1))     ! [kg/m2] liquid above residual
       w0 = total_water(col)
       call soil_water_relations(soil%layer_curve(1), col%drive%ice(1), col%water%state%tau_soil(2), psi0, dum,    &
-                                dum, dum, dum, dum)
+                                dum_2, dum_3, dum_4, dum_5)
       evap = 0.0_wp
       crossed = 0.0_wp
       nfail = 0_ik

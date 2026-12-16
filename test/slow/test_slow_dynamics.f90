@@ -87,7 +87,7 @@ contains
    end subroutine run_ledger_paths
 
    subroutine check_routing()
-      real(wp) :: co2_on, co2_off, lit_lossy, lit_perfect, dummy
+      real(wp) :: co2_on, co2_off, lit_lossy, lit_perfect, dummy, dummy_2
       real(wp) :: lab0, lab1, wood0, wood1, n0, dd, dty
       !---~---
       !   Each variant runs on a FRESH stand. vegetation_dynamics COMMITS growth, so calling it
@@ -130,7 +130,7 @@ contains
       call check_close(co2_off, co2_on, 1.0e-9_wp,                                                 &
                        'sink limit: the exudate pays the growth respiration the wood would have')
       !--- An ABSOLUTE limit that binds grows the stem by exactly the limit: 0.2 cm/yr for a step.
-      call run_variant(0.3_wp, 1.0_wp, dummy, dummy, max_agr=0.2_wp, ddiameter=dd, dt_yr=dty, immortal=.true.)
+      call run_variant(0.3_wp, 1.0_wp, dummy, dummy_2, max_agr=0.2_wp, ddiameter=dd, dt_yr=dty, immortal=.true.)
       call check_close(dd, 0.2_wp * dty, 1.0e-9_wp, 'sink limit: a binding absolute limit grows diameter by rate x dt')
    end subroutine check_routing
    !--- One slow step on a FRESH stand, returning the two routed quantities (CO2 rate, litter).

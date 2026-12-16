@@ -87,7 +87,7 @@ contains
    !---~---
    subroutine test_tissue_water_relations()
       type(water_curve_t) :: leaf
-      real(wp) :: r, h, psi, dpsi, w, dw, psip, psim, wpl, wm, dum
+      real(wp) :: r, h, psi, dpsi, w, dw, psip, psim, wpl, wm, dum, dum_2
       integer  :: i
       logical  :: ok_d, ok_v
       print '(a)', '-- tissue relations --'
@@ -98,8 +98,8 @@ contains
          r = 0.01_wp * real(i, wp)                                  ! 0.01 .. 1.2
          call tissue_water_relations(leaf, 0.3_wp, 0.05_wp, r, psi, dpsi, w, dw)
          h = 1.0e-7_wp
-         call tissue_water_relations(leaf, 0.3_wp, 0.05_wp, r + h, psip, dum, wpl, dum)
-         call tissue_water_relations(leaf, 0.3_wp, 0.05_wp, r - h, psim, dum, wm, dum)
+         call tissue_water_relations(leaf, 0.3_wp, 0.05_wp, r + h, psip, dum, wpl, dum_2)
+         call tissue_water_relations(leaf, 0.3_wp, 0.05_wp, r - h, psim, dum, wm, dum_2)
          if (abs(r - (leaf%pi0 + leaf%elastic_mod) / leaf%elastic_mod) > 1.0e-6_wp) then
             if (.not. fd_agrees(dpsi, (psip - psim) / (2*h), 1.0e-5_wp, 1.0e-10_wp)) ok_d = .false.
          end if

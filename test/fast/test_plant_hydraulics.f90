@@ -219,7 +219,7 @@ contains
    !---~---
    subroutine test_xylem()
       type(kirchhoff_table_t) :: tab3, tab2
-      real(wp) :: kc, s, dsw, dsl, sp, sm, dum, h, pw, pl, ref, grav
+      real(wp) :: kc, s, dsw, dsl, sp, sm, dum, dum_2, h, pw, pl, ref, grav
       integer  :: i
       logical  :: ok2, ok3, okv
       print '(a)', '-- Xylem flow --'
@@ -238,11 +238,11 @@ contains
          call xylem_sapflow(kc, pw, pl, grav, -2.5_wp, 2.0_wp, tab2, s, dsw, dsl)
          ref = kirchhoff_mean(pw, pl, kc, -2.5_wp, 2.0_wp, tab2) * (pw - pl - grav)
          if (abs(s - ref) > 1.0e-9_wp * abs(ref) + 1.0e-11_wp * kc) okv = .false.
-         call xylem_sapflow(kc, pw + h, pl, grav, -2.5_wp, 2.0_wp, tab2, sp, dum, dum)
-         call xylem_sapflow(kc, pw - h, pl, grav, -2.5_wp, 2.0_wp, tab2, sm, dum, dum)
+         call xylem_sapflow(kc, pw + h, pl, grav, -2.5_wp, 2.0_wp, tab2, sp, dum, dum_2)
+         call xylem_sapflow(kc, pw - h, pl, grav, -2.5_wp, 2.0_wp, tab2, sm, dum, dum_2)
          if (.not. fd_agrees(dsw, (sp - sm) / (2*h), 1.0e-4_wp, 1.0e-12_wp)) ok2 = .false.
-         call xylem_sapflow(kc, pw, pl + h, grav, -2.5_wp, 2.0_wp, tab2, sp, dum, dum)
-         call xylem_sapflow(kc, pw, pl - h, grav, -2.5_wp, 2.0_wp, tab2, sm, dum, dum)
+         call xylem_sapflow(kc, pw, pl + h, grav, -2.5_wp, 2.0_wp, tab2, sp, dum, dum_2)
+         call xylem_sapflow(kc, pw, pl - h, grav, -2.5_wp, 2.0_wp, tab2, sm, dum, dum_2)
          if (.not. fd_agrees(dsl, (sp - sm) / (2*h), 1.0e-4_wp, 1.0e-12_wp)) ok2 = .false.
          !---~---
          !   A tabled vulnerability exponent: the table's slope is piecewise, so the analytic
@@ -256,8 +256,8 @@ contains
          ref = kirchhoff_mean(pw, pl, kc, -2.5_wp, 3.0_wp, tab3) * (pw - pl - grav)
          if (i /= 20 .and. abs(s - ref) > 1.0e-9_wp * abs(ref) + 1.0e-11_wp * kc) okv = .false.
          h = 1.0e-4_wp
-         call xylem_sapflow(kc, pw + h, pl, grav, -2.5_wp, 3.0_wp, tab3, sp, dum, dum)
-         call xylem_sapflow(kc, pw - h, pl, grav, -2.5_wp, 3.0_wp, tab3, sm, dum, dum)
+         call xylem_sapflow(kc, pw + h, pl, grav, -2.5_wp, 3.0_wp, tab3, sp, dum, dum_2)
+         call xylem_sapflow(kc, pw - h, pl, grav, -2.5_wp, 3.0_wp, tab3, sm, dum, dum_2)
          if (.not. fd_agrees(dsw, (sp - sm) / (2*h), 2.0e-2_wp, 1.0e-8_wp * kc)) then
             ok3 = .false.
             print '(a,i3,4es14.6)', '    table case i, pw, pl, analytic, fd: ', i, pw, pl, dsw, (sp - sm) / (2*h)
@@ -292,7 +292,7 @@ contains
    ! wood gives nothing.
    !---~---
    subroutine test_root_uptake()
-      real(wp) :: g, u, dus, duw, duk, up, um, dum, h, k, ps, pw, z, u2
+      real(wp) :: g, u, dus, duw, duk, up, um, dum, dum_2, dum_3, h, k, ps, pw, z, u2
       logical  :: ok
       print '(a)', '-- Root uptake --'
       g = rhizosphere_conductance(0.02_wp, 35.0_wp, 0.01_wp, 2.5e-4_wp)
@@ -303,19 +303,19 @@ contains
       call root_water_uptake(g, k, ps, z, pw, u, dus, duw, duk)
       ok = .true.
       h = 1.0e-7_wp
-      call root_water_uptake(g, k, ps + h, z, pw, up, dum, dum, dum)
-      call root_water_uptake(g, k, ps - h, z, pw, um, dum, dum, dum)
+      call root_water_uptake(g, k, ps + h, z, pw, up, dum, dum_2, dum_3)
+      call root_water_uptake(g, k, ps - h, z, pw, um, dum, dum_2, dum_3)
       if (.not. fd_agrees(dus, (up - um) / (2*h), 1.0e-6_wp, 0.0_wp)) ok = .false.
-      call root_water_uptake(g, k, ps, z, pw + h, up, dum, dum, dum)
-      call root_water_uptake(g, k, ps, z, pw - h, um, dum, dum, dum)
+      call root_water_uptake(g, k, ps, z, pw + h, up, dum, dum_2, dum_3)
+      call root_water_uptake(g, k, ps, z, pw - h, um, dum, dum_2, dum_3)
       if (.not. fd_agrees(duw, (up - um) / (2*h), 1.0e-6_wp, 0.0_wp)) ok = .false.
-      call root_water_uptake(g, k * (1.0_wp + 1.0e-6_wp), ps, z, pw, up, dum, dum, dum)
-      call root_water_uptake(g, k * (1.0_wp - 1.0e-6_wp), ps, z, pw, um, dum, dum, dum)
+      call root_water_uptake(g, k * (1.0_wp + 1.0e-6_wp), ps, z, pw, up, dum, dum_2, dum_3)
+      call root_water_uptake(g, k * (1.0_wp - 1.0e-6_wp), ps, z, pw, um, dum, dum_2, dum_3)
       if (.not. fd_agrees(duk, (up - um) / (2.0e-6_wp * k), 1.0e-6_wp, 0.0_wp)) ok = .false.
       !--- On the ramp: half a width of driving force.
       call root_water_uptake(g, k, pw - grav_head * z + 5.0e-3_wp, z, pw, u2, dus, duw, duk)
-      call root_water_uptake(g, k, pw - grav_head * z + 5.0e-3_wp + h, z, pw, up, dum, dum, dum)
-      call root_water_uptake(g, k, pw - grav_head * z + 5.0e-3_wp - h, z, pw, um, dum, dum, dum)
+      call root_water_uptake(g, k, pw - grav_head * z + 5.0e-3_wp + h, z, pw, up, dum, dum_2, dum_3)
+      call root_water_uptake(g, k, pw - grav_head * z + 5.0e-3_wp - h, z, pw, um, dum, dum_2, dum_3)
       if (.not. fd_agrees(dus, (up - um) / (2*h), 1.0e-5_wp, 0.0_wp)) ok = .false.
       call check_true('root: derivatives match finite differences, on and off the ramp', ok)
       !---~---

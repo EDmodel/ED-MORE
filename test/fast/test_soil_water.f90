@@ -69,7 +69,7 @@ contains
    ! and the pond's face at zero head.
    !---~---
    subroutine test_soil_water_flux()
-      real(wp) :: q, qa, qb, dqa, dqb, dka, dkb, dum, h, ka, kb, pa, pb, psi1, k1, ks, z1, q_ref
+      real(wp) :: q, qa, qb, dqa, dqb, dka, dkb, dum, dum_2, dum_3, dum_4, h, ka, kb, pa, pb, psi1, k1, ks, z1, q_ref
       logical  :: ok
       ka = 3.0e-7_wp
       kb = 8.0e-9_wp
@@ -78,19 +78,19 @@ contains
       call soil_water_flux(ka, kb, 0.4_wp, pa, pb, 0.07_wp, 0.07_wp, q, dqa, dqb, dka, dkb)
       ok = .true.
       h = 1.0e-7_wp
-      call soil_water_flux(ka, kb, 0.4_wp, pa + h, pb, 0.07_wp, 0.07_wp, qa, dum, dum, dum, dum)
-      call soil_water_flux(ka, kb, 0.4_wp, pa - h, pb, 0.07_wp, 0.07_wp, qb, dum, dum, dum, dum)
+      call soil_water_flux(ka, kb, 0.4_wp, pa + h, pb, 0.07_wp, 0.07_wp, qa, dum, dum_2, dum_3, dum_4)
+      call soil_water_flux(ka, kb, 0.4_wp, pa - h, pb, 0.07_wp, 0.07_wp, qb, dum, dum_2, dum_3, dum_4)
       if (.not. fd_agrees(dqa, (qa - qb) / (2*h), 1.0e-6_wp, 0.0_wp)) ok = .false.
-      call soil_water_flux(ka, kb, 0.4_wp, pa, pb + h, 0.07_wp, 0.07_wp, qa, dum, dum, dum, dum)
-      call soil_water_flux(ka, kb, 0.4_wp, pa, pb - h, 0.07_wp, 0.07_wp, qb, dum, dum, dum, dum)
+      call soil_water_flux(ka, kb, 0.4_wp, pa, pb + h, 0.07_wp, 0.07_wp, qa, dum, dum_2, dum_3, dum_4)
+      call soil_water_flux(ka, kb, 0.4_wp, pa, pb - h, 0.07_wp, 0.07_wp, qb, dum, dum_2, dum_3, dum_4)
       if (.not. fd_agrees(dqb, (qa - qb) / (2*h), 1.0e-6_wp, 0.0_wp)) ok = .false.
       h = 1.0e-6_wp * ka
-      call soil_water_flux(ka + h, kb, 0.4_wp, pa, pb, 0.07_wp, 0.07_wp, qa, dum, dum, dum, dum)
-      call soil_water_flux(ka - h, kb, 0.4_wp, pa, pb, 0.07_wp, 0.07_wp, qb, dum, dum, dum, dum)
+      call soil_water_flux(ka + h, kb, 0.4_wp, pa, pb, 0.07_wp, 0.07_wp, qa, dum, dum_2, dum_3, dum_4)
+      call soil_water_flux(ka - h, kb, 0.4_wp, pa, pb, 0.07_wp, 0.07_wp, qb, dum, dum_2, dum_3, dum_4)
       if (.not. fd_agrees(dka, (qa - qb) / (2*h), 1.0e-6_wp, 0.0_wp)) ok = .false.
       h = 1.0e-6_wp * kb
-      call soil_water_flux(ka, kb + h, 0.4_wp, pa, pb, 0.07_wp, 0.07_wp, qa, dum, dum, dum, dum)
-      call soil_water_flux(ka, kb - h, 0.4_wp, pa, pb, 0.07_wp, 0.07_wp, qb, dum, dum, dum, dum)
+      call soil_water_flux(ka, kb + h, 0.4_wp, pa, pb, 0.07_wp, 0.07_wp, qa, dum, dum_2, dum_3, dum_4)
+      call soil_water_flux(ka, kb - h, 0.4_wp, pa, pb, 0.07_wp, 0.07_wp, qb, dum, dum_2, dum_3, dum_4)
       if (.not. fd_agrees(dkb, (qa - qb) / (2*h), 1.0e-6_wp, 0.0_wp)) ok = .false.
       call check_true('darcy: derivatives match finite differences', ok)
       !---~---
@@ -101,7 +101,7 @@ contains
       k1 = 2.0e-9_wp
       ks = 4.5e-6_wp
       z1 = -0.015_wp
-      call soil_water_flux(ks, k1, 0.5_wp, 0.0_wp, grav_head * psi1, -z1, -z1, q, dum, dum, dum, dum)
+      call soil_water_flux(ks, k1, 0.5_wp, 0.0_wp, grav_head * psi1, -z1, -z1, q, dum, dum_2, dum_3, dum_4)
       q_ref = sqrt(k1 * ks) * (1.0_wp + (-psi1) / (-z1)) * rho_h2o
       call check_close('darcy: pond face at zero head = infiltration capacity', q, q_ref, 1.0e-12_wp * q_ref)
    end subroutine test_soil_water_flux
@@ -114,7 +114,7 @@ contains
       type(soil_profile_t)   :: sp
       type(ground_evap_env_t) :: f
       type(soil_params_t)    :: o
-      real(wp) :: theta, head, psi, e, det, dep, ep, em, dum, ref, h
+      real(wp) :: theta, head, psi, e, det, dep, ep, em, dum, dum_2, ref, h
       integer  :: i
       logical  :: ok_d, ok_v
       sp%n_active = 3
@@ -139,12 +139,12 @@ contains
          psi   = head * grav_head                      ! [MPa], the potential the kernel takes
          call ground_evaporation_rate(theta, psi, f, o, e, det, dep)
          h = 1.0e-7_wp
-         call ground_evaporation_rate(theta + h, psi, f, o, ep, dum, dum)
-         call ground_evaporation_rate(theta - h, psi, f, o, em, dum, dum)
+         call ground_evaporation_rate(theta + h, psi, f, o, ep, dum, dum_2)
+         call ground_evaporation_rate(theta - h, psi, f, o, em, dum, dum_2)
          if (.not. fd_agrees(det, (ep - em) / (2*h), 1.0e-4_wp, 1.0e-14_wp)) ok_d = .false.
          h = 1.0e-5_wp * max(abs(psi), grav_head)
-         call ground_evaporation_rate(theta, psi + h, f, o, ep, dum, dum)
-         call ground_evaporation_rate(theta, psi - h, f, o, em, dum, dum)
+         call ground_evaporation_rate(theta, psi + h, f, o, ep, dum, dum_2)
+         call ground_evaporation_rate(theta, psi - h, f, o, em, dum, dum_2)
          if (.not. fd_agrees(dep, (ep - em) / (2*h), 1.0e-4_wp, 1.0e-14_wp)) ok_d = .false.
          !---~---
          !   Moist enough that no dry surface layer forms: the closed form rho (alpha q_sat - q_air)
