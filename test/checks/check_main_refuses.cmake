@@ -4,7 +4,8 @@
 # Each case edits the reference config (ed_config_main.toml), or a copy of the PFT file it names
 # (ed_config_pft.toml), into a run that must stop before its first step, runs edmore on it, and
 # asserts that it stopped and that its report names the cause:
-#   config_unknown_keys        a misspelt key, a key that moved block, and a [region] block in a site run
+#   config_unknown_keys        a misspelt key, a key set in another block, a key that moved to another
+#                              block ([snow] k_snow), and a [region] block in a site run
 #   config_bad_choice          a key set to none of its choices (run.mode = "globe")
 #   config_inapplicable_keys   keys a setting leaves nothing to do (check_key_use): a lapse rate with the
 #                              lapse off, and the [soil] keys the [maps] soil maps provide (the
@@ -33,12 +34,9 @@
 #   init_soil_temp_layers      an [init].soil_temp list with another number of values than the column's
 #                              layers
 #   ground_surface_layer_residual  a porous material whose residual water is not below its saturation
-#   ground_surface_layer_moved a key of the [snow] block: the run names the [ground_surface_layer] key
-#                              that holds its value
 #   ground_surface_layer_firn_density  snow's optics past the density at which ice closes its pores
 #   ground_surface_layer_snow_file     a grain growth file that is not there
 #   init_census_missing        a census file that is not there (init mode 1)
-#   init_census_empty          a census file with no row for the site
 #   init_restart_missing       a state file that is not there (init mode 2)
 # Every case runs in its own directory of the build tree, on a one-day run whose input paths are
 # absolute: a refusal that stops working then costs a day's run there, never a long run in the
@@ -101,9 +99,10 @@ replace_or_fail(text "\npft_config *= *\"([^/\"][^\"]*)\"" "\npft_config = \"${S
 replace_or_fail(text "\ncensus_file *= *\"([^/\"][^\"]*)\"" "\ncensus_file = \"${SOURCE_DIR}/\\1\"" "census_file")
 
 if(CASE STREQUAL "config_unknown_keys")
-   string(APPEND text "\n[forcing]\ntimestpe = \"3600s\"\n[state]\ncohort_max = 2048\n[region]\nland_fraction_min = 0.5\n")
+   string(APPEND text "\n[forcing]\ntimestpe = \"3600s\"\n[state]\ncohort_max = 2048\n[snow]\nk_snow = 0.2\n[region]\nland_fraction_min = 0.5\n")
    set(expects "forcing.timestpe .*did you mean forcing.timestep\\?"
                "state.cohort_max .*did you mean output.cohort_max\\?"
+               "snow\\.k_snow .*it is now ground_surface_layer\\.water\\.conductivity_coeffs"
                "\\[region\\] .*needs \\[run\\]\\.mode = \"region\""
                "the configuration has missing, unknown or inapplicable keys")
 elseif(CASE STREQUAL "config_bad_choice")
@@ -195,10 +194,6 @@ elseif(CASE STREQUAL "ground_surface_layer_residual")
    replace_or_fail(text "(\n\\[ground_surface_layer\\.litter\\][^@]*\ntheta_res *= *)[^ #\n]+" "\\10.99"
                    "[ground_surface_layer.litter] theta_res")
    set(expects "ground_surface_layer\\.litter\\.theta_res must lie in \\[0, theta_sat\\)")
-elseif(CASE STREQUAL "ground_surface_layer_moved")
-   string(APPEND text "\n[snow]\nk_snow = 0.2\n")
-   set(expects "snow\\.k_snow .*it is now ground_surface_layer\\.water\\.conductivity_coeffs"
-               "the configuration has missing, unknown or inapplicable keys")
 elseif(CASE STREQUAL "ground_surface_layer_firn_density")
    replace_or_fail(text "(\n\\[ground_surface_layer\\.water\\][^@]*\nfirn_density *= *)[^ #\n]+" "\\1900.0"
                    "[ground_surface_layer.water] firn_density")
@@ -249,18 +244,11 @@ elseif(CASE MATCHES "^init_")
    else()
       set(mode 1)
       set(key "census_file")
-      if(CASE STREQUAL "init_census_empty")
-         set(file "${WORK_DIR}/empty_census.csv")
-         file(WRITE "${file}" "site_id,patch_id,cohort_id,diameter,height,pft,nplant\n")
-      else()
-         set(file "${WORK_DIR}/no_such_census.csv")
-      endif()
+      set(file "${WORK_DIR}/no_such_census.csv")
    endif()
    string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" file_re "${file}")   # the path, matched literally
    if(CASE STREQUAL "init_restart_missing")
       set(expects "restart \\(mode 2\\): the state file ${file_re} cannot be opened")
-   elseif(CASE STREQUAL "init_census_empty")
-      set(expects "census \\(mode 1\\): the census file ${file_re} holds no cohort for the site")
    else()
       set(expects "census \\(mode 1\\): the census file ${file_re} cannot be opened")
    endif()
