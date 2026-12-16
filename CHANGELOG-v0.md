@@ -16,11 +16,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 - `[forcing].precip_all_snow_temp`, `precip_all_rain_temp` and `precip_wet_bulb_weight` are new optional
   keys for the rain/snow ramp; the defaults (272.16 K, 274.16 K, 0) are the values the code held, so
-  nothing changes unless you set them. (#NNN)
+  nothing changes unless you set them. (#120)
 - `[forcing].sw_partition = "logistic"` is a new choice, with the optional keys `kd_midpoint` (0.60) and
   `kd_slope` (9.0); nothing changes unless you choose it. (#9)
 - `[pft].transp_sides` is a new optional key, the leaf sides that carry stomata (1 to 2); the default, 1,
-  is the value the code held, so nothing changes unless you set it. (#NNN)
+  is the value the code held, so nothing changes unless you set it. (#120)
 - `[forcing].fpar_beam` and `fpar_diffuse` are new optional keys, the PAR shares of the beam and diffuse
   shortwave for `sw_partition = "clearidx"` or `"logistic"`; the defaults, 0.43 and 0.52, are the values the code held, so
   nothing changes unless you set them. They stop a run with another `sw_partition`. (#9)
@@ -165,7 +165,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   Katul's water cost. Stomatal laws are defined on leaf-surface conditions, as the CO2 they read already
   was. The explicit laws find g_s from the deficit it sets (a bracketed solve inside each trial of the
   leaf's Ci solve); with the boundary layer off, every result is bit for bit. No shipped configuration
-  turns it on. What moves is stated in the pull request. (#NNN)
+  turns it on. What moves is stated in the pull request. (#120)
 - Every leaf's evaporating sites hold Kelvin's humidity, h_L = exp(g psi_L / (R_v T_L)) of saturation, in the
   energy balance's dry latent pathway (transpiration through the stomata): the leaf's transpiration demand
   falls as its potential does, by 1.4 % at -2 MPa and 2.8 % at -4 MPa of the saturation vapour pressure,
@@ -390,12 +390,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   air's in the temperature the ramp follows (0 is the air's). The defaults, the triple point minus and plus
   1 K and 0, are the ramp the model used, bit for bit; another published ramp is another pair of
   temperatures, and a wet-bulb method is weight 1. The wet bulb comes from `wet_bulb_temperature`
-  (`ed_therm_lib`), solved only when the weight is above 0. (#NNN)
+  (`ed_therm_lib`), solved only when the weight is above 0. (#120)
 - The leaf sides that carry stomata are a PFT trait, `[pft].transp_sides` (1 to 2, optional, 1 where it is
   absent): the leaf's gases cross that many boundary layers in parallel, in the leaf solve and in the energy
   balance, while the stomatal conductance stays the whole leaf's. It was a constant of 1; the
   shipped and example PFT files do not set it, so every result is bit for bit. The PFT parameter CSV a run
-  writes gains a `transp_sides` column after `capacity_low_temp_slope`. (#NNN)
+  writes gains a `transp_sides` column after `capacity_low_temp_slope`. (#120)
 - The diffuse fraction of shortwave can be one logistic of the clearness index, `sw_partition =
   "logistic"`, its midpoint and slope the keys `kd_midpoint` and `kd_slope` (0.60 and 9.0, a fit to hourly
   records of seven SURFRAD stations, where the Erbs correlation is 6 % low in diffuse). The Erbs
