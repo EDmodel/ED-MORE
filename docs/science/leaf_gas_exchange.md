@@ -20,7 +20,8 @@ eq. (2)).
 Symbols: $A$ = net CO₂ assimilation, $A_g$ = gross assimilation, $R_d$ = leaf (dark) respiration
 ($A = A_g - R_d$); $C_a, C_s, C_i$ = CO₂ mole fraction of dry air (µmol mol⁻¹) in the ambient air,
 at the leaf surface and in the intercellular space; $g_s$ = stomatal conductance **to water vapour**;
-$g_b$ = leaf boundary-layer conductance to water vapour; $D$ = leaf-to-air vapour deficit; $\psi$ =
+$g_b$ = leaf boundary-layer conductance to water vapour; $D$ = leaf-to-air vapour deficit,
+$e_{sat}(T_L) - e_a$; $D_s$ = the deficit at the leaf surface, $e_{sat}(T_L) - e_s$ (eq. (5a)); $\psi$ =
 water potential. Two fixed diffusion constants appear throughout: the H₂O:CO₂ diffusivity ratios $1.6$
 through the stomata (`gsw_2_gsc`) and $1.4$ through the boundary layer (`gbw_2_gbc`).
 
@@ -41,8 +42,9 @@ A = \frac{g_s}{1.6}\,(C_s - C_i), \qquad C_s = C_a - 1.4\,\frac{A}{g_b} \qquad(1
   (the $C_s$ term applies only when the boundary layer is resolved, `use_boundary_layer`;
   otherwise $C_s = C_a$). This *falls* with $C_i$.
 
-The stomatal models set $g_s$ as a function of $A$, $C_s$ and $D$, so the whole system reduces to
-**one nonlinear equation in $C_i$**, solved on a bracket by the Illinois method (§5).
+The stomatal models set $g_s$ as a function of $A$, $C_s$ and the vapour deficit at the leaf surface
+$D_s$ (eq. (5a)), so the whole system reduces to **one nonlinear equation in $C_i$**, solved on a
+bracket by the Illinois method (§5).
 
 ---
 
@@ -231,6 +233,23 @@ The model is selected by `[leaf_physiology].stomatal_model` (`"leuning"`, `"medl
 `SM_LEUNING`, `SM_MEDLYN`, `SM_KATUL` in the code). The first two give an **explicit** $g_s$ law;
 Katul defines $g_s$ **implicitly** through an optimization.
 
+**The humidity the laws read.** A stomatal law is a statement about the conditions at the leaf surface,
+where the guard cells sit: its $C_s$ is the surface CO₂ (eq. (1)) and its deficit is the surface
+deficit $D_s$. With the leaf boundary layer resolved (`use_boundary_layer`), the water leaving the
+stomata crosses the boundary layer in series, $g_s\,(e_i - e_s) = g_b\,(e_s - e_a)$, so the leaf-to-air
+deficit $D = e_i - e_a$ is shared between the two conductances and the stomata see
+
+```math
+D_s = D\,\frac{g_b}{g_s + g_b} \qquad(5a)
+```
+
+($e_i = e_{sat}(T_L)$, §4.4). $D_s < D$ whenever the leaf transpires, and $D_s \to D$ as $g_b \to \infty$,
+which is also the whole of the case without a boundary layer. Every law below takes $D_s$ in place of
+$D$. For the explicit laws $g_s$ then appears on both sides, and the solve finds it for each trial
+$C_i$ (§5); for Katul's law $g_s = 1.6\,A/(C_s - C_i)$ is already known at each trial $C_i$. The
+water the leaf loses, $E = g_s D_s / P = g_s g_b D/\bigl((g_s + g_b)P\bigr)$, is the same flux whichever side it is
+counted at.
+
 ### 3.1 Leuning (1995)
 
 ```math
@@ -260,15 +279,16 @@ Stomata are assumed to **maximize carbon gain net of a water cost**:
 \max_{g_s}\bigl(A - \lambda E\bigr) \qquad(7)
 ```
 
-where $E = g_s D$ is transpiration and $\lambda$ is the **marginal water-use efficiency**, the
+where $E = g_s D_s$ is the stomatal water loss at the leaf-surface deficit (eq. (5a); $D_s = D$ without
+a boundary layer) and $\lambda$ is the **marginal water-use efficiency**, the
 "price" of water (µmol CO₂ per mol H₂O, the unit `katul_lambda25` is given in). The optimum satisfies
 $\partial A/\partial E = \lambda$.
 Writing both fluxes in $C_i$-space (with $A = \tfrac{g_s}{1.6}(C_s - C_i)$, so
-$`g_s = 1.6\,A/(C_s-C_i)`$ and $`E = 1.6\,D\,A/(C_s-C_i)`$) and setting
+$`g_s = 1.6\,A/(C_s-C_i)`$ and $`E = 1.6\,D_s\,A/(C_s-C_i)`$) and setting
 $`dA/dC_i = \lambda\,dE/dC_i`$ rearranges to the residual root-found on $C_i$:
 
 ```math
-A'\,(C_s - C_i)^2 \;=\; 1.6\,D\,\lambda\,\bigl(A'(C_s - C_i) + A\bigr), \qquad A' \equiv \frac{dA}{dC_i} \qquad(8)
+A'\,(C_s - C_i)^2 \;=\; 1.6\,D_s\,\lambda\,\bigl(A'(C_s - C_i) + A\bigr), \qquad A' \equiv \frac{dA}{dC_i} \qquad(8)
 ```
 
 $A'$ is taken by central difference, because the co-limited $A(C_i)$ has no clean analytic slope. Unlike
@@ -453,6 +473,12 @@ bracket is narrower than the tolerance `CI_TOL_PPM` (10⁻³ µmol mol⁻¹):
 - **Two residual providers**, chosen by `ci_residual` — `residual_explicit_gs` (Leuning/Medlyn
   diffusion identity, eq. (1), and the g0-pinned fallback with $g_s := g_0$) and
   `residual_optimality` (Katul, eq. (8)). Both are `pure`.
+- **The surface deficit** — with the boundary layer resolved, an explicit law's $g_s$ solves
+  $g_s = \mathrm{law}(D_s(g_s))$ at each trial $C_i$ (`explicit_gs_at_surface`). The law never falls
+  below $g_0$ and never exceeds its value at $D_s = 0$, and it falls as $g_s$ rises, so the root is
+  unique and bracketed by those two values; the Illinois method finds it to `GS_TOL` (10⁻¹⁰ mol m⁻² s⁻¹).
+  Katul's residual takes $D_s$ at $g_s = 1.6\,A/(C_s - C_i)$, floored at `vpd_min` like the air's. Without
+  a boundary layer $D_s = D$ and none of this runs.
 - **Cuticular fallback** (`GS_CUTICULAR`) — if the model yields no sign change (for example Katul
   under strong stress wanting $g_s < g_0$), the solver retries with $g_s$ pinned at $g_0$, which
   always brackets when $A(C_a) > 0$.
@@ -510,6 +536,7 @@ selectors are in `[leaf_physiology]`.
 | coupled solve | `solve_leaf_gas_exchange`; over n leaves, `leaf_gas_exchange_batch` |
 | a leaf's table entry with the cohort's capacities | `leaf_params_at_capacity` |
 | a cohort's incident PAR per unit of its own leaf area | `cohort_leaf_par` |
+| the leaf-surface deficit, eq. (5a) | `leaf_surface_deficit`; `explicit_gs_at_surface` |
 | residuals, eqs. (1), (8) | `ci_residual`, then `residual_explicit_gs` or `residual_optimality` |
 | root finder | `root_ci` (private), on `ed_numerics`' `root_bracket_t`, `regula_falsi_point` and `illinois_narrow` |
 

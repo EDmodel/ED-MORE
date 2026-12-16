@@ -143,6 +143,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- With `[leaf_physiology].use_boundary_layer = true`, the stomatal laws read the vapour deficit at the leaf
+  surface, D_s = D g_b / (g_s + g_b), in place of the canopy air's: Leuning's and Medlyn's deficit, and
+  Katul's water cost. Stomatal laws are defined on leaf-surface conditions, as the CO2 they read already
+  was. The explicit laws find g_s from the deficit it sets (a bracketed solve inside each trial of the
+  leaf's Ci solve); with the boundary layer off, every result is bit for bit. No shipped configuration
+  turns it on. What moves is stated in the pull request. (#NNN)
+
 - `[demography].recruitment_on = false` no longer lets the recruit pool grow. The carbon the parents
   give their recruits leaves the stand as frozen growth carbon, the way a frozen stand's does
   (`demography_on = false`), the seed rain is not credited, and the pool stays as it was; before, the
