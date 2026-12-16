@@ -20,6 +20,10 @@
 !      the polygons step through January.
 !   5. A region run in two halves, the second restarted from the first's state file,
 !      writes the second half's files exactly as the whole run does.
+!   5b. A restart from a state file written inside a month, on four threads: its output
+!      files and later state files are the whole run's bit for bit, the state file holds
+!      every polygon's open periods, and a restart with a polygon masked out writes the
+!      others' files.
 !   6. A reused run owes no restructuring from the run before it.
 !   7. A polygon that fails mid-month: the others finish the month, its I/O phase writes
 !      what closed, and a state file written in that month owes the calendar's
@@ -37,7 +41,7 @@
 ! test writes goes under the work directory given as the first argument.
 !---~---
 program test_region
-   use iso_c_binding,              only : c_int, c_size_t, c_double
+   use iso_c_binding,              only : c_int, c_size_t, c_double, c_int64_t, c_char, c_null_char
    use ed_kinds,                   only : wp, ik
    use ed_biogeochem_params,       only : IP_SLOW
    use ed_state_coupling,          only : restructure_due
@@ -84,6 +88,7 @@ program test_region
    integer(ik) :: p, st, f, nf, nbad, nf2, f2
    logical     :: ok, ex
    character(len=24) :: idstr
+   character(len=256) :: mid_state
    real(wp)          :: mask(NLON, NLAT, 1)
 
    call get_command_argument(1, work)
@@ -226,6 +231,68 @@ program test_region
    end do
    call check_true('a region restarted from its state file across the recycle wrap writes the whole run''s files', &
                    nbad == 0_ik .and. f2 >= 2_ik)
+
+   !---~---
+   !   5b. A restart from a state file written inside a month. The whole run, on four threads,
+   ! writes a state file every day; a second run restarts from 2022-12-28's (the monthly period
+   ! three days open, three daily records queued) and runs on across the year boundary. Every
+   ! file it writes, its output files and the state files after the restart, is the whole run's,
+   ! bit for bit, and the state file it restarts from holds the open sums of every polygon.
+   ! A third run, with the cell mask, restarts from the same file with a polygon fewer: its
+   ! polygons take their own rows of the file, and write what the whole run wrote for them.
+   !---~---
+   call execute_command_line('mkdir -p "'//trim(work)//'/state2"')
+   call derive(trim(work)//'/w2.toml', '[run]'//nl()//'n_threads = 4'//nl()//'[output]'//nl()//            &
+               'state_write = true'//nl()//'state_file_dir = "'//trim(work)//'/state2"'//nl()//          &
+               'state_file_prefix = "w2"'//nl()//'state_interval = "1 day"'//nl()//                       &
+               recycled('w2', '"2023-01-06"', .false.))
+   call run_region(trim(work)//'/w2.toml')
+   mid_state = trim(work)//'/state2/w2-S-20221228000000.nc'
+   call check_true('a state file written inside a month holds each polygon''s open sums',               &
+                   open_periods_held(mid_state, NP))
+   call derive(trim(work)//'/r2.toml', '[run]'//nl()//'n_threads = 4'//nl()//'[output]'//nl()//            &
+               'state_write = true'//nl()//'state_file_dir = "'//trim(work)//'/state2"'//nl()//          &
+               'state_file_prefix = "r2"'//nl()//'state_interval = "1 day"'//nl()//                       &
+               recycled('r2', '"2023-01-06"', .true., mid_state))
+   call run_region(trim(work)//'/r2.toml')
+   call list_files(trim(work)//'/out', files2, nf2)
+   nbad = 0_ik
+   f2 = 0_ik
+   do f = 1_ik, nf2
+      if (index(files2(f), 'w2-') /= 1) cycle
+      f2 = f2 + 1_ik
+      nbad = nbad + differ_files(trim(work)//'/out/r2'//files2(f)(3:), trim(work)//'/out/'//trim(files2(f)))
+   end do
+   call check_true('a region restarted inside a month writes the whole run''s output files', nbad == 0_ik .and. f2 >= 3_ik)
+   call list_files(trim(work)//'/state2', files2, nf2)
+   nbad = 0_ik
+   f2 = 0_ik
+   do f = 1_ik, nf2
+      if (index(files2(f), 'w2-S-') /= 1) cycle
+      if (files2(f)(6:19) <= '20221228000000') cycle
+      f2 = f2 + 1_ik
+      nbad = nbad + differ_files(trim(work)//'/state2/r2'//files2(f)(3:), trim(work)//'/state2/'//trim(files2(f)))
+   end do
+   call check_true('its state files after the restart are the whole run''s', nbad == 0_ik .and. f2 >= 8_ik)
+   mask = 1.0_wp
+   mask(COL(1) + 1_ik, ROW(1) + 1_ik, 1) = 0.0_wp            ! polygon 35's cell, as in step 8
+   call write_map(trim(work)//'/archive/keep.nc', 'keep', mask, -1.0_wp)
+   call derive(trim(work)//'/r3.toml', '[region]'//nl()//'cell_mask = "'//trim(work)//'/archive/keep.nc"'//   &
+               nl()//'cell_mask_var = "keep"'//nl()//recycled('r3', '"2023-01-06"', .true., mid_state))
+   call run_region(trim(work)//'/r3.toml')
+   call list_files(trim(work)//'/out', files2, nf2)
+   nbad = 0_ik
+   f2 = 0_ik
+   do f = 1_ik, nf2
+      if (index(files2(f), 'w2-') /= 1) cycle
+      f2 = f2 + 1_ik
+      do p = 2_ik, NP
+         nbad = nbad + compare_polygons(trim(work)//'/out/r3'//files2(f)(3:), p - 1_ik,                  &
+                                        trim(work)//'/out/'//trim(files2(f)), p)
+      end do
+   end do
+   call check_true('a restart with a polygon masked out writes the whole run''s files for the others', &
+                   nbad == 0_ik .and. f2 >= 3_ik)
 
    !---~---
    !   6. A reused run owes no restructuring from the run before it. A run ending on the 1st
@@ -655,17 +722,106 @@ contains
    !   A region on the archive's 2021, recycled, from 2022-12-25 to `last`, its files named
    ! `prefix`; `restart` starts it from the first half's state file at 2023-01-01.
    !---~---
-   function recycled(prefix, last, restart) result(b)
+   function recycled(prefix, last, restart, state) result(b)
       character(len=*), intent(in) :: prefix, last
       logical,          intent(in) :: restart
+      character(len=*), intent(in), optional :: state          ! the state file to restart from
       character(len=:), allocatable :: b
+      character(len=256) :: from
       b = '[run]'//nl()//'start_time = "2022-12-25"'//nl()//'end_time = '//last//nl()//                   &
           '[forcing]'//nl()//'recycle = true'//nl()//'recycle_start = "2021-01-01 01:00:00"'//nl()//       &
           'recycle_end = "2022-01-01 01:00:00"'//nl()//'[output]'//nl()//'prefix = "'//prefix//'"'//nl()
-      if (restart) b = b//'[init]'//nl()//'init_mode = 2'//nl()//'restart_file = "'//trim(work)//          &
-                       '/state/half-S-20230101000000.nc"'//nl()
+      if (restart) then
+         from = trim(work)//'/state/half-S-20230101000000.nc'
+         if (present(state)) from = state
+         b = b//'[init]'//nl()//'init_mode = 2'//nl()//'restart_file = "'//trim(from)//'"'//nl()
+      end if
       b = b//region_block()
    end function recycled
+
+   !---~---
+   !   1 if two netCDF files differ, else 0: a variable one lacks, a shape, or any value (bit
+   ! for bit, a NaN included), a missing file included. The file's layout on disk is not compared.
+   !---~---
+   integer(ik) function differ_files(apath, bpath) result(nbad)
+      character(len=*), intent(in) :: apath, bpath
+      integer(c_int) :: an, bn, nv, v, vb, xt, nd, na_, dims(16), dimsb(16)
+      integer(ik)    :: i, n, nb
+      integer(c_size_t) :: len1, cnt(16), cntb(16)
+      character(kind=c_char, len=256) :: name
+      real(c_double), allocatable :: xa(:), xb(:)
+      integer(c_int64_t), allocatable :: ia(:)
+      logical :: ex
+      nbad = 0_ik
+      inquire(file=apath, exist=ex)
+      if (.not. ex) then
+         write(*,'(2a)') '  missing restarted file ', apath
+         nbad = 1_ik
+         return
+      end if
+      an = open_nc(apath)
+      bn = open_nc(bpath)
+      call nc_check(nc_inq_nvars(an, nv), 'nvars')
+      do v = 0_c_int, nv - 1_c_int
+         name = ' '
+         call nc_check(nc_inq_var(an, v, name, xt, nd, dims, na_), 'inq var')
+         i = index(name, c_null_char)
+         if (i > 0) name(i:) = ' '
+         if (xt == 2_c_int) cycle                                       ! text: attributes carry the same
+         if (nc_inq_varid_f(bn, trim(name), vb) /= NC_NOERR) then
+            write(*,'(4a)') '  variable missing after the restart: ', trim(name), ' in ', apath
+            nbad = nbad + 1_ik
+            cycle
+         end if
+         call nc_check(nc_inq_var(bn, vb, name, xt, nd, dimsb, na_), 'inq var b')
+         n = 1_ik
+         nb = 1_ik
+         do i = 1_ik, nd
+            call nc_check(nc_inq_dimlen(an, dims(i), len1), 'dimlen')
+            cnt(i) = len1
+            call nc_check(nc_inq_dimlen(bn, dimsb(i), len1), 'dimlen')
+            cntb(i) = len1
+            n = n * int(cnt(i), ik)
+            nb = nb * int(cntb(i), ik)
+         end do
+         if (any(cnt(1:nd) /= cntb(1:nd))) then
+            write(*,'(4a)') '  reshaped after the restart: ', trim(name), ' in ', apath
+            nbad = nbad + 1_ik
+            cycle
+         end if
+         if (n == 0_ik) cycle
+         allocate(xa(n), xb(n), ia(n))
+         call nc_check(nc_get_vara_double(an, v, [(0_c_size_t, i = 1, nd)], cnt(1:nd), xa), 'get a')
+         call nc_check(nc_get_vara_double(bn, vb, [(0_c_size_t, i = 1, nd)], cnt(1:nd), xb), 'get b')
+         ia = transfer(xa, ia)
+         if (any(ia /= transfer(xb, ia))) then
+            write(*,'(4a)') '  DIFFERS after the restart: ', trim(name), ' in ', apath
+            nbad = nbad + 1_ik
+         end if
+         deallocate(xa, xb, ia)
+      end do
+      call nc_check(nc_close(an), 'close')
+      call nc_check(nc_close(bn), 'close')
+   end function differ_files
+
+   !--- Whether a state file holds, for every one of np polygons, an open monthly period and its queued daily records.
+   logical function open_periods_held(path, np) result(ok)
+      character(len=*), intent(in) :: path
+      integer(ik),      intent(in) :: np
+      integer(c_int) :: ncid, vid
+      integer(c_int) :: open_m(np), nrec(np)
+      ok = .false.
+      call nc_check(nc_open_f(path, NC_NOWRITE, ncid), 'open the mid-month state')
+      if (nc_inq_varid_f(ncid, 'output_M_open', vid) /= NC_NOERR) then
+         call nc_check(nc_close(ncid), 'close')
+         return
+      end if
+      call nc_check(nc_get_vara_int(ncid, vid, [0_c_size_t], [int(np, c_size_t)], open_m), 'read open')
+      call nc_check(nc_inq_varid_f(ncid, 'output_D_nrec', vid), 'inq nrec')
+      call nc_check(nc_get_vara_int(ncid, vid, [0_c_size_t], [int(np, c_size_t)], nrec), 'read nrec')
+      call nc_check(nc_close(ncid), 'close')
+      ok = all(open_m == 1_c_int) .and. all(nrec == 3_c_int)
+   end function open_periods_held
 
    !--- Open, step and close a region from its config.
    subroutine run_region(path)

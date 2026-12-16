@@ -27,7 +27,7 @@ module ed_output_integrate
    public :: alloc_integ_buffer, reset_buffer, integrate_scalar, integrate_slab
    public :: normalize_scalar, normalize_slab
    public :: output_tick, output_integrate, output_integrate_fast, close_tier
-   public :: write_order, find_ids
+   public :: write_order, find_ids, queue_pending
 
 contains
 
@@ -427,9 +427,7 @@ contains
       type(output_files_t),   intent(in)    :: files
       type(output_buffers_t), intent(inout) :: bufs
       integer(ik),            intent(in)    :: t
-      integer(ik) :: j, k, c, ns, nsl, nb
-      integer(ik) :: slab_k(files%reg%nidx(t))
-      integer(ik) :: patch_rows(files%reg%nidx(t))
+      integer(ik) :: j, k, c, ns, nb
       bufs%pending(t)%used   = .true.
       bufs%pending(t)%freq   = ishft(1_ik, t - 1_ik)
       bufs%pending(t)%t_open = bufs%t_open(t)
@@ -471,6 +469,22 @@ contains
          if (.not. allocated(bufs%pending(t)%cohort_id)) allocate(bufs%pending(t)%cohort_id(files%cohort_max))
          bufs%pending(t)%cohort_id(1:bufs%pending(t)%n_cohort) = bufs%month_id(1:bufs%pending(t)%n_cohort)
       end if
+      call queue_pending(files, bufs, t)
+      bufs%pending(t)%used = .false.
+   end subroutine close_tier
+
+   !---~---
+   !   Append the tier's scratch record to its queue: the tier's slab variables only, each to
+   ! the rows the writer reads (enqueue_record). close_tier calls it for the period it closes, and
+   ! a restarted run for each record its state file held.
+   !---~---
+   subroutine queue_pending(files, bufs, t)
+      type(output_files_t),   intent(in)    :: files
+      type(output_buffers_t), intent(inout) :: bufs
+      integer(ik),            intent(in)    :: t
+      integer(ik) :: j, k, nsl
+      integer(ik) :: slab_k(files%reg%nidx(t))
+      integer(ik) :: patch_rows(files%reg%nidx(t))
       nsl = 0_ik                                          ! this tier's slab variables, for the queue
       do j = 1_ik, files%reg%nidx(t)
          k = files%reg%idx_freq(j, t)
@@ -482,8 +496,7 @@ contains
             patch_rows(nsl) = n_soil_layer_max * merge(files%n_diel, 1_ik, files%reg%var(k)%diel)
       end do
       call enqueue_record(bufs%queue(t), bufs%pending(t), slab_k(1:nsl), patch_rows(1:nsl))
-      bufs%pending(t)%used = .false.
-   end subroutine close_tier
+   end subroutine queue_pending
 
    !---~---
    !   Append a copy of the scratch record to the tier's queue. Only what the writer reads is

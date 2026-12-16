@@ -283,10 +283,12 @@ ed_fortran_flags(ed_slow_kernels)
 #----- Diagnostic output (src/io/output), its netCDF-free half: every module of the folder but the  #
 #      writer -- the types, the registry, the file set's setup, the extract, the reductions and the  #
 #      per-tier integrators. Links ed_state only, so the stepper edge that ticks the                 #
-#      integrators pulls no C dependency (src/README.md, "The library graph"). The writer is         #
-#      ed_output_stream (below). The stages: docs/science/diagnostics.md §1.                        #
+#      integrators pulls no C dependency (src/README.md, "The library graph"). The writer, and the   #
+#      output's part of the state file, are ed_output_stream (below). The stages:                    #
+#      docs/science/diagnostics.md §1.                                                               #
 file(GLOB OUTPUT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/*.f90)
-list(REMOVE_ITEM OUTPUT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_stream.f90)
+list(REMOVE_ITEM OUTPUT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_stream.f90
+                                ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_state.f90)
 add_library(ed_output STATIC ${OUTPUT_SOURCES})
 target_link_libraries(ed_output PUBLIC ed_state)
 ed_fortran_flags(ed_output)
@@ -387,7 +389,8 @@ endif()
 #      interop; Intel Debug checks everything but arg_temp_created, whose warnings, each with a     #
 #      traceback, flood a run's log and, raised in one OpenMP thread while another reports an       #
 #      error, corrupt the Fortran runtime's diagnostics.)                                            #
-add_library(ed_output_stream STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_stream.f90)
+add_library(ed_output_stream STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_stream.f90
+                                    ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_state.f90)
 target_link_libraries(ed_output_stream PUBLIC ed_netcdf_c ed_output)
 ed_fortran_flags(ed_output_stream)
 message(STATUS "ED-MORE: netCDF output (always compiled)")

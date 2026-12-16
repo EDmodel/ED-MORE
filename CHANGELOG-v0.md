@@ -14,6 +14,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- A state file written with `[output].enabled` holds the diagnostics' open periods and the records closed
+  but not yet written, in groups named `output_<F|D|M|Y>_*`, and the files' time origin
+  (`output_time_origin`); the file of a run's last step holds only the origin. A state file without them
+  still loads, and a restart from it starts partial records as before. A run restarted from a state file
+  into the folder of the run it continues continues that run's files instead of stopping at them; a file
+  that cannot be continued still stops it, and the message names the condition that failed. Nothing needs
+  doing: a run that is not a restart is unchanged. (#119)
 - `[run].dt_slow` must be a whole number of days (`"1d"`, `"7d"`); a sub-daily value such as `"12h"`
   stops the run. The calendar already advanced by whole days, so such a run was not what its
   configuration said. (#118)
@@ -353,6 +360,17 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Added
 
+- A run restarted on any slow-step boundary writes the diagnostic files the continuous run writes, bit for
+  bit, `time`, `time_bnds` and the calendar companions included. A state file written inside a period
+  holds each tier's open period (the sums, weights and counts of every variable, slot and diel bin), the
+  closed records not yet written, the month's cohort order and the files' time origin
+  (docs/science/diagnostics.md §4, Restarting); a restart whose `[output]` settings differ from the state's
+  says so, drops that tier's period and starts a partial record with its true span. State file sizes are in
+  the pull request. (#119)
+- A run started from a state file continues the existing diagnostic file that holds its first record of a tier
+  (one with the layout the run writes, whose last record ends where that record begins), counting `time`
+  from the file's own origin, and refuses any other existing file with the failed condition named.
+  `[output].overwrite` replaces files as before. (#119)
 - Four output variables split evapotranspiration by where the vapour comes from:
   `mean_transp_py` (transpiration), `mean_veg_surface_evap_py` (evaporation of the water on the
   leaves' and wood's surfaces), `mean_ground_evap_py` (bare soil and snow) and `mean_dew_py`
