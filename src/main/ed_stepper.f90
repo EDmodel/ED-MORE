@@ -93,8 +93,8 @@ contains
       !---~---
       !   Thermal acclimation (docs/science/leaf_gas_exchange.md §2): each site's
       ! growth-temperature mean takes the daily mean of the calendar days this step's fast loop
-      ! completed, and its leaf table follows; a step that completed none (a sub-daily one that
-      ! did not reach midnight) changes nothing. The next window reads the table, so the table a
+      ! completed, and its leaf table follows; a step that completed none changes
+      ! nothing. The next window reads the table, so the table a
       ! window uses is built from the step before it, and a state file written after the step
       ! holds the mean that table came from. Acclimation belongs to the fast tier (its input is
       ! the fast loop's air temperature, its consumer the leaf), so it runs with slow_on off.

@@ -5,7 +5,7 @@ science pages give each process's equations; this one gives their sequence. Thre
 
 - a **fast step** (one `[fast].dt_fast`, 900 s in the shipped configs) advances each patch's surface:
   canopy air, leaves and wood, soil and snow;
-- a **slow step** (one `[run].dt_slow`, a day in the shipped configs; `"12h"` and `"7d"` are accepted)
+- a **slow step** (one `[run].dt_slow`, a whole number of days: a day in the shipped configs)
   runs `n_fast_per_slow` (= `dt_slow / dt_fast`) fast steps, then the vegetation and soil-carbon
   dynamics, then the output;
 - the **calendar boundaries** between two slow steps restructure the stand: monthly for cohorts,
@@ -182,8 +182,7 @@ the slow step: the soil-carbon pools, the tissue water the turnover shed, and th
      light, the canopy-air temperature and the running daily maximum of leaf water potential. A sub-step
      that ends at UTC midnight (`plan_day_closes`) completes the day: its sums become the last completed
      day's values (the mean of the days, for a step of several), the site's air temperature likewise, and
-     the day's sums start again. This is the calendar, not `dt_slow`: a 12 h step completes a day every
-     second step and a 2-day step two;
+     the day's sums start again. This is the calendar, not `dt_slow`: a 2-day step completes two days;
    - the patch's evapotranspiration, runoff, drainage and the integrator's work counters go to a
      staging array.
 

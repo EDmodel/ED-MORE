@@ -8,7 +8,7 @@
 # resolve against the directory edmore runs from.
 
 [run]
-dt_slow    = "1d"              # slow step: "1d" | "7d" | "12h" | seconds
+dt_slow    = "1d"              # slow step, a whole number of days: "1d" | "7d"
 start_time = "2000-01-01"      # first simulated instant ("YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS")
 end_time   = "2250-01-01"      # end, exclusive: a 250-year spin-up
 # mode     = "site"            # "site": one location, from [site] | "region": every selected cell of

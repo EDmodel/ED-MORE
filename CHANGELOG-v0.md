@@ -14,6 +14,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- `[run].dt_slow` must be a whole number of days (`"1d"`, `"7d"`); a sub-daily value such as `"12h"`
+  stops the run. The calendar already advanced by whole days, so such a run was not what its
+  configuration said. (#NNN)
 - A state file holds the canopy air a start still owes its first window (`seed_canopy_air_py`), and
   with `[run].slow_on = false` it records `restructure_pending = "none"`: nothing runs a
   restructuring, so none is raised. A state file without `seed_canopy_air_py` still loads. (#NNN)
