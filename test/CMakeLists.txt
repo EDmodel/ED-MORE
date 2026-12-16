@@ -73,6 +73,10 @@ ed_fortran_flags(ed_testsupport)
 add_library(ed_testforcing STATIC support/ed_test_forcing.f90)
 target_link_libraries(ed_testforcing PUBLIC ed_met)
 ed_fortran_flags(ed_testforcing)
+#----- The smallest slow-loop stand: one patch with one cohort, set up as a run sets one up. -------#
+add_library(ed_teststand STATIC support/ed_test_stand.f90)
+target_link_libraries(ed_teststand PUBLIC ed_model)
+ed_fortran_flags(ed_teststand)
 #----- The synthetic ED_ERA5land archive, shared by the reader, the maps and the region tests. ---#
 add_library(ed_testarchive STATIC support/ed_test_archive.f90)
 target_link_libraries(ed_testarchive PUBLIC ed_met)
@@ -169,11 +173,11 @@ ed_add_test(plant_phenology SOURCES slow/test_plant_phenology.f90
 #----- The driver, one test per module of src/slow_dynamics/driver: ed_slow_state's steps, ----------#
 #      ed_slow_dynamics' step and boundary, ed_slow_update's operators (the cull included) and     #
 #      the slow-loop site conservation ledger.                                                      #
-ed_add_test(slow_state SOURCES slow/test_slow_state.f90 LINK ed_testsupport ed_model LABELS unit)
+ed_add_test(slow_state SOURCES slow/test_slow_state.f90 LINK ed_teststand ed_testsupport ed_model LABELS unit)
 foreach(t slow_dynamics slow_update)
-   ed_add_test(${t} SOURCES slow/test_${t}.f90 LINK ed_testpatchdiag ed_testsupport ed_model LABELS unit)
+   ed_add_test(${t} SOURCES slow/test_${t}.f90 LINK ed_teststand ed_testpatchdiag ed_testsupport ed_model LABELS unit)
 endforeach()
-ed_add_test(slow_ledger SOURCES slow/test_slow_ledger.f90 LINK ed_model ed_testsupport LABELS unit)
+ed_add_test(slow_ledger SOURCES slow/test_slow_ledger.f90 LINK ed_teststand ed_model ed_testsupport LABELS unit)
 
 #==========================================================================================#
 #  io/: the initial state, the forcing, the maps, the output and the state file (src/io).     #

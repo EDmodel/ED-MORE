@@ -31,6 +31,7 @@ program test_slow_ledger
    use ed_biogeochem_params,    only : N_SOIL_POOL, IP_SLOW, SOIL_POOL_NAME
    use ed_soil_params,          only : soil_profile_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
+   use ed_test_stand, only : one_stand
    use ed_cohort_state_vars,  only : set_cohort_size_from_carbon, hold_cohort_tissue_temps
    use ed_slow_update, only : apply_patch_disturbance, refresh_canopy_depth
    use ed_slow_dynamics, only : vegetation_dynamics, restructure_stand, settle_tissue_water
@@ -265,9 +266,7 @@ contains
       c%fast_biophysics_on = .true.
       c%demography%demography_on      = .true.         ! the step grows and dies, as it did when written
       c%pft%pheno(:)%shed_rate_max = 1.0_wp          ! [1/day]: the whole canopy in one day
-      call init_bare_ground(st, c, 1_ik)
-      call add_cohort(st, c, 1_ik, 1_ik, 0.3_wp, 20.0_wp)
-      call finalize_init(st)
+      call one_stand(st, c, 1_ik, 0.3_wp, 20.0_wp)
       st%cohort%leaf_flush_tendency(1) = 0.0_wp
       st%cohort%leaf_shed_tendency(1)  = 1.0_wp
       st%cohort%gpp_accum(1)       = 0.0_wp
@@ -290,9 +289,7 @@ contains
                  'tissue water (b): the shed leaves'' water is declared as leaving')
 
       !--- (c) Leaf carbon taken without its water: the settle sheds the excess, declared.
-      call init_bare_ground(st, c, 1_ik)
-      call add_cohort(st, c, 1_ik, 1_ik, 0.3_wp, 20.0_wp)
-      call finalize_init(st)
+      call one_stand(st, c, 1_ik, 0.3_wp, 20.0_wp)
       leaf_curve = c%pft%hydro(1_ik)%leaf_curve
       wood_curve = c%pft%hydro(1_ik)%wood_curve
       st%cohort%leaf_carbon(1) = 0.5_wp * st%cohort%leaf_carbon(1)
@@ -335,9 +332,7 @@ contains
       c%fast_biophysics_on = .true.
       c%demography%demography_on      = .true.         ! the step grows and dies, as it did when written
       c%pft%fineroot_turnover_rate(:) = 0.0_wp      ! no fine-root shed: only the fill moves water
-      call init_bare_ground(st, c, 1_ik)
-      call add_cohort(st, c, 1_ik, 1_ik, 0.3_wp, 20.0_wp)
-      call finalize_init(st)
+      call one_stand(st, c, 1_ik, 0.3_wp, 20.0_wp)
       leaf_curve = c%pft%hydro(1_ik)%leaf_curve
       wood_curve = c%pft%hydro(1_ik)%wood_curve
       st%cohort%leaf_carbon(1)     = 0.0_wp           ! bare, with its storage, at a drier stem
