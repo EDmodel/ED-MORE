@@ -11,19 +11,23 @@
 ! only diagnostic module that calls netCDF.
 !---~---
 module ed_output_stream
-   use iso_c_binding, only : c_int, c_size_t, c_double
+   use iso_c_binding, only : c_int, c_size_t, c_double, c_char, c_null_char
    use ed_kinds,      only : wp, ik
-   use ed_time,       only : ed_time_t, time_eq, seconds_between, time_to_string
+   use ed_time,       only : ed_time_t, time_eq, seconds_between, time_to_string, time_units_base, time_advance_seconds
    use ed_constants,     only : n_soil_layer_max
    use ed_soil_params,       only : SOIL_BC_DRAIN, SOIL_BC_AQUIFER
    use ed_netcdf_c,   only : nc_check, nc_close, nc_create_f, nc_def_dim_f, nc_enddef, nc_put_att_double_f,       &
                              nc_put_att_int_f, nc_put_var1_double, nc_put_vara_double, nc_put_vara_int,           &
-                             nc_sync, NC_CLOBBER, NC_NOCLOBBER, NC_NOERR, NC_DOUBLE, NC_INT, NC_NETCDF4, NC_UNLIMITED
+                             nc_sync, nc_open_f, nc_inq_varid_f, nc_inq_dimlen_f, nc_get_att_text_f,              &
+                             nc_get_vara_double, nc_get_vara_int, nc_inq_nvars, nc_inq_var, nc_inq_dimid, cstr,   &
+                             NC_CLOBBER, NC_NOCLOBBER, NC_NOERR, NC_DOUBLE, NC_INT, NC_NETCDF4, NC_UNLIMITED,     &
+                             NC_NOWRITE, NC_WRITE
    use ed_netcdf_write,    only : define_var, put_text_att, put_global_text, define_polygon_axis,               &
                                   write_polygon_axis, define_site_statics, write_site_statics, OUTPUT_DEFLATE
    use ed_output_params,   only : FC_DAY, FC_MONTH, FC_YEAR, SYNC_FLUSH, freq_letter, TIER_FAST, N_FREQ
    use ed_output_integrate, only : close_tier, write_order
-   use ed_output_types,    only : stream_file_t, pending_record_t, var_desc_t, slab_col, slab_var, &
+   use ed_output_types,    only : stream_file_t, pending_record_t, var_desc_t, output_registry_t, slab_col, slab_var, &
+                                  record_length, &
                                   output_files_t, output_buffers_t,                                  &
                                   DIM_SCALAR, DIM_COHORT, DIM_PATCH, DIM_SOIL, DIM_PFT,            &
                                   DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE, diag_setup_t,               &
@@ -32,7 +36,7 @@ module ed_output_stream
    implicit none
    private
 
-   public :: output_serialize, output_close, output_file_path
+   public :: output_serialize, output_close, output_file_path, continuation_problem
 
    character(len=*), parameter :: TITLE = 'ED-MORE diagnostic aggregation output'
 
@@ -185,41 +189,19 @@ contains
       associate (stream => files%stream(tier), reg => files%reg, setup => files%diag)
       np   = files%n_polygon
 
-      !---~---
-      !   Which trailing dims does this tier need? A 2-D (soil layer x patch) variable needs
-      ! both the patch and soil dims, which is why DIM_SOIL_PATCH sets two flags.
-      !---~---
-      hasc = .false.
-      hasp = .false.
-      hass = .false.
-      haspf = .false.
-      hassz = .false.
-      hasd = .false.
-      do j = 1_ik, reg%nidx(tier)
-         k = reg%idx_freq(j, tier)
-         if (reg%var(k)%diel) hasd = .true.
-         select case (reg%var(k)%dim)
-         case (DIM_COHORT)
-            hasc = .true.
-         case (DIM_PATCH)
-            hasp = .true.
-         case (DIM_SOIL)
-            hass = .true.
-         case (DIM_PFT)
-            haspf = .true.
-         case (DIM_SIZE)
-            hassz = .true.
-         case (DIM_SOIL_PATCH)
-            hasp = .true.
-            hass = .true.
-         end select
-      end do
+      call tier_axes(reg, tier, hasc, hasp, hass, haspf, hassz, hasd)
 
       !--- The chunk sizes along the growing axes; max(.,1) for bare ground.
       cohort_dim = max(n_cohort, 1_ik)
       patch_dim  = max(n_patch,  1_ik)
 
       path = output_file_path(files, tier, pr%t_open)
+
+      !--- A restarted run continues the file the run it restarts left, where it ended.
+      if (files%restarted .and. .not. files%overwrite .and. file_exists(path)) then
+         call reopen_file(files, tier, pr%t_open, bucket)
+         return
+      end if
 
       st = nc_create_f(trim(path), ior(NC_NETCDF4, merge(NC_CLOBBER, NC_NOCLOBBER, files%overwrite)), ncid)
       if (st /= NC_NOERR) then
@@ -393,6 +375,7 @@ contains
       stream%ncid = int(ncid, ik)
       stream%nrec = 0_ik
       stream%chunk_bucket = bucket
+      stream%t_ref = files%t_ref
       stream%has_cohort = hasc
       stream%has_patch = hasp
       stream%has_soil = hass
@@ -411,6 +394,274 @@ contains
       write(*,'(2a)') ' output: ', trim(path)
       end associate
    end subroutine open_file
+
+   !---~---
+   !   Which axes a tier's file needs: one for each axis of a live variable, and a soil-by-patch
+   ! variable needs both the patch and soil axes.
+   !---~---
+   subroutine tier_axes(reg, tier, hasc, hasp, hass, haspf, hassz, hasd)
+      type(output_registry_t), intent(in)  :: reg
+      integer(ik),             intent(in)  :: tier
+      logical,                 intent(out) :: hasc, hasp, hass, haspf, hassz, hasd
+      integer(ik) :: j, k
+      hasc = .false.
+      hasp = .false.
+      hass = .false.
+      haspf = .false.
+      hassz = .false.
+      hasd = .false.
+      do j = 1_ik, reg%nidx(tier)
+         k = reg%idx_freq(j, tier)
+         if (reg%var(k)%diel) hasd = .true.
+         select case (reg%var(k)%dim)
+         case (DIM_COHORT)
+            hasc = .true.
+         case (DIM_PATCH)
+            hasp = .true.
+         case (DIM_SOIL)
+            hass = .true.
+         case (DIM_PFT)
+            haspf = .true.
+         case (DIM_SIZE)
+            hassz = .true.
+         case (DIM_SOIL_PATCH)
+            hasp = .true.
+            hass = .true.
+         end select
+      end do
+   end subroutine tier_axes
+
+   logical function file_exists(path) result(there)
+      character(len=*), intent(in) :: path
+      inquire(file=trim(path), exist=there)
+   end function file_exists
+
+   !---~---
+   !   Why the file that would hold a restarted run's first record of `tier`, stamped `first`,
+   ! cannot be continued: '' when it can. It can when it is a netCDF file of this tier's
+   ! layout (the same variables, polygons, sites and axes) whose last record ends exactly where
+   ! this run's first begins. The run refuses a file that fails any of these, and says which.
+   !---~---
+   function continuation_problem(files, tier, first) result(why)
+      type(output_files_t), intent(in) :: files
+      integer(ik),          intent(in) :: tier
+      type(ed_time_t),      intent(in) :: first
+      character(len=:), allocatable :: why
+      type(ed_time_t) :: base
+      integer(c_int)  :: ncid
+      integer(ik)     :: nrec
+      call open_continuation(files, tier, first, NC_NOWRITE, ncid, nrec, base, why)
+      if (len(why) == 0) call nc_check(nc_close(ncid), 'nc_close continuation check')
+   end function continuation_problem
+
+   !---~---
+   !   Open the file of `tier` that holds a record stamped `first` and check it is the file a
+   ! restarted run continues: its layout, then its time axis. On success the file stays open
+   ! (`ncid`) with its record count and time origin; otherwise it is closed and `why` says what
+   ! failed.
+   !---~---
+   subroutine open_continuation(files, tier, first, mode, ncid, nrec, base, why)
+      type(output_files_t),          intent(in)  :: files
+      integer(ik),                   intent(in)  :: tier
+      type(ed_time_t),               intent(in)  :: first
+      integer(c_int),                intent(in)  :: mode      ! NC_NOWRITE to check, NC_WRITE to continue
+      integer(c_int),                intent(out) :: ncid
+      integer(ik),                   intent(out) :: nrec
+      type(ed_time_t),               intent(out) :: base
+      character(len=:), allocatable, intent(out) :: why
+      character(len=512) :: path
+      character(len=80)  :: units
+      character(len=19)  :: end_text
+      integer(c_int)     :: vid, st
+      integer(c_size_t)  :: n
+      real(c_double)     :: bnds(1)
+      logical            :: ok
+      path = output_file_path(files, tier, first)
+      nrec = 0_ik
+      base = ed_time_t()
+      ncid = -1_c_int
+      if (nc_open_f(trim(path), mode, ncid) /= NC_NOERR) then
+         why = 'it cannot be opened as a netCDF file'
+         ncid = -1_c_int
+         return
+      end if
+      why = layout_problem(ncid, files, tier)
+      if (len(why) == 0) then
+         call nc_check(nc_inq_dimlen_f(ncid, 'time', n), 'time length')
+         nrec = int(n, ik)
+         if (nrec == 0_ik) why = 'it holds no record'
+      end if
+      if (len(why) == 0) then
+         call nc_check(nc_inq_varid_f(ncid, 'time', vid), 'inq time')
+         units = ''
+         st = nc_get_att_text_f(ncid, vid, 'units', units)
+         call time_units_base(units, base, ok)
+         if (st /= NC_NOERR .or. .not. ok) why = 'its time axis has no readable origin'
+      end if
+      if (len(why) == 0) then
+         call nc_check(nc_inq_varid_f(ncid, 'time_bnds', vid), 'inq time_bnds')
+         call nc_check(nc_get_vara_double(ncid, vid, [n - 1_c_size_t, 1_c_size_t], [1_c_size_t, 1_c_size_t], bnds), &
+                       'get last time_bnds')
+         if (abs(bnds(1) - days_since(base, first)) > 1.0e-9_c_double) then
+            end_text = time_to_string(time_advance_seconds(base, real(nint(bnds(1) * 86400.0_c_double), wp)))
+            why = 'its last record ends '//end_text//', but the first record this run writes to it starts '// &
+                  time_to_string(first)
+         end if
+      end if
+      if (len(why) > 0) then
+         if (ncid >= 0_c_int) call nc_check(nc_close(ncid), 'nc_close continuation')
+         ncid = -1_c_int
+      end if
+   end subroutine open_continuation
+
+   !---~---
+   !   Whether an existing file has the layout this run writes for `tier`: the same polygons
+   ! (by id), sites and axis lengths, every variable of the tier, and no record variable it
+   ! does not write. '' when it does.
+   !---~---
+   function layout_problem(ncid, files, tier) result(why)
+      integer(c_int),       intent(in) :: ncid
+      type(output_files_t), intent(in) :: files
+      integer(ik),          intent(in) :: tier
+      character(len=:), allocatable :: why
+      character(len=*), parameter :: FIXED(*) = [character(len=9) :: 'time', 'time_bnds', 'year', 'month', 'day',  &
+                                                 'hour', 'minute', 'second', 'n_cohort', 'n_patch']
+      character(kind=c_char) :: cname(256)
+      character(len=256) :: name
+      integer(c_int)     :: nvars, id, xt, ndims, dimids(32), natts, vid, d_time
+      integer(c_size_t)  :: n, st1(1), ct1(1)
+      integer(ik)        :: j, k, i, ipol(files%n_polygon)
+      logical            :: hasc, hasp, hass, haspf, hassz, hasd, known
+      why = ''
+      call tier_axes(files%reg, tier, hasc, hasp, hass, haspf, hassz, hasd)
+      call check_dim('polygon', files%n_polygon, why)
+      if (len(why) == 0) call check_dim('site', files%site_max, why)
+      if (len(why) == 0 .and. hass) call check_dim('soil', n_soil_layer_max, why)
+      if (len(why) == 0 .and. haspf) call check_dim('pft', max(files%diag%n_pft, 1_ik), why)
+      if (len(why) == 0 .and. hassz) call check_dim('diameter_class', max(files%diag%n_diameter_class, 1_ik), why)
+      if (len(why) == 0 .and. hasd) call check_dim('diel', files%n_diel, why)
+      if (len(why) > 0) return
+      !--- The same polygons, by id.
+      call nc_check(nc_inq_varid_f(ncid, 'polygon_id', vid), 'inq polygon_id')
+      st1 = 0_c_size_t
+      ct1 = int(files%n_polygon, c_size_t)
+      call nc_check(nc_get_vara_int(ncid, vid, st1, ct1, ipol), 'get polygon_id')
+      if (any(ipol /= files%polygon_id)) then
+         why = 'it holds other polygons than this run'
+         return
+      end if
+      !--- Every variable of the tier is there ...
+      do j = 1_ik, files%reg%nidx(tier)
+         k = files%reg%idx_freq(j, tier)
+         if (nc_inq_varid_f(ncid, trim(files%reg%var(k)%name), vid) /= NC_NOERR) then
+            why = 'it lacks variable '//trim(files%reg%var(k)%name)
+            return
+         end if
+      end do
+      !--- ... and no other record variable.
+      call nc_check(nc_inq_dimid(ncid, cstr('time'), d_time), 'inq time dim')
+      call nc_check(nc_inq_nvars(ncid, nvars), 'inq nvars')
+      do id = 0_c_int, nvars - 1_c_int
+         call nc_check(nc_inq_var(ncid, id, cname, xt, ndims, dimids, natts), 'inq var')
+         if (ndims < 1_c_int) cycle
+         if (dimids(1) /= d_time) cycle
+         name = ''
+         do i = 1_ik, 256_ik
+            if (cname(i) == c_null_char) exit
+            name(i:i) = cname(i)
+         end do
+         known = any(FIXED == trim(name))
+         do j = 1_ik, files%reg%nidx(tier)
+            if (trim(files%reg%var(files%reg%idx_freq(j, tier))%name) == trim(name)) known = .true.
+         end do
+         if (.not. known) then
+            why = 'it holds variable '//trim(name)//', which this run does not write to it'
+            return
+         end if
+      end do
+   contains
+      subroutine check_dim(dim_name, want, msg)
+         character(len=*),              intent(in)    :: dim_name
+         integer(ik),                   intent(in)    :: want
+         character(len=:), allocatable, intent(inout) :: msg
+         character(len=24) :: a, b
+         if (nc_inq_dimlen_f(ncid, dim_name, n) /= NC_NOERR) then
+            msg = 'it has no dimension '//dim_name
+         else if (int(n, ik) /= want) then
+            write(a, '(i0)') int(n, ik)
+            write(b, '(i0)') want
+            msg = 'its dimension '//dim_name//' is '//trim(a)//' long, and this run needs '//trim(b)
+         end if
+      end subroutine check_dim
+   end function layout_problem
+
+   !---~---
+   !   Continue the file of `tier` that holds a record stamped `first`: open it and take up the
+   ! stream handle where the file ends. The run checked the file before its first step
+   ! (continuation_problem), so a problem here is a file that appeared since.
+   !---~---
+   subroutine reopen_file(files, tier, first, bucket)
+      type(output_files_t), intent(inout) :: files
+      integer(ik),          intent(in)    :: tier, bucket
+      type(ed_time_t),      intent(in)    :: first
+      character(len=:), allocatable :: why
+      character(len=512) :: path
+      type(ed_time_t)    :: base
+      integer(c_int)     :: ncid, vid
+      integer(ik)        :: j, k, nrec
+      logical            :: hasc, hasp, hass, haspf, hassz, hasd
+      path = output_file_path(files, tier, first)
+      call open_continuation(files, tier, first, NC_WRITE, ncid, nrec, base, why)
+      if (len(why) > 0) then
+         write(*,'(4a)') ' output: ', trim(path), ' exists and cannot be continued: ', why
+         error stop 'ed_output_stream: an existing output file cannot be continued (see the message above)'
+      end if
+      call tier_axes(files%reg, tier, hasc, hasp, hass, haspf, hassz, hasd)
+      associate (stream => files%stream(tier), reg => files%reg)
+         stream%ncid = int(ncid, ik)
+         stream%nrec = nrec
+         stream%chunk_bucket = bucket
+         stream%t_ref = base
+         stream%has_cohort = hasc
+         stream%has_patch = hasp
+         stream%has_soil = hass
+         stream%has_pft = haspf
+         stream%has_size = hassz
+         stream%cohort_dim = 0_ik
+         stream%patch_dim = 0_ik
+         stream%v_time      = var_of('time')
+         stream%v_time_bnds = var_of('time_bnds')
+         stream%v_year      = var_of('year')
+         stream%v_month     = var_of('month')
+         stream%v_day       = var_of('day')
+         stream%v_hour = -1_ik
+         stream%v_minute = -1_ik
+         stream%v_second = -1_ik
+         if (tier == TIER_FAST) then
+            stream%v_hour   = var_of('hour')
+            stream%v_minute = var_of('minute')
+            stream%v_second = var_of('second')
+         end if
+         stream%v_ncohort = -1_ik
+         stream%v_npatch  = -1_ik
+         if (hasc) stream%v_ncohort = var_of('n_cohort')
+         if (hasp) stream%v_npatch  = var_of('n_patch')
+         stream%vid = -1_ik
+         do j = 1_ik, reg%nidx(tier)
+            k = reg%idx_freq(j, tier)
+            call nc_check(nc_inq_varid_f(ncid, trim(reg%var(k)%name), vid), 'inq '//trim(reg%var(k)%name))
+            stream%vid(k) = int(vid, ik)
+         end do
+      end associate
+      write(*,'(3a,i0,a)') ' output: ', trim(path), ' continued after its ', nrec, ' records'
+   contains
+      integer(ik) function var_of(name) result(id)
+         character(len=*), intent(in) :: name
+         integer(c_int) :: v
+         call nc_check(nc_inq_varid_f(ncid, name, v), 'inq '//name)
+         id = int(v, ik)
+      end function var_of
+   end subroutine reopen_file
 
    !---~---
    !   The soil coordinate: each site's own layer node depths and, as their bounds, each
@@ -621,10 +872,10 @@ contains
       stream%cohort_dim = max(stream%cohort_dim, n_cohort)
       stream%patch_dim  = max(stream%patch_dim,  n_patch)
       !--- calendar (period start) + live counts.
-      call nc_check(nc_put_var1_double(ncid, int(stream%v_time, c_int), i1, days_since(files%t_ref, r1%t_open)), &
+      call nc_check(nc_put_var1_double(ncid, int(stream%v_time, c_int), i1, days_since(stream%t_ref, r1%t_open)), &
                     'put time')
       call nc_check(nc_put_vara_double(ncid, int(stream%v_time_bnds, c_int), [t0, 0_c_size_t], [1_c_size_t, 2_c_size_t], &
-                                       [days_since(files%t_ref, r1%t_open), days_since(files%t_ref, r1%t_close)]),  &
+                                       [days_since(stream%t_ref, r1%t_open), days_since(stream%t_ref, r1%t_close)]),  &
                     'put time_bnds')
       call put_int_rec(ncid, stream%v_year,  t0, int(r1%t_open%year,  c_int))
       call put_int_rec(ncid, stream%v_month, t0, int(r1%t_open%month, c_int))
@@ -748,21 +999,6 @@ contains
       end subroutine put_count_rec
    end subroutine write_one
 
-   !---~---
-   !   How many slab entries of variable k a record holds: its live length, or for the soil-by-
-   ! patch slab (patch-major, strided by n_soil_layer_max) every layer of its live patches,
-   ! times the nd bins of a mean diel cycle.
-   !---~---
-   pure integer(ik) function record_length(r, v, k, nd) result(ns)
-      type(pending_record_t), intent(in) :: r
-      type(var_desc_t),       intent(in) :: v
-      integer(ik),            intent(in) :: k, nd
-      if (v%dim == DIM_SOIL_PATCH) then
-         ns = r%n_patch * n_soil_layer_max * merge(nd, 1_ik, v%diel)
-      else
-         ns = r%nslab(k)
-      end if
-   end function record_length
 
 
    !--- Map a normalized real (with validity) to an int record value (MISSING_INT if invalid).

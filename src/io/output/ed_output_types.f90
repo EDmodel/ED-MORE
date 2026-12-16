@@ -10,6 +10,7 @@
 module ed_output_types
    use ed_kinds,           only : wp, ik
    use ed_time,            only : ed_time_t
+   use ed_constants,       only : n_soil_layer_max
    use ed_output_params,   only : N_FREQ
    implicit none
    private
@@ -22,7 +23,7 @@ module ed_output_types
    public :: XTYPE_DOUBLE, XTYPE_INT
    public :: MISSING_VALUE, MISSING_INT, MAX_OUTPUT_VARS, MAX_DIAMETER_CLASS
    public :: W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB, N_WEIGHT
-   public :: ragged_dim, slab_col, slab_var
+   public :: ragged_dim, slab_col, slab_var, record_length
 
    !---~---
    !   Temporal reduction operators (the `agg` of a variable): a mean over the period, or its
@@ -212,6 +213,7 @@ module ed_output_types
       integer(ik) :: ncid         = -1_ik   ! open handle (-1 = none)
       integer(ik) :: nrec         = 0_ik    ! records written to the current file
       integer(ik) :: chunk_bucket = -1_ik   ! current time-chunk bucket key (-1 = no file open)
+      type(ed_time_t) :: t_ref              ! the open file's time origin: its `time` is in days since it
       logical     :: has_cohort   = .false. ! this tier defines the cohort dim
       logical     :: has_patch    = .false. ! this tier defines the patch dim
       logical     :: has_soil     = .false. ! this tier defines the soil dim
@@ -261,8 +263,14 @@ module ed_output_types
       integer(ik)           :: file_chunk(N_FREQ) = 0_ik
       integer(ik)           :: sync_every = 1_ik
       logical               :: overwrite = .false.           ! replace existing files ([output].overwrite)
+      !--- The run starts from a state file, so it may continue the files of the run that wrote it.
+      logical               :: restarted = .false.
       integer(ik)           :: fast_interval_steps = 4_ik   ! fast tier closes every N*dt_fast sub-steps
-      type(ed_time_t)       :: t_ref                        ! the run's start: the files' time origin
+      !---~---
+      !   The files' time origin: the start of the first run of a chain of restarts, which each
+      ! state file carries on, so every file a chain creates counts days from the same date.
+      !---~---
+      type(ed_time_t)       :: t_ref
       !---~---
       !   The mean diel cycle (diel_<x>): n_diel bins a day, each [output].diel_interval long, filled
       ! from the staged sub-steps of dt_fast seconds each; diel_live when a diel_ variable is written.
@@ -378,6 +386,23 @@ contains
       type(var_desc_t), intent(in) :: v
       yes = v%dim /= DIM_SCALAR .or. v%diel
    end function slab_var
+
+
+   !---~---
+   !   How many slab entries of variable k a record holds: its live length, or for the soil-by-
+   ! patch slab (patch-major, strided by n_soil_layer_max) every layer of its live patches,
+   ! times the nd bins of a mean diel cycle.
+   !---~---
+   pure integer(ik) function record_length(r, v, k, nd) result(ns)
+      type(pending_record_t), intent(in) :: r
+      type(var_desc_t),       intent(in) :: v
+      integer(ik),            intent(in) :: k, nd
+      if (v%dim == DIM_SOIL_PATCH) then
+         ns = r%n_patch * n_soil_layer_max * merge(nd, 1_ik, v%diel)
+      else
+         ns = r%nslab(k)
+      end if
+   end function record_length
 
    !--- The slab column of registry variable k in a record (identity for the scratch record).
    pure integer(ik) function slab_col(pr, k) result(c)

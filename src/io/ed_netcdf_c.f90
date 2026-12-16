@@ -21,6 +21,7 @@ module ed_netcdf_c
    integer(c_int), parameter :: NC_CLOBBER   = 0_c_int
    integer(c_int), parameter :: NC_NOCLOBBER = 4_c_int      ! create fails if the file exists
    integer(c_int), parameter :: NC_NOWRITE   = 0_c_int      ! read-only open mode
+   integer(c_int), parameter :: NC_WRITE     = 1_c_int      ! read-write open mode
    integer(c_int), parameter :: NC_GLOBAL    = -1_c_int
    integer(c_int), parameter :: NC_BYTE      = 1_c_int
    integer(c_int), parameter :: NC_INT       = 4_c_int
@@ -125,6 +126,12 @@ module ed_netcdf_c
          integer(c_int), value, intent(in) :: ncid
       end function nc_enddef
 
+      !--- Back into define mode, to add variables to a file that is already written.
+      integer(c_int) function nc_redef(ncid) bind(c, name="nc_redef")
+         import :: c_int
+         integer(c_int), value, intent(in) :: ncid
+      end function nc_redef
+
       integer(c_int) function nc_put_vara_double(ncid, varid, startp, countp, op)            &
                               bind(c, name="nc_put_vara_double")
          import :: c_int, c_size_t, c_double
@@ -201,6 +208,21 @@ module ed_netcdf_c
          character(kind=c_char), intent(in)  :: name(*)
          integer(c_int),         intent(out) :: idp
       end function nc_inq_dimid
+
+      integer(c_int) function nc_inq_nvars(ncid, nvarsp) bind(c, name="nc_inq_nvars")
+         import :: c_int
+         integer(c_int), value, intent(in)  :: ncid
+         integer(c_int),        intent(out) :: nvarsp
+      end function nc_inq_nvars
+
+      !--- A variable's name (NUL-terminated, up to 256 characters), type, rank and dimension ids.
+      integer(c_int) function nc_inq_var(ncid, varid, name, xtypep, ndimsp, dimidsp, nattsp)  &
+                              bind(c, name="nc_inq_var")
+         import :: c_int, c_char
+         integer(c_int), value,  intent(in)  :: ncid, varid
+         character(kind=c_char), intent(out) :: name(*)
+         integer(c_int),         intent(out) :: xtypep, ndimsp, dimidsp(*), nattsp
+      end function nc_inq_var
 
       integer(c_int) function nc_inq_dimlen(ncid, dimid, lenp) bind(c, name="nc_inq_dimlen")
          import :: c_int, c_size_t

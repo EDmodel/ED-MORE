@@ -308,7 +308,11 @@ Three consequences:
 
 A state file, `<state_file_prefix>-S-YYYYMMDDHHMMSS.nc` stamped with the simulated date, holds the raw
 prognostic state at an instant, never a time average, so that a run resumed from it continues as the
-run that wrote it would have. It serves restarts only; the diagnostics are the `[output]` files.
+run that wrote it would have. It serves restarts only; the diagnostics are the `[output]` files. With `[output].enabled` it also holds the
+diagnostics' running state, for a restart to write the files the run would have: the open periods, the
+records closed but not yet written, the month's cohort order and the files' time origin
+(`output_*`, written by `ed_output_state` after the model's own state;
+[diagnostics](diagnostics.md) §4, Restarting). A file written at the end of a run holds only the origin.
 
 It holds every polygon of the run. Each variable has a leading `polygon` axis; the cohort, patch and
 site axes are as long as the largest polygon's, and `n_cohort`, `n_patch`, `n_site` and `n_window` mark

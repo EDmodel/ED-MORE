@@ -5,7 +5,7 @@ across the demographic hierarchy (cohort › patch › site › polygon) and acr
 the variables you want. Read §3 for variable names, §4 for what a record holds, and §5 to select
 output.
 
-Implementation: `src/io/output/` (`ed_output_{types,registry,setup,extract,reduce,integrate,stream}`)
+Implementation: `src/io/output/` (`ed_output_{types,registry,setup,extract,reduce,integrate,stream,state}`)
 plus the per-cohort and per-patch accumulators in `src/state/ed_diag_vars.f90`. The temporal
 aggregation engine underneath is described in §4.
 
@@ -283,7 +283,8 @@ stamped *d* holds the steps that start in period *d*:
 calendar (CF `units = "days since <run start>"`, `calendar = "proleptic_gregorian"`), so xarray and
 CDO decode it. Its bounds, `time_bnds`, are that start and the end of the record's last step. A
 period's total is its mean rate times `time_bnds[:, 1] - time_bnds[:, 0]` (in days, times 86400 s),
-and a partial record, at the run's start or end or around a restart, carries its true span. The
+and a partial record, at the run's start or end or after a restart that cannot continue its period
+(Restarting, below), carries its true span. The
 `year`, `month` and `day` companions (and `hour`, `minute`, `second` on F) give the start's calendar
 date without decoding.
 
@@ -303,6 +304,48 @@ ends on the boundary, and before the fast loop of the step that begins there. As
 `restructure_pending` (`none`, `month` or `year`) records which restructuring is still owed. A run
 restarted from the state file performs it first, so its first record holds the same events as the
 continuous run's.
+
+#### Restarting
+
+**A run restarted on any slow-step boundary writes the files the continuous run writes.** A period is
+reduced as the run goes and written when it closes, so a state file written inside one holds what the
+reduction needs to go on. For each tier, and only for a tier with something to hold:
+
+- **the open period**: when it opened and when its last step ended, and for every variable of the
+  tier its sums, weights and sample counts (per slot of a cohort, patch, soil, PFT or size axis, and per
+  bin of a mean diel cycle);
+- **the closed records not yet written**: the queue holds a month, so a state file in mid-month holds
+  the daily records of the days before it, each with its own cohort ids;
+- once for the run, **the month's cohort order** (§3), which every cohort slot of those refers to, the fast
+  steps counted (where the sub-daily tier closes) and **the files' time origin**,
+  `output_time_origin`, the start of the first run of a chain of restarts.
+
+They follow the model's own state in the file, named by tier (`output_<F|D|M|Y>_*`), and the global
+attribute `output_<tier>_layout` lists the tier's variables with their axes and reductions and the
+settings the reduction depends on. A state file on a month boundary holds only what is still open (the
+annual period), and one a run writes at its end holds only the origin: that run writes its partial
+periods itself, so a restart from it begins new ones. The sub-daily tier's staging belongs to one slow step,
+and a state file is never written inside one, so it is not stored.
+
+**The restarted run takes them back** when a tier's layout in the file is the run's: the same variables,
+axes, reductions, file chunks and axis lengths. It then continues the open period and writes the queued
+records, so its monthly record of the month it restarts in is the whole month's, not two halves. If the
+layout differs (a variable added to the monthly tier, a longer `cohort_max`), the run says so in one message,
+naming the tiers and the first difference; those tiers drop their open period and queued records and start a
+partial record on the restart date, which carries its true span (`time_bnds`), as for a state file
+that holds nothing of the output. The other tiers continue. A partial match is never used.
+
+**The restarted run continues the files.** A run stops before its first step if a file it would write
+exists ([configuration](../configuration.md), `[output]`). A run that starts from a state file may continue
+one file of each tier instead: the file where its first record of the tier belongs (the first record
+queued, else the open period's, else the restart date). The file is reopened and the records follow its
+last one if it has the layout the run writes (the same variables, polygons, sites and axis lengths) and its last
+record ends exactly where that first record begins; the files' `time` is in days since the origin the file
+has, which the continued records keep, and the files the run creates count from the carried origin, so
+all of a chain's files agree. Any other existing file stops the run before its first step, and the message
+says which condition failed: it cannot be opened, its layout differs, it holds no record, its last record
+ends elsewhere, or the run would write it later than its first. With `[output].overwrite` the run replaces
+the files of its names as any run does, so it does not continue them.
 
 #### The skin temperature
 

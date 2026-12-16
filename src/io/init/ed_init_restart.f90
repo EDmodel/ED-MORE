@@ -178,7 +178,11 @@ contains
          return
       end if
       same_window = .true.
-      if (poly%cohort%n > 0_ik) call get_cohort_vars(r, poly, cfg, same_window)
+      if (poly%cohort%n > 0_ik) then
+         call get_cohort_vars(r, poly, cfg, same_window)
+      else
+         call get_growth_slot(r, poly, cfg)
+      end if
       if (poly%patch%n > 0_ik)  call get_patch_vars(r, poly, cfg)
       call nc_check(nc_close(ncid), 'state nc_close (read)')
       call derive_after_read(poly, cfg, same_window)
@@ -727,6 +731,22 @@ contains
          call put_dbl(r, 'predawn_psi_leaf_co',    c%predawn_psi_leaf(1:ncoh))
       end associate
    end subroutine put_cohort_vars
+
+   !---~---
+   !   A polygon with no cohort still owns the growth history's write slot: the file's, when its
+   ! window is this run's length.
+   !---~---
+   subroutine get_growth_slot(r, poly, cfg)
+      type(file_row_t),    intent(in)    :: r
+      type(polygon_t),     intent(inout) :: poly
+      type(ed_config_t),   intent(in)    :: cfg
+      integer(c_size_t) :: nwin_file
+      integer(ik)       :: gpos(1)
+      call nc_check(nc_inq_dimlen_f(r%ncid, 'growth_window', nwin_file), 'inq growth_window')
+      if (int(nwin_file, ik) /= growth_window_steps(cfg)) return
+      call get_int(r, 'growth_hist_pos_py', gpos)
+      poly%growth_hist_pos = gpos(1)
+   end subroutine get_growth_slot
 
    !---~---
    !   The cohorts as the file holds them. same_window says the file's growth window is this
