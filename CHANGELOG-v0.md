@@ -17,10 +17,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - `[forcing].precip_all_snow_temp`, `precip_all_rain_temp` and `precip_wet_bulb_weight` are new optional
   keys for the rain/snow ramp; the defaults (272.16 K, 274.16 K, 0) are the values the code held, so
   nothing changes unless you set them. (#NNN)
+- `[forcing].sw_partition = "logistic"` is a new choice, with the optional keys `kd_midpoint` (0.60) and
+  `kd_slope` (9.0); nothing changes unless you choose it. (#9)
 - `[pft].transp_sides` is a new optional key, the leaf sides that carry stomata (1 to 2); the default, 1,
   is the value the code held, so nothing changes unless you set it. (#NNN)
 - `[forcing].fpar_beam` and `fpar_diffuse` are new optional keys, the PAR shares of the beam and diffuse
-  shortwave for `sw_partition = "clearidx"`; the defaults, 0.43 and 0.52, are the values the code held, so
+  shortwave for `sw_partition = "clearidx"` or `"logistic"`; the defaults, 0.43 and 0.52, are the values the code held, so
   nothing changes unless you set them. They stop a run with another `sw_partition`. (#9)
 - A state file written with `[output].enabled` holds the diagnostics' open periods and the records closed
   but not yet written, in groups named `output_<F|D|M|Y>_*`, and the files' time origin
@@ -394,6 +396,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   balance, while the stomatal conductance stays the whole leaf's. It was a constant of 1; the
   shipped and example PFT files do not set it, so every result is bit for bit. The PFT parameter CSV a run
   writes gains a `transp_sides` column after `capacity_low_temp_slope`. (#NNN)
+- The diffuse fraction of shortwave can be one logistic of the clearness index, `sw_partition =
+  "logistic"`, its midpoint and slope the keys `kd_midpoint` and `kd_slope` (0.60 and 9.0, a fit to hourly
+  records of seven SURFRAD stations, where the Erbs correlation is 6 % low in diffuse). The Erbs
+  correlation stays the default: bit for bit. (#9)
 - The PAR shares of shortwave, 0.43 of the beam and 0.52 of the diffuse, are the `[forcing]` keys
   `fpar_beam` and `fpar_diffuse` (each in (0, 1)), with the same defaults: bit for bit. (#9)
 - A run restarted on any slow-step boundary writes the diagnostic files the continuous run writes, bit for

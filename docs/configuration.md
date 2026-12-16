@@ -341,7 +341,10 @@ The file formats, the ERA5-Land and flux-tower preparation, and the recycling ru
   `precip_all_rain_temp` (274.16 K), the temperatures at and below and at and above which all precipitation
   is snow or rain, and `precip_wet_bulb_weight` (0), the weight of the wet-bulb temperature against the air's
   in the temperature the ramp follows ([forcing](science/forcing.md) §7). The first must be below the second.
-- **The PAR shares of shortwave are keys.** With `sw_partition = "clearidx"`, `fpar_beam` (0.43) and
+- **The diffuse fraction can be a logistic of the clearness index.** `sw_partition = "logistic"` takes
+  `kd_midpoint` (0.60) and `kd_slope` (9.0) ([forcing](science/forcing.md) eq. (7a)); setting either with
+  another `sw_partition` stops the run.
+- **The PAR shares of shortwave are keys.** With `sw_partition = "clearidx"` or `"logistic"`, `fpar_beam` (0.43) and
   `fpar_diffuse` (0.52), each in (0, 1), are the shares of the beam and of the diffuse shortwave that
   are PAR ([forcing](science/forcing.md) §6). Setting either with another `sw_partition` stops the run.
 

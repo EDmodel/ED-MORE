@@ -22,6 +22,7 @@ program test_radiation_lib
    use ed_kinds,           only : wp, ik
    use ed_time,            only : earth_sun_distance_factor
    use ed_radiation_lib,   only : LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO, SWPART_CLEARIDX, SWPART_WEISS_NORMAN,  &
+                                  SWPART_LOGISTIC, logistic_diffuse_fraction,                            &
                                   partition_shortwave, clearness_index, clear_sky_emissivity,            &
                                   synthesize_lwdown, slope_beam_factor, lapse_longwave
    implicit none
@@ -29,6 +30,7 @@ program test_radiation_lib
 
    call test_sw_partition()
    call test_fpar_keys()
+   call test_logistic_split()
    call test_sw_partition_weissnorman()
    call test_lwdown_synthesis()
    call test_slope_beam()
@@ -79,6 +81,31 @@ contains
       call check('Weiss-Norman does not read the shares', pb3 + pd3 * 7.0_wp + nb3 * 13.0_wp + nd3 * 29.0_wp,        &
                  pb + pd * 7.0_wp + nb * 13.0_wp + nd * 29.0_wp, 0.0_wp)
    end subroutine test_fpar_keys
+
+   !---~---
+   !   1c. The logistic diffuse fraction: a half at its midpoint, falling as the sky clears, and in
+   ! the split the diffuse streams are that fraction of a conserved total.
+   !---~---
+   subroutine test_logistic_split()
+      real(wp) :: pb, pd, nb, nd, kt
+      real(wp), parameter :: PS = 98000.0_wp, COSZ = 0.8_wp, MID = 0.60_wp, SLOPE = 9.0_wp, SW = 500.0_wp
+      print '(a)', '-- test 1c: the logistic diffuse fraction --'
+      call check('a half at the midpoint', logistic_diffuse_fraction(MID, MID, SLOPE), 0.5_wp, 1.0e-15_wp)
+      call check('its value a tenth of kt below the midpoint', logistic_diffuse_fraction(MID - 0.1_wp, MID, SLOPE),   &
+                 1.0_wp / (1.0_wp + exp(-0.9_wp)), 1.0e-14_wp)
+      call check_true('nearly all diffuse under an overcast sky', logistic_diffuse_fraction(0.0_wp, MID, SLOPE) > 0.99_wp, &
+                      logistic_diffuse_fraction(0.0_wp, MID, SLOPE))
+      call check_true('it falls as the sky clears',                                                                  &
+                      logistic_diffuse_fraction(0.7_wp, MID, SLOPE) < logistic_diffuse_fraction(0.5_wp, MID, SLOPE),   &
+                      logistic_diffuse_fraction(0.7_wp, MID, SLOPE))
+      call partition_shortwave(SW, COSZ, 1.0_wp, PS, SWPART_LOGISTIC, FPAR_B, FPAR_D, pb, pd, nb, nd,                 &
+                               kd_midpoint = MID, kd_slope = SLOPE)
+      kt = SW / (1361.0_wp * COSZ)
+      call check('the split conserves the total', pb + pd + nb + nd, SW, 1.0e-9_wp)
+      call check('the diffuse streams are the logistic''s share', (pd + nd) / SW,                                    &
+                 logistic_diffuse_fraction(kt, MID, SLOPE), 1.0e-12_wp)
+      call check('the diffuse PAR is its share of the diffuse', pd / (pd + nd), FPAR_D, 1.0e-12_wp)
+   end subroutine test_logistic_split
 
    !---~---
    !   Weiss-Norman band-specific partition: exact energy conservation, clear/overcast beam

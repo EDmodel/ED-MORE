@@ -701,7 +701,8 @@ contains
          call partition_shortwave(sw_total, record_mean_cosz(src, cur, rec%when),                      &
                                   earth_sun_distance_factor(day_of_year(rec%when)), rec%air_pressure,   &
                                   src%fcfg%sw_partition, src%fcfg%fpar_beam, src%fcfg%fpar_diffuse, &
-                                  rec%par_beam, rec%par_diffuse, rec%nir_beam, rec%nir_diffuse)
+                                  rec%par_beam, rec%par_diffuse, rec%nir_beam, rec%nir_diffuse,         &
+                                  kd_midpoint = src%fcfg%kd_midpoint, kd_slope = src%fcfg%kd_slope)
       end if
    end subroutine read_record
 

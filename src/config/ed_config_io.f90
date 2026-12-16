@@ -22,7 +22,7 @@ module ed_config_io
    use ed_leaf_params,     only : leaf_physiology_params_t, SM_LEUNING, SM_MEDLYN, SM_KATUL, COLIM_MIN,        &
                                   COLIM_QUADRATIC
    use ed_therm_lib,       only : TEMP_RESPONSE_ARRHENIUS, TEMP_RESPONSE_PEAKED
-   use ed_radiation_lib,    only : LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO, SWPART_PASSTHROUGH, SWPART_CLEARIDX,        &
+   use ed_radiation_lib,    only : LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO, SWPART_PASSTHROUGH, SWPART_CLEARIDX, SWPART_LOGISTIC, &
                                    SWPART_WEISS_NORMAN
    use ed_forcing_params,   only : CO2_SOURCE_CONST, CO2_SOURCE_FILE, HEIGHT_ABOVE_ZERO_PLANE,                    &
                                    HEIGHT_ABOVE_GROUND, WIND_EXPOSURE_OPEN_TERRAIN, WIND_EXPOSURE_LOCAL,          &
@@ -878,8 +878,9 @@ contains
       call req_choice(t, 'forcing.avg_convention', [character(len=NAME_LEN) :: 'end', 'begin'],                &
                       [METAVG_END, METAVG_BEGIN], cfg%forcing%avg_convention, m)
       call req_choice(t, 'forcing.sw_partition',                                                     &
-                      [character(len=NAME_LEN) :: 'passthrough', 'clearidx', 'weiss_norman'],         &
-                      [SWPART_PASSTHROUGH, SWPART_CLEARIDX, SWPART_WEISS_NORMAN], cfg%forcing%sw_partition, m)
+                      [character(len=NAME_LEN) :: 'passthrough', 'clearidx', 'weiss_norman', 'logistic'],   &
+                      [SWPART_PASSTHROUGH, SWPART_CLEARIDX, SWPART_WEISS_NORMAN, SWPART_LOGISTIC],        &
+                      cfg%forcing%sw_partition, m)
       call req_choice(t, 'forcing.lwdown_source', [character(len=NAME_LEN) :: 'file', 'synthesize'],           &
                       [LW_FILE, LW_SYNTHESIZE], cfg%forcing%lwdown_source, m)
       !--- Longwave-synthesis parameters (docs/science/forcing.md §11), optional.
@@ -892,9 +893,16 @@ contains
       cfg%forcing%fpar_beam    = toml_real(t, 'forcing.fpar_beam',    cfg%forcing%fpar_beam)
       cfg%forcing%fpar_diffuse = toml_real(t, 'forcing.fpar_diffuse', cfg%forcing%fpar_diffuse)
       if ((toml_has(t, 'forcing.fpar_beam') .or. toml_has(t, 'forcing.fpar_diffuse'))                         &
-          .and. cfg%forcing%sw_partition /= SWPART_CLEARIDX)                                                 &
+          .and. cfg%forcing%sw_partition /= SWPART_CLEARIDX                                                  &
+          .and. cfg%forcing%sw_partition /= SWPART_LOGISTIC)                                                 &
          error stop 'load_ed_config: forcing.fpar_beam and forcing.fpar_diffuse apply only to '//            &
-                    'sw_partition = "clearidx" (the other schemes split by band)'
+                    'sw_partition = "clearidx" or "logistic" (the other schemes split by band)'
+      cfg%forcing%kd_midpoint = toml_real(t, 'forcing.kd_midpoint', cfg%forcing%kd_midpoint)
+      cfg%forcing%kd_slope    = toml_real(t, 'forcing.kd_slope',    cfg%forcing%kd_slope)
+      if ((toml_has(t, 'forcing.kd_midpoint') .or. toml_has(t, 'forcing.kd_slope'))                           &
+          .and. cfg%forcing%sw_partition /= SWPART_LOGISTIC)                                                 &
+         error stop 'load_ed_config: forcing.kd_midpoint and forcing.kd_slope apply only to '//              &
+                    'sw_partition = "logistic"'
       call req_choice(t, 'forcing.start_clamp', [character(len=NAME_LEN) :: 'error', 'hold'],                  &
                       [CLAMP_ERROR, CLAMP_HOLD], cfg%forcing%start_clamp, m)
       call req_l(t, 'forcing.recycle', cfg%forcing%recycle, m)
