@@ -1871,7 +1871,7 @@ end module test_slow_update_sources
 !   test_slow_update -- the operators of ed_slow_update, the one writer of the stand's
 ! carbon and structure (docs/science/demography.md §2-§4): the commit, cohort fusion and
 ! fission, the treefall gaps, patch fusion and termination, a recruit's birth state, the
-! restructuring through the slow ledger with soil carbon on, the litter slot following its
+! restructuring through the slow ledger with soil carbon on, the litter layer following its
 ! pool, and new litter's water and energy on frozen ground. One module per section, and one the
 ! ground-surface sections share.
 !---~---
