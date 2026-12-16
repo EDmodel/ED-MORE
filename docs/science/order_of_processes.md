@@ -87,7 +87,11 @@ partial windows are written.
    capacity each cohort's biomass now allows, left by the last slow step or the boundary, is shed to
    the ground ([soil_plant_water](soil_plant_water.md) §2). The slow ledger books it as a phase of its
    own.
-4. **The fast loop** ([§3](#3-the-fast-loop)), when `fast_biophysics_on`.
+4. **The fast loop** ([§3](#3-the-fast-loop)), when `fast_biophysics_on`. Its windows deliver what the slow
+   step owes (the shed tissue water with its heat to the ground, the growth respiration to the canopy air)
+   and clear it. Nothing else delivers it: with the fast loop off, or `slow_on = false`, what is owed is
+   dropped before the step, a state file's last slow step's included. The slow ledger declared it out when
+   it was made ([conservation](conservation.md) §3).
 5. **The slow dynamics** ([§4](#4-the-slow-dynamics)), when `slow_on`.
 6. **Output** (`output_tick`), when output is enabled:
    - replay the fast loop's staged sub-step samples into the sub-daily (F) output tier;

@@ -132,6 +132,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- A run with `[run].slow_on = false` does not repeat the last slow step's growth respiration and shed
+  water every window: what a state file owes is dropped when the run starts, and the fast loop's own
+  tissue-water settle is still delivered. Net ecosystem exchange in such runs (the `calibrate_fast`
+  trials) falls by the growth respiration the state file carried, 0.14 to 2.5 umol m-2 s-1 in the
+  state files of 151 calibration chains; the shed water was at most 0.004 mm/day, and latent heat,
+  sensible heat and GPP barely move. Runs with both tiers on, and with the fast loop off, are bit for
+  bit.
+  (#NNN)
 - The latent heat flux (`mean_le_pa`, `mean_le_py`) rises by 13 % on average (January 2021: 16.6 to
   18.8 W/m2), and by at most 3.2 W/m2 on a day, in the region test's synthetic January-February
   2021 run, where the canopy air is mostly below freezing and the vapour takes the latent heat of
@@ -530,6 +538,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- The rates the slow step owes the next fast window (shed tissue water, its heat, growth respiration)
+  are cleared once a window has delivered them, by one writer (`add_owed_rates`), and are blended in
+  `blend_patch_stores` at a fusion; they were overwritten each slow step and, without one, stale. The
+  C API's slow step drops them, as there is no fast loop to deliver them. Results are bit for bit with
+  both tiers on and with the fast loop off. (#NNN)
 - `calibrate_fast` with a base config that restarts from a state file (`[init].init_mode = 2`) runs: a
   restart continues from its state's time, so the parameter record's run and every chain now start at the
   state's date and keep the restart. The record run started at the first window and stopped in the forcing

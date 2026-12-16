@@ -32,7 +32,7 @@ module ed_slow_state
                                             CO_PHENO_TEMP, CO_PHENO_LIGHT,                                &
                                             PA_MORT_C_BACKGROUND, PA_GROWTH_WATER
    use ed_leaf_params,               only : leaf_physiology_params_t
-   use ed_patch_state_vars,          only : litter_input_t, add_shed_water, soil_carbon_state_t,         &
+   use ed_patch_state_vars,          only : litter_input_t, add_shed_water, add_owed_rates, soil_carbon_state_t,         &
                                             surface_layer_curve, surface_layer_of, set_surface_layer_water
    use ed_soil_hydr_lib,             only : soil_layer_curve_t, soil_theta_to_head, soil_head_to_theta,  &
                                             PSI_AIR_DRY
@@ -465,7 +465,7 @@ contains
 
       !--- The CO2 owed as a molar rate [umol/m2/s] the next fast window emits.
       do ip = 1_ik, poly%patch%n
-         poly%patch%slow_co2_rate(ip) = co2_owed(ip) / cfg%dt_slow * kgc_2_umol
+         call add_owed_rates(poly%patch, ip, co2_rate = co2_owed(ip) / cfg%dt_slow * kgc_2_umol)
       end do
    end subroutine compute_carbon_allocation
 
@@ -673,8 +673,8 @@ contains
       end associate
 
       do ip = 1_ik, poly%patch%n
-         poly%patch%shed_water_rate(ip) = patch_total(ip) / cfg%dt_slow
-         poly%patch%shed_water_enth(ip) = patch_enth(ip)  / cfg%dt_slow
+         call add_owed_rates(poly%patch, ip, water_rate = patch_total(ip) / cfg%dt_slow,    &
+                                             enthalpy_rate = patch_enth(ip) / cfg%dt_slow)
       end do
 
       !--- The shed water and its enthalpy: a declared handoff (docs/science/conservation.md §3).

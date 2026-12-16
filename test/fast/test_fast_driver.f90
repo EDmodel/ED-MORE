@@ -48,6 +48,9 @@
 !      leaves, through a day from the late morning its cells refill, its wood holds no water, and
 !      it loses water to the air and takes none from the soil; through two days it assimilates,
 !      holds water and keeps a physical temperature, and every budget closes.
+!  13. OWED RATES (fast_dynamics, advance_one_step): a window delivers each patch's owed rates and
+!      clears them, so the next window delivers none; a run with the stand frozen (slow_on off)
+!      delivers none at all; with both tiers on, a window delivers what the slow step before it owed.
 !---~---
 program test_fast_driver
    use ed_kinds,                 only : wp, ik
@@ -79,7 +82,9 @@ program test_fast_driver
    use ed_met_types,       only : met_source_t, met_cursor_t, met_forcing_t
    use ed_met,          only : met_open, met_cursor_init, met_close, met_advance, met_instant
    use ed_output_types,          only : output_buffers_t
-   use ed_diag_vars,             only : PY_TAIR, PY_QAIR, PY_PAR_BEAM, PY_COSZ, PY_SW_IN, PY_LWDOWN, PY_PAR_DIFFUSE, PY_RHO_AIR, &
+   use ed_patch_state_vars,      only : add_owed_rates
+   use ed_diag_vars,             only : alloc_patch_diag, reset_patch_diag, patch_diag_value, PA_SHED_WATER, PA_NEE,  &
+                                        PY_TAIR, PY_QAIR, PY_PAR_BEAM, PY_COSZ, PY_SW_IN, PY_LWDOWN, PY_PAR_DIFFUSE, PY_RHO_AIR, &
                                         PY_WIND, PA_CAS_TEMP, PA_SKIN_TEMP, PA_LW_UP
    use ed_constants,             only : stefan_boltzmann, n_soil_layer_max
    use ed_test_forcing,          only : write_forcing_one_grid
@@ -953,12 +958,100 @@ program test_fast_driver
       cfg = cfg_tree
    end block
 
+   !---~---
+   !   13. OWED RATES. Patch 2 is bare, so what it is owed is all it can show: the shed water
+   ! reaches the ground (PA_SHED_WATER) and the growth respiration the canopy air (PA_NEE, with
+   ! no soil carbon and no leaves to add to it).
+   !---~---
+   block
+      real(wp)    :: owed_w(2), owed_h(2), owed_c(2), x(2), nee_none, nee_owed, shed_none
+      integer(ik) :: np, ip
+      type(ed_config_t) :: cfg_keep
+      cfg_keep = cfg
+      owed_w = [2.0e-6_wp, 5.0e-7_wp]
+      owed_h = owed_w * 1.0e5_wp
+      owed_c = [3.0_wp, 4.0_wp]
+
+      !--- A window delivers the owed rates and clears them; the next window delivers none.
+      call fresh_two_patches()
+      do ip = 1_ik, 2_ik
+         call add_owed_rates(poly%patch, ip, owed_w(ip), owed_h(ip), owed_c(ip))
+      end do
+      call site_cursor(cur)
+      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call check_close(x(2), owed_w(2), 1.0e-9_wp * owed_w(2), 'owed rates: a window delivers the owed shed water')
+      call check(all(poly%patch%shed_water_rate(1:2) == 0.0_wp) .and. all(poly%patch%shed_water_enth(1:2) == 0.0_wp) &
+                 .and. all(poly%patch%slow_co2_rate(1:2) == 0.0_wp), 'owed rates: the window cleared every channel')
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      nee_owed = x(2)
+      call reset_patch_diag(poly%patch%diag)
+      call site_cursor(cur)
+      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=NOON)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call check(x(1) == 0.0_wp .and. x(2) == 0.0_wp, 'owed rates: the next window delivers no shed water')
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      nee_none = x(2)
+      call check_close(nee_owed - nee_none, owed_c(2), 1.0e-9_wp, 'owed rates: a window delivers the owed CO2 to the canopy air')
+
+      !--- With the stand frozen (slow_on off) a state file's owed amounts are dropped: no window delivers them.
+      cfg%slow_on = .false.
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      shed_none = x(1)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      nee_none = x(2)
+      call fresh_two_patches()
+      do ip = 1_ik, 2_ik
+         call add_owed_rates(poly%patch, ip, owed_w(ip), owed_h(ip), owed_c(ip))
+      end do
+      call site_cursor(cur)
+      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call check(x(1) == shed_none .and. x(2) == 0.0_wp, 'slow_on off: no window delivers a state file''s owed shed water')
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      call check(x(2) == nee_none, 'slow_on off: no window delivers a state file''s owed CO2')
+      call check(all(poly%patch%slow_co2_rate(1:2) == 0.0_wp), 'slow_on off: the owed channels are empty after the step')
+      cfg = cfg_keep
+
+      !--- Both tiers on: a window delivers what the slow step before it owed, per patch.
+      call fresh_two_patches()
+      call site_cursor(cur)
+      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=NIGHT)
+      do ip = 1_ik, 2_ik
+         call add_owed_rates(poly%patch, ip, owed_w(ip), owed_h(ip), owed_c(ip))
+      end do
+      owed_w = poly%patch%shed_water_rate(1:2)
+      call reset_patch_diag(poly%patch%diag)      ! the step's own window is not the one measured
+      call site_cursor(cur)
+      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call check_close(x(1), owed_w(1), 1.0e-9_wp * owed_w(1), 'both tiers on: a window delivers the patch 1 owed water')
+      call check_close(x(2), owed_w(2), 1.0e-9_wp * owed_w(2), 'both tiers on: a window delivers the patch 2 owed water')
+      cfg = cfg_keep
+   end block
+
    call met_close(src)
    write(*,'(a)')          '   PASS'
    write(*,'(a,f7.2,a,f7.2,a)') '   (patch-1 CAS temp ', t_cas0, ' -> ', t_cas1, ' K)'
    write(*,'(a,es10.3,a,es10.3,a)') '   (worst whole-column resid: energy=', we, ' J/m2  water=', ww, ' kg/m2)'
 
 contains
+
+   !--- Two patches, patch 1 with a tree and patch 2 bare, with the patch diagnostics on.
+   subroutine fresh_two_patches()
+      call init_bare_ground(poly, cfg, 2_ik)
+      call use_test_column(poly)
+      call add_cohort(poly, cfg, 1_ik, 1_ik, 0.3_wp, 16.0_wp)
+      call finalize_init(poly)
+      call init_fast_state(poly, cfg)
+      call alloc_patch_diag(poly%patch%diag, max(poly%patch%cap, 1_ik), .true.)
+   end subroutine fresh_two_patches
 
    !---~---
    !   The test's hand-built soil column is the site's, which the fast loop runs on, starting

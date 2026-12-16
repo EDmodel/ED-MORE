@@ -128,8 +128,11 @@ would hide it. The declared terms:
   - Tissue water that stops being tissue water goes to the ground as a rate the next fast loop adds,
     like throughfall.
   - It is a **handoff**, live across the fast window, not across the slow step. By the time the next
-    slow step opens it is in the soil, while the rate variable still holds it. Carrying it as a store
-    would count it twice at every open.
+    slow step opens it is in the soil, and the window has cleared the rate it held. Carrying it as a
+    store would count it twice at every open. Only a window of a run with both tiers on delivers it: with
+    the fast loop off, or `slow_on = false`, an owed amount is dropped (a state file's owed amounts at
+    the start of a `slow_on = false` run included), and the slow ledger, which declared it out when it was
+    made, books nothing for the drop.
   - The stand's restructuring at a calendar boundary runs before that fast window, so it is still
     owed then. A rate is per m² of the patch it lands on: fusion area-weights it, and a treefall gap
     takes its donors' area-weighted mean, so the site is delivered all of it

@@ -640,15 +640,16 @@ contains
             !---~---
             atot = sum(patch%area(p0:p1))                       ! donors still hold pre-disturbance area here
             if (atot > tiny_num) then
-               patch%shed_water_rate(newp) = sum(patch%area(p0:p1) * patch%shed_water_rate(p0:p1)) / atot
-               patch%shed_water_enth(newp) = sum(patch%area(p0:p1) * patch%shed_water_enth(p0:p1)) / atot
-               patch%slow_co2_rate(newp)   = sum(patch%area(p0:p1) * patch%slow_co2_rate(p0:p1)) / atot
                call blend_patch_stores(patch, newp, patch%area(p0) / atot, p0, 0.0_wp, p0,                   &
                                        cfg%ground_surface%water%refrozen_radius)
                do d = p0 + 1_ik, p1
                   call blend_patch_stores(patch, newp, 1.0_wp, newp, patch%area(d) / atot, d,                   &
                                           cfg%ground_surface%water%refrozen_radius)
                end do
+               !--- The owed rates are summed over the donors in one pass, in place of the blend's running mean.
+               patch%shed_water_rate(newp) = sum(patch%area(p0:p1) * patch%shed_water_rate(p0:p1)) / atot
+               patch%shed_water_enth(newp) = sum(patch%area(p0:p1) * patch%shed_water_enth(p0:p1)) / atot
+               patch%slow_co2_rate(newp)   = sum(patch%area(p0:p1) * patch%slow_co2_rate(p0:p1)) / atot
                call settle_patch_stores(patch, newp, poly%site%surface(is), cfg%ground_surface)
             end if
 
@@ -1290,16 +1291,12 @@ contains
          !--- 1. The age, area-weighted.
          patch%age(recp)            = rawgt * patch%age(recp)            + dawgt * patch%age(donp)
          !---~---
-         !   3-7, 9. The stores, area-weighted, which conserves each; then what they imply is read
+         !   3-9. The stores and the owed rates, area-weighted, which conserves each; then what they imply is read
          ! off them (settle_patch_stores), as a fused cohort's size and temperatures are read off
          ! its merged carbon and energy.
          !---~---
          call blend_patch_stores(patch, recp, rawgt, recp, dawgt, donp, params%water%refrozen_radius)
          call settle_patch_stores(patch, recp, poly%site%surface(patch%owner_site(recp)), params)
-         !--- 8. The shed water, its enthalpy and the CO2 owed are per-area rates: area-weighted.
-         patch%shed_water_rate(recp) = rawgt*patch%shed_water_rate(recp) + dawgt*patch%shed_water_rate(donp)
-         patch%shed_water_enth(recp) = rawgt*patch%shed_water_enth(recp) + dawgt*patch%shed_water_enth(donp)
-         patch%slow_co2_rate(recp)   = rawgt*patch%slow_co2_rate(recp)   + dawgt*patch%slow_co2_rate(donp)
          !--- 10. adapt_dt_last only seeds the step controller; area-weighted to be deterministic.
          patch%adapt_dt_last(recp)   = rawgt*patch%adapt_dt_last(recp)   + dawgt*patch%adapt_dt_last(donp)
          !--- fast_cost orders the fast loop only: the fused patch carries both patches' work.

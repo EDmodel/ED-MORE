@@ -14,14 +14,14 @@ module ed_polygon_state_vars
    use ed_pft_params,           only : pft_table_t
    use ed_pft_derive,           only : derive_recruit_carbon
    use ed_cohort_state_vars,    only : cohort_block, cohort_deriv_block, alloc_cohort_block, free_cohort_block, reorder_cohort_block
-   use ed_patch_state_vars,     only : patch_block, alloc_patch_block, free_patch_block
+   use ed_patch_state_vars,     only : patch_block, alloc_patch_block, free_patch_block, clear_owed_rates
    use ed_site_state_vars,      only : site_block, alloc_site_block, free_site_block
    implicit none
    private
 
    public :: polygon_t, alloc_polygon, free_polygon, rebuild_patch_map, rebuild_cohort_map
    public :: patch_polygon_area, patch_polygon_areas
-   public :: assign_cohort_id, assign_patch_id, reset_step_diagnostics
+   public :: assign_cohort_id, assign_patch_id, reset_step_diagnostics, drop_undelivered
 
    type :: polygon_t
       !--- 0. THE BLOCKS IT HOLDS
@@ -282,5 +282,20 @@ contains
       call reset_polygon_diag(poly%diag)
       call reset_site_diag(poly%site%diag)
    end subroutine reset_step_diagnostics
+
+   !---~---
+   !   Empty every patch's owed rates, for a step whose fast loop does not deliver them: the
+   ! fast loop is off, or slow_on is off and the slow step that made them is not part of the
+   ! run. The slow ledger declared them out when they were made, so nothing is booked here
+   ! (docs/science/conservation.md §3). An owed amount reaches the ground and the canopy air
+   ! only through a window of a run with both tiers on.
+   !---~---
+   subroutine drop_undelivered(poly)
+      type(polygon_t), intent(inout) :: poly
+      integer(ik) :: ip
+      do ip = 1_ik, poly%patch%n
+         call clear_owed_rates(poly%patch, ip)
+      end do
+   end subroutine drop_undelivered
 
 end module ed_polygon_state_vars

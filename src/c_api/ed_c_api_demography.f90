@@ -28,7 +28,7 @@ module ed_c_api_demography
    use ed_config,                   only : ed_config_t, growth_window_steps
    use ed_config_io,                only : load_ed_config
    use ed_cohort_state_vars,         only : cohort_deriv_alloc
-   use ed_polygon_state_vars,        only : polygon_t, free_polygon
+   use ed_polygon_state_vars,        only : polygon_t, free_polygon, drop_undelivered
    use ed_init_bare_ground, only : init_bare_ground
    use ed_init_census, only : init_from_census, restructure_census_stand
    use ed_slow_dynamics,   only : vegetation_dynamics, restructure_stand
@@ -152,6 +152,7 @@ contains
       ! each step empty.
       !---~---
       call clear_litter(g_poly(sh))
+      call drop_undelivered(g_poly(sh))   ! no fast loop here delivers what the last step owed
       call vegetation_dynamics(g_poly(sh), g_cfg(ch), no_ledger)
       call age_patches(g_poly(sh)%patch, g_cfg(ch)%dt_years)
       call restructure_stand(g_poly(sh), g_cfg(ch), is_new_month /= 0_c_int, is_new_year /= 0_c_int, no_ledger)

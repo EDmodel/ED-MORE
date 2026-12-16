@@ -444,7 +444,7 @@ module test_slow_state_carbon
    use ed_config,                 only : ed_config_t
    use ed_cohort_state_vars,   only : cohort_bad_field, cohort_field_finite, cohort_field_name, &
                                       hold_cohort_tissue_temps
-   use ed_patch_state_vars,    only : canopy_air_bad_field
+   use ed_patch_state_vars,    only : canopy_air_bad_field, clear_owed_rates
    use ed_polygon_state_vars, only : polygon_t
    use ed_slow_update, only : commit_trait_carbon
    use ed_slow_state,   only : advance_plant_traits, shed_turnover_water, reacclimate_plant_traits, &
@@ -649,7 +649,11 @@ contains
                           / cfg%dt_slow, 1.0e-9_wp,                                                   &
                           'shed_turnover_water: the water leaves with its enthalpy at its tissue''s temperature')
 
-         !--- (b) Net GAIN: touches nothing (mass conserved; the larger capacity reads a lower rwc).
+         !---~---
+         !   (b) Net GAIN: touches nothing (mass conserved; the larger capacity reads a lower rwc),
+         ! and owes the ground nothing: the channel, emptied as a fast window empties it, stays empty.
+         !---~---
+         call clear_owed_rates(poly%patch, 1_ik)
          poly%cohort%leaf_water_mass(1) = leaf_water0    ! reset
          poly%cohort%wood_water_mass(1) = wood_water0
          step%d_leaf(1)     = 0.01_wp * leaf_carbon0
@@ -660,7 +664,7 @@ contains
          call check_close(poly%cohort%wood_water_mass(1), wood_water0, 1.0e-12_wp,                    &
                           'shed_turnover_water: net GAIN leaves wood water mass untouched')
          call check_close(poly%patch%shed_water_rate(1), 0.0_wp, 1.0e-12_wp,                           &
-                          'shed_turnover_water: net GAIN sets patch rate back to 0 (SET, not accumulated)')
+                          'shed_turnover_water: net GAIN owes the ground nothing')
 
          !--- (c) Full snap-to-bare (net loss == the entire pool): sheds to EXACTLY 0.
          poly%cohort%leaf_water_mass(1) = leaf_water0

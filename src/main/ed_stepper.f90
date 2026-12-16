@@ -11,7 +11,7 @@ module ed_stepper
    use ed_config,               only : ed_config_t
    use ed_time,                 only : ed_time_t
    use ed_budget_check,         only : budget_t
-   use ed_polygon_state_vars,   only : polygon_t
+   use ed_polygon_state_vars,   only : polygon_t, drop_undelivered
    use ed_slow_dynamics,        only : advance_slow_dynamics, advance_boundary_dynamics, settle_tissue_water
    use ed_slow_state,           only : acclimate_site_leaf_tables
    use ed_slow_ledger,          only : slow_ledger_t
@@ -76,8 +76,18 @@ contains
          call acclimate_site_leaf_tables(poly, cfg%leaf_physiology, max(1_ik, nint(cfg%dt_slow / day_sec, ik)))
 
       !---~---
+      !   What the slow step owes the ground and the canopy air reaches them only through a
+      ! window of a run with both tiers on (docs/science/order_of_processes.md §2). Without
+      ! the fast loop nothing delivers it, and with the stand frozen the slow step that made
+      ! it, a state file's last, is not part of this run: it is dropped, and the slow ledger
+      ! has already declared it out.
+      !---~---
+      if (.not. (cfg%fast_biophysics_on .and. cfg%slow_on)) call drop_undelivered(poly)
+
+      !---~---
       !   The fast loop. The tissue water above what each cohort's biomass now holds is shed
-      ! first, and the slow ledger books it (docs/science/order_of_processes.md §2).
+      ! first, and the slow ledger books it (docs/science/order_of_processes.md §2); it is
+      ! produced and delivered in this step, so a frozen stand's window still delivers it.
       !---~---
       if (cfg%fast_biophysics_on) then
          call settle_tissue_water(poly, cfg, ledgers%slow)
