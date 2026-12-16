@@ -19,7 +19,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   nothing changes unless you set them. (#120)
 - `[forcing].sw_partition = "logistic"` is a new choice, with the optional keys `kd_midpoint` (0.60) and
   `kd_slope` (9.0); nothing changes unless you choose it. (#9)
-- `[pft].transp_sides` is a new optional key, the leaf sides that carry stomata (1 to 2); the default, 1,
+- `[pft].leaf_stomata_sides` is a new optional key, the leaf sides that carry stomata (1 to 2); the default, 1,
   is the value the code held, so nothing changes unless you set it. (#120)
 - `[forcing].fpar_beam` and `fpar_diffuse` are new optional keys, the PAR shares of the beam and diffuse
   shortwave for `sw_partition = "clearidx"` or `"logistic"`; the defaults, 0.43 and 0.52, are the values the code held, so
@@ -391,11 +391,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   1 K and 0, are the ramp the model used, bit for bit; another published ramp is another pair of
   temperatures, and a wet-bulb method is weight 1. The wet bulb comes from `wet_bulb_temperature`
   (`ed_therm_lib`), solved only when the weight is above 0. (#120)
-- The leaf sides that carry stomata are a PFT trait, `[pft].transp_sides` (1 to 2, optional, 1 where it is
+- The leaf sides that carry stomata are a PFT trait, `[pft].leaf_stomata_sides` (1 to 2, optional, 1 where it is
   absent): the leaf's gases cross that many boundary layers in parallel, in the leaf solve and in the energy
   balance, while the stomatal conductance stays the whole leaf's. It was a constant of 1; the
   shipped and example PFT files do not set it, so every result is bit for bit. The PFT parameter CSV a run
-  writes gains a `transp_sides` column after `capacity_low_temp_slope`. (#120)
+  writes gains a `leaf_stomata_sides` column after `capacity_low_temp_slope`. (#120)
 - The diffuse fraction of shortwave can be one logistic of the clearness index, `sw_partition =
   "logistic"`, its midpoint and slope the keys `kd_midpoint` and `kd_slope` (0.60 and 9.0, a fit to hourly
   records of seven SURFRAD stations, where the Erbs correlation is 6 % low in diffuse). The Erbs

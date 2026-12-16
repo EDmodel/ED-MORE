@@ -252,7 +252,7 @@ module ed_pft_params
       real(wp), allocatable :: capacity_low_temp(:)       ! [K]   the leaf temperature that halves them
       real(wp), allocatable :: capacity_low_temp_slope(:) ! [1/K] how sharply they fall below it
       !--- Leaf anatomy: the sides of the leaf that transpire (docs/science/vegetation_energy_dynamics.md eq. (2)).
-      real(wp), allocatable :: transp_sides(:)  ! [-] 1 = stomata on one side of the leaf, 2 = on both
+      real(wp), allocatable :: leaf_stomata_sides(:)  ! [-] 1 = stomata on one side of the leaf, 2 = on both
       !--- Co-limitation, not theta_j (docs/science/leaf_gas_exchange.md §2).
       real(wp), allocatable :: theta_cj_c3(:)        ! [--]    C3 Ac/Aj co-limitation curvature
       real(wp), allocatable :: theta_ip_c3(:)        ! [--]    C3 (Ac,Aj)/Ap co-limitation curvature

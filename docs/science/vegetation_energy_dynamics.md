@@ -53,7 +53,7 @@ receives. The terms in eq. (1) sum the pathways, each weighted by its share of t
 dry share $`1-f_{wet}`$ transpires through boundary layer and stomata in series; its wetted share
 $`f_{wet}`$ evaporates the intercepted surface water through the boundary layer alone. The conductance of the dry share is
 $`\mathrm{LAI}\,n_s g_b\,g_s/(n_s g_b+g_s)`$ with $`n_s`$ the sides of the leaf that carry stomata, the PFT's
-`[pft].transp_sides` (1 where the stomata are on one side, 2 where they are on both). $`g_s`$ is the whole
+`[pft].leaf_stomata_sides` (1 where the stomata are on one side, 2 where they are on both). $`g_s`$ is the whole
 leaf's, per leaf area, so stomata on both sides share it, each side behind its own boundary layer: the layers
 act in parallel, $`n_s g_b`$, and the leaf solve takes the same conductance for CO₂ and for the leaf-surface
 deficit. Heat leaves a leaf from both sides whatever its

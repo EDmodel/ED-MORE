@@ -24,7 +24,7 @@ module ed_plant_energy
    !---~---
    !   The leaves' sidedness (docs/science/vegetation_energy_dynamics.md eq. (1)): a flat leaf
    ! exchanges heat from both sides, and its surface water evaporates from one. The sides that
-   ! carry stomata are the PFT's trait (`[pft].transp_sides`): the gases cross that many boundary
+   ! carry stomata are the PFT's trait (`[pft].leaf_stomata_sides`): the gases cross that many boundary
    ! layers in parallel (leaf_transp_coeff, and the leaf solve's boundary-layer conductance).
    !---~---
    real(wp), parameter :: EFFAREA_HEAT   = 2.0_wp   ! [-] sensible heat
@@ -539,12 +539,12 @@ contains
    ! leaf's, per leaf area, so stomata on both sides share it, each side behind its own boundary
    ! layer: the two layers act in parallel, n_s g_bw (leaf_boundary_conductance).
    !---~---
-   pure function leaf_transp_coeff(transp_sides, lai, gbw, gsw) result(g_tr)
-      real(wp), intent(in) :: transp_sides, lai, gbw, gsw   ! [-], [m2/m2], [m/s] one side's, [m/s]
+   pure function leaf_transp_coeff(leaf_stomata_sides, lai, gbw, gsw) result(g_tr)
+      real(wp), intent(in) :: leaf_stomata_sides, lai, gbw, gsw   ! [-], [m2/m2], [m/s] one side's, [m/s]
       real(wp) :: g_tr                                       ! [m/s]
       real(wp) :: gbw_leaf                                   ! [m/s] the boundary layers of the stomatal sides
       g_tr = 0.0_wp
-      gbw_leaf = transp_sides * gbw
+      gbw_leaf = leaf_stomata_sides * gbw
       if (gbw_leaf + gsw > tiny_num) g_tr = lai * gbw_leaf * gsw / (gbw_leaf + gsw)
    end function leaf_transp_coeff
 

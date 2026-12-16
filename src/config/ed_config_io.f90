@@ -1476,7 +1476,7 @@ contains
       call opt_pa(tp, 'pft.wood_surf_snow_max',  cfg%pft%wood_surf_snow_max,  npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp',       cfg%pft%capacity_low_temp,       npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp_slope', cfg%pft%capacity_low_temp_slope, npft, miss)
-      call opt_pa(tp, 'pft.transp_sides',            cfg%pft%transp_sides,            npft, miss)
+      call opt_pa(tp, 'pft.leaf_stomata_sides',            cfg%pft%leaf_stomata_sides,            npft, miss)
 
       !--- Carbon-allocation per-PFT traits (ed_plant_carbon_allocation).
       call req_pa(tp, 'pft.sla',                    cfg%pft%sla,                    npft, miss)
@@ -1598,7 +1598,7 @@ contains
            //'min_recruit_height,min_repro_height,'                                         &
            //'photosynthetic_pathway,vcmax25,jmax25,tpu25,rd25,kp25,'                                  &
            //'stomatal_g0,stomatal_g1,stomatal_d0,quantum_yield_c4,theta_j,theta_cj_c3,theta_ip_c3,'   &
-           //'theta_cj_c4,theta_ic_c4,capacity_low_temp,capacity_low_temp_slope,transp_sides,'    &
+           //'theta_cj_c4,theta_ic_c4,capacity_low_temp,capacity_low_temp_slope,leaf_stomata_sides,'    &
            //'katul_lambda25,wstress_psi_open,wstress_psi_close,wstress_lambda_exp,wstress_sref_stomata,' &
            //'stomata_psi_onset,leaf_surf_water_max,wood_surf_water_max,leaf_surf_snow_max,wood_surf_snow_max,' &
            //'leaf_intercept_k,wood_intercept_k,'                                                     &
@@ -1630,7 +1630,7 @@ contains
                  p%rd25(pf), p%kp25(pf), p%stomatal_g0(pf), p%stomatal_g1(pf), p%stomatal_d0(pf),       &
                  p%quantum_yield_c4(pf), p%theta_j(pf), p%theta_cj_c3(pf), p%theta_ip_c3(pf),           &
                  p%theta_cj_c4(pf), p%theta_ic_c4(pf), p%capacity_low_temp(pf), p%capacity_low_temp_slope(pf), &
-                 p%transp_sides(pf),                                                                    &
+                 p%leaf_stomata_sides(pf),                                                                    &
                  p%katul_lambda25(pf), pft_wstress_psi_open(p, pf), pft_wstress_psi_close(p, pf),       &
                  p%wstress_lambda_exp(pf), p%wstress_sref_stomata(pf), pft_stomata_psi_onset(p, pf),     &
                  p%leaf_surf_water_max(pf), p%wood_surf_water_max(pf),                                &

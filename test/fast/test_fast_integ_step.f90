@@ -1620,28 +1620,28 @@ contains
                  f%h_ground / (fz%ground%ggnet * fz%cas%rho * 2.0_wp), cp_cas, 1.0e-9_wp * cp_cas)
       !---~---
       !   The leaf sides that carry stomata are the PFT's trait: a leaf with stomata on both sides
-      ! (transp_sides = 2) passes its water through two boundary layers in parallel, so its
+      ! (leaf_stomata_sides = 2) passes its water through two boundary layers in parallel, so its
       ! conductance rises, by less than twice as the stomata are the whole leaf's either way; the
       ! heat coefficient (both sides either way) is unchanged.
       !---~---
-      col%static%transp_sides(1) = 1.0_wp
+      col%static%leaf_stomata_sides(1) = 1.0_wp
       call frozen_record(col, fz, ys)
       g_one = fz%tissue%g_transp_leaf(1)
       h_one = fz%tissue%h_coeff_leaf(1)
-      col%static%transp_sides(1) = 2.0_wp
+      col%static%leaf_stomata_sides(1) = 2.0_wp
       call frozen_record(col, fz, ys)
       gs = col%out%cdiag(CO_GSW, 1)
       gb = col%out%cdiag(CO_GB_MOL, 1)
-      call check('transp_sides = 2: the leaf solve takes both sides'' boundary layers', gb,                          &
+      call check('leaf_stomata_sides = 2: the leaf solve takes both sides'' boundary layers', gb,                          &
                  2.0_wp * col%out%aero%leaf_gbw(1) * fz%cas%press / (r_gas * tcas), 1.0e-12_wp * gb)
-      call check('transp_sides = 2: the stomata in series with the two layers',                                     &
+      call check('leaf_stomata_sides = 2: the stomata in series with the two layers',                                     &
                  fz%tissue%g_transp_leaf(1) * fz%cas%rho / (col%static%lai(1) * gs * gb / (gs + gb)), m_air,         &
                  1.0e-4_wp * m_air)
-      call check_true('transp_sides = 2 raises the transpiring conductance', fz%tissue%g_transp_leaf(1) > g_one,     &
+      call check_true('leaf_stomata_sides = 2 raises the transpiring conductance', fz%tissue%g_transp_leaf(1) > g_one,     &
                       fz%tissue%g_transp_leaf(1))
       call check_true('by less than twice', fz%tissue%g_transp_leaf(1) < 2.0_wp * g_one, fz%tissue%g_transp_leaf(1))
       call check('and leaves the sensible coefficient alone', fz%tissue%h_coeff_leaf(1), h_one, 0.0_wp)
-      col%static%transp_sides(1) = 1.0_wp
+      col%static%leaf_stomata_sides(1) = 1.0_wp
       call ensure_output_capacity(col%out, col%static%n, .false.)
       call reset_column(col)
    end subroutine test_canopy_air_properties
