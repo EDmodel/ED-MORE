@@ -113,7 +113,7 @@ contains
    ! n_fast_per_slow sub-steps on the forcing source's samples, or on one fixed record
    ! without one. The optional outputs report the worst whole-column budget residuals and
    ! the failure count, for a caller that asserts conservation. A start's first window
-   ! (poly%seed_canopy_air) puts the canopy air at the window's first sample and clears
+   ! (poly%deferred%seed_canopy_air) puts the canopy air at the window's first sample and clears
    ! the flag.
    !---~---
    subroutine fast_dynamics(poly, cfg, met_src, met_cur, step_start, worst_energy, worst_water,  &
@@ -236,9 +236,9 @@ contains
       !   A start's canopy air is the air of the window's first sample (docs/science/
       ! canopy_air_space_biophysics.md, the start).
       !---~---
-      if (poly%seed_canopy_air) then
+      if (poly%deferred%seed_canopy_air) then
          call seed_start_canopy_air(poly, met_site(1, :))
-         poly%seed_canopy_air = .false.
+         poly%deferred%seed_canopy_air = .false.
       end if
 
       !--- The per-(sub-step, patch) reduction staging; every cell is assigned, so none is zeroed.

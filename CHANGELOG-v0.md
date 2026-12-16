@@ -14,6 +14,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- A state file holds the canopy air a start still owes its first window (`seed_canopy_air_py`), and
+  with `[run].slow_on = false` it records `restructure_pending = "none"`: nothing runs a
+  restructuring, so none is raised. A state file without `seed_canopy_air_py` still loads. (#NNN)
 - State files gain the calendar day in progress and the last completed one: `day_open_seconds_py`,
   `tair_day_sum_si`, `tair_day_n_si`, and per cohort `light_hours_accum_co`, `pheno_temp_accum_co`,
   `light_hours_day_co`, `pheno_temp_day_co` and `predawn_psi_leaf_co`; a state file without them still
@@ -494,6 +497,17 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Changed
 
+- What crosses a boundary between the tiers and the steps is stated in one place, `ed_state_coupling`,
+  with the rules for each kind (an owed amount crosses one boundary, is restart state, is cleared on
+  delivery and delivered only when both tiers run; a step accumulator is filled and read within a
+  step; a deferred flag is restart state; a derived table is rebuilt) and what fusion keeps and
+  blends. The patch holds its owed rates as one record, `owed`, and the polygon holds its deferred
+  flags as one, `deferred` (the restructuring owed and the canopy air a start owes its first
+  window); the growth ring buffer's clock advances in one routine, used by the slow step and the C
+  API. Results are bit for bit, and the state file keeps its names for the owed rates
+  (`shed_water_rate_pa`, `shed_water_enth_pa`, `slow_co2_rate_pa`). New tests check that a patch
+  fusion and a treefall gap conserve each owed channel and that the survivor of a cohort fusion keeps
+  what the rules say. (#NNN)
 - The calendar day is one clock in the fast loop (`plan_day_closes`, `close_cohort_day`): the day's
   hours of light, canopy-air temperature, the sites' air temperature and the running maximum of the
   leaf potential close at each midnight, and the slow phenology, the stomata and the acclimation read

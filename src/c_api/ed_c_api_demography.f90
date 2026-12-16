@@ -24,6 +24,7 @@
 module ed_c_api_demography
    use iso_c_binding
    use ed_kinds,                    only : wp, ik
+   use ed_state_coupling,       only : next_growth_slot
    use ed_constants,                only : tiny_num
    use ed_config,                   only : ed_config_t, growth_window_steps
    use ed_config_io,                only : load_ed_config
@@ -194,7 +195,7 @@ contains
 
          call open_step(poly)      ! the accumulators start each step empty, as on the carbon path
          n_window = growth_window_steps(cfg)
-         poly%growth_hist_pos = mod(poly%growth_hist_pos, n_window) + 1_ik
+         poly%growth_hist_pos = next_growth_slot(poly%growth_hist_pos, n_window)
          !---~---
          !   Empirical growth + mortality via the TENDENCY seam: per cohort, forward-derive the
          ! on-allometry pools of the new size from the SUPPLIED growth rate [cm/yr] (mirrors

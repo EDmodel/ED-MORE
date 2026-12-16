@@ -13,6 +13,7 @@
 !---~---
 module ed_slow_state
    use ed_kinds,                     only : wp, ik
+   use ed_state_coupling,       only : next_growth_slot
    use ed_constants,                 only : day_sec, tiny_num, grav_head, kgc_2_umol, rho_h2o, cp_ice,    &
                                             n_soil_layer_max
    use ed_config,                    only : ed_config_t, growth_window_steps
@@ -370,7 +371,7 @@ contains
       ! growth_hist_pos the same way): the sink limit's window leaves out its old sample.
       !---~---
       n_window = growth_window_steps(cfg)
-      next_pos = mod(poly%growth_hist_pos, n_window) + 1_ik
+      next_pos = next_growth_slot(poly%growth_hist_pos, n_window)
       associate (cohort => poly%cohort, pft => poly%cohort%pft_table, lit => poly%patch%litter_in)
          do j = 1_ik, n
             pf  = cohort%pft(j)

@@ -14,6 +14,7 @@
 !---~---
 module ed_slow_update
    use ed_kinds,                only : wp, ik
+   use ed_state_coupling,       only : next_growth_slot
    use ed_constants,            only : tiny_num, lnexp_min, lnexp_max, almost_one, yr_sec, rho_air_ref, umol_2_kgc, &
                                        c2b
    use ed_ground_surface_params, only : ground_surface_layer_params_t
@@ -76,7 +77,7 @@ contains
       integer(ik) :: n_window
 
       n_window = growth_window_steps(cfg)
-      poly%growth_hist_pos = mod(poly%growth_hist_pos, n_window) + 1_ik
+      poly%growth_hist_pos = next_growth_slot(poly%growth_hist_pos, n_window)
       call cohort_deriv_alloc(poly%deriv, poly%cohort%n)
       call update_cohort_derivatives(poly, step, cfg%dt_years, n_window, poly%growth_hist_pos)
       step%nplant_before      = poly%cohort%nplant(1:poly%cohort%n)
@@ -623,9 +624,9 @@ contains
             patch%dist_type(newp)      = DIST_TREEFALL
             patch%owner_site(newp)     = is
             !--- The handoffs, set from the donors' below; the integrator's seed starts cold.
-            patch%shed_water_rate(newp) = 0.0_wp
-            patch%shed_water_enth(newp) = 0.0_wp
-            patch%slow_co2_rate(newp)   = 0.0_wp
+            patch%owed(newp)%water_rate = 0.0_wp
+            patch%owed(newp)%enthalpy_rate = 0.0_wp
+            patch%owed(newp)%co2_rate   = 0.0_wp
             patch%adapt_dt_last(newp)   = 0.0_wp   ! a fresh gap cold-starts the controller
             patch%fast_cost(newp)       = 0.0_wp   ! and is not yet measured
             patch%n = newp
@@ -647,9 +648,9 @@ contains
                                           cfg%ground_surface%water%refrozen_radius)
                end do
                !--- The owed rates are summed over the donors in one pass, in place of the blend's running mean.
-               patch%shed_water_rate(newp) = sum(patch%area(p0:p1) * patch%shed_water_rate(p0:p1)) / atot
-               patch%shed_water_enth(newp) = sum(patch%area(p0:p1) * patch%shed_water_enth(p0:p1)) / atot
-               patch%slow_co2_rate(newp)   = sum(patch%area(p0:p1) * patch%slow_co2_rate(p0:p1)) / atot
+               patch%owed(newp)%water_rate = sum(patch%area(p0:p1) * patch%owed(p0:p1)%water_rate) / atot
+               patch%owed(newp)%enthalpy_rate = sum(patch%area(p0:p1) * patch%owed(p0:p1)%enthalpy_rate) / atot
+               patch%owed(newp)%co2_rate   = sum(patch%area(p0:p1) * patch%owed(p0:p1)%co2_rate) / atot
                call settle_patch_stores(patch, newp, poly%site%surface(is), cfg%ground_surface)
             end if
 

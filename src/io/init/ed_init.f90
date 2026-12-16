@@ -21,6 +21,7 @@ module ed_init
    use ed_biogeochem_params,     only : IP_FAST_GRND
    use ed_cohort_state_vars,     only : set_cohort_tissue_water, hold_cohort_tissue_temps
    use ed_polygon_state_vars,    only : polygon_t
+   use ed_state_coupling,        only : restructure_due
    use ed_slow_update,           only : update_overtopping_lai, max_cohort_count, commit_trait_carbon,  &
                                         refresh_canopy_depth
    use ed_slow_ledger,           only : slow_ledger_t
@@ -82,7 +83,7 @@ contains
             return
          end if
          now = restart_time
-         if (verbose) call report_restart(cfg, now, poly%restructure_pending)
+         if (verbose) call report_restart(cfg, now, restructure_due(poly%deferred))
       case (INIT_CENSUS)
          if (present(site_cfg)) then
             call init_from_census(poly, cfg, trim(cfg%init%census_file), found, why=msg,                   &
@@ -143,7 +144,7 @@ contains
       !---~---
       if (cfg%init%init_mode /= INIT_RESTART) then
          call init_fast_state(poly, cfg)
-         poly%seed_canopy_air = .true.
+         poly%deferred%seed_canopy_air = .true.
          if (verbose .and. cfg%ground_surface%water%initial_mass > 0.0_wp)                                             &
             write(*,'(a,f6.1,a)') ' snow  : seeded initial pack SWE = ', cfg%ground_surface%water%initial_mass,  &
                                   ' kg/m2'

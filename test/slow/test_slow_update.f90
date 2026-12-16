@@ -254,7 +254,7 @@ contains
          expect_w = expect_w + poly%cohort%nplant(i) * w_cohort
       end do
       call check(expect_c > 0.0_wp, 'cull fixture: the doomed cohorts carry carbon')
-      shed_before = poly%patch%shed_water_rate(1)
+      shed_before = poly%patch%owed(1)%water_rate
       heat_before = slow_tissue_energy(poly)
       before      = slow_site_store(poly, cfg)
       lit_before  = litter_carbon_total(poly, poly%patch%litter_in)
@@ -278,7 +278,7 @@ contains
       !--- Its water: reported, and delivered to the patch's shed channel, not the void.
       call check_close(shed_water, poly%patch%area(1) * expect_w, 1.0e-12_wp,                              &
                        'cull: reports the tissue + surface water it carried')
-      call check_close(poly%patch%shed_water_rate(1) - shed_before, expect_w / cfg%dt_slow, 1.0e-12_wp,    &
+      call check_close(poly%patch%owed(1)%water_rate - shed_before, expect_w / cfg%dt_slow, 1.0e-12_wp,    &
                        'cull: the water reaches the patch shed channel, not the void')
       !---~---
       !   The cull's tissue HEAT is not reported by the operator: it is one part of the phase's
@@ -324,7 +324,7 @@ module test_slow_update_cohorts
    implicit none
    private
 
-   public :: run_cohort_operators
+   public :: run_cohort_operators, run_fusion_survivor
 
    type(ed_config_t) :: cfg
    type(polygon_t)  :: poly
@@ -696,6 +696,63 @@ contains
       end block
    end subroutine run_cohort_operators
 
+   !---~---
+   !   What fusion keeps (ed_state_coupling's header, the one statement): fusing two cohorts the
+   ! survivor keeps its own growth history, phenology (tendencies, cue memory, the calendar day's
+   ! sums and last completed values) and predawn leaf potentials; the per-plant sums of the step
+   ! (GPP, respiration) blend by density; the density sums.
+   !---~---
+   subroutine run_fusion_survivor()
+      real(wp) :: nr, nd
+      call banner('what cohort fusion keeps: the survivor''s own and the blended')
+      cfg = build_test_config()
+      call init_bare_ground(poly, cfg, 1_ik)
+      call add_cohort(poly, cfg, 1_ik, 1_ik, 0.5_wp, 10.0_wp)
+      call add_cohort(poly, cfg, 1_ik, 1_ik, 0.3_wp, 12.0_wp)
+      call finalize_init(poly)
+      associate (c => poly%cohort)
+         nr = c%nplant(1)
+         nd = c%nplant(2)
+         c%growth_avg(1:2)          = [1.25_wp, 2.5_wp]
+         c%growth_accum(1:2)        = [5.0_wp, 9.0_wp]
+         c%growth_count(1:2)        = [4_ik, 7_ik]
+         c%growth_hist(1, 1:2)      = [0.4_wp, 0.9_wp]
+         c%dmax_psi_leaf(1:2)       = [-0.3_wp, -0.8_wp]
+         c%predawn_psi_leaf(1:2)    = [-0.35_wp, -0.85_wp]
+         c%dmax_psi_leaf_accum(1:2) = [-0.2_wp, -0.6_wp]
+         c%light_hours_accum(1:2)   = [3.0_wp, 5.0_wp]
+         c%pheno_temp_accum(1:2)    = [1200.0_wp, 1500.0_wp]
+         c%light_hours_day(1:2)     = [11.0_wp, 9.0_wp]
+         c%pheno_temp_day(1:2)      = [290.0_wp, 292.0_wp]
+         c%leaf_flush_tendency(1:2) = [0.2_wp, 0.9_wp]
+         c%leaf_shed_tendency(1:2)  = [0.1_wp, 0.7_wp]
+         c%growing_degree_days(1:2) = [30.0_wp, 60.0_wp]
+         c%cold_degree_days(1:2)    = [3.0_wp, 6.0_wp]
+         c%dry_psi_sum(1:2)         = [1.0_wp, 4.0_wp]
+         c%wet_psi_sum(1:2)         = [2.0_wp, 5.0_wp]
+         c%light_hours_mean(1:2)    = [12.5_wp, 10.5_wp]
+         c%gpp_accum(1:2)           = [0.010_wp, 0.040_wp]
+         c%leaf_resp_accum(1:2)     = [0.001_wp, 0.004_wp]
+         call fuse_2_cohorts(poly, 1_ik, 2_ik, cfg%demography%conservation_tol)
+         call check(c%growth_avg(1) == 1.25_wp .and. c%growth_accum(1) == 5.0_wp .and. c%growth_count(1) == 4_ik   &
+                    .and. c%growth_hist(1, 1) == 0.4_wp, 'fusion: the survivor keeps its own growth history')
+         call check(c%dmax_psi_leaf(1) == -0.3_wp .and. c%predawn_psi_leaf(1) == -0.35_wp                          &
+                    .and. c%dmax_psi_leaf_accum(1) == -0.2_wp, 'fusion: the survivor keeps its own predawn potentials')
+         call check(c%light_hours_accum(1) == 3.0_wp .and. c%pheno_temp_accum(1) == 1200.0_wp                       &
+                    .and. c%light_hours_day(1) == 11.0_wp .and. c%pheno_temp_day(1) == 290.0_wp,                  &
+                    'fusion: the survivor keeps its own calendar day')
+         call check(c%leaf_flush_tendency(1) == 0.2_wp .and. c%leaf_shed_tendency(1) == 0.1_wp                      &
+                    .and. c%growing_degree_days(1) == 30.0_wp .and. c%cold_degree_days(1) == 3.0_wp                 &
+                    .and. c%dry_psi_sum(1) == 1.0_wp .and. c%wet_psi_sum(1) == 2.0_wp                               &
+                    .and. c%light_hours_mean(1) == 12.5_wp, 'fusion: the survivor keeps its own phenology')
+         call check_close(c%gpp_accum(1), (nr * 0.010_wp + nd * 0.040_wp) / (nr + nd), 1.0e-14_wp,                   &
+                          'fusion: the step''s GPP blends by density')
+         call check_close(c%leaf_resp_accum(1), (nr * 0.001_wp + nd * 0.004_wp) / (nr + nd), 1.0e-14_wp,             &
+                          'fusion: the step''s leaf respiration blends by density')
+         call check_close(c%nplant(1), nr + nd, 1.0e-14_wp, 'fusion: the density sums')
+      end associate
+   end subroutine run_fusion_survivor
+
 
 end module test_slow_update_cohorts
 
@@ -859,7 +916,8 @@ contains
       !   The shed water the last slow step left the donor's ground, still to be delivered, of which
       ! the gap takes its share; and the tissue water the dying canopy holds, which the gap receives.
       !---~---
-      poly%patch%shed_water_rate(1) = 7.0_wp
+      poly%patch%owed(1)%water_rate = 7.0_wp
+      poly%patch%owed(1)%co2_rate   = 13.0_wp
       w_canopy = poly%cohort%nplant(1) * (poly%cohort%leaf_water_mass(1) + poly%cohort%wood_water_mass(1))
       call check(w_canopy > 0.0_wp, 'the dying canopy holds tissue water')
       !--- The donor's ground: a pack on a litter, which the gap takes per unit area.
@@ -902,11 +960,14 @@ contains
       end do
       call check(ig > 0_ik, 'no treefall gap patch found')
       call check_close(poly%patch%age(ig), 0.0_wp, 1.0e-12_wp, 'gap patch should have age 0')
-      call check_close(poly%patch%shed_water_rate(ig), 7.0_wp + w_canopy / cfg%dt_slow, 1.0e-12_wp,    &
+      call check_close(poly%patch%owed(ig)%water_rate, 7.0_wp + w_canopy / cfg%dt_slow, 1.0e-12_wp,    &
                        'the gap takes its donor''s pending shed water per unit area, and the dead canopy''s water')
-      call check_close(sum(poly%patch%area(1:2) * poly%patch%shed_water_rate(1:2)),                     &
+      call check_close(sum(poly%patch%area(1:2) * poly%patch%owed(1:2)%water_rate),                     &
                        7.0_wp + dist_frac * w_canopy / cfg%dt_slow, 1.0e-12_wp,                         &
                        'the site is delivered all the shed water it was owed, and the dead canopy''s')
+      call check_close(poly%patch%owed(ig)%co2_rate, 13.0_wp, 1.0e-12_wp, 'the gap takes its donor''s pending growth respiration')
+      call check_close(sum(poly%patch%area(1:2) * poly%patch%owed(1:2)%co2_rate), 13.0_wp, 1.0e-12_wp,               &
+                       'the site is delivered all the growth respiration it was owed')
       !--- The gap holds its donor's ground per unit area, the donor keeps its own, and the stand's is unchanged.
       call check_ground_mix(poly%patch%ground_surface(ig), 1.0_wp, gs_donor, 0.0_wp, gs_donor, 'the treefall gap')
       call check_ground_mix(poly%patch%ground_surface(3_ik - ig), 1.0_wp, gs_donor, 0.0_wp, gs_donor, 'its donor')
@@ -1047,7 +1108,7 @@ module test_slow_update_patches
    implicit none
    private
 
-   public :: run_patch_operators
+   public :: run_patch_operators, check_owed_through_fusion
 
    type(ed_config_t) :: cfg
    type(polygon_t)  :: poly
@@ -1208,6 +1269,38 @@ contains
       call fuse_patches(poly, cfg)
       call check(poly%patch%n == 1_ik, 'without the ceiling the same two patches fuse down to max_patch')
    end subroutine run_patch_operators
+
+   !---~---
+   !   The owed rates are per m2 of ground and blend on area, so each channel's integral over the
+   ! site is what it was through a patch fusion (ed_state_coupling's header).
+   !---~---
+   subroutine check_owed_through_fusion()
+      real(wp) :: w0, h0, c0
+      call banner('the owed channels through patch fusion')
+      cfg = build_test_config()
+      call init_bare_ground(poly, cfg, 2_ik)
+      call add_cohort(poly, cfg, 1_ik, 1_ik, 0.4_wp, 18.0_wp)
+      call add_cohort(poly, cfg, 2_ik, 1_ik, 0.4_wp, 18.0_wp)
+      call finalize_init(poly)
+      poly%patch%area(1:2)            = [0.25_wp, 0.75_wp]
+      poly%patch%owed(1)%water_rate    = 1.0e-6_wp
+      poly%patch%owed(2)%water_rate    = 5.0e-6_wp
+      poly%patch%owed(1)%enthalpy_rate = 3.0e-1_wp
+      poly%patch%owed(2)%enthalpy_rate = 9.0e-1_wp
+      poly%patch%owed(1)%co2_rate      = 0.5_wp
+      poly%patch%owed(2)%co2_rate      = 2.5_wp
+      w0 = sum(poly%patch%area(1:2) * poly%patch%owed(1:2)%water_rate)
+      h0 = sum(poly%patch%area(1:2) * poly%patch%owed(1:2)%enthalpy_rate)
+      c0 = sum(poly%patch%area(1:2) * poly%patch%owed(1:2)%co2_rate)
+      call fuse_patches(poly, cfg)
+      call check(poly%patch%n == 1_ik, 'owed fusion: the two patches fused')
+      call check_close(poly%patch%area(1) * poly%patch%owed(1)%water_rate, w0, 1.0e-12_wp * w0,                &
+                       'owed fusion: the shed water is conserved')
+      call check_close(poly%patch%area(1) * poly%patch%owed(1)%enthalpy_rate, h0, 1.0e-12_wp * h0,             &
+                       'owed fusion: its enthalpy is conserved')
+      call check_close(poly%patch%area(1) * poly%patch%owed(1)%co2_rate, c0, 1.0e-12_wp * c0,                  &
+                       'owed fusion: the growth respiration is conserved')
+   end subroutine check_owed_through_fusion
 
    !--- Each patch's cohorts in height order, tallest first.
    logical function tallest_first(p)
@@ -1508,9 +1601,9 @@ end module test_slow_update_sources
 program test_slow_update
    use test_slow_update_commit, only : run_commit
    use test_slow_update_cull, only : run_cull
-   use test_slow_update_cohorts, only : run_cohort_operators
+   use test_slow_update_cohorts, only : run_cohort_operators, run_fusion_survivor
    use test_slow_update_gaps, only : run_treefall_gaps
-   use test_slow_update_patches, only : run_patch_operators
+   use test_slow_update_patches, only : run_patch_operators, check_owed_through_fusion
    use test_slow_update_birth, only : run_birth_state
    use test_slow_update_sources, only : run_porous_sources
    use ed_test_support, only : test_report
@@ -1519,8 +1612,10 @@ program test_slow_update
    call run_commit()
    call run_cull()
    call run_cohort_operators()
+   call run_fusion_survivor()
    call run_treefall_gaps()
    call run_patch_operators()
+   call check_owed_through_fusion()
    call run_birth_state()
    call run_porous_sources()
 

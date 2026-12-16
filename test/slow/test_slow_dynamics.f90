@@ -98,7 +98,7 @@ contains
       !---~---
       call run_variant(0.3_wp, 1.0_wp, co2_on,  dummy)
       call run_variant(0.0_wp, 1.0_wp, co2_off, dummy)
-      call check(co2_on > 0.0_wp, 'routing: growth respiration reaches patch%slow_co2_rate')
+      call check(co2_on > 0.0_wp, 'routing: growth respiration reaches the owed CO2')
       call check(abs(co2_off) < abs(co2_on),                                                       &
                  'routing: zero construction cost => nothing owed (the channel is not a constant)')
 
@@ -202,7 +202,7 @@ contains
       if (present(ddiameter)) ddiameter = st%cohort%diameter(1) - diameter_start
       if (present(lab_soil)) lab_soil = st%patch%litter_in(1)%labile_soil
       if (present(wood))     wood     = st%cohort%wood_carbon(1)
-      co2_rate     = st%patch%slow_co2_rate(1)
+      co2_rate     = st%patch%owed(1)%co2_rate
       !---~---
       !   The litter accumulator is patch state, so it is read off the site rather than
       ! returned: st%patch%litter_in(1), in lockstep with patch 1.
@@ -273,7 +273,7 @@ contains
       integer(ik) :: ip
       w = 0.0_wp
       do ip = 1_ik, st%patch%n
-         w = w + st%patch%area(ip) * st%patch%shed_water_rate(ip) * c%dt_slow
+         w = w + st%patch%area(ip) * st%patch%owed(ip)%water_rate * c%dt_slow
       end do
    end function shed_total
    !---~---

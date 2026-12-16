@@ -143,9 +143,9 @@ contains
       ! shed water and the slow-step CO2 rate.
       !---~---
       static%soil_carbon     = poly%patch%soil_carbon(ip)
-      static%shed_water_rate = poly%patch%shed_water_rate(ip)
-      static%shed_water_enth = poly%patch%shed_water_enth(ip)
-      static%slow_co2_rate   = poly%patch%slow_co2_rate(ip)
+      static%shed_water_rate = poly%patch%owed(ip)%water_rate
+      static%shed_water_enth = poly%patch%owed(ip)%enthalpy_rate
+      static%slow_co2_rate   = poly%patch%owed(ip)%co2_rate
       !--- The site's leaf table, acclimated to its growth temperature by the slow step.
       static%leaf_photo = poly%site%leaf_photo(poly%patch%owner_site(ip))
 

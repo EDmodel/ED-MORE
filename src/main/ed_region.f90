@@ -30,6 +30,7 @@ module ed_region
    use ed_time,                     only : ed_time_t, calendar_step_t, calendar_step, time_lt,       &
                                            time_to_string, years_between, time_advance_days
    use ed_polygon_state_vars,       only : polygon_t, free_polygon
+   use ed_state_coupling,           only : deferred_t, raise_restructure
    use ed_init_restart,             only : restart_file_t, restart_file_open, restart_file_write, restart_file_close, &
                                            restart_file_slots
    use ed_init,                     only : init_polygon
@@ -108,7 +109,7 @@ module ed_region
       ! still running: a state file takes it from here, not from a polygon that has
       ! failed.
       !---~---
-      logical               :: restructure_pending = .false., restructure_new_year = .false.
+      type(deferred_t)      :: deferred   ! the restructuring the run's last step owes (the state file's)
       logical               :: verbose = .true.
    end type ed_region_t
 
@@ -373,8 +374,7 @@ contains
       !   A restart's polygons all read the restructuring their file owes; a new stand owes
       ! none.
       !---~---
-      reg%restructure_pending  = reg%poly(1)%restructure_pending
-      reg%restructure_new_year = reg%poly(1)%restructure_new_year
+      reg%deferred%restructure = reg%poly(1)%deferred%restructure
       end associate
    end function start_polygons
 
@@ -657,8 +657,7 @@ contains
       reg%now   = last%end
       reg%istep = reg%istep + nstep
       if (last%new_month) reg%imonth = reg%imonth + 1_ik
-      reg%restructure_pending  = last%new_month
-      reg%restructure_new_year = last%new_year
+      call raise_restructure(reg%deferred, last%new_month, last%new_year, reg%cfg%slow_on)
 
       !--- A year's end: the summary line(s), and the forcing-read accounting.
       if (last%new_year) then
@@ -728,8 +727,7 @@ contains
       call restart_file_open(sf, trim(reg%cfg%output%state_file_dir), trim(reg%cfg%output%state_file_prefix), reg%now, &
                            reg%cfg%pft%n, int(size(reg%poly(1)%cohort%growth_hist, 1), ik), n_cohort,       &
                            n_patch, n_site, polygon_id=ids, polygon_lat=lat, polygon_lon=lon,              &
-                           restructure_pending=reg%restructure_pending,                                    &
-                           restructure_new_year=reg%restructure_new_year)
+                           restructure=reg%deferred%restructure)
       do p = 1_ik, size(reg%poly, kind=ik)
          call restart_file_write(sf, reg%poly(p), reg%now, p)
       end do

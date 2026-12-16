@@ -663,7 +663,7 @@ program test_fast_driver
                        cfg%pft%hydraulics%pft(1)%leaf_curve%water_sat                               &
                        * poly%cohort%leaf_carbon(1), 1.0e-12_wp,                                    &
                        'seam test: the settle capped the leaf water at its new saturation')
-      call check(poly%patch%shed_water_rate(1) > 0.0_wp, 'seam test: the excess went to the ground')
+      call check(poly%patch%owed(1)%water_rate > 0.0_wp, 'seam test: the excess went to the ground')
       call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=NOON, worst_energy=we, worst_water=ww, &
                          n_budget_fail=n_budget_fail)
       call check(n_budget_fail == 0_ik, 'seam test: whole-column budgets still close after the forced collapse')
@@ -991,8 +991,8 @@ program test_fast_driver
       call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
       call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
       call check_close(x(2), owed_w(2), 1.0e-9_wp * owed_w(2), 'owed rates: a window delivers the owed shed water')
-      call check(all(poly%patch%shed_water_rate(1:2) == 0.0_wp) .and. all(poly%patch%shed_water_enth(1:2) == 0.0_wp) &
-                 .and. all(poly%patch%slow_co2_rate(1:2) == 0.0_wp), 'owed rates: the window cleared every channel')
+      call check(all(poly%patch%owed(1:2)%water_rate == 0.0_wp) .and. all(poly%patch%owed(1:2)%enthalpy_rate == 0.0_wp) &
+                 .and. all(poly%patch%owed(1:2)%co2_rate == 0.0_wp), 'owed rates: the window cleared every channel')
       call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
       nee_owed = x(2)
       call reset_patch_diag(poly%patch%diag)
@@ -1026,7 +1026,7 @@ program test_fast_driver
       call check(x(1) == shed_none .and. x(2) == 0.0_wp, 'slow_on off: no window delivers a state file''s owed shed water')
       call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
       call check(x(2) == nee_none, 'slow_on off: no window delivers a state file''s owed CO2')
-      call check(all(poly%patch%slow_co2_rate(1:2) == 0.0_wp), 'slow_on off: the owed channels are empty after the step')
+      call check(all(poly%patch%owed(1:2)%co2_rate == 0.0_wp), 'slow_on off: the owed channels are empty after the step')
       cfg = cfg_keep
 
       !--- Both tiers on: a window delivers what the slow step before it owed, per patch.
@@ -1036,7 +1036,7 @@ program test_fast_driver
       do ip = 1_ik, 2_ik
          call add_owed_rates(poly%patch, ip, owed_w(ip), owed_h(ip), owed_c(ip))
       end do
-      owed_w = poly%patch%shed_water_rate(1:2)
+      owed_w = poly%patch%owed(1:2)%water_rate
       call reset_patch_diag(poly%patch%diag)      ! the step's own window is not the one measured
       call site_cursor(cur)
       call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)

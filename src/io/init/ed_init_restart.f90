@@ -18,6 +18,7 @@ module ed_init_restart
    use ed_ground_surface_params, only : WATER_LAYER, N_WATER_MAX, N_SURFACE_LAYER_MAX, SURFACE_LAYER_KINDS
    use ed_ground_surface_lib,    only : matrix_depth_update, new_snow_radius
    use ed_state_defaults,   only : is_unset_positive, DMAX_PSI_LEAF_ACCUM_RESET
+   use ed_state_coupling,   only : restructure_text, restructure_from_text, RESTRUCTURE_NONE
    use ed_config,           only : ed_config_t, growth_window_steps
    use ed_time,             only : ed_time_t, time_to_stamp, time_to_decimal_year
    use ed_soil_params,      only : SOIL_BC_DRAIN, SOIL_BC_AQUIFER
@@ -81,14 +82,14 @@ contains
    ! file.
    !---~---
    subroutine restart_file_open(sf, dir, prefix, now, n_pft, n_window, n_cohort, n_patch, n_site,     &
-                              polygon_id, polygon_lat, polygon_lon, restructure_pending, restructure_new_year)
+                              polygon_id, polygon_lat, polygon_lon, restructure)
       type(restart_file_t),  intent(out) :: sf
       character(len=*),      intent(in)  :: dir, prefix
       type(ed_time_t),       intent(in)  :: now
       integer(ik),           intent(in)  :: n_pft, n_window, n_cohort, n_patch, n_site
       integer(ik),           intent(in)  :: polygon_id(:)                  ! the polygons' ids ...
       real(wp),              intent(in)  :: polygon_lat(:), polygon_lon(:)  ! ... and locations [deg]
-      logical,     optional, intent(in)  :: restructure_pending, restructure_new_year
+      integer(ik), optional, intent(in)  :: restructure   ! RESTRUCTURE_*: what the file's last step owes
       type(file_dims_t) :: d
       character(len=5)  :: pending
       integer(c_int)    :: ncid
@@ -115,13 +116,8 @@ contains
       call define_patch_vars(d)
       call put_global_text(ncid, 'title', STATE_TITLE)
       call put_global_text(ncid, 'surface_layers', SURFACE_LAYER_KINDS)
-      pending = 'none'
-      if (present(restructure_pending)) then
-         if (restructure_pending) pending = 'month'
-         if (restructure_pending .and. present(restructure_new_year)) then
-            if (restructure_new_year) pending = 'year'
-         end if
-      end if
+      pending = restructure_text(RESTRUCTURE_NONE)
+      if (present(restructure)) pending = restructure_text(restructure)
       call put_global_text(ncid, 'restructure_pending', trim(pending))
       call nc_check(nc_enddef(ncid), 'state enddef')
       call write_polygon_axis(ncid, polygon_id, polygon_lat, polygon_lon)
@@ -437,6 +433,7 @@ contains
       !--- 4. The forcing's memory.
       call def_polygon_var(d, 'kt_last_day_py', NC_DOUBLE, 'the last daytime clearness index [-]')
       !--- The calendar day in progress: the seconds the fast loop has covered of it, and (sites, cohorts) its sums.
+      call def_polygon_var(d, 'seed_canopy_air_py', NC_INT, 'the canopy air still owes its first forcing sample (0 or 1)')
       call def_polygon_var(d, 'day_open_seconds_py', NC_DOUBLE, 'seconds of the calendar day in progress the fast loop covered [s]')
       !---~---
       !   The sites: 1. each one's area and 3. the surface it was made with, as the diagnostic
@@ -473,6 +470,7 @@ contains
       !--- 4. The forcing's memory.
       call put_polygon_dbl(r, 'kt_last_day_py', poly%kt_last_day)
       call put_polygon_dbl(r, 'day_open_seconds_py', poly%day_open_seconds)
+      call put_polygon_int(r, 'seed_canopy_air_py', merge(1_ik, 0_ik, poly%deferred%seed_canopy_air))
       !--- The sites, the surface's numbers through contiguous buffers.
       do is = 1_ik, ns
          associate (surf => poly%site%surface(is))
@@ -545,6 +543,7 @@ contains
       poly%cohort%n = meta_i(1)
       poly%kt_last_day = get_polygon_dbl(r, 'kt_last_day_py')
       if (has_var(r%ncid, 'day_open_seconds_py')) poly%day_open_seconds = get_polygon_dbl(r, 'day_open_seconds_py')
+      if (has_var(r%ncid, 'seed_canopy_air_py')) poly%deferred%seed_canopy_air = get_polygon_int(r, 'seed_canopy_air_py') /= 0_ik
       poly%patch%n = meta_i(2)
       poly%next_cohort_id = meta_i(4)
       poly%next_patch_id = meta_i(5)
@@ -552,8 +551,7 @@ contains
                                hour=meta_i(9), minute=meta_i(10), second=meta_i(11))
       !--- 3. Calendar: the restructuring owed (the ring's slot comes with the rings, section 2).
       call nc_check(nc_get_att_text_f(r%ncid, NC_GLOBAL, 'restructure_pending', pending), 'state restructure_pending')
-      poly%restructure_pending  = trim(pending) == 'month' .or. trim(pending) == 'year'
-      poly%restructure_new_year = trim(pending) == 'year'
+      poly%deferred%restructure = restructure_from_text(pending)
       !---~---
       !   The sites: 3. each surface; 1. each area, and each site's soil state is per layer of
       ! the column it was written on.
@@ -947,9 +945,9 @@ contains
          buf = p%soil_carbon(1:npat)%lignin(2)
          call put_dbl(r, 'soilc_lignin_soil_pa', buf)
          !--- 8. Daily slow-to-fast rates.
-         call put_dbl(r, 'shed_water_rate_pa', p%shed_water_rate(1:npat))
-         call put_dbl(r, 'shed_water_enth_pa', p%shed_water_enth(1:npat))
-         call put_dbl(r, 'slow_co2_rate_pa',   p%slow_co2_rate(1:npat))
+         call put_dbl(r, 'shed_water_rate_pa', p%owed(1:npat)%water_rate)
+         call put_dbl(r, 'shed_water_enth_pa', p%owed(1:npat)%enthalpy_rate)
+         call put_dbl(r, 'slow_co2_rate_pa',   p%owed(1:npat)%co2_rate)
          !--- 10. Solver memory.
          call put_dbl(r, 'adapt_dt_last_pa', p%adapt_dt_last(1:npat))
       end associate
@@ -1076,9 +1074,9 @@ contains
          call get_dbl(r, 'soilc_lignin_soil_pa', buf)
          p%soil_carbon(1:npat)%lignin(2) = buf
          !--- 8. Daily slow-to-fast rates.
-         call get_dbl(r, 'shed_water_rate_pa', p%shed_water_rate(1:npat))
-         call get_dbl(r, 'shed_water_enth_pa', p%shed_water_enth(1:npat))
-         call get_dbl(r, 'slow_co2_rate_pa',   p%slow_co2_rate(1:npat))
+         call get_dbl(r, 'shed_water_rate_pa', p%owed(1:npat)%water_rate)
+         call get_dbl(r, 'shed_water_enth_pa', p%owed(1:npat)%enthalpy_rate)
+         call get_dbl(r, 'slow_co2_rate_pa',   p%owed(1:npat)%co2_rate)
          !--- 10. Solver memory.
          call get_dbl(r, 'adapt_dt_last_pa', p%adapt_dt_last(1:npat))
       end associate

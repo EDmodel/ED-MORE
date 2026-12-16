@@ -429,7 +429,7 @@ contains
       !--- What the fast tier takes in over the day it reads the rate, summed over the patches.
       fast_in = 0.0_wp
       do ip = 1_ik, poly%patch%n
-         fast_in = fast_in + patch_polygon_area(poly, ip) * poly%patch%shed_water_enth(ip) * cfg%dt_slow
+         fast_in = fast_in + patch_polygon_area(poly, ip) * poly%patch%owed(ip)%enthalpy_rate * cfg%dt_slow
       end do
       call check_close(fast_in, lg%decl_gross(SLOW_PHASE_ALLOCATE)%energy, 1.0e-12_wp,                  &
                        'shed heat: the fast tier takes in the enthalpy the shed handed off')
@@ -441,7 +441,7 @@ contains
       integer(ik) :: ip
       w = 0.0_wp
       do ip = 1_ik, st%patch%n
-         w = w + st%patch%area(ip) * st%patch%shed_water_rate(ip) * c%dt_slow
+         w = w + st%patch%area(ip) * st%patch%owed(ip)%water_rate * c%dt_slow
       end do
    end function shed_total
    !---~---

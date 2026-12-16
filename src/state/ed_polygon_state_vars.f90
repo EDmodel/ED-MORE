@@ -17,6 +17,7 @@ module ed_polygon_state_vars
    use ed_patch_state_vars,     only : patch_block, alloc_patch_block, free_patch_block, clear_owed_rates,        &
                                        decomp_xi_t, litter_input_t
    use ed_state_defaults,       only : UNSET_POSITIVE, is_unset_negative
+   use ed_state_coupling,       only : deferred_t
    use ed_site_state_vars,      only : site_block, alloc_site_block, free_site_block
    implicit none
    private
@@ -49,21 +50,15 @@ module ed_polygon_state_vars
       !---~---
       integer(ik)        :: growth_hist_pos = 0_ik
       !---~---
-      !   The calendar restructuring the last step's end owes: set when a step ends on a month
-      ! (and, with restructure_new_year, a year) boundary, run at the start of the next step,
-      ! before its fast loop. Between the two sit the output tick, the I/O phase and any
-      ! checkpoint, so a checkpoint holds the stand before the restructuring together with
-      ! this flag, and a run resumed from it restructures first, exactly as the continuous run
-      ! does.
+      !   What a step defers to the next (ed_state_coupling): the calendar restructuring its end
+      ! owes, set when it ends on a month (or a year) boundary and run at the start of the next
+      ! step, before its fast loop; and the canopy air a bare-ground or census start owes its
+      ! first forcing sample, which the first window seeds. Between steps sit the output tick,
+      ! the I/O phase and any checkpoint, so a checkpoint holds the stand before the
+      ! restructuring together with the flag, and a run resumed from it restructures first,
+      ! exactly as the continuous run does. Both are restart state.
       !---~---
-      logical            :: restructure_pending  = .false.
-      logical            :: restructure_new_year = .false.
-      !---~---
-      !   A bare-ground or census start owes its canopy air the first forcing sample: the fast
-      ! loop's first window seeds it and clears this flag. A restart's state file holds the
-      ! canopy air, so a restart owes nothing, and no state file is written before that window.
-      !---~---
-      logical            :: seed_canopy_air = .false.
+      type(deferred_t)   :: deferred
       !---~---
       !   How many seconds of the step the fast loop covered: 0 when it did not run. Each step
       ! opens it at 0 (open_step) and the fast loop sets it, so a consumer asks whether a window

@@ -418,7 +418,7 @@ contains
       integer(ik) :: ip
       c = 0.0_wp
       do ip = 1_ik, poly%patch%n
-         c = c + patch_polygon_area(poly, ip) * poly%patch%slow_co2_rate(ip) * umol_2_kgc * cfg%dt_slow
+         c = c + patch_polygon_area(poly, ip) * poly%patch%owed(ip)%co2_rate * umol_2_kgc * cfg%dt_slow
       end do
    end function slow_co2_handoff
 

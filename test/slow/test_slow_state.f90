@@ -642,10 +642,10 @@ contains
                           / (poly%cohort%sapwood_carbon(1) + 0.9_wp * fineroot_carbon0),               &
                           wood_water0 / (poly%cohort%sapwood_carbon(1) + fineroot_carbon0), 1.0e-12_wp,   &
                           'shed_turnover_water: the wood store keeps its water per unit carbon')
-         call check_close(poly%patch%shed_water_rate(1),                                              &
+         call check_close(poly%patch%owed(1)%water_rate,                                              &
                           nplant0 * (expect_leaf_shed + expect_wood_shed) / cfg%dt_slow, 1.0e-9_wp,    &
                           'shed_turnover_water: patch rate = nplant-weighted shed amount / dt_slow')
-         call check_close(poly%patch%shed_water_enth(1),                                              &
+         call check_close(poly%patch%owed(1)%enthalpy_rate,                                              &
                           nplant0 * (expect_leaf_shed * internal_energy_liquid(poly%cohort%leaf_temp(1))  &
                                    + expect_wood_shed * internal_energy_liquid(poly%cohort%wood_temp(1))) &
                           / cfg%dt_slow, 1.0e-9_wp,                                                   &
@@ -665,7 +665,7 @@ contains
                           'shed_turnover_water: net GAIN leaves leaf water mass untouched')
          call check_close(poly%cohort%wood_water_mass(1), wood_water0, 1.0e-12_wp,                    &
                           'shed_turnover_water: net GAIN leaves wood water mass untouched')
-         call check_close(poly%patch%shed_water_rate(1), 0.0_wp, 1.0e-12_wp,                           &
+         call check_close(poly%patch%owed(1)%water_rate, 0.0_wp, 1.0e-12_wp,                           &
                           'shed_turnover_water: net GAIN owes the ground nothing')
 
          !--- (c) Full snap-to-bare (net loss == the entire pool): sheds to EXACTLY 0.

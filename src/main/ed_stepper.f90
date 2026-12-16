@@ -11,6 +11,7 @@ module ed_stepper
    use ed_time,                 only : ed_time_t
    use ed_budget_check,         only : budget_t
    use ed_polygon_state_vars,   only : polygon_t, drop_undelivered, open_step
+   use ed_state_coupling,       only : restructure_due, restructure_in_year, clear_restructure
    use ed_slow_dynamics,        only : advance_slow_dynamics, advance_boundary_dynamics, settle_tissue_water
    use ed_slow_state,           only : acclimate_site_leaf_tables
    use ed_slow_ledger,          only : slow_ledger_t
@@ -61,11 +62,10 @@ contains
       ! §5), before this step's fast loop sees the stand, unless the master slow_on freeze
       ! holds the stand.
       !---~---
-      if (poly%restructure_pending) then
-         if (cfg%slow_on) call advance_boundary_dynamics(poly, cfg, .true., poly%restructure_new_year,   &
+      if (restructure_due(poly%deferred)) then
+         if (cfg%slow_on) call advance_boundary_dynamics(poly, cfg, .true., restructure_in_year(poly%deferred),   &
                                                          ledgers%slow)
-         poly%restructure_pending  = .false.
-         poly%restructure_new_year = .false.
+         call clear_restructure(poly%deferred)
       end if
 
       !---~---

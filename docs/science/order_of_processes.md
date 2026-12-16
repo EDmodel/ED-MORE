@@ -85,7 +85,7 @@ partial windows are written.
    value the stomata read this step. The calendar day in progress (the phenology's hours of light,
    temperature and running maximum of the leaf potential, and the sites' air-temperature sums) is not
    emptied here: the fast loop closes it at each midnight ([§3](#3-the-fast-loop)).
-1. **The boundary the last step ended on**, if it owes one (`restructure_pending`), and only with
+1. **The boundary the last step ended on**, if it owes one (`deferred%restructure`), and only with
    `[run].slow_on`: the stand's monthly and yearly restructuring
    ([§5](#5-the-calendar-boundary)).
 2. **Tissue water settled**, when `[fast].fast_biophysics_on` (`settle_tissue_water`): water above the
@@ -110,8 +110,8 @@ partial windows are written.
      period the step's end has left. A record holds the steps that start in its period
      ([diagnostics](diagnostics.md) §4).
 7. **Zero the step diagnostic blocks**, which the output has now read. If the step ends on a month
-   boundary, mark the restructuring as owed (`restructure_pending`), and at a year boundary mark
-   `restructure_new_year` as well.
+   boundary, mark the restructuring as owed (a month's, a year's at a year boundary), and only with
+   `[run].slow_on`: with the stand frozen nothing is ever owed, so a state file records `none`.
 8. **Guards**, every step:
    - the run's energy and water ledgers are finite (with the fast loop on);
    - each cohort's state is finite and in bounds: density, carbon, SLA, tissue water and surface water
@@ -276,7 +276,10 @@ Three consequences:
   January daily state ([diagnostics](diagnostics.md) §4).
 - **A state file written on a boundary holds the stand before the restructuring.** Its global attribute
   `restructure_pending` (`none`, `month` or `year`) records what is owed, and a run resumed from it
-  performs that first, as the continuous run does.
+  performs that first, as the continuous run does. What crosses a boundary this way, an owed
+  amount, a step's accumulator, a deferred flag or a derived table, and what fusion keeps, is stated
+  once in `ed_state_coupling`. A start's canopy air, still owed its first forcing sample, is in the
+  file too (`seed_canopy_air_py`).
 
 ---
 
