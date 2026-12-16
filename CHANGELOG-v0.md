@@ -14,6 +14,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- The diagnostic files gain the fast step's numerics counters (`mean_work_stage_unconverged_py` and
+  ten more) and `mean_veg_surface_clamp_cut_py` / `_fill_py`; no existing variable changes. A copy
+  of `ed_io_config.toml` made before this needs the new lines to set their tiers. (#117)
 - `[output.<tier>].file_chunk = "run"` is now `"all"`, one file for all of the run's records; `"run"`
   stops the run. A monthly file can no longer be a day long, nor an annual one shorter than a year.
 - A run stops before its first step if a diagnostic file it would write exists: remove the old files,
@@ -448,7 +451,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `mean_work_water_forced_newton_py`, `_forced_held_py` and `_held_out_py` split the water
   network's forced sub-steps. Two water variables, `mean_veg_surface_clamp_cut_py` and
   `mean_veg_surface_clamp_fill_py`, give the two parts of the surface-water clamp whose net is
-  `mean_veg_surface_overflow_py`. Results are bit for bit. (#NNN)
+  `mean_veg_surface_overflow_py`. Results are bit for bit. (#117)
 
 ### Changed
 
@@ -463,7 +466,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   water-network test is split by source file (`test_fast_integ_derivs`,
   `test_fast_integ_backward_euler`, `test_linear_algebra`), and the C API's phenology shim has its
   own test. Duplicate cases are removed (two refusal launches, the `output_closure` run, two cull
-  fixtures), and shared helpers (`fd_agrees`, `one_stand`, a forcing writer) replace copies. (#NNN)
+  fixtures), and shared helpers (`fd_agrees`, `one_stand`, a forcing writer) replace copies. (#117)
 
 - The Fortran sources use one comment format: `!--- text` for a comment line, a comment of
   several lines between two `!---~---` lines, and a plain `! text` after a statement. Results are
