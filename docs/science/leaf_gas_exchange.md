@@ -505,6 +505,7 @@ selectors are in `[leaf_physiology]`.
 | $\theta_J$ | `[pft]` `theta_j` | curvature of the electron-transport hyperbola only |
 | $T_{\mathrm{low}}$, $s_{\mathrm{low}}$ | `[pft]` `capacity_low_temp`, `capacity_low_temp_slope` | the low-temperature limit, eq. (3b) [K], [K⁻¹] (optional: 277.86 K, 0.4 K⁻¹) |
 | co-limitation curvatures | `[pft]` `theta_cj_c3`, `theta_ip_c3`, `theta_cj_c4`, `theta_ic_c4` | the two transitions of each pathway (§2) |
+| $n_s$ | `[pft]` `transp_sides` | the leaf sides that carry stomata (optional: 1; 2 for stomata on both sides): the leaf's transpiring area is $n_s$ times its LAI, in the energy balance ([vegetation_energy_dynamics](vegetation_energy_dynamics.md) eq. (2)); the solve itself is per unit of one side |
 | $g_0$ | `[pft]` `stomatal_g0` | cuticular (minimum) conductance; a moss's whole conductance (§3.4) |
 | $g_1$ | `[pft]` `stomatal_g1` | stomatal slope (Leuning dimensionless, Medlyn kPa⁰·⁵) |
 | $D_0$ | `[pft]` `stomatal_d0` | Leuning humidity sensitivity [Pa] |

@@ -883,6 +883,8 @@ contains
                error stop TAG//'pft.capacity_low_temp is a leaf temperature [K] in 200-330'
             if (p%capacity_low_temp_slope(pf) <= 0.0_wp)                                                &
                error stop TAG//'pft.capacity_low_temp_slope must be > 0 [1/K]'
+            if (p%transp_sides(pf) < 1.0_wp .or. p%transp_sides(pf) > 2.0_wp)                           &
+               error stop TAG//'pft.transp_sides is the number of leaf sides with stomata, in [1, 2]'
             if (p%leaf_reflect_vis(pf) + p%leaf_transmit_vis(pf) >= 1.0_wp)                             &
                error stop TAG//'pft.leaf_reflect_vis + leaf_transmit_vis >= 1'
             if (p%leaf_reflect_nir(pf) + p%leaf_transmit_nir(pf) >= 1.0_wp)                             &

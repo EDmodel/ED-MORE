@@ -51,7 +51,7 @@ module ed_fast_integ_frozen
    use ed_biogeochem_params, only : N_SOIL_POOL
    use ed_canopy_aerodynamics, only : canopy_aerodynamics, cas_atm_conductances
    use ed_plant_energy,   only : plant_energy_env_t, sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff, &
-                                 tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_TRANSP, EFFAREA_EVAP
+                                 tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_EVAP
    use ed_canopy_water,   only : canopy_water_out_t, canopy_interception, limit_surface_evaporation,             &
                                  precip_stream_t, canopy_water_law_t
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
@@ -608,7 +608,7 @@ contains
          ra_leaf = ra_leaf + rd_arr(i)      * static%leaf_area(i) * static%nplant(i)
          leaf_resp_coh(i) = rd_arr(i) * static%leaf_area(i)
          h_coeff_leaf(i) = sensible_heat_coeff(EFFAREA_HEAT * static%lai(i), aero%leaf_gbh(i), rho, cp_cas)
-         g_transp_leaf(i)    = leaf_transp_coeff(EFFAREA_TRANSP, static%lai(i), aero%leaf_gbw(i), gsw_ms)
+         g_transp_leaf(i)    = leaf_transp_coeff(static%transp_sides(i), static%lai(i), aero%leaf_gbw(i), gsw_ms)
       end do
    end subroutine canopy_leaf_gas_exchange
 

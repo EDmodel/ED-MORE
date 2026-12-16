@@ -19,15 +19,15 @@ module ed_plant_energy
    public :: tissue_energy_balance, canopy_tissue_energy, commit_tissue_energy
    public :: sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff
    public :: tissue_hcap_per_dt
-   public :: EFFAREA_HEAT, EFFAREA_EVAP, EFFAREA_TRANSP
+   public :: EFFAREA_HEAT, EFFAREA_EVAP
 
    !---~---
    !   The leaves' sidedness (docs/science/vegetation_energy_dynamics.md eq. (1)): a flat leaf
-   ! exchanges heat from both sides, while its stomata and its surface water each use one.
+   ! exchanges heat from both sides, and its surface water evaporates from one. The sides that
+   ! transpire are the PFT's trait (`[pft].transp_sides`), an argument of leaf_transp_coeff.
    !---~---
    real(wp), parameter :: EFFAREA_HEAT   = 2.0_wp   ! [-] sensible heat
    real(wp), parameter :: EFFAREA_EVAP   = 1.0_wp   ! [-] surface-water evaporation
-   real(wp), parameter :: EFFAREA_TRANSP = 1.0_wp   ! [-] transpiration
 
    !---~---
    !   Each cohort's leaf and wood energy-balance inputs, held fixed over the step, all per m2
@@ -533,8 +533,9 @@ contains
    end function sensible_heat_coeff
 
    !---~---
-   !   The leaves' transpiration conductance: the boundary layer and the stomata in series,
-   ! over the stomatal side of the leaf area; 0 when both conductances are.
+   !   The leaves' transpiration conductance: the boundary layer and the stomata in series, over
+   ! the sides of the leaf that carry stomata (effarea_transp, the PFT's transp_sides, times the
+   ! leaf area index); 0 when both conductances are.
    !---~---
    pure function leaf_transp_coeff(effarea_transp, lai, gbw, gsw) result(g_tr)
       real(wp), intent(in) :: effarea_transp, lai, gbw, gsw   ! [-], [m2/m2], [m/s], [m/s]

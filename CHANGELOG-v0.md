@@ -14,6 +14,8 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- `[pft].transp_sides` is a new optional key, the leaf sides that carry stomata (1 to 2); the default, 1,
+  is the value the code held, so nothing changes unless you set it. (#NNN)
 - `[forcing].fpar_beam` and `fpar_diffuse` are new optional keys, the PAR shares of the beam and diffuse
   shortwave for `sw_partition = "clearidx"`; the defaults, 0.43 and 0.52, are the values the code held, so
   nothing changes unless you set them. They stop a run with another `sw_partition`. (#9)
@@ -370,6 +372,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Added
 
+- The leaf sides that carry stomata are a PFT trait, `[pft].transp_sides` (1 to 2, optional, 1 where it is
+  absent): the transpiring area of a leaf is this times its leaf area index. It was a constant of 1; the
+  shipped and example PFT files do not set it, so every result is bit for bit. The PFT parameter CSV a run
+  writes gains a `transp_sides` column after `capacity_low_temp_slope`. (#NNN)
 - The PAR shares of shortwave, 0.43 of the beam and 0.52 of the diffuse, are the `[forcing]` keys
   `fpar_beam` and `fpar_diffuse` (each in (0, 1)), with the same defaults: bit for bit. (#9)
 - Four output variables split evapotranspiration by where the vapour comes from:

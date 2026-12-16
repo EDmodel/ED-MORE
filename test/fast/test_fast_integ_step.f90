@@ -56,7 +56,7 @@ program test_fast_integ_step
    use ed_soil_params,          only : soil_params_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER
    use ed_site_state_vars,      only : make_site_surface
    use ed_diag_vars,            only : CO_PSI_PREDAWN, CO_TRANSP, CO_GSW, CO_GB_MOL
-   use ed_plant_energy,         only : EFFAREA_HEAT, EFFAREA_TRANSP
+   use ed_plant_energy,         only : EFFAREA_HEAT
    use ed_fast_integ_derivs,    only : surface_derivs
    use ed_plant_hydr_lib,       only : tissue_water_to_psi
    use ed_plant_hydraulics,     only : leaf_node_psi
@@ -1582,7 +1582,7 @@ contains
       type(march_state_t)   :: ys
       type(surface_state_t) :: y_surf
       type(surface_tend_t)  :: f
-      real(wp)    :: tcas, qcas, cp_cas, m_air, gs, gb
+      real(wp)    :: tcas, qcas, cp_cas, m_air, gs, gb, g_one, h_one
       integer(ik) :: k
       print '(a)', 'test_canopy_air_properties:'
       call use_scheme(INTEG_ESDIRK2)
@@ -1600,7 +1600,7 @@ contains
          gb = col%out%cdiag(CO_GB_MOL, 1)
          call check('canopy air: transpiration conductance x rho over the molar one is M_air, any leaf temperature', &
                     fz%tissue%g_transp_leaf(1) * fz%cas%rho                                                        &
-                    / (EFFAREA_TRANSP * col%static%lai(1) * gs * gb / (gs + gb)), m_air, 1.0e-4_wp * m_air)
+                    / (col%static%transp_sides(1) * col%static%lai(1) * gs * gb / (gs + gb)), m_air, 1.0e-4_wp * m_air)
          call check('canopy air: the molar boundary-layer conductance is g_bw P/(R T_cas)', gb,                      &
                     col%out%aero%leaf_gbw(1) * fz%cas%press / (r_gas * tcas), 1.0e-12_wp * gb)
       end do
@@ -1618,6 +1618,21 @@ contains
       call surface_derivs(y_surf, fz%cas, fz%tissue, fz%veg_surface, fz%ground, tcas + 2.0_wp, col%static%n, f)
       call check('canopy air: the bare ground''s sensible flux over (g rho dT) is c_p,cas',                         &
                  f%h_ground / (fz%ground%ggnet * fz%cas%rho * 2.0_wp), cp_cas, 1.0e-9_wp * cp_cas)
+      !---~---
+      !   The leaf sides that carry stomata are the PFT's trait: a leaf with stomata on both sides
+      ! (transp_sides = 2) transpires through twice the area of one with them on one side, the heat
+      ! coefficient (both sides either way) unchanged.
+      !---~---
+      col%static%transp_sides(1) = 1.0_wp
+      call frozen_record(col, fz, ys)
+      g_one = fz%tissue%g_transp_leaf(1)
+      h_one = fz%tissue%h_coeff_leaf(1)
+      col%static%transp_sides(1) = 2.0_wp
+      call frozen_record(col, fz, ys)
+      call check('transp_sides = 2 doubles the transpiring conductance', fz%tissue%g_transp_leaf(1), 2.0_wp * g_one,   &
+                 1.0e-12_wp * g_one)
+      call check('and leaves the sensible coefficient alone', fz%tissue%h_coeff_leaf(1), h_one, 0.0_wp)
+      col%static%transp_sides(1) = 1.0_wp
       call ensure_output_capacity(col%out, col%static%n, .false.)
       call reset_column(col)
    end subroutine test_canopy_air_properties
