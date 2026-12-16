@@ -159,10 +159,10 @@ soil_carbon_on = true
 # The spin-up starts in steady state with the stand's litter (make_toolik_census.py's summary): the leaf fall
 # and fine-root turnover of the four PFTs, the shrubs' wood from their background mortality.
 spinup_steady      = true
-spinup_labile_grnd = 2.118388e-05     # [kgC/m2/day]
-spinup_labile_soil = 7.465120e-04
-spinup_struct_grnd = 2.118744e-05
-spinup_struct_soil = 3.270050e-04
+spinup_labile_grnd = 1.701029e-05     # [kgC/m2/day]
+spinup_labile_soil = 7.404414e-04
+spinup_struct_grnd = 1.939876e-05
+spinup_struct_soil = 3.244034e-04
 
 # Toolik's soil at NEON's megapit, from its surface: the Oi (0-6 cm), the mat of dead moss and litter under
 # the live moss (the moss PFT), and the organic horizons Oe and Oa (6-21 cm), peat, then the gleyed silt

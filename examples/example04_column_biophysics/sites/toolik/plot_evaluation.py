@@ -103,8 +103,11 @@ def main(argv=None):
             for label, run, colour in runs:
                 md = ev.diurnal(bins[label], months)
                 a.plot(md.index + 0.5, md.values, color=colour, lw=1.8, label=label)
-                notes.append(f"{out[label][name][season]['bias']:+.1f}")
-            a.text(0.03, 0.97, "bias " + " / ".join(notes) + (" (to the dashed line)" if scored else ""),
+                st = out[label][name][season]
+                whole = np.isfinite(st["bias"])                   # every hour of the day measured in each month
+                notes.append(f"{st['bias' if whole else 'measured_hours_bias']:+.1f}")
+            against = " (measured hours)" if not whole else " (to the dashed line)" if scored else ""
+            a.text(0.03, 0.97, "bias " + " / ".join(notes) + against,
                    transform=a.transAxes, va="top", color=ev.MUTED, fontsize=8.5)
             a.set(xticks=range(0, 25, 6))
             if row == 0:
@@ -127,7 +130,8 @@ def main(argv=None):
             a.plot(ms.index, ms.values, color=colour, lw=1.8, marker="o", ms=3.5, label=label)
         a.set(xlim=(0.5, 12.5), xticks=range(1, 13), xticklabels=list(ev.MONTHS), xlabel="month (local)")
     ax[2, 0].set_ylabel("mean seasonal cycle")
-    ax[2, 0].text(0.03, 0.03, "shaded: the green season", transform=ax[2, 0].transAxes, color=ev.MUTED, fontsize=8)
+    ax[2, 0].text(0.03, 0.97, "shaded: the\ngreen season", va="top", transform=ax[2, 0].transAxes,
+                  color=ev.MUTED, fontsize=8)
     handles, labels = ax[0, 0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=len(labels), frameon=False, fontsize=9)
     years = f"{model.index.min():%Y-%m} to {model.index.max():%Y-%m}"

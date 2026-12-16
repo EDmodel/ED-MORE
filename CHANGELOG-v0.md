@@ -403,14 +403,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   log ends with the water solve's forced sub-steps by reason (`forced[water]`) and the ground stack's
   Newton iterations and fallbacks (`surface stack`). (#100)
 - Example 04's Toolik site (prototype): NEON's TOOL tower (AmeriFlux US-xTL) in moist acidic tussock tundra
-  over permafrost, 2019–2024. An 18 m column conducts to the nearest borehole's temperature, peat over gleyed
-  mineral soil under a moss layer, and the snow buries three plant types, each on its own land-cover patch: a
-  tussock sedge as a grass, and deciduous and evergreen dwarf shrubs sized by their stems' diameter at the
-  ground, synthesised from the ARC LTER MAT06 harvest and NEON's plant cover. The column spins up for 30
-  years on the six tower years, and `calibrate_fast` fits the three types from the spin-up's state, against
-  the tower's fluxes and NEON's soil temperatures. USCRN's humidity and precipitation and the FLUXNET
-  product's ERA5 wind and pressure stand in where the tower has none. Example 02's part 4 fits the three
-  types' phenology to NEON's tagged plants and the tower's PhenoCam. (#102)
+  over permafrost, 2019–2024, from a 30-year spin-up: an 18 m column with peat over mineral soil, a tussock
+  sedge, evergreen and deciduous dwarf shrubs and live moss, from a harvest and NEON's cover near the tower.
+  `calibrate_fast` fits the three vascular types' capacity as one group in July, the stomata held at
+  measured or default values, and example 02's part 4 fits their phenology to NEON's tagged plants. (#102)
 - `scripts/prepare_input/soil/soil_horizons.py`: the model's texture formulas (hydraulic and thermal),
   CLM5's blend of a mineral soil with peat by its organic fraction, and a reader for NEON's soil pits, shared
   by the sites' soil scripts; Harvard's `[soil]` values are unchanged. (#102)
@@ -513,6 +509,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   unless `[calibrated]` says otherwise: without it every cohort kept the traits its state held, and the
   fitted `vcmax25`, `stomatal_g1` and `capacity_low_temp` never reached the calibrated run. Census bases
   are unchanged. (#102)
+- `calibrate_fast`'s `[fit].keys`, `add`, `remove` and `[priors]` take `<key>_pft1` for PFT 1 alone. Its
+  key has the registry's plain name, which means every PFT's copy, so a fit of several PFTs could not name
+  PFT 1's by itself. (#102)
 - Growth diluted each wood store, its carbon rising and its water not, and new leaves drew on it; the
   next fast step refilled it from the soil in one stiff burst (#73), which a store relaxing in
   microseconds (a sedge's roots over wet soil) left unconverged. Growth's and recruits' water now

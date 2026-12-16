@@ -16,16 +16,31 @@ site = "toolik_site.toml"
 
 # The four PFTs' keys, each with its plant type's meta-analysis priors: the tussock sedge (PFT 1), the
 # evergreen and the deciduous dwarf shrubs (PFTs 2 and 3), and the moss (PFT 4).
+#
+# The three vascular PFTs are one group: each of their keys is one factor on the PFT file's values, which
+# keep their measured ratios (vcmax25: 68.9, 61.7, 78.0). The tower cannot tell them apart, for no window
+# sees one alone: the evergreens keep half their leaves through the winter and the sedge two fifths, and the
+# deciduous shrubs are in leaf only when both are. Fitted per PFT in July, the sedge's and the deciduous
+# shrubs' vcmax25 were barely informed (posterior/prior sd ratio 0.95-0.97), and moving 0.1 of leaf area to
+# the evergreens swapped which type kept the stand's GPP, at the same cost. Total leaf area, light and
+# temperature alone explain about 80 % of the variation in tundra's net CO2 exchange, whatever the plants
+# (Shaver et al. 2007, J. Ecol. 95:802), which supports one factor for all.
 [fit]
-# The vascular PFTs' leaf carbon and water keys, their cold limit on growth and the canopy's light extinction;
-# the moss's film conductance alone (stomatal_g0_pft4), its other keys the PFT file's sourced values (the moss
-# has no stomata: g1 does not act on it). z0m_ratio keeps the value fitted to the tower's u*
-# (ed_config_eval.toml); the tundra stays wet, so the water-stress key keeps the PFT file's.
-add             = ["capacity_low_temp"]
-remove          = ["z0m_ratio", "wstress_sref_stomata", "vcmax25_pft4", "stomatal_g1_pft4", "leaf_angle_mean_pft4",
-                   "capacity_low_temp_pft4"]
+# The vascular PFTs' capacity and the canopy's light extinction, and the moss's film conductance
+# (stomatal_g0_pft4); the rest keep the PFT file's values:
+# - the vascular stomata: g1 is measured on arctic plants, and the tower cannot correct it. The model gives the
+#   air more heat and vapour than the tower measures, for reasons outside the leaves, and a free stomatal key
+#   takes the excess up, turning H into LE: g1 went 3.1 prior sd above its centre, and with g1 held g0 went
+#   3.2 above. With both held the withheld windows are predicted best (cost 3,300, against 3,700 and 3,900).
+# - the moss's other keys (it has no stomata: g1 does not act on it);
+# - z0m_ratio, fitted to the tower's u* (ed_config_eval.toml), and the water-stress key: the tundra stays wet;
+# - the cold limit on photosynthetic capacity: July's days, 10-15 C, barely reach it, so in July's windows it
+#   would only scale the GPP beside vcmax25.
+remove          = ["stomatal_g1", "stomatal_g0_pft1", "stomatal_g0_pft2", "stomatal_g0_pft3",
+                   "vcmax25_pft4", "leaf_angle_mean_pft4", "z0m_ratio", "wstress_sref_stomata"]
 pfts            = [1, 2, 3, 4]
 plant_types     = ["c3_grass", "shrub", "shrub", "moss"]
+groups          = [[1, 2, 3]]
 timeout_per_day = 30.0
 
 # The site's own leaf measurements centre vcmax25 (the PFT file's sources), at the registry's spread: the sedge's,
@@ -50,12 +65,13 @@ centre = 0.05
 log_sd = 1.73
 source = "none measured: an effective key, its prior as wide as the range"
 
-# The windows: the rule's, in the snow-free green season, June to August. The tower has no turbulent
-# fluxes in 2020.
+# The windows: the rule's, in July alone, when every plant type's canopy is full (example 02's part 4), so
+# the leaf area is the stand's and the fit is of the leaves' biophysics, not of the phenology. The tower has
+# no turbulent fluxes in 2020.
 [windows]
-months          = [6, 7, 8]
-per_year        = 24           # half-month slots: the green season is three months, so six windows, not the
-                               #   default eight slots' two
+months          = [7]
+days            = 7            # seven-day windows in ten-day slots: three in July (early, mid and late), each
+per_year        = 36           #   with a validation window in another year
 min_coverage    = 0.3          # the tower measures GPP in 26-50 % of June-August's daytime records and the forcing
                                #   is observed in 57-86 % (2021-2024): at the default 0.5 only 2024 has a window.
                                #   Each window still scores only its measured records.
@@ -63,6 +79,13 @@ skip_hours      = 3            # the first hours after a restart with changed tr
 chain_lead_days = 365          # the stand is frozen, so each chain runs the phenology, from the spin-up's state
                                #   (a restart: the chains start at its date, 2019-01-02) to the window's own
                                #   canopy; a year's lead keeps the windows from 2020
+
+# The upwelling longwave is reported (evaluation.png), not fitted: the model's summer net radiation runs
+# 11 W/m2 above the tower's (the stand reflects too little sunlight), and no fitted key acts on that: lw_up would
+# move the leaves' keys to cool the surface instead (with the stomata free, the evergreens' g1 rose to 5 prior sd
+# above its centre, which LE does not support).
+[targets.lw_up]
+on = false
 
 # No seasonal run: the green season (92 days) is shorter than a run, and the tundra over its permafrost
 # table stays wet, so the water-stress keys keep the PFT file's values.

@@ -98,7 +98,7 @@ rd_vcmax_ratio     = [0.015, 0.015, 0.015, 0.015]
 kp25               = [1.0e-9, 1.0e-9, 1.0e-9, 1.0e-9]
 stomatal_g0        = [0.01, 0.01, 0.01, 0.05]
 stomatal_g1        = [2.22, 2.22, 2.22, 2.22]     # Medlyn [kPa^0.5]: the Arctic's (L15, Fig. 2: 162 measurements in
-                                            #   Arctic Alaska); the calibration fits each PFT's
+                                            #   Arctic Alaska); the calibration holds it (calibration.toml)
 stomatal_d0        = [1500.0, 1500.0, 1500.0, 1500.0]
 quantum_yield_c4   = [0.0, 0.0, 0.0, 0.0]
 theta_j            = [0.70, 0.70, 0.70, 0.70]
@@ -220,28 +220,29 @@ fine_root_radius     = 0.00025
 # (toolik_stand/phenology.toml) to NEON's tagged plants at TOOL and the tower camera, 2019-2024: for the sedge and
 # the deciduous shrubs, the warmth and the day length that flush them and how fast, and the cold, the day length
 # and the rate that end their season; for the evergreens, the warmth that breaks their buds and how fast the
-# shoots fill. The flush runs until the hours of light fall below about 21 (early August); the cold the shed
-# needs is summed below about 20 C, every day at Toolik, so it counts the days from midsummer. The evergreens
-# keep half their leaves through the winter: R. tomentosum's leaves live about two years (Shaver 1981, Oecologia
-# 49:362), their shed not fitted; the sedge keeps a tenth green, as NEON's graminoids are at the season's end.
+# shoots fill. The flush runs until the hours of light fall below about 21 for the deciduous shrubs (late July)
+# and 19 for the sedge (early August); the cold the shed needs is summed below about 20 C, every day at Toolik,
+# so it counts the days from midsummer. The evergreens keep half their leaves through the winter: R. tomentosum's
+# leaves live about two years (Shaver 1981, Oecologia 49:362), their shed not fitted; the sedge keeps the share
+# fitted to NEON's graminoids, two fifths.
 [phenology]
 flush_cue_mask        = [3, 3, 3, 0]
 shed_cue_mask         = [3, 3, 3, 0]
 flush_cue_timescale   = [5.0, 5.0, 5.0, 5.0]
 shed_cue_timescale    = [5.0, 5.0, 5.0, 5.0]
-flush_rate_max        = [0.0156146, 0.164769, 0.0385645, 0.045773]
-shed_rate_max         = [0.263359, 0.05, 0.327294, 0.240605]
-min_leaf_cover        = [0.345647, 0.5, 0.0, 0.1]
+flush_rate_max        = [0.0139728, 0.228559, 0.0369602, 0.045773]
+shed_rate_max         = [0.265256, 0.05, 0.328491, 0.240605]
+min_leaf_cover        = [0.389455, 0.5, 0.0, 0.1]
 bare_leaf_cover       = [0.02, 0.02, 0.02, 0.02]
 flush_base_temp       = [278.15, 278.15, 278.15, 278.15]
-flush_degree_days     = [5.46272, 112.99, 10.732, 8.3169]
+flush_degree_days     = [7.44142, 122.113, 8.09138, 8.3169]
 flush_temp_sharpness  = [0.04, 0.04, 0.04, 0.04]
-shed_base_temp        = [292.647, 283.15, 293.129, 292.82]
-shed_degree_days      = [185.009, 123.0, 459.638, 391.55]
+shed_base_temp        = [292.902, 283.15, 293.082, 292.82]
+shed_degree_days      = [99.4826, 123.0, 453.419, 391.55]
 shed_temp_sharpness   = [0.1, 0.1, 0.1, 0.1]
 par_min               = [2.0, 2.0, 2.0, 2.0]
-flush_light_hours     = [19.4289, 16.0, 21.3546, 21.388]
+flush_light_hours     = [18.861, 16.0, 21.3434, 21.388]
 flush_light_sharpness = [4.0, 4.0, 4.0, 4.0]
-shed_light_hours      = [18.4057, 16.0, 21.3865, 17.545]
+shed_light_hours      = [18.388, 16.0, 20.8001, 17.545]
 shed_light_sharpness  = [-1.0, -1.0, -1.0, -1.0]
 light_window          = [10.0, 10.0, 10.0, 10.0]
