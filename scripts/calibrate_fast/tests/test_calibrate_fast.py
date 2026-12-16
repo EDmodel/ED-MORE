@@ -7,6 +7,7 @@ files, and the fit and its uncertainty on a synthetic linear model with a known 
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import sys
@@ -35,7 +36,7 @@ import uncertainty             # noqa: E402
 import workers                 # noqa: E402
 from calibration import Calibration, seconds          # noqa: E402
 from edmore.config import RunConfig, load_toml        # noqa: E402
-from parameters import (DEFAULT_PRIOR_SD_U, GRADIENT_STEP_U, Param, interval, load, select,   # noqa: E402
+from parameters import (DEFAULT_PRIOR_SD_U, GRADIENT_STEP_U, Param, group, interval, load, select,   # noqa: E402
                         set_defaults)
 
 try:
@@ -280,6 +281,32 @@ def test_a_fitted_leaf_angle_carries_its_interception(tmp_path):
     k = tomllib.loads(out)["pft"]["leaf_intercept_k"]
     assert k[0] == 0.5 and k[1] == pytest.approx(intercept_k(30.0, 20.0, 0.8), rel=1e-5)
     assert re.search(r"pft\.leaf_intercept_k \(PFT 2\) +0\.\d+  \(0\.5\)  DERIVED", out)
+
+
+def test_a_group_key_sets_each_of_its_pfts(tmp_path):
+    """A group's key sets every PFT of the group, its factor times each base value (a log key) or added
+    to it (a linear key), in a trial and in the calibrated file; the other PFTs keep the file's, and a
+    grouped leaf angle carries each PFT's interception."""
+    intercept_k = trials.pft_traits.intercept_k
+    text = ("[pft]\nvcmax25 = [60.0, 40.0, 80.0]\nleaf_angle_mean = [40.0, 50.0, 60.0]\n"
+            "leaf_angle_std = [20.0, 20.0, 20.0]\nleaf_clumping = [0.8, 0.8, 0.8]\nleaf_intercept_k = [0.5, 0.5, 0.5]\n")
+    base = RunConfig({"run": {}}, tomllib.loads(text))
+    v = Param("vcmax25_pft1+3", "pft", "pft.vcmax25", 0.1, 2.0, "log", default=1.0, members=((1, 60.0), (3, 80.0)))
+    a = Param("leaf_angle_mean_pft1+3", "pft", "pft.leaf_angle_mean", -30.0, 20.0, default=0.0,
+              members=((1, 40.0), (3, 60.0)))
+    pft = trials.with_keys(base, [v, a], [0.5, -10.0]).pft["pft"]
+    assert pft["vcmax25"] == [30.0, 40.0, 40.0] and pft["leaf_angle_mean"] == [30.0, 50.0, 50.0]
+    assert pft["leaf_intercept_k"][1] == 0.5
+    assert pft["leaf_intercept_k"][0] == pytest.approx(intercept_k(30.0, 20.0, 0.8), rel=1e-15)
+    assert pft["leaf_intercept_k"][2] == pytest.approx(intercept_k(50.0, 20.0, 0.8), rel=1e-15)
+    (tmp_path / "pft.toml").write_text(text)
+    (tmp_path / "main.toml").write_text("[fast]\ncanopy_water_on = true\n")
+    cal = SimpleNamespace(main_path=tmp_path / "main.toml", pft_path=tmp_path / "pft.toml", kattge_knorr={},
+                          kattge_knorr_replaced={}, overrides={}, settings={"calibrated": {}}, variant="")
+    calibrated_files.write(cal, [v, a], [0.5, -10.0], tmp_path)
+    out = (tmp_path / "pft_parameters_calibrated.toml").read_text()
+    assert tomllib.loads(out)["pft"]["vcmax25"] == [30.0, 40.0, 40.0]
+    assert re.search(r"pft\.vcmax25 +30  \(60\)", out) and re.search(r"pft\.vcmax25 \(PFT 3\) +40  \(80\)", out)
 
 
 # ----- the observation models ----------------------------------------------------------------------
@@ -877,6 +904,10 @@ def test_the_triage_fixes_dead_uninformed_and_collinear_keys():
     A[:, 1] = A[:, 0] * 1.001 + 1e-4
     keep, rep = fit.triage(fk, A, smooth, one_target(A.shape[0]))
     assert "collinear" in rep["fixed"][[n for n in ("p0", "p1") if n in rep["fixed"]][0]]
+    #----- each informed alone, neither with the other free
+    assert rep["sigma_ratio_alone"]["p0"] < 0.1 < rep["sigma_ratio"]["p0"] / 5
+    keep, rep = fit.triage(fk, A, smooth, one_target(A.shape[0]), uninformed_sd_ratio=0.05, max_correlation=1.0)
+    assert "the other keys held" in rep["fixed"]["p0"]
 
 
 def test_broyden_reaches_a_nonlinear_minimum_with_fewer_trials():
@@ -1067,6 +1098,60 @@ def test_select_fits_several_pfts():
     s = settings.complete({**base, "fit": {**two, "keys": ["v"]}})
     assert s["fit"]["pfts"] == [1, 2] and s["fit"]["keys"] == ["v"]
     assert not {"keys", "add", "remove", "pfts", "plant_types"} & set(settings.complete(base)["fit"])
+
+
+def test_a_group_fits_one_factor_on_its_pfts():
+    """[fit].groups makes each group's copies of a per-PFT key one key, in the place of the first's: a
+    factor on the PFTs' base values whose range keeps each inside its own and whose prior is theirs
+    combined (in log value for a log key, in value for a linear key: the precision-weighted centre and
+    the mean precision, so identical priors give the same prior)."""
+    def registry():
+        return [Param("v", "pft", "pft.vcmax25", 5, 150, "log", pft=1, state="fit", prior={"log_sd": 0.5}),
+                Param("a", "pft", "pft.leaf_angle_mean", 10.0, 80.0, pft=1, state="fit", prior={"sd": 10.0}),
+                Param("z", "main", "x.z0m_ratio", 0.02, 0.2, state="fit", default=0.1)]
+    base = {"v": [50.0, 30.0, 80.0], "a": [40.0, 50.0, 60.0]}
+    by_key = {"pft.vcmax25": base["v"], "pft.leaf_angle_mean": base["a"]}
+    fs = {"pfts": [1, 2, 3], "groups": [[1, 3]]}
+    priors_ = {"v": {"centre": 60.0, "log_sd": 0.3}, "v_pft3": {"centre": 80.0, "log_sd": 0.4}}
+
+    def keys(fit_settings=fs, pr=priors_):
+        ks = set_defaults(select(registry(), fit_settings, pr), lambda key, file, pft: by_key[key][pft - 1])
+        return group(ks, fit_settings)
+    ps = {p.name: p for p in keys()}
+    assert list(ps) == ["v_pft1+3", "v_pft2", "a_pft1+3", "a_pft2", "z"]
+    v, a = ps["v_pft1+3"], ps["a_pft1+3"]
+    assert v.members == ((1, 50.0), (3, 80.0)) and v.default == 1.0 and a.default == 0.0 and v.base == "v"
+    assert v.writes(0.5) == [(1, 25.0), (3, 40.0)] and a.writes(5.0) == [(1, 45.0), (3, 65.0)]
+    assert (v.lo, v.hi) == pytest.approx((0.1, 150.0 / 80.0)) and (a.lo, a.hi) == pytest.approx((-30.0, 20.0))
+    w1, w3 = 1 / 0.3 ** 2, 1 / 0.4 ** 2                      # PFT 1 says log(60/50), PFT 3 log(80/80) = 0
+    assert math.log(v.centre) == pytest.approx(w1 * math.log(1.2) / (w1 + w3), rel=1e-12)
+    assert v.prior["log_sd"] == pytest.approx(((w1 + w3) / 2) ** -0.5, rel=1e-12)
+    assert a.centre == pytest.approx(0.0, abs=1e-12) and a.prior["sd"] == pytest.approx(10.0, rel=1e-12)
+    assert ps["v_pft2"].members == () and ps["v_pft2"].writes(35.0) == [(2, 35.0)]
+    # no groups: the keys as they were
+    assert [p.name for p in keys({"pfts": [1, 2, 3]})] == ["v", "v_pft2", "v_pft3", "a", "a_pft2", "a_pft3", "z"]
+    # a group fits a key on all its PFTs or on none
+    assert [p.name for p in keys({**fs, "remove": ["a"]})] == ["v_pft1+3", "v_pft2", "z"]
+    with pytest.raises(ValueError, match="all its PFTs or on none"):
+        keys({**fs, "remove": ["v_pft3"]}, {"v": priors_["v"]})
+    for bad in ([[1]], [[1, 2], [2, 3]], [[1, 4]]):
+        with pytest.raises(ValueError, match="groups"):
+            keys({**fs, "groups": bad})
+    # the schema takes groups as an optional [fit] setting
+    s = settings.complete({"base": {"main": "a", "parameters": "b"}, "tower": {"site": "c"}, "fit": fs})
+    assert s["fit"]["groups"] == [[1, 3]]
+
+
+def test_the_report_lists_a_group_and_the_sd_ratio_alone(tmp_path):
+    iv = {"map": 0.5, "i68": [0.4, 0.6], "prior_centre": 1.0, "sigma_ratio": 0.95, "sigma_ratio_alone": 0.2}
+    kt = {"kind": "trait", "scope": "plant_type", "z": -1.4, "near_bound": None, "prior_source": "s"}
+    rep = {"config": "site/calibration.toml", "intervals": {"v_pft1+3": iv}, "key_table": {"v_pft1+3": kt},
+           "groups": {"v_pft1+3": {"pfts": [1, 3], "transform": "log", "base_values": [60.0, 80.0],
+                                   "map_values": [30.0, 40.0]}}}
+    report.write_report(rep, tmp_path / "report.md")
+    text = (tmp_path / "report.md").read_text()
+    assert "| v_pft1+3 | trait | plant_type | 0.5 | 0.4-0.6 | 1 | -1.40 | 0.95 | 0.20 |" in text
+    assert "v_pft1+3: one factor on PFTs 1, 3 (their base values times the MAP): PFT 1 60 -> 30, PFT 3 80 -> 40" in text
 
 
 def test_the_registry():

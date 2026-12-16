@@ -125,7 +125,8 @@ class Calibration:
     def keys(self):
         """The keys this fit moves, with their priors (the calibration's [priors] over the registry's;
         the climate's EEO centres; kappa's sd from the provider's two partitionings unless set) and
-        their defaults. Needs load_data and the base run's parameter record."""
+        their defaults, then each [fit].groups group's copies of a key made one (parameters.group). Needs
+        load_data and the base run's parameter record."""
         try:
             keys = parameters.select(self.registry(), self.fit_settings, self.settings["priors"])
         except ValueError as e:
@@ -138,7 +139,11 @@ class Calibration:
                                                           "partitionings (RECO against RECO_DT)"}
                 p.prior.pop("log_sd", None)
         self.data.climate_priors = self.climate_priors(keys)
-        return parameters.set_defaults(keys, lambda key, file, pft: self.setting(key, None, file, pft))
+        keys = parameters.set_defaults(keys, lambda key, file, pft: self.setting(key, None, file, pft))
+        try:
+            return parameters.group(keys, self.fit_settings)
+        except ValueError as e:
+            raise SystemExit(str(e))
 
     def climate_priors(self, keys):
         """The priors from the site's climate (priors.py): the Kattge & Knorr shape keys set in the

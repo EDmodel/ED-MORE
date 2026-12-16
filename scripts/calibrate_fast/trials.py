@@ -104,10 +104,12 @@ def with_keys(base: RunConfig, keys, values, overrides: dict | None = None) -> R
     cfg = base.copy()
     changed = set()
     for p, v in zip(keys, values):
-        if p.file != "obs":
-            cfg.set(p.key, float(v), file=p.file, pft=p.pft if p.file == "pft" else None)
+        if p.file == "obs":
+            continue
+        for pft, x in p.writes(v):
+            cfg.set(p.key, x, file=p.file, pft=pft if p.file == "pft" else None)
             if p.file == "pft":
-                changed.add((p.key, p.pft))
+                changed.add((p.key, pft))
     for (key, pft), v in pft_traits.derive_changed(changed, lambda k, pf: cfg.get(k, file="pft", pft=pf)).items():
         cfg.set(key, v, file="pft", pft=pft)
     for k, v in (overrides or {}).items():
@@ -185,13 +187,15 @@ def check_record(tdir: Path, keys, values) -> None:
     for p, v in zip(keys, values):
         if p.file == "obs":
             continue
-        hit = rec.get((p.file, p.key, p.pft if p.file == "pft" else 0))
-        if hit is None:
-            bad.append(f"{p.name} ({p.key}): not read by the model")
-        elif not hit[0]:
-            bad.append(f"{p.name} ({p.key}): read as a default, not from the trial's file")
-        elif not math.isclose(hit[1], float(v), rel_tol=1e-14, abs_tol=0.0):
-            bad.append(f"{p.name} ({p.key}): the model read {hit[1]!r}, the trial wrote {float(v)!r}")
+        for pft, x in p.writes(v):
+            what = f"{p.name} ({p.key}{f', PFT {pft}' if p.members else ''})"
+            hit = rec.get((p.file, p.key, pft if p.file == "pft" else 0))
+            if hit is None:
+                bad.append(f"{what}: not read by the model")
+            elif not hit[0]:
+                bad.append(f"{what}: read as a default, not from the trial's file")
+            elif not math.isclose(hit[1], x, rel_tol=1e-14, abs_tol=0.0):
+                bad.append(f"{what}: the model read {hit[1]!r}, the trial wrote {x!r}")
     if bad:
         raise TrialError(f"{tdir.name}: the parameter record does not match the trial:\n  " + "\n  ".join(bad))
 

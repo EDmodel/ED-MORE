@@ -24,7 +24,8 @@ REQUIRED = {("base", "main"), ("base", "parameters"), ("tower", "site")}
 #: lists whose reference entries are examples: the default is empty
 EXAMPLES = {("windows", "list"), ("windows", "exclude"), ("seasonal_runs", "list")}
 #: settings a calibration may give that have no default (the reference shows them as comments)
-OPTIONAL = {("fit", "keys"), ("fit", "add"), ("fit", "remove"), ("fit", "pfts"), ("fit", "plant_types")}
+OPTIONAL = {("fit", "keys"), ("fit", "add"), ("fit", "remove"), ("fit", "pfts"), ("fit", "plant_types"),
+            ("fit", "groups")}
 #: tables that take any keys
 FREE = {("overrides",), ("variants",), ("calibrated",), ("priors",)}
 #: the keys of one entry of a list of tables

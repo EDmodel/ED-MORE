@@ -417,6 +417,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   sublimates, the wind unloads it (`[fast].canopy_snow_unload_length`) and it lends the crowns its
   optics (`surf_snow_*`; docs/science/vegetation_energy_dynamics.md). (#112)
 
+- `calibrate_fast`: `[fit].groups` fits each per-PFT key once for PFTs the tower cannot tell apart,
+  as one factor on their PFT-file values (a log key scales them, a linear key shifts them), their
+  priors taken as one piece of evidence; the report lists each PFT's value at the MAP. The report
+  also gives each key's posterior/prior sd ratio with the other keys held: a key informed alone but
+  not jointly trades with others. (#116)
+
 ### Changed
 
 - The Fortran sources use one comment format: `!--- text` for a comment line, a comment of
