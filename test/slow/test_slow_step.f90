@@ -1493,8 +1493,9 @@ contains
 end module test_slow_step_ledger_paths
 
 !---~---
-!   Mortality's carbon by pathway: the cull, the treefall, background mortality and the
-! death of a cohort with no leaves and no storage, each on its own row.
+!   Mortality's carbon by pathway: the treefall, background mortality and the death of a
+! cohort with no leaves and no storage, each on its own row (the cull's row is asserted with
+! the cull itself, in test_slow_update).
 !---~---
 module test_slow_step_mortality
    use ed_kinds,                 only : wp, ik
@@ -1524,7 +1525,6 @@ contains
 
    subroutine run_mortality_pathways()
       call banner('mortality carbon by pathway')
-      call check_cull()
       call check_disturbance()
       call check_background()
       call check_exhausted()
@@ -1571,44 +1571,6 @@ contains
       end do
       a = a * (cfg%dt_slow / yr_sec)
    end function site_amount
-   !--- CULL: a cohort below the tracked size floor.
-   subroutine check_cull()
-      type(ed_config_t)   :: cfg
-      type(polygon_t)     :: poly
-      real(wp)            :: expect
-
-      cfg = build_test_config()
-      !---~---
-      !   soil_carbon_on OFF deliberately. Both this pathway's litter and the disturbance
-      ! pathway's sit behind that switch, and the diagnostic must not: how much biomass died
-      ! is demography. With the default (.true.) this part would pass even with the write on
-      ! the wrong side of the guard, which is the one placement error it exists to catch.
-      !---~---
-      cfg%soil_carbon%soil_carbon_on    = .false.
-      !---~---
-      !   Raise the density floor so a NORMAL cohort is culled: the alternative is a cohort so
-      ! small its carbon is at the rounding floor, which would make the assertion vacuous.
-      !---~---
-      cfg%demography%negligible_nplant = 0.30_wp
-
-      call init_bare_ground(poly, cfg, 1_ik)
-      call add_cohort(poly, cfg, 1_ik, 2_ik, 0.20_wp, 20.0_wp)   ! below the floor -> culled
-      call add_cohort(poly, cfg, 1_ik, 2_ik, 0.50_wp, 20.0_wp)   ! above it        -> kept
-      call finalize_init(poly)
-      call arm_patch_diag(poly, cfg)
-
-      expect = 0.20_wp * plant_carbon(poly, 1_ik)
-      call check(expect > 0.0_wp, 'cull fixture: the doomed cohort carries carbon')
-
-      call terminate_cohorts(poly, cfg, shed_water, kills)
-      call check(poly%cohort%n == 1_ik, 'cull fixture: exactly one cohort was culled')
-      call check_close(site_amount(poly, cfg, PA_MORT_C_CULL), expect, 1.0e-12_wp,                 &
-                       'PA_MORT_C_CULL == the culled cohort''s every pool x its density')
-      call check_close(site_amount(poly, cfg, PA_MORT_C_BACKGROUND), 0.0_wp, 1.0e-12_wp,           &
-                       'a cull is not also counted as background mortality')
-      call check_close(site_amount(poly, cfg, PA_MORT_C_DISTURB), 0.0_wp, 1.0e-12_wp,              &
-                       'a cull is not also counted as disturbance mortality')
-   end subroutine check_cull
    !--- DISTURBANCE: the canopy killed when a gap opens.
    subroutine check_disturbance()
       type(ed_config_t)   :: cfg
@@ -1616,7 +1578,7 @@ contains
       real(wp)            :: frac, expect
 
       cfg = build_test_config()
-      cfg%soil_carbon%soil_carbon_on = .false.          ! the split is demography -- see check_cull
+      cfg%soil_carbon%soil_carbon_on = .false.          ! the split is demography, not litter
       call init_bare_ground(poly, cfg, 1_ik)
       call add_cohort(poly, cfg, 1_ik, 2_ik, 0.20_wp, 40.0_wp)   ! tall  -> dies in the gap
       call add_cohort(poly, cfg, 1_ik, 2_ik, 0.50_wp,  3.0_wp)   ! short -> survives into it

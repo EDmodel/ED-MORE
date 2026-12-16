@@ -2,8 +2,7 @@
 !---~---
 !   The commit: the applier advances only the carbon and derives the geometry from it and
 ! holds each tissue's temperature through its change of mass, the driver's tendency
-! follows the applier's rule, a decline aimed at the floor ends on it, and the cull
-! removes the cohort there.
+! follows the applier's rule, and a decline aimed at the floor ends on it.
 !---~---
 module test_slow_update_commit
    use ed_kinds,                only : wp, ik
@@ -13,9 +12,8 @@ module test_slow_update_commit
    use ed_config,               only : ed_config_t, growth_window_steps
    use ed_cohort_state_vars,    only : cohort_deriv_alloc, cohort_bad_field, cohort_field_name, cohort_tissue_temps
    use ed_polygon_state_vars,   only : polygon_t
-   use ed_slow_update,          only : update_cohort_states, terminate_cohorts,                          &
-                                       update_cohort_derivatives
-   use ed_slow_state,           only : kill_report_t, slow_step_data_t
+   use ed_slow_update,          only : update_cohort_states, update_cohort_derivatives
+   use ed_slow_state,           only : slow_step_data_t
    use ed_init_bare_ground,     only : init_bare_ground, add_cohort, finalize_init
    use ed_test_support,         only : banner, build_test_config, check, check_close
    use, intrinsic :: ieee_arithmetic,         only : ieee_value, ieee_quiet_nan
@@ -23,8 +21,6 @@ module test_slow_update_commit
    private
 
    public :: run_commit
-   type(kill_report_t)  :: kills   ! what the cull and the treefall killed
-   real(wp)            :: shed_water   ! an operator's shed water, unread here
 
    type(ed_config_t)   :: cfg
    type(polygon_t)     :: poly
@@ -32,7 +28,7 @@ module test_slow_update_commit
 contains
 
    subroutine run_commit()
-      call banner('the commit: the applier, the held temperatures, the tendency rule, the floor and the cull')
+      call banner('the commit: the applier, the held temperatures, the tendency rule and the floor')
       cfg = build_test_config()
 
       !---~---
@@ -154,13 +150,13 @@ contains
       end block
 
       !---~---
-      !   A density that declines to the floor ends ON it, and the cull removes a cohort there.
+      !   A density that declines to the floor ends ON it, which is where the cull takes a cohort.
       ! nplant * exp(log(floor/nplant)) is the floor only to an epsilon either side; a cohort an
       ! epsilon above the floor would never be culled, and would decline no further.
       !---~---
       block
          real(wp)    :: dt, n0
-         integer(ik) :: k, n_on, n_cut
+         integer(ik) :: k, n_on
          dt = 1.0_wp / 365.0_wp
          n_on = 0_ik
          do k = 1_ik, 200_ik
@@ -179,25 +175,162 @@ contains
             if (poly%cohort%nplant(1) == cfg%demography%negligible_nplant) n_on = n_on + 1_ik
          end do
          call check(n_on == 200_ik, 'applier: a decline aimed at the floor ends exactly on it')
-
-         !--- Two cohorts of a tracked size: one at the floor (culled), one a hair above (kept).
-         call init_bare_ground(poly, cfg, 1_ik)
-         call add_cohort(poly, cfg, 1_ik, 2_ik, 1.0_wp, 60.0_wp)
-         call add_cohort(poly, cfg, 1_ik, 2_ik, 1.0_wp, 61.0_wp)
-         call finalize_init(poly)
-         poly%cohort%nplant(1) = cfg%demography%negligible_nplant
-         poly%cohort%nplant(2) = nearest(cfg%demography%negligible_nplant, 1.0_wp)
-         call check(all(poly%cohort%nplant(1:2) * poly%cohort%agb(1:2) >= cfg%demography%min_cohort_carbon),     &
-                    'cull fixture: both cohorts clear the carbon floor, so only the density floor acts')
-         n_cut = poly%cohort%n
-         call terminate_cohorts(poly, cfg, shed_water, kills)
-         call check(poly%cohort%n == n_cut - 1_ik, 'cull: exactly one cohort removed')
-         call check(poly%cohort%nplant(1) > cfg%demography%negligible_nplant, 'cull: the cohort AT the floor is the one removed')
       end block
    end subroutine run_commit
 
 
 end module test_slow_update_commit
+
+!---~---
+!   The cull, terminate_cohorts, on ONE stand: the cohorts at or below the density floor go
+! and the others stay (the cohort AT the floor is removed, the one a hair above it is kept);
+! the removed cohorts' carbon is what the stand lost and reaches the patch litter, their
+! water reaches the patch shed channel, and the tissue heat store falls; and their carbon is
+! counted on the cull mortality row, not on the background or disturbance rows.
+!---~---
+module test_slow_update_cull
+   use ed_kinds,                only : wp, ik
+   use ed_constants,            only : yr_sec
+   use ed_config,               only : ed_config_t
+   use ed_polygon_state_vars,   only : polygon_t
+   use ed_cohort_state_vars,    only : hold_cohort_tissue_temps
+   use ed_diag_vars,            only : alloc_patch_diag, patch_diag_value, PA_MORT_C_BACKGROUND, PA_MORT_C_CULL,   &
+                                       PA_MORT_C_DISTURB
+   use ed_slow_update,          only : terminate_cohorts
+   use ed_slow_state,           only : kill_report_t, kill_litter
+   use ed_slow_ledger,          only : slow_store_t, slow_site_store, slow_tissue_energy, litter_carbon_total
+   use ed_init_bare_ground,     only : init_bare_ground, add_cohort, finalize_init
+   use ed_test_support,         only : banner, build_test_config, check, check_close
+   implicit none
+   private
+
+   public :: run_cull
+
+contains
+
+   subroutine run_cull()
+      type(ed_config_t)   :: cfg
+      type(polygon_t)     :: poly
+      type(kill_report_t) :: kills
+      type(slow_store_t)  :: before, after
+      logical, allocatable :: doomed(:)
+      real(wp) :: floor_n, shed_water, shed_before, lit_before, kill_c, heat_before, heat_after
+      real(wp) :: expect_c, expect_w, w_cohort
+      integer(ik) :: i, n0
+
+      call banner('the cull: removal, carbon and water to litter and the shed channel, the mortality row')
+      cfg = build_test_config()
+      !---~---
+      !   soil_carbon_on is OFF: how much biomass died is demography, and the diagnostic row must
+      ! not depend on the litter switch. The density floor is raised so a NORMAL cohort is
+      ! culled: the alternative is a cohort so small its carbon is at the rounding floor, which
+      ! would make the carbon assertions vacuous.
+      !---~---
+      cfg%soil_carbon%soil_carbon_on    = .false.
+      cfg%demography%negligible_nplant = 0.30_wp
+      floor_n = cfg%demography%negligible_nplant
+
+      call init_bare_ground(poly, cfg, 1_ik)
+      call add_cohort(poly, cfg, 1_ik, 2_ik, 0.20_wp, 20.0_wp)                       ! below the floor -> culled
+      call add_cohort(poly, cfg, 1_ik, 2_ik, floor_n, 21.0_wp)                       ! AT the floor    -> culled
+      call add_cohort(poly, cfg, 1_ik, 2_ik, nearest(floor_n, 1.0_wp), 22.0_wp)      ! a hair above    -> kept
+      call add_cohort(poly, cfg, 1_ik, 2_ik, 0.50_wp, 23.0_wp)                       ! above it        -> kept
+      call finalize_init(poly)
+      !--- Arm the per-patch diagnostic block as a real run does, with a slow step's weight.
+      call alloc_patch_diag(poly%patch%diag, poly%patch%n + 2_ik, .true.)
+      poly%patch%diag%n = poly%patch%n
+      poly%patch%diag%w(1:poly%patch%diag%cap) = cfg%dt_slow
+      !--- Every cohort holds water and heat, so the cull has something to hand on.
+      poly%cohort%leaf_water_mass(1:poly%cohort%n) = 0.02_wp
+      poly%cohort%wood_water_mass(1:poly%cohort%n) = 0.05_wp
+      poly%cohort%leaf_surf_water(1:poly%cohort%n) = 0.01_wp
+      poly%cohort%wood_surf_water(1:poly%cohort%n) = 0.03_wp
+      poly%cohort%leaf_temp(1:poly%cohort%n)       = 291.0_wp
+      poly%cohort%wood_temp(1:poly%cohort%n)       = 289.0_wp
+      do i = 1_ik, poly%cohort%n
+         call hold_cohort_tissue_temps(poly%cohort, i)
+      end do
+
+      n0 = poly%cohort%n
+      allocate(doomed(n0))
+      doomed = .not. (poly%cohort%nplant(1:n0) > floor_n)
+      call check(all(poly%cohort%nplant(1:n0) * poly%cohort%agb(1:n0) >= cfg%demography%min_cohort_carbon),     &
+                 'cull fixture: every cohort clears the carbon floor, so only the density floor acts')
+      call check(count(doomed) == 2_ik, 'cull fixture: the cohorts below and AT the floor are doomed')
+      expect_c = 0.0_wp
+      expect_w = 0.0_wp
+      do i = 1_ik, n0
+         if (.not. doomed(i)) cycle
+         expect_c = expect_c + poly%cohort%nplant(i) * (poly%cohort%leaf_carbon(i) + poly%cohort%fineroot_carbon(i)  &
+                                                     + poly%cohort%wood_carbon(i) + poly%cohort%nonstructural_carbon(i))
+         w_cohort = poly%cohort%leaf_water_mass(i) + poly%cohort%wood_water_mass(i)                              &
+                  + poly%cohort%leaf_surf_water(i) + poly%cohort%wood_surf_water(i)
+         expect_w = expect_w + poly%cohort%nplant(i) * w_cohort
+      end do
+      call check(expect_c > 0.0_wp, 'cull fixture: the doomed cohorts carry carbon')
+      shed_before = poly%patch%shed_water_rate(1)
+      heat_before = slow_tissue_energy(poly)
+      before      = slow_site_store(poly, cfg)
+      lit_before  = litter_carbon_total(poly, poly%patch%litter_in)
+
+      call terminate_cohorts(poly, cfg, shed_water, kills)
+      call kill_litter(poly, kills, kill_c)
+      after = slow_site_store(poly, cfg)
+
+      !--- Removal: the cohorts at and below the floor go, and every survivor is above it.
+      call check(poly%cohort%n == n0 - 2_ik, 'cull: exactly the two cohorts at or below the floor are removed')
+      call check(all(poly%cohort%nplant(1:poly%cohort%n) > floor_n),                                      &
+                 'cull: the cohort AT the floor is removed, the one above stays')
+
+      !--- Its carbon: what the stand lost is what the cull reports, and it reaches the patch's litter.
+      call check(kill_c > 0.0_wp, 'cull: the culled cohorts carried carbon')
+      call check_close(before%carbon - after%carbon, kill_c, 1.0e-12_wp,                                   &
+                       'cull: the carbon it reports is the carbon the stand lost')
+      call check_close(litter_carbon_total(poly, poly%patch%litter_in) - lit_before, kill_c, 1.0e-12_wp,   &
+                       'cull: its carbon reaches the patch litter')
+
+      !--- Its water: reported, and delivered to the patch's shed channel, not the void.
+      call check_close(shed_water, poly%patch%area(1) * expect_w, 1.0e-12_wp,                              &
+                       'cull: reports the tissue + surface water it carried')
+      call check_close(poly%patch%shed_water_rate(1) - shed_before, expect_w / cfg%dt_slow, 1.0e-12_wp,    &
+                       'cull: the water reaches the patch shed channel, not the void')
+      !---~---
+      !   The cull's tissue HEAT is not reported by the operator: it is one part of the phase's
+      ! thermal-mass change, which the driver brackets with slow_tissue_energy. Assert that the
+      ! store SEES the loss, which is what makes that bracket able to declare it.
+      !---~---
+      heat_after = slow_tissue_energy(poly)
+      call check(heat_after < heat_before, 'cull: the tissue heat store falls when a cohort goes')
+
+      !--- The mortality row: the cull's carbon, and not also another pathway's.
+      call check_close(site_amount(poly, cfg, PA_MORT_C_CULL), expect_c, 1.0e-12_wp,                       &
+                       'PA_MORT_C_CULL == the culled cohorts'' every pool x its density')
+      call check_close(site_amount(poly, cfg, PA_MORT_C_BACKGROUND), 0.0_wp, 1.0e-12_wp,                   &
+                       'a cull is not also counted as background mortality')
+      call check_close(site_amount(poly, cfg, PA_MORT_C_DISTURB), 0.0_wp, 1.0e-12_wp,                      &
+                       'a cull is not also counted as disturbance mortality')
+   end subroutine run_cull
+
+   !---~---
+   !   Site total of a patch diagnostic: Sum(area * value), the aggregation the output layer
+   ! performs, times the elapsed years to turn the declared [kgC/m2/yr] rate back into the
+   ! amount that flowed.
+   !---~---
+   real(wp) function site_amount(poly, cfg, slot) result(a)
+      type(polygon_t),   intent(in) :: poly
+      type(ed_config_t), intent(in) :: cfg
+      integer(ik),       intent(in) :: slot
+      real(wp)    :: x(16)
+      integer(ik) :: n, p
+      call patch_diag_value(poly%patch%diag, slot, x, n)
+      a = 0.0_wp
+      do p = 1_ik, n
+         a = a + poly%patch%area(p) * x(p)
+      end do
+      a = a * (cfg%dt_slow / yr_sec)
+   end function site_amount
+
+end module test_slow_update_cull
 
 !---~---
 !   Cohort fusion and fission: what each conserves, the tolerance, the lockstep sort, carbon
@@ -1744,6 +1877,7 @@ end module test_slow_update_sources
 !---~---
 program test_slow_update
    use test_slow_update_commit, only : run_commit
+   use test_slow_update_cull, only : run_cull
    use test_slow_update_cohorts, only : run_cohort_operators
    use test_slow_update_gaps, only : run_treefall_gaps
    use test_slow_update_patches, only : run_patch_operators
@@ -1755,6 +1889,7 @@ program test_slow_update
    implicit none
 
    call run_commit()
+   call run_cull()
    call run_cohort_operators()
    call run_treefall_gaps()
    call run_patch_operators()
