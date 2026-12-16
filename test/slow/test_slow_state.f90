@@ -292,7 +292,7 @@ module test_slow_state_acclimation
    use ed_state_defaults,       only : is_unset_positive
    use ed_init_bare_ground,     only : init_bare_sites, finalize_init
    use ed_plant_traits,         only : acclimate_leaf_photo_table
-   use ed_slow_state,           only : acclimate_site_leaf_tables
+   use ed_slow_state,           only : acclimate_site_leaf_tables, rebuild_site_leaf_tables
    use ed_stepper,              only : advance_one_step, run_ledgers_t
    use ed_test_support,         only : banner, build_test_config, check_close, check_true
    implicit none
@@ -380,6 +380,27 @@ contains
       call check_close('acclimation on: the step seeds the cool site''s mean', poly%site%t_growth_avg(1), T_COOL,  &
                        0.0_wp)
       call check_tables_follow(poly, cfg, 'through the step')
+
+      !---~---
+      !   5. A table is derived from its site's mean, so a state file holds the mean and the reader
+      ! rebuilds the table: from the PFT table's own, the rebuild gives the tables the step made.
+      !---~---
+      block
+         type(leaf_photo_table_t) :: made(2)
+         made = poly%site%leaf_photo(1:2)
+         do is = 1_ik, poly%site%n
+            poly%site%leaf_photo(is) = cfg%pft%leaf_photo
+         end do
+         call rebuild_site_leaf_tables(poly, cfg%leaf_physiology)
+         do is = 1_ik, poly%site%n
+            call check_true('a rebuilt table is the one the step made', same_acclimated(poly%site%leaf_photo(is), made(is)), &
+                            poly%site%t_growth_avg(is))
+         end do
+         call two_sites(cfg, poly)
+         call rebuild_site_leaf_tables(poly, cfg%leaf_physiology)
+         call check_true('a site with no mean yet keeps the PFT table',                                  &
+                         same_acclimated(poly%site%leaf_photo(1), cfg%pft%leaf_photo), 0.0_wp)
+      end block
    end subroutine run_thermal_acclimation
 
    !--- A polygon of two bare sites, each half of it, on the run's config.

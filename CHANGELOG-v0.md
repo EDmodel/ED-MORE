@@ -132,6 +132,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- With `[leaf_physiology].thermal_acclimation = true`, the site growth temperature
+  (`t_growth_avg`, in the output and the state file) is one step earlier: it takes a step's daily
+  mean air temperature at that step's end, and used to take it at the next step's start. The
+  trajectory is bit for bit. A restart of such a run now continues exactly as the run that wrote
+  its state; it used to start its first window on the un-acclimated leaf table and miss one update
+  of the running mean, a difference that decayed over the acclimation window. (#NNN)
 - A run with `[run].slow_on = false` does not repeat the last slow step's growth respiration and shed
   water every window: what a state file owes is dropped when the run starts, and the fast loop's own
   tissue-water settle is still delivered. Net ecosystem exchange in such runs (the `calibrate_fast`
@@ -538,6 +544,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- A restart is exact with thermal acclimation on: the thermal acclimation runs after the fast loop
+  of its step, and the state file's growth temperature rebuilds each site's leaf table when the
+  file is read. `test_restart_exact` has a case with acclimation on. (#NNN)
 - The rates the slow step owes the next fast window (shed tissue water, its heat, growth respiration)
   are cleared once a window has delivered them, by one writer (`add_owed_rates`), and are blended in
   `blend_patch_stores` at a fusion; they were overwritten each slow step and, without one, stale. The

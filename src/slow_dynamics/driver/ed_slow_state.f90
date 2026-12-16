@@ -32,6 +32,7 @@ module ed_slow_state
                                             CO_PHENO_TEMP, CO_PHENO_LIGHT,                                &
                                             PA_MORT_C_BACKGROUND, PA_GROWTH_WATER
    use ed_leaf_params,               only : leaf_physiology_params_t
+   use ed_pft_params,                only : leaf_photo_table_t
    use ed_patch_state_vars,          only : litter_input_t, add_shed_water, add_owed_rates, soil_carbon_state_t,         &
                                             surface_layer_curve, surface_layer_of, set_surface_layer_water
    use ed_soil_hydr_lib,             only : soil_layer_curve_t, soil_theta_to_head, soil_head_to_theta,  &
@@ -54,6 +55,7 @@ module ed_slow_state
 
    public :: slow_step_data_t
    public :: advance_leaf_phenology, advance_plant_traits, reacclimate_plant_traits, acclimate_site_leaf_tables
+   public :: rebuild_site_leaf_tables
    public :: compute_carbon_allocation, compute_vital_rates, accumulate_mortality_litter, hold_frozen_growth
    public :: record_wood_potential, shed_turnover_water, fill_growth_water, draw_root_zone_water
    public :: shed_mortality_water, shed_excess_tissue_water
@@ -295,12 +297,35 @@ contains
                w = real(step_days, wp) / max(lp%acclim_window_days, real(step_days, wp))
                t_growth = t_growth + w * (t_day - t_growth)
             end if
-            call acclimate_leaf_photo_table(t_growth, lp%acclim_ds_vcmax_a, lp%acclim_ds_vcmax_b,            &
-                                            lp%acclim_ds_jmax_a, lp%acclim_ds_jmax_b, lp%acclim_jv_a,        &
-                                            lp%acclim_jv_b, poly%site%leaf_photo(is))
+            call set_leaf_table(t_growth, lp, poly%site%leaf_photo(is))
          end associate
       end do
    end subroutine acclimate_site_leaf_tables
+
+   !---~---
+   !   Rebuild each site's leaf table from its stored growth temperature: the table is derived
+   ! from it, so a state file holds the temperature and not the table. A site whose mean is
+   ! still unset (no day has been averaged) keeps the PFT table.
+   !---~---
+   subroutine rebuild_site_leaf_tables(poly, lp)
+      type(polygon_t),                intent(inout) :: poly
+      type(leaf_physiology_params_t), intent(in)    :: lp          ! [leaf_physiology]
+      integer(ik) :: is
+      do is = 1_ik, poly%site%n
+         if (is_unset_positive(poly%site%t_growth_avg(is))) cycle
+         call set_leaf_table(poly%site%t_growth_avg(is), lp, poly%site%leaf_photo(is))
+      end do
+   end subroutine rebuild_site_leaf_tables
+
+   !--- A leaf table acclimated to a growth temperature [K] by [leaf_physiology]'s coefficients.
+   subroutine set_leaf_table(t_growth, lp, table)
+      real(wp),                       intent(in)    :: t_growth
+      type(leaf_physiology_params_t), intent(in)    :: lp
+      type(leaf_photo_table_t),       intent(inout) :: table
+      call acclimate_leaf_photo_table(t_growth, lp%acclim_ds_vcmax_a, lp%acclim_ds_vcmax_b,                &
+                                      lp%acclim_ds_jmax_a, lp%acclim_ds_jmax_b, lp%acclim_jv_a,            &
+                                      lp%acclim_jv_b, table)
+   end subroutine set_leaf_table
 
    !---~---
    !   A site's daily-mean air temperature [K] over the fast loop's sub-steps: its own forcing,

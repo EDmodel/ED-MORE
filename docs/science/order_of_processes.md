@@ -80,18 +80,20 @@ partial windows are written.
 1. **The boundary the last step ended on**, if it owes one (`restructure_pending`), and only with
    `[run].slow_on`: the stand's monthly and yearly restructuring
    ([§5](#5-the-calendar-boundary)).
-2. **Growth-temperature acclimation** (opt-in, `[leaf_physiology].thermal_acclimation`): advance each
-   site's running mean with the previous step's daily mean air temperature, and refresh its leaf
-   photosynthesis table.
-3. **Tissue water settled**, when `[fast].fast_biophysics_on` (`settle_tissue_water`): water above the
+2. **Tissue water settled**, when `[fast].fast_biophysics_on` (`settle_tissue_water`): water above the
    capacity each cohort's biomass now allows, left by the last slow step or the boundary, is shed to
    the ground ([soil_plant_water](soil_plant_water.md) §2). The slow ledger books it as a phase of its
    own.
-4. **The fast loop** ([§3](#3-the-fast-loop)), when `fast_biophysics_on`. Its windows deliver what the slow
+3. **The fast loop** ([§3](#3-the-fast-loop)), when `fast_biophysics_on`. Its windows deliver what the slow
    step owes (the shed tissue water with its heat to the ground, the growth respiration to the canopy air)
    and clear it. Nothing else delivers it: with the fast loop off, or `slow_on = false`, what is owed is
    dropped before the step, a state file's last slow step's included. The slow ledger declared it out when
    it was made ([conservation](conservation.md) §3).
+4. **Growth-temperature acclimation** (opt-in, `[leaf_physiology].thermal_acclimation`): advance each
+   site's running mean with the daily mean air temperature the fast loop just accumulated, and refresh
+   its leaf photosynthesis table. The next window reads the table, and a state file written after the
+   step holds the mean it came from. Acclimation runs with `slow_on = false`: its input and its
+   consumer are both in the fast tier.
 5. **The slow dynamics** ([§4](#4-the-slow-dynamics)), when `slow_on`.
 6. **Output** (`output_tick`), when output is enabled:
    - replay the fast loop's staged sub-step samples into the sub-daily (F) output tier;
@@ -352,7 +354,7 @@ file's instant, so none carries `mean_`.
 |---|---|---|
 | run setup, loop, finish | `region_open` (`choose_polygons`, `open_forcing`, `start_polygons`, `open_files`), `region_step_month` / `region_step` → `list_steps`, `step_polygons`, `region_finalize` | `ed_region` |
 | one slow step | `polygon_step` | `ed_polygon` |
-| the coupled step: the owed restructuring, the acclimation, the fast loop, the slow dynamics | `advance_one_step` | `ed_stepper` |
+| the coupled step: the owed restructuring, the fast loop, the acclimation, the slow dynamics | `advance_one_step` | `ed_stepper` |
 | the fast loop | `fast_dynamics` | `ed_fast_dynamics` |
 | the forcing window, each site's and each patch's sample | `sample_window`, `site_forcing`, `patch_forcing` | `ed_fast_forcing` |
 | the ground's stage and the radiation, at the step's start | `ground_stage`; `canopy_ground_radiation` | `ed_fast_integ_frozen`; `ed_fast_integ_radiation` |

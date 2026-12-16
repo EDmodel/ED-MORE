@@ -33,6 +33,7 @@ module ed_init_restart
    use ed_site_state_vars,              only : make_site_surface
    use ed_cohort_state_vars,            only : set_cohort_size_from_carbon, cohort_tissue_state
    use ed_slow_update, only : sort_cohorts
+   use ed_slow_state,  only : rebuild_site_leaf_tables
    implicit none
    private
 
@@ -568,8 +569,12 @@ contains
             end if
          end do
       end block
-      !--- 4. Growth temperature.
+      !---~---
+      !   4. Growth temperature. Each site's leaf table is derived from it, so it is rebuilt here
+      ! and not stored: the first window of the restarted run sees the table the continuous run's does.
+      !---~---
       call get_dbl(r, 't_growth_avg_si', poly%site%t_growth_avg(1:ns))
+      if (cfg%leaf_physiology%thermal_acclimation) call rebuild_site_leaf_tables(poly, cfg%leaf_physiology)
    end subroutine get_polygon_vars
 
    !--- 2. THE COHORTS, in ed_cohort_state_vars' section order

@@ -2,7 +2,7 @@
 !---~---
 !   ed_stepper -- one coupled slow step of one polygon, in the order of processes
 ! (docs/science/order_of_processes.md §2): the restructuring the last step's boundary
-! owes, the thermal acclimation, the fast loop, the slow dynamics. A library of its own,
+! owes, the fast loop, the thermal acclimation, the slow dynamics. A library of its own,
 ! so the tests drive the same step the run does.
 !---~---
 module ed_stepper
@@ -67,15 +67,6 @@ contains
       end if
 
       !---~---
-      !   Thermal acclimation (docs/science/leaf_gas_exchange.md §2): each site's
-      ! growth-temperature mean takes the daily mean the last step's fast loop accumulated,
-      ! and its leaf table follows. The mean tracks the preceding weeks, so one step's delay
-      ! is a thirtieth of its window.
-      !---~---
-      if (cfg%leaf_physiology%thermal_acclimation)                                                  &
-         call acclimate_site_leaf_tables(poly, cfg%leaf_physiology, max(1_ik, nint(cfg%dt_slow / day_sec, ik)))
-
-      !---~---
       !   What the slow step owes the ground and the canopy air reaches them only through a
       ! window of a run with both tiers on (docs/science/order_of_processes.md §2). Without
       ! the fast loop nothing delivers it, and with the stand frozen the slow step that made
@@ -96,6 +87,17 @@ contains
                             run_water_budget=ledgers%water, run_face_budget=ledgers%face,               &
                             patch_threads=patch_threads, run_work=ledgers%work)
       end if
+
+      !---~---
+      !   Thermal acclimation (docs/science/leaf_gas_exchange.md §2): each site's
+      ! growth-temperature mean takes the daily mean this step's fast loop accumulated, and its
+      ! leaf table follows. The next window reads the table, so the table a window uses is
+      ! built from the step before it, and a state file written after the step holds the mean
+      ! that table came from. Acclimation belongs to the fast tier (its input is the fast
+      ! loop's air temperature, its consumer the leaf), so it runs with slow_on off.
+      !---~---
+      if (cfg%leaf_physiology%thermal_acclimation)                                                  &
+         call acclimate_site_leaf_tables(poly, cfg%leaf_physiology, max(1_ik, nint(cfg%dt_slow / day_sec, ik)))
 
       !---~---
       !   The slow dynamics, unless slow_on freezes the stand while the fast loop runs: leaf
