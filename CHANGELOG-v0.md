@@ -697,6 +697,8 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Changed
 
+- The `n_threads` comment in the reference configuration and its documentation say that threads beyond the
+  number of patches are idle (a site of three patches gains nothing from a fourth thread). (#NNN)
 - Dead code is removed with no change to a result: six procedures nothing called (`freq_tier_index`,
   `liquid_energy_to_temp` and the diagnostics' `free_cohort_diag`, `free_patch_diag`, `copy_patch_diag`,
   `clear_patch_diag`), four fields nothing read (`water_drive_t%t_soil`, `march_tend_t%uptake_rate`,
