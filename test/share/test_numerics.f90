@@ -64,6 +64,7 @@ contains
       integer(ik), parameter :: NMAX = 8_ik, N = 4_ik
       real(wp) :: a(NMAX), b(NMAX), c(NMAX), d(NMAX), x(NMAX), xtrue(N)
       integer(ik) :: k
+      logical :: floored
       a = 0.0_wp
       b = 0.0_wp
       c = 0.0_wp
@@ -85,6 +86,16 @@ contains
       do k = 1_ik, N
          call check('thomas x', x(k), xtrue(k), 1.0e-12_wp)
       end do
+      call thomas_solve(a, b, c, d, x, N, floored)
+      call check_true('thomas: a diagonally dominant system floors no pivot', .not. floored)
+      !--- A singular one (the second pivot is zero) is finite, and says its pivot was replaced.
+      b(1) = 1.0_wp
+      c(1) = 1.0_wp
+      a(2) = 1.0_wp
+      b(2) = 1.0_wp
+      call thomas_solve(a, b, c, d, x, N, floored)
+      call check_true('thomas: a singular system gives a finite x', all(abs(x(1:N)) < huge(1.0_wp)))
+      call check_true('thomas: ...and reports the pivot it replaced', floored)
    end subroutine test_thomas
 
    !--- 12. The real cube root: exact on cubes, odd in x, zero at zero.

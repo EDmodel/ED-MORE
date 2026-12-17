@@ -220,6 +220,7 @@ contains
       type(soil_heat_out_t),         intent(out)   :: flux    ! bottom heat flux, budget residual, heat capacity
 
       integer(ik) :: n, k, it, ib
+      logical     :: singular, pivot_floored
       real(wp), dimension(n_soil_layer_max) :: fl_n, kappa, kf, q_src, e_n, e_new, e_try, step
       real(wp), dimension(n_soil_layer_max) :: lo_t, di_t, up_t, a, b, c, rhs
       real(wp) :: g_deep, g_face, w_cp, lam, norm_try, e0, e1
@@ -278,6 +279,7 @@ contains
       e_new(1:n) = e_n(1:n)
       call column_balance(e_new, now)
       flux%iterations = 0_ik
+      pivot_floored = .false.
       do it = 1_ik, SOIL_STEP_ITER_MAX
          if (now%norm <= SOIL_STEP_TOL) exit
          do k = 1_ik, n
@@ -288,7 +290,11 @@ contains
             if (k < n)    c(k) = up_t(k) / now%de(k+1)
             rhs(k) = -now%res(k)          ! a named array: an expression here is copied to a temporary
          end do
-         call thomas_solve(a, b, c, rhs, step, n)
+         call thomas_solve(a, b, c, rhs, step, n, singular)
+         if (singular) then
+            pivot_floored = .true.     ! the step is no Newton step: the iterate stays as it is, and the solve is unconverged
+            exit
+         end if
          lam = 1.0_wp
          do ib = 0_ik, SOIL_STEP_HALVINGS
             e_try(1:n) = e_new(1:n) + lam * step(1:n)
@@ -302,7 +308,7 @@ contains
          flux%iterations = it
       end do
       !--- Out of iterations or of halvings, the iterate is committed as it stands; the flag says so.
-      flux%converged = now%norm <= SOIL_STEP_TOL
+      flux%converged = now%norm <= SOIL_STEP_TOL .and. .not. pivot_floored
 
       !--- Conservative commit: each layer's energy from the faces at the solution.
       e0 = 0.0_wp

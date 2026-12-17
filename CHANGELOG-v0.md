@@ -607,6 +607,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Changed
 
+- A tridiagonal solve whose pivot had to be replaced to stay finite is refused instead of used. The
+  surface stack takes its Gauss-Seidel sweeps, the soil-heat solve is reported unconverged
+  (`mean_work_soil_heat_fail_py`), and the water network's block solve takes no Newton step from it
+  (`thomas_solve` reports the replacement through `floored`). Runs that never replace a pivot are
+  bit-for-bit unchanged. (#NNN)
+
 - What crosses a boundary between the tiers and the steps is stated in one place, `ed_state_coupling`,
   with the rules for each kind (an owed amount crosses one boundary, is restart state, is cleared on
   delivery and delivered only when both tiers run; a step accumulator is filled and read within a

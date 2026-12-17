@@ -739,7 +739,7 @@ contains
       real(wp)    :: moved
       integer(ik) :: i, it, sweep, it_max
       integer     :: pass
-      logical     :: converged, capped
+      logical     :: converged, capped, singular
       iterations = 0_ik
       fallback   = 0_ik
       if (present(sweeps_capped)) sweeps_capped = 0_ik
@@ -780,7 +780,8 @@ contains
                if (i > 1_ik) lower(i) = -env%dt * (node(i)%g_above + cp_liq * node(i)%m_above) * dtde(i - 1_ik)
                if (i < n)    upper(i) = -env%dt * (node(i)%g_below + cp_liq * node(i)%m_below) * dtde(i + 1_ik)
             end do
-            call thomas_solve(lower, diag, upper, -res, de, n)
+            call thomas_solve(lower, diag, upper, -res, de, n, singular)
+            if (singular) exit      ! no Newton step to take: the sweeps below solve it
             e = e + de
          end do
          if (.not. converged) then

@@ -1575,7 +1575,7 @@ contains
       real(wp)    :: r(c2 - c1 + 1_ik), lo(c2 - c1 + 1_ik), di(c2 - c1 + 1_ik), up(c2 - c1 + 1_ik)
       real(wp)    :: dx(c2 - c1 + 1_ik), x(c2 - c1 + 1_ik), merit, merit_try, lam
       integer(ik) :: n, it, ib, j, c
-      logical     :: taken, one
+      logical     :: taken, one, singular
       n = c2 - c1 + 1_ik
       swept = .false.
       if (n == 1_ik) then
@@ -1599,8 +1599,8 @@ contains
          if (solved) return
          taken = .false.
          if (merit == merit) then
-            call thomas_solve(lo, di, up, -r, dx, n)
-            if (all(ieee_is_finite(dx))) then
+            call thomas_solve(lo, di, up, -r, dx, n, singular)
+            if (.not. singular .and. all(ieee_is_finite(dx))) then
                lam = 1.0_wp
                do j = 1_ik, n
                   call node_step_limit(profile, drive%porous, c1 + j - 1_ik, ts(c1 + j - 1_ik), dx(j), lam)
