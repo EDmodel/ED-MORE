@@ -108,7 +108,6 @@ module ed_fast_integ_water_types
    type :: water_drive_t
       real(wp) :: rain   = 0.0_wp                          ! [kg/m2/s] water reaching the pond: the free water, over the step
       real(wp) :: pond_capacity = 0.0_wp                   ! [kg/m2] the pond above which it runs off
-      real(wp) :: t_soil(n_soil_layer_max) = 298.15_wp     ! [K] temperature of the water a layer gives up
       type(soil_ice_t) :: ice(n_soil_layer_max)              ! each layer's ice, held over the step
       real(wp) :: root_contact(n_soil_layer_max) = 1.0_wp ! [-] each layer's root-soil contact, held over the step
       real(wp), allocatable :: e_demand(:)                 ! (ncoh) [kg/m2/s] the stomata's transpiration demand

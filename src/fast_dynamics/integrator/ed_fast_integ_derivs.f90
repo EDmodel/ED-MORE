@@ -272,11 +272,10 @@ contains
 
       !---~---
       !   2. Soil water at the network's steady rate, which any consistent tableau integrates
-      ! exactly, so RK45's theta ends where the network's does; so do drainage and uptake.
+      ! exactly, so RK45's theta ends where the network's does; so does drainage.
       !---~---
       f%dtheta_dt(1:nsl) = frozen%hydrology%theta_rate(1:nsl)
       f%drainage_rate    = frozen%hydrology%drainage
-      f%uptake_rate      = frozen%roots%uptake
 
       !---~---
       !   3. Soil heat: g_top from the surface, the heat of the water crossing the soil's top

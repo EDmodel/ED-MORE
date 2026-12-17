@@ -336,7 +336,6 @@ contains
             if (files%reg%var(k)%enabled .and. iand(files%reg%var(k)%streams, bit) /= 0_ik) then
                cap = var_capacity(files, files%reg%var(k))
                call alloc_integ_buffer(bufs%buf(k,t), files%reg%var(k), bit, cap)
-               bufs%buf(k,t)%var_id = k
             end if
          end do
       end do
@@ -358,7 +357,6 @@ contains
          end do
          allocate(bufs%pending(t)%slab(files%max_slab, max(cap, 1_ik)),                              &
                   bufs%pending(t)%slabvalid(files%max_slab, max(cap, 1_ik)))
-         bufs%pending(t)%used = .false.
       end do
       !---~---
       !   The fast loop stages its sub-steps for the F tier, for the snapshots the coarse tiers

@@ -219,7 +219,7 @@ module ed_fast_integ_march
       !--- The surface water's analogue of d_leaf_water_mass/d_wood_water_mass.
       real(wp), allocatable :: d_leaf_surf_water(:)   ! [kg/m2 ground/s] frozen_intercept_leaf - leaf_surface_evap
       real(wp), allocatable :: d_wood_surf_water(:)   ! [kg/m2 ground/s] frozen_intercept_wood - wood_surface_evap
-      real(wp) :: g_top = 0.0_wp, drainage_rate = 0.0_wp, uptake_rate = 0.0_wp
+      real(wp) :: g_top = 0.0_wp, drainage_rate = 0.0_wp
       real(wp) :: g_bottom = 0.0_wp   ! [W/m2] heat across the soil column's bottom face, positive UP
       real(wp), allocatable :: leaf_temp(:)
    end type march_tend_t

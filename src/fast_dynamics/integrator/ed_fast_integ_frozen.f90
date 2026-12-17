@@ -1055,7 +1055,6 @@ contains
          drive%ground%press           = forcing%press
          !--- Bare-soil aerodynamic resistance; snow_free_frac above weights the flux, not this.
          drive%ground%r_aero = 1.0_wp / max(ggnet, tiny_num)
-         drive%t_soil(1:nsl) = dynamic%soil%temp(1:nsl)
          !---~---
          !   Each layer's ice beside the liquid it starts with: the ice is held over the step, and
          ! melts for the water drawn below that liquid (docs/science/soil_biophysics.md, "Frozen soil").

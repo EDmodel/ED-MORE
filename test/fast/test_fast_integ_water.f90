@@ -1311,7 +1311,6 @@ contains
       integer(ik) :: step, nfail
       theta = 0.30_wp
       call make_column(col, theta)
-      col%drive%t_soil = T_FROZEN
       col%drive%ground%t_ground = T_FROZEN
       col%drive%ground%q_air    = 0.0_wp
       col%drive%ground%r_aero   = 10.0_wp

@@ -539,7 +539,6 @@ contains
             call get_ints(ncid, pre//'rec_len', row, rlen, item=r)
             call get_reals(ncid, pre//'rec_slab', row, slab, item=r)
             call get_ints(ncid, pre//'rec_slabvalid', row, slabvalid, item=r)
-            pr%used = .true.
             pr%freq = ishft(1_ik, t - 1_ik)
             pr%t_open = time_of(clock(1:6))
             pr%t_close = time_of(clock(7:12))
@@ -573,7 +572,6 @@ contains
                end if
             end do
             call queue_pending(files, bufs, t)
-            pr%used = .false.
          end do
       end associate
    end subroutine get_records

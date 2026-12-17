@@ -163,7 +163,6 @@ contains
       allocate(st%drive%e_demand(n))
       st%drive%e_demand = e_total * lai_share
       st%drive%rain = 0.0_wp
-      st%drive%t_soil = 299.0_wp
       st%drive%pond_capacity = 5.0_wp          ! [kg/m2] the shipped [ground_surface_layer.water].pond_capacity
       st%drive%ground = forc
       st%tols%rtol(GRP_THETA) = WATER_RTOL
@@ -252,7 +251,6 @@ contains
       type(stand_t), intent(out) :: st
       real(wp),      intent(in)  :: theta(:)
       call make_stand(st, 0_ik, theta, 0.0_wp, 0.9_wp, 0.9_wp, 0.0_wp)
-      st%drive%t_soil = 290.0_wp
       st%drive%ground%t_ground = 290.0_wp
       st%drive%ground%q_air    = 0.05_wp
       st%drive%ground%rho_air  = 1.2_wp

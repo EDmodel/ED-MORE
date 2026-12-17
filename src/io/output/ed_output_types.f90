@@ -126,7 +126,6 @@ module ed_output_types
 
    !--- One running reduction of one (variable, tier) pair; an axis folds by direct slot index.
    type :: integ_buffer_t
-      integer(ik) :: var_id = 0_ik          ! index into registry%var(:)
       integer(ik) :: freq   = 0_ik          ! the single FREQ_* bit this buffer serves
       integer(ik) :: agg    = AGG_MEAN
       integer(ik) :: dim    = DIM_SCALAR
@@ -158,7 +157,6 @@ module ed_output_types
    ! variables are filled.
    !---~---
    type :: pending_record_t
-      logical           :: used     = .false.
       integer(ik)       :: freq     = 0_ik      ! the FREQ_* bit of the tier this record closes
       type(ed_time_t)   :: t_open              ! period-start stamp (calendar companions)
       type(ed_time_t)   :: t_close             ! the end of its last step: the period's upper bound
