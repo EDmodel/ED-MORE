@@ -194,7 +194,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - The daily, monthly and yearly files carry `mean_growth_water_py` by default, the soil water the
   slow step gives new tissue (below, Fixed); switch it off in `[output].io_config`. The slow ledger's
   report has a tenth phase, growth water. (#115)
-- `mean_work_stack_vapour_held_py` is removed, and an IO configuration that names it stops the run: drop the name. (#NNN)
+- `mean_work_stack_vapour_held_py` is removed, and an IO configuration that names it stops the run: drop the name. (#125)
 
 ### Answer changes
 
@@ -499,7 +499,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   gone. A stack Newton that does not converge still falls to the sweeps, counted in `_stack_fallback_py`. Four tower
   sites, 5 to 10 years: the hold fired 170 to 490 times a year and the fallbacks stay at 0; mean LE moves by under
   0.1 % (Toolik, -0.07 %), GPP not at all; the stack's Newton iterations rise by 0 to 50 %, the wall time by under
-  2 %. (#NNN)
+  2 %. (#125)
 
 ### Added
 
@@ -693,12 +693,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - `mean_work_leaf_unconverged_py` counts the leaf solves whose Ci solve ended without meeting its tolerance,
   after the retry at the cuticular conductance. The batch kernel had dropped that flag; the counter is a count per
   fast step, listed in the reference IO configuration and in `docs/science/diagnostics.md`, and changes no
-  result. (#NNN)
+  result. (#125)
 
 ### Changed
 
 - The `n_threads` comment in the reference configuration and its documentation say that threads beyond the
-  number of patches are idle (a site of three patches gains nothing from a fourth thread). (#NNN)
+  number of patches are idle (a site of three patches gains nothing from a fourth thread). (#125)
 - Dead code is removed with no change to a result: six procedures nothing called (`freq_tier_index`,
   `liquid_energy_to_temp` and the diagnostics' `free_cohort_diag`, `free_patch_diag`, `copy_patch_diag`,
   `clear_patch_diag`), four fields nothing read (`water_drive_t%t_soil`, `march_tend_t%uptake_rate`,
