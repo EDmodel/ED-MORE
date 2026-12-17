@@ -29,7 +29,7 @@ module ed_polygon
                                              WORK_WATER_NODE_UNSOLVED, WORK_STACK_NEWTON, WORK_STACK_FALLBACK,     &
                                              WORK_WATER_FORCED_HELD, WORK_WATER_LINE_SEARCH, WORK_WATER_BLOCK_SWEEP, &
                                              WORK_WATER_HELD_OUT
-   use ed_slow_update,                only : max_cohort_count
+   use ed_slow_restructure_cohorts,   only : max_cohort_count
    use ed_slow_ledger,                only : slow_ledger_report, slow_ledger_finite
    use ed_soil_carbon,                only : soil_carbon_bad_pool
    use ed_biogeochem_params,          only : SOIL_POOL_NAME

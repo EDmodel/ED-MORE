@@ -390,8 +390,8 @@ of the phenology, soil water and soil temperature before a run starts.
 | the growth history, eq. (2) | `ed_slow_update`: `update_cohort_derivatives`, `fill_cohort_deriv`; the window length `growth_window_steps` in `ed_config` |
 | applying growth and mortality, eq. (8) | `ed_slow_update`: `commit_vegetation_step`, `update_cohort_states`, `advance_pool`, `advance_density` |
 | mortality's litter and water, eq. (9); the cull's and the treefall's litter; the recruit pool | `ed_slow_state`: `accumulate_mortality_litter`, `shed_mortality_water`, `kill_litter`; `ed_slow_update`: `accumulate_recruit_pool` |
-| sort, fusion, fission, the cull, recruitment | `ed_slow_update`: `sort_cohorts`, `fuse_cohorts`, `fuse_2_cohorts`, `split_cohorts`, `terminate_cohorts`, `apply_recruitment` |
-| treefall gaps, patch fusion, termination, eq. (10) | `ed_slow_update`: `apply_patch_disturbance`, `fuse_patches`, `fuse_patch_into`, `terminate_patches`, `light_profile_of` |
+| sort, fusion, fission, the cull, recruitment | `ed_slow_restructure_cohorts`: `sort_cohorts`, `fuse_cohorts`, `fuse_2_cohorts`, `split_cohorts`, `terminate_cohorts`; `ed_slow_update`: `apply_recruitment` |
+| treefall gaps, patch fusion, termination, eq. (10) | `ed_slow_update`: `apply_patch_disturbance`; `ed_slow_restructure_patches`: `fuse_patches`, `fuse_patch_into`, `terminate_patches`, `light_profile_of` |
 | the overtopping LAI, eq. (11) | `ed_slow_update`: `update_overtopping_lai`; `ed_numerics`: `equal_height_layers` |
 | the order of the operators | `ed_slow_dynamics`: `vegetation_dynamics`, `restructure_stand` |
 | the frozen stand (§7) | `ed_slow_state`: `hold_frozen_growth`; the growth memory in `ed_slow_update`: `update_cohort_derivatives` |

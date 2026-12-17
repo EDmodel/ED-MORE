@@ -36,12 +36,12 @@ module ed_slow_dynamics
                                        shed_excess_tissue_water, advance_soil_carbon, hold_frozen_growth, &
                                        hold_unrecruited, &
                                        fill_new_litter_water
-   use ed_slow_update,          only : accumulate_recruit_pool, commit_vegetation_step, sort_cohorts,    &
-                                       update_overtopping_lai, age_patches, refresh_canopy_depth,        &
-                                       apply_recruitment, fuse_cohorts, terminate_cohorts,               &
-                                       split_cohorts, apply_patch_disturbance, sort_patches,             &
-                                       fuse_patches, terminate_patches, commit_trait_carbon,             &
+   use ed_slow_update,          only : accumulate_recruit_pool, commit_vegetation_step, &
+                                       update_overtopping_lai, age_patches, refresh_canopy_depth, &
+                                       apply_recruitment, apply_patch_disturbance, commit_trait_carbon, &
                                        commit_soil_carbon, commit_litter_layer
+   use ed_slow_restructure_cohorts, only : sort_cohorts, fuse_cohorts, terminate_cohorts, split_cohorts
+   use ed_slow_restructure_patches, only : sort_patches, fuse_patches, terminate_patches
    use ed_slow_diag,            only : open_slow_cohort_rows, write_slow_patch_rows
    use ed_ground_surface_params, only : N_POROUS
    implicit none

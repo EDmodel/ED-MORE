@@ -183,7 +183,7 @@ module test_slow_update_cull
    use ed_polygon_state_vars,   only : polygon_t
    use ed_cohort_state_vars,    only : hold_cohort_tissue_temps
    use ed_diag_vars,            only : PA_MORT_C_BACKGROUND, PA_MORT_C_CULL, PA_MORT_C_DISTURB
-   use ed_slow_update,          only : terminate_cohorts
+   use ed_slow_restructure_cohorts, only : terminate_cohorts
    use ed_slow_state,           only : kill_report_t, kill_litter
    use ed_slow_ledger,          only : slow_store_t, slow_site_store, slow_tissue_energy, litter_carbon_total
    use ed_init_bare_ground,     only : init_bare_ground, add_cohort, finalize_init
@@ -313,8 +313,8 @@ module test_slow_update_cohorts
                                                cohort_bad_field, cohort_field_name, cohort_deriv_block, cohort_deriv_alloc, &
                                                init_cohort, hold_cohort_tissue_temps
    use ed_polygon_state_vars,           only : polygon_t
-   use ed_slow_update,   only : fill_cohort_deriv, fuse_2_cohorts, fuse_cohorts, split_cohorts,      &
-                                max_cohort_count
+   use ed_slow_update,   only : fill_cohort_deriv
+   use ed_slow_restructure_cohorts, only : fuse_2_cohorts, fuse_cohorts, split_cohorts, max_cohort_count
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_test_stand, only : one_stand
    use ed_state_reduce, only : total_nplant, total_agb
@@ -1095,7 +1095,8 @@ module test_slow_update_patches
    use ed_config,           only : ed_config_t, derive_parameters
    use ed_polygon_state_vars,        only : polygon_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
-   use ed_slow_update, only : fuse_patches, terminate_patches, sort_patches, patch_light_profile
+   use ed_slow_restructure_patches, only : fuse_patches, terminate_patches, sort_patches, &
+                                          patch_light_profile
    use ed_state_reduce, only : total_nplant, total_area
    use ed_cohort_state_vars, only : cohort_surface_water
    use ed_patch_state_vars, only : ground_surface_state_t, surface_layer_t, surface_layer_of, water_layer_ice

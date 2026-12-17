@@ -33,7 +33,7 @@ module ed_init_restart
                                               ground_surface_state_t
    use ed_site_state_vars,              only : make_site_surface
    use ed_cohort_state_vars,            only : set_cohort_size_from_carbon, cohort_tissue_state
-   use ed_slow_update, only : sort_cohorts
+   use ed_slow_restructure_cohorts, only : sort_cohorts
    use ed_slow_state,  only : rebuild_site_leaf_tables
    implicit none
    private

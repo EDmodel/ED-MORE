@@ -459,7 +459,7 @@ What it takes from ED2 is listed here.
   - The `euler` step is ED2's forward Euler.
   - The above-ground pools take the surface temperature and the below-ground ones the active layer's, as
     ED2's `A_decomp` and `B_decomp`.
-- **Cohort and patch fusion and fission** (`ed_slow_update`).
+- **Cohort and patch fusion and fission** (`ed_slow_restructure_cohorts`, `ed_slow_restructure_patches`).
   - They are ED2's `fuse_fiss_utils`; `fuse_cohorts` and `fuse_patches` keep ED2's names.
   - Patch fusion compares ED2's cumulative-LAI light profiles (`patch_light_profile`).
 - **Treefall disturbance** (`apply_patch_disturbance`). The survivorship is ED2's treefall: cohorts at or
@@ -553,7 +553,7 @@ two-stream) and replaces the SW/LW duplication and the CLM leaf-angle optics.
 | Phenology | `src/slow_dynamics/processes/ed_plant_phenology.f90`; [plant_phenology](science/plant_phenology.md) | `phenology_driv.f90`, `phenology_aux.f90` |
 | Trait plasticity | `src/slow_dynamics/processes/ed_plant_traits.f90`; [plant_traits](science/plant_traits.md) | `update_cohort_plastic_trait` |
 | Mortality and recruitment | `src/slow_dynamics/processes/ed_demography.f90`; [demography](science/demography.md) | `mortality.f90`, `reproduction.f90` |
-| Disturbance, fusion and fission | `src/slow_dynamics/driver/ed_slow_update.f90`; [demography](science/demography.md) | `disturbance.f90`, `fuse_fiss_utils.f90`, `fire.f90`, `forestry.f90` |
+| Disturbance, fusion and fission | `src/slow_dynamics/driver/ed_slow_update.f90`, `ed_slow_restructure_cohorts.f90`, `ed_slow_restructure_patches.f90`; [demography](science/demography.md) | `disturbance.f90`, `fuse_fiss_utils.f90`, `fire.f90`, `forestry.f90` |
 | Forcing | `src/io/met/`; [forcing](science/forcing.md) | `ed_met_driver.f90` |
 | Parameters | `src/config/` ([configuration](configuration.md)) | `ed_params.f90`, the `*_coms` modules, `ED2IN` |
 | State | `src/state/ed_{cohort,patch,site,polygon}_state_vars.f90` | `memory/ed_state_vars.F90` |

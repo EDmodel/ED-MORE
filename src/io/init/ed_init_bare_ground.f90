@@ -19,7 +19,7 @@ module ed_init_bare_ground
    use ed_polygon_state_vars,      only : polygon_t, alloc_polygon, rebuild_patch_map, rebuild_cohort_map,      &
                                           assign_cohort_id, assign_patch_id
    use ed_patch_state_vars,        only : patch_physical_state, DIST_PRIMARY
-   use ed_slow_update, only : sort_cohorts
+   use ed_slow_restructure_cohorts, only : sort_cohorts
    implicit none
    private
 

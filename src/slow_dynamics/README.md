@@ -21,8 +21,10 @@ The modules of `driver/`:
   treefall decisions.
 - `ed_slow_update` — the one place a slow step writes the stand's carbon and structure: the
   step's commit (the cohorts' pools and density, the trait change's carbon, the soil pools),
-  recruitment and disturbance. It also sorts, fuses, splits and culls the cohorts, and sorts,
-  fuses and terminates the patches.
+  recruitment and disturbance.
+- `ed_slow_restructure_cohorts` and `ed_slow_restructure_patches` — the stand resolved after a
+  step: the first sorts, fuses, splits and culls the cohorts, the second sorts, fuses and
+  terminates the patches.
 - `ed_slow_diag` — the slow rows of the diagnostic blocks.
 - `ed_slow_ledger` — the site conservation ledger across a slow step, with the run's worst
   soil-carbon seam checks.
