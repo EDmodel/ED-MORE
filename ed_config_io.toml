@@ -231,6 +231,8 @@
 # mean_shed_water_py = "D M Y"                        # F D M Y   [polygon] tissue water the slow step shed to the pond (kg/m2/s)
 # mean_growth_water_py = "D M Y"                      # D M Y     [polygon] soil water the slow step drew into new tissue (kg/m2/s)
 # mean_veg_surface_drip_py = "D M Y"                  # F D M Y   [polygon] leaf and wood surface water above capacity, dripped to the ground (kg/m2/s)
+# mean_stomatal_uptake_py = "D M Y"                   # D M Y     [polygon] vapour the leaves took up through their stomata (kg/m2/s)
+# mean_leaf_dew_py = "D M Y"                          # D M Y     [polygon] dew formed on the leaves (kg/m2/s)
 # mean_water_store_gain_py = "D M Y"                  # F D M Y   [polygon] gain of every water store (kg/m2/s)
 # mean_veg_surface_water_py = "D M Y"                 # F D M Y   [polygon] water on the leaves' and wood's surfaces (kg/m2)
 # mean_soil_water_total_py = "D M Y"                  # F D M Y   [polygon] the soil column's water, liquid and ice (kg/m2)

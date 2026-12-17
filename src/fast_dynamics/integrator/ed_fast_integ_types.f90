@@ -387,6 +387,8 @@ module ed_fast_integ_types
       real(wp)       :: shed_water_export   = 0.0_wp   ! [kg/m2] over this dt_fast
       real(wp)       :: veg_surface_drip_export = 0.0_wp        ! [kg/m2] over this dt_fast: surface water above capacity, dripped
       real(wp)       :: water_store_gain    = 0.0_wp   ! [kg/m2] over this dt_fast
+      real(wp)       :: stomatal_uptake_export = 0.0_wp   ! [kg/m2] over this dt_fast: vapour taken up through the stomata
+      real(wp)       :: leaf_dew_export        = 0.0_wp   ! [kg/m2] over this dt_fast: dew formed on the leaves
       real(wp)       :: veg_surface_water_store          = 0.0_wp   ! [kg/m2] at the step's end
       real(wp)       :: soil_water_store    = 0.0_wp   ! [kg/m2] at the step's end
       real(wp)       :: plant_water_store   = 0.0_wp   ! [kg/m2] at the step's end

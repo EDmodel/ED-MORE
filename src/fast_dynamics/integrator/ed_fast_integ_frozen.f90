@@ -1191,6 +1191,7 @@ contains
             frozen%tissue%transp_net(i)    = fl%transp(i) / dt_fast
          end do
          frozen%tissue%transp_held = .true.
+         out%report%exports%stomatal_uptake_export = -sum(min(fl%transp(1:n), 0.0_wp))
 
          !---~---
          !   Per-cohort hydraulic diagnostics, from the same network the physics commits: sapflow and

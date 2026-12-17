@@ -593,6 +593,7 @@ and soil-heat counts are of the ESDIRK2 march only.
 The surface water above a capacity drips to the ground at the next step's capture, with its own
 energy; `mean_veg_surface_drip_py` reports it. It is inside the throughfall, so the budgets above carry
 no term for it.
+The vapour the leaves take up through their stomata (a leaf cooler than the air takes vapour up while its water potential is below zero) is `mean_stomatal_uptake_py`, and the dew that forms on the leaves, on their wetted and dry parts alike, is `mean_leaf_dew_py`; both are positive amounts, and both are inside the canopy air's vapour budget, as the transpiration and the surface water's evaporation are.
 
 ### The slow rows
 

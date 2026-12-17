@@ -361,7 +361,12 @@ module ed_diag_vars
    ! the soil or the plants alone needs it (docs/science/diagnostics.md §4, The budgets).
    !---~---
    integer(ik), parameter, public :: PA_GROWTH_WATER         = 87_ik  ! [kg/m2/s] soil water drawn into new tissue
-   integer(ik), parameter, public :: N_PA_ROWS              = 87_ik
+   !---~---
+   !   11. FAST rows: the vapour the leaves take up through their stomata, and the dew that forms on them.
+   !---~---
+   integer(ik), parameter, public :: PA_STOMATAL_UPTAKE      = 88_ik  ! [kg/m2/s] vapour taken up through the stomata
+   integer(ik), parameter, public :: PA_LEAF_DEW             = 89_ik  ! [kg/m2/s] dew formed on the leaves
+   integer(ik), parameter, public :: N_PA_ROWS              = 89_ik
 
    !---~---
    !   PER-POLYGON diagnostic fields: quantities that are the same everywhere in the polygon,

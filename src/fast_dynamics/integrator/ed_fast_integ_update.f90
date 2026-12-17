@@ -279,6 +279,7 @@ contains
       report%exports%transp_export      = 0.0_wp
       if (allocated(acc%transp_coh)) report%exports%transp_export = sum(acc%transp_coh(1:n))
       report%exports%veg_surface_evap_export   = acc%veg_surface_evap
+      report%exports%leaf_dew_export           = acc%leaf_dew
       report%exports%ground_evap_export = frozen%ground%soil_evap * dt_fast                                       &
                                           + sum(acc%stores%vapour_out(N_SURFACE_STORE:1_ik:-1_ik))   ! top down
       report%exports%cond_export        = acc%whole_cond

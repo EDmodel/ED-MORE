@@ -237,6 +237,7 @@ contains
             bf%soil_heat_unconverged = 0_ik
             if (soil_heat_open) bf%soil_heat_unconverged = 1_ik
             bf%veg_surface_evap    = sum(surf_tend%leaf_surface_evap(1:n)) + sum(surf_tend%wood_surface_evap(1:n))
+            bf%leaf_dew            = -sum(min(surf_tend%leaf_surface_evap(1:n), 0.0_wp))
             bf%h_canopy     = surf_tend%h_canopy
             bf%h_ground     = surf_tend%h_ground
             !---~---

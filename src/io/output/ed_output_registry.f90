@@ -87,6 +87,7 @@ module ed_output_registry
                                     PA_STEM_RESP, PA_ROOT_RESP, PA_RHET, PA_ET, PA_RUNOFF_SURF, PA_DRAINAGE,      &
                                     PA_RUNOFF, PA_INTERCEPT, PA_THROUGHFALL, PA_INFILTRATION, PA_ICE_MELT,        &
                                     PA_WATER_LAYER_EVAP, PA_SHED_WATER, PA_VEG_SURFACE_DRIP, PA_WATER_STORE_GAIN,  &
+                                    PA_STOMATAL_UPTAKE, PA_LEAF_DEW,  &
                                     PA_GROWTH_WATER,                                                              &
                                     PA_VEG_SURFACE_WATER, PA_SOIL_WATER_TOTAL, PA_PLANT_WATER, CO_WET_FRACTION,   &
                                     PA_CANOPY_SNOW, PA_CANOPY_SUBLIMATION, PA_CANOPY_UNLOAD
@@ -952,6 +953,10 @@ contains
       call add_variable(reg, 'mean_veg_surface_drip_py', 'leaf and wood surface water above capacity, dripped to the ground', &
                         'kg/m2/s', DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_VEG_SURFACE_DRIP,           &
                         flux=.true.)
+      call add_variable(reg, 'mean_stomatal_uptake_py', 'vapour the leaves took up through their stomata', 'kg/m2/s',        &
+                        DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_STOMATAL_UPTAKE, flux=.true.)
+      call add_variable(reg, 'mean_leaf_dew_py', 'dew formed on the leaves', 'kg/m2/s', DIM_SCALAR, AGG_TMEAN, GRP_WATER,   &
+                        DAY_MON_YR, FLD_P_DIAG0 + PA_LEAF_DEW, flux=.true.)
       call add_variable(reg, 'mean_water_store_gain_py', 'gain of every water store', 'kg/m2/s', DIM_SCALAR, AGG_TMEAN,     &
                         GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_WATER_STORE_GAIN, flux=.true.)
       !--- water: the stores
