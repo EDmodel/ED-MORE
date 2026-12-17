@@ -669,7 +669,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   and water network types (`ed_fast_integ_water_types`) leave their modules, and `ed_fast_integ_backward_euler`
   is renamed `ed_fast_integ_water` (its test `fast_integ_water`); the cohorts' and the patches' resolution
   leave `ed_slow_update` for `ed_slow_restructure_cohorts` and `ed_slow_restructure_patches`; the spatial
-  reductions move from `ed_output_reduce` to `ed_state_reduce`, since state owns them. (#131)
+  reductions move from `ed_output_reduce` to `ed_state_reduce`, since state owns them. (#NNN)
 - The surface-water pathway's iteration in the tissue energy balance stops when the tangent is on the curve, and
   does not run at all for a dry surface, one with no water to give, or a demand that is small or below zero
   (dew). The iteration took one relaxation more than it needed, to confirm the last change, and ran for every wet
