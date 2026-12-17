@@ -116,9 +116,6 @@ o2_mol_frac      = 0.209
 leaf_absorptance = 0.85
 phi_psii         = 0.74
 
-[aerodynamics]
-z0m_ratio = 0.0528022             # example 04's calibration, as the growth fit used it
-
 #----- The site and its weather. ----------------------------------------------------------------------
 [site]
 latitude              = 9.1568

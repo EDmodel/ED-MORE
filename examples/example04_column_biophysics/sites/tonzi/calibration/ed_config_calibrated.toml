@@ -3,7 +3,6 @@
 # Every line is the base file's, comments included, except these keys the fit set
 # (calibrated value, the base file's value; EFFECTIVE: its value belongs to this model structure;
 # KATTGE & KNORR: fixed at the growth temperature's value, not fitted):
-#   aerodynamics.z0m_ratio         0.141004  (0.13)  EFFECTIVE
 #   leaf_physiology.ds_vcmax       650.575  (650)  KATTGE & KNORR
 #   leaf_physiology.ds_jmax        647.213  (640)  KATTGE & KNORR
 # and these settings of the calibration (calibration.toml [overrides], the variant, [calibrated]):
@@ -162,8 +161,8 @@ spinup_struct_soil = 9.063672e-05
 [aerodynamics]
 # The grass sward's momentum roughness is the landscape's, not the grass's: at Vaira's 2 m sonic, in
 # near-neutral air, the log law gives an aerodynamic canopy height of 0.56-0.74 m in every month while the
-# grass stands 0.04-0.55 m (AmeriFlux US-Var BASE, 2001-2019). The canopy height a patch's roughness
-# takes is floored at soil_rough / z0m_ratio: 0.085 / 0.13 = 0.65 m.
+# grass stands 0.04-0.55 m (AmeriFlux US-Var BASE, 2001-2019). The ground's roughness, soil_rough, is the
+# sward's.
 soil_rough = 0.085                   # [m]
 
 # Tonzi's soil is an Auburn very rocky silt loam, about 1 m over fractured greenstone (Baldocchi, Xu & Kiang
@@ -180,7 +179,6 @@ soil_rough = 0.085                   # [m]
 #     (Miller 2009, Table 3.5).
 # One loam to 9 m held five times the water at depth, and the oaks transpired 30-50 W/m2 too much in the
 # wet summers.
-z0m_ratio = 0.141004   # set by calibrate_fast
 [soil]
 depth           = 9.0              # [m]
 water_bottom_bc = "aquifer"        # the water table under the oaks' roots

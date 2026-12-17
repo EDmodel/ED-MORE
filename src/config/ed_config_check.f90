@@ -893,6 +893,8 @@ contains
                error stop TAG//'pft.capacity_low_temp_slope must be > 0 [1/K]'
             if (p%leaf_stomata_sides(pf) < 1.0_wp .or. p%leaf_stomata_sides(pf) > 2.0_wp)                           &
                error stop TAG//'pft.leaf_stomata_sides is the number of leaf sides with stomata, in [1, 2]'
+            if (.not. (p%drag_coefficient(pf) > 0.0_wp))                                                &
+               error stop TAG//'pft.drag_coefficient must be > 0'
             if (p%leaf_reflect_vis(pf) + p%leaf_transmit_vis(pf) >= 1.0_wp)                             &
                error stop TAG//'pft.leaf_reflect_vis + leaf_transmit_vis >= 1'
             if (p%leaf_reflect_nir(pf) + p%leaf_transmit_nir(pf) >= 1.0_wp)                             &

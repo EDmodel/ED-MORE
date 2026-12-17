@@ -178,7 +178,7 @@ python calibrate_fast.py fit ... --queue
   `vcmax25` on PFT 1 and `vcmax25_pft2` on PFT 2, and `[fit].plant_types` gives each PFT its plant
   type for the priors above. The EEO centres use each PFT's own leaf, and the Kattge & Knorr values
   are set on every fitted PFT. In `keys`, `add`, `remove` and `[priors]` a registry name means every
-  PFT's copy and a suffixed name that PFT's alone (`vcmax25_pft1` for PFT 1). Site keys (`z0m_ratio`, κ) are fitted once. A PFT's
+  PFT's copy and a suffixed name that PFT's alone (`vcmax25_pft1` for PFT 1). Site keys (`drag_coefficient`, κ) are fitted once. A PFT's
   keys are informed only by windows in which it makes the fluxes: a bare deciduous canopy leaves the
   conifers to the tower.
 - **Groups of PFTs** the tower cannot tell apart, where no window sees their shares of the fluxes

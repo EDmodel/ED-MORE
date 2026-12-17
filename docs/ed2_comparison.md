@@ -375,8 +375,9 @@ from ED2 and the models ED2 builds on is listed here.
 
 - **Snow** (`[ground_surface_layer.water]`). `[ground_surface_layer].min_depth`, the depth from which water is a layer, stands in for ED2's `tiny_sfcwater_mass`. The liquid-holding fraction 0.10 is LEAF-3's 1:9 ratio
   of liquid to ice.
-- **Canopy aerodynamics** (`[aerodynamics]`). The roughness and displacement ratios are ED2's `vh2vr` and
-  `vh2dh`; the Monin–Obukhov constants and the convective velocity scale `wc` are CLM5's, and the
+- **Canopy aerodynamics** (`[aerodynamics]`). The roughness and displacement come from the canopy's drag as in
+  ED2's `icanturb = 2` (Massman 1997), with ED2's constants (`stress_ratio_dense`, `stress_ratio_rate`,
+  `roughness_sublayer`, `[pft].drag_coefficient`); the Monin–Obukhov constants and the convective velocity scale `wc` are CLM5's, and the
   dense-canopy ground conductance (`cs_dense`, `gamma_g`) CLM4's
   ([canopy_aerodynamics](science/canopy_aerodynamics.md)). The flat-plate (leaf) and cylinder (wood) Nusselt
   coefficients keep ED2's and CLM's values in `aero_params_t`, with no key.

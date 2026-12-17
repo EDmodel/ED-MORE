@@ -16,9 +16,16 @@ module ed_biophysics_params
    ! constant is in ed_constants.
    !---~---
    type :: aero_params_t
-      real(wp) :: z0m_ratio = 0.13_wp               ! z0m / canopy height
-      real(wp) :: d_ratio   = 0.63_wp               ! displacement / canopy height
-      real(wp) :: snow_rough = 0.001_wp             ! [m] snow-surface roughness (blend floor)
+      !---~---
+      !   The canopy's roughness and displacement from its drag (docs/science/canopy_aerodynamics.md
+      ! §1, §5; Massman 1997, as ED2 holds it): the stress ratio u*/u_h of a canopy of dense drag
+      ! (ED2's c1_m97), how fast it is reached with the drag (c3_m97), and the roughness sublayer's
+      ! influence function (infunc). The drag coefficient is a PFT's ([pft].drag_coefficient).
+      !---~---
+      real(wp) :: stress_ratio_dense = 0.320_wp     ! [-]   u*/u_h of a dense canopy
+      real(wp) :: stress_ratio_rate  = 15.1_wp      ! [-]   how fast the stress ratio reaches it, per unit of drag
+      real(wp) :: roughness_sublayer = 0.193_wp     ! [-]   the roughness sublayer's influence function
+      real(wp) :: snow_rough = 0.001_wp             ! [m] snow-surface roughness
       real(wp) :: soil_rough = 0.01_wp              ! [m] bare soil's roughness length (CLM's zlnd)
       !--- Monin-Obukhov (CLM5).
       real(wp)    :: zeta_m = 1.574_wp, zeta_t = 0.465_wp   ! momentum / scalar range transitions

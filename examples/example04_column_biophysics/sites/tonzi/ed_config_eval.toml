@@ -152,8 +152,8 @@ spinup_struct_soil = 9.063672e-05
 [aerodynamics]
 # The grass sward's momentum roughness is the landscape's, not the grass's: at Vaira's 2 m sonic, in
 # near-neutral air, the log law gives an aerodynamic canopy height of 0.56-0.74 m in every month while the
-# grass stands 0.04-0.55 m (AmeriFlux US-Var BASE, 2001-2019). The canopy height a patch's roughness
-# takes is floored at soil_rough / z0m_ratio: 0.085 / 0.13 = 0.65 m.
+# grass stands 0.04-0.55 m (AmeriFlux US-Var BASE, 2001-2019). The ground's roughness, soil_rough, is the
+# sward's.
 soil_rough = 0.085                   # [m]
 
 # Tonzi's soil is an Auburn very rocky silt loam, about 1 m over fractured greenstone (Baldocchi, Xu & Kiang

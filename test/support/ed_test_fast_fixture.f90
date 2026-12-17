@@ -132,9 +132,7 @@ contains
    subroutine gather_column(col)
       type(fast_column_t), intent(inout) :: col
       call static_state_fixture(col%static, col%cfg%pft, [1_ik], [20.0_wp], [0.0224_wp], col%site%soil_profile)
-      col%static%geom%veg_height   = 18.0_wp
       col%static%geom%opencan_frac = 0.0_wp
-      col%static%geom%snowfac      = 0.0_wp
       col%static%z_top = 30.0_wp
    end subroutine gather_column
 

@@ -245,10 +245,11 @@ emissivity   = 0.96       # [-]     thermal emissivity (CLM5's soil's)
 [aerodynamics]
 # Canopy aerodynamics (docs/science/canopy_aerodynamics.md, whose equations are cited). Every key
 # optional, at the value shown.
-z0m_ratio        = 0.13       # [-]   roughness length / canopy height, eq. (1)
-d_ratio          = 0.63       # [-]   displacement height / canopy height, eq. (1)
-snow_rough       = 0.001      # [m]   snow-surface roughness: a buried canopy's z0m and the z0m floor
-soil_rough       = 0.01       # [m]   bare soil's roughness length: a bare patch's z0m, the ground's coupling and the snow-cover scale
+stress_ratio_dense  = 0.320   # [-]   u*/u_h in a dense canopy, c1 of Massman (1997), as ED2's c1_m97; eq. (12)
+stress_ratio_rate   = 15.1    # [-]   the drag's rate of closing u*/u_h onto it, c3 of Massman (1997), as ED2's c3_m97; eq. (12)
+roughness_sublayer  = 0.193   # [-]   the roughness sublayer's lift of the wind over the canopy top, psi_h (ED2's infunc); eq. (13)
+snow_rough       = 0.001      # [m]   snow-surface roughness: the roughness of the ground a pack covers
+soil_rough       = 0.01       # [m]   bare soil's roughness length: the ground the canopy stands on, the ground's coupling, the snow-cover scale
 zeta_m           = 1.574      # [-]   Monin-Obukhov momentum-range transition (CLM5)
 zeta_t           = 0.465      # [-]   Monin-Obukhov scalar-range transition (CLM5)
 zeta_max_stable  = 0.5        # [-]   cap on the stable zeta of the guess and each sweep (CLM5)

@@ -23,8 +23,8 @@ src/
 │                  allometry, plant hydraulics, soil hydraulics,
 │                  thermodynamics (moist air and its lapse, with the
 │                  temperature response of enzyme rates), the ground's
-│                  surface layers, canopy optics, the radiation above
-│                  the canopy
+│                  surface layers, canopy optics, the wind through a
+│                  canopy, the radiation above the canopy
 │
 │  ── CONFIGURATION ──────────────────── the run's inputs: ed_config
 ├── config/        ed_config_t (one field per key) and the routines that

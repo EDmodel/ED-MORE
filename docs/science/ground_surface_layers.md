@@ -308,7 +308,7 @@ z_t = H\,(1 - b), \quad z_b = c\,z_t \qquad(23)
 
 with $H$ the height, $b$ = `snow_bending` and $c$ = `crown_base_fraction`. A pond, which has no matrix, buries nothing. The exposure holds over each slow step's fast loop.
 
-- **What the canopy sees.** Each cohort's leaf and wood area take its exposed share: its radiation, gas exchange and transpiration, its canopy-air exchange and its interception. While a pack lies, the canopy stands at its bent tops, $`\max_j H_j(1 - b_j)`$, for the roughness ([canopy_aerodynamics](canopy_aerodynamics.md) §1).
+- **What the canopy sees.** Each cohort's leaf and wood area take its exposed share: its radiation, gas exchange and transpiration, its canopy-air exchange and its interception. While a pack lies, the canopy stands at its bent tops, $`H_j(1 - b_j)`$, on the pack's top, for the roughness and displacement ([canopy_aerodynamics](canopy_aerodynamics.md) §1).
 - **Respiration.** Leaf and stem respiration run on the whole tissue, buried or not.
 - **Buried tissue's heat.** A cohort's buried share joins the node of the pack's bottom layer: its heat capacity and energy join the node's, and after the step it takes the node's temperature, the heat it gains or loses a matched pair with that layer's energy (`buried_tissue_store`, `commit_tissue_energy`). The heat of the water that reaches a cohort splits between its exposed and buried shares the same way (`tissue_water_heat`).
 - **Phenology.** A wholly buried cohort's cues read no light, and its buried share reads the ground top's temperature ([plant_phenology](plant_phenology.md)).

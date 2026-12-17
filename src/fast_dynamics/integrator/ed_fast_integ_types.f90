@@ -199,6 +199,7 @@ module ed_fast_integ_types
       ! roughness and displacement (docs/science/forcing.md §8).
       !---~---
       type(aero_args_t)        :: geom
+      real(wp),    allocatable :: wind_ratio(:)   ! [-] each cohort's mean wind over the canopy top's (canopy_flow_geometry)
       real(wp)                 :: z_top    = 30.0_wp   ! [m] the canopy-air top, the forcing's reference height
       real(wp)                 :: rough    = 0.0_wp    ! [m] roughness length
       real(wp)                 :: displace = 0.0_wp    ! [m] zero-plane displacement height
@@ -941,7 +942,7 @@ contains
       integer(ik) :: i
       static%n = n
       allocate(static%pft(n), static%order(n), static%lai(n), static%wai(n), static%height(n), static%exposed(n), &
-               static%wai_whole(n),                                                                           &
+               static%wai_whole(n), static%wind_ratio(n),                                                      &
                static%leaf_width(n), static%branch_diam(n), static%aboveground_frac(n),                   &
                static%is_woody(n), static%is_moss(n), static%stem_resp_factor25(n), static%root_resp_factor25(n), &
                static%stem_resp_sapwood25(n), static%sap_volume(n),                                         &
@@ -958,6 +959,7 @@ contains
       static%height = 0.0_wp
       static%exposed = 1.0_wp
       static%wai_whole = 0.0_wp
+      static%wind_ratio = 1.0_wp
       static%leaf_width = 0.04_wp
       static%branch_diam = 0.02_wp
       static%aboveground_frac = 0.7_wp

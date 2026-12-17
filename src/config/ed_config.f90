@@ -291,7 +291,8 @@ contains
       pft%capacity_low_temp       = 277.8637_wp   ! optional keys: ED2's Vm_low_temp (4.7137 degC) and
       pft%capacity_low_temp_slope = 0.4_wp        !   Vm_decay_elow, its temperate and conifer PFTs'
       allocate(pft%jmax25(n), pft%tpu25(n), pft%rd25(n))
-      allocate(pft%leaf_width(n), pft%branch_diameter(n))
+      allocate(pft%leaf_width(n), pft%branch_diameter(n), pft%drag_coefficient(n))
+      pft%drag_coefficient = 0.2_wp   ! optional key: ED2's cdrag0, the drag coefficient of leaves in turbulent flow
       allocate(pft%sla(n), pft%root_to_leaf_ratio(n),                                        &
                pft%storage_cushion(n), pft%growth_resp_factor(n),                            &
                pft%retained_carbon_fraction(n),                                             &

@@ -3,7 +3,6 @@
 # Every line is the base file's, comments included, except these keys the fit set
 # (calibrated value, the base file's value; EFFECTIVE: its value belongs to this model structure;
 # KATTGE & KNORR: fixed at the growth temperature's value, not fitted):
-#   aerodynamics.z0m_ratio         0.0501787  (0.13)  EFFECTIVE
 #   leaf_physiology.ds_vcmax       641.129  (650)  KATTGE & KNORR
 #   leaf_physiology.ds_jmax        640.592  (640)  KATTGE & KNORR
 # and these settings of the calibration (calibration.toml [overrides], the variant, [calibrated]):
@@ -192,5 +191,3 @@ deep_temp  = 298.65                # [K] the tower's mean air temperature, 2012-
 deep_depth = 3.145                  # [m] the bottom node (1.75 m) + 1.973 / sqrt(2), the default's rule:
                                     #   docs/science/soil_biophysics.md eq. (13)
 
-[aerodynamics]
-z0m_ratio = 0.0501787   # set by calibrate_fast

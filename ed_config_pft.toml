@@ -91,6 +91,10 @@ sla                    = [16.0, 13.0, 10.0]         # [m2/kgC] specific leaf are
 #      (docs/science/canopy_aerodynamics.md §4).
 leaf_width         = [0.04, 0.04, 0.04]     # [m]  characteristic leaf width
 branch_diameter    = [0.02, 0.02, 0.02]     # [m]  characteristic branch diameter
+# The drag of the leaves and wood on the wind (docs/science/canopy_aerodynamics.md §5): a canopy's drag is this
+# coefficient times its leaf and wood area, and sets its stress ratio, roughness length and displacement height.
+# OPTIONAL, 0.2 each: ED2's cdrag0 (Massman 1997); fit it where the stand's friction velocity is measured.
+# drag_coefficient   = [0.2, 0.2, 0.2]     # [-]
 root_to_leaf_ratio     = [1.0, 1.0, 1.0]            # [--] fine-root:leaf target ratio (ED2 q)
 
 #----- Non-leaf MAINTENANCE respiration (per-PFT; leaf Rd is rd_vcmax_ratio above):

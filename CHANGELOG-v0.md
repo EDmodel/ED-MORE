@@ -14,6 +14,17 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- `[aerodynamics].z0m_ratio` and `d_ratio` are removed, and a configuration that sets either stops the run:
+  a canopy's roughness length and displacement height come from its drag (`ed_canopy_flow_lib`), not from
+  fixed shares of its height. Delete the two keys; a fitted `z0m_ratio` is not carried over, so refit the
+  canopy-air coupling through `[pft].drag_coefficient`. Every example configuration that set one has it
+  removed, and its committed results are not rerun. (#NNN)
+- `[pft].drag_coefficient` is a new optional key, the drag coefficient of a PFT's leaves and wood (default
+  0.2 each, ED2's `cdrag0`). `[aerodynamics].stress_ratio_dense` (0.320), `stress_ratio_rate` (15.1) and
+  `roughness_sublayer` (0.193) are new optional keys, Massman (1997)'s constants as ED2 holds them. (#NNN)
+- `[aerodynamics].snow_rough` and `soil_rough` mean the roughness of the ground the canopy stands on: the pack's
+  and the soil's, by the pack's cover of the ground. A deep pack no longer buries the canopy's roughness by a
+  burial fraction; the canopy stands on the pack's top. (#NNN)
 - `[forcing].precip_all_snow_temp`, `precip_all_rain_temp` and `precip_wet_bulb_weight` are new optional
   keys for the rain/snow ramp; the defaults (272.16 K, 274.16 K, 0) are the values the code held, so
   nothing changes unless you set them. (#120)
@@ -160,6 +171,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- A canopy's roughness length, displacement height and in-canopy winds come from its drag, as ED2's
+  `icanturb = 2` takes them (Massman 1997): each cohort's drag coefficient times its leaf and wood area,
+  spread over its crown, gives the stress ratio u*/u_h, and the wind profile it gives sets the displacement
+  and the roughness. They replace the fixed 0.13 h and 0.63 h and the per-layer exponential extinction. The
+  canopy stands on the pack's top, in place of the burial fraction that blended its roughness toward the snow's;
+  a patch without plants has the roughness 1.21 z0g, with the displacement at the pack's top. In the
+  harness run (a one-cohort stand, three June days, gfortran): u* -0.5 %, H +22 % (22.3 to 27.1 W m-2), LE
+  -4.8 %, GPP +0.14 %, the ground's sensible heat -8.8 %, canopy-air temperature +0.03 K, ground top
+  temperature +0.02 K. (#NNN)
 - With `[leaf_physiology].use_boundary_layer = true`, the stomatal laws read the vapour deficit at the leaf
   surface, D_s = D g_b / (g_s + g_b), in place of the canopy air's: Leuning's and Medlyn's deficit, and
   Katul's water cost. Stomatal laws are defined on leaf-surface conditions, as the CO2 they read already
@@ -561,6 +581,8 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - `ed_canopy_flow_lib`: the laws of the wind through a canopy of arbitrary structure (Massman 1997), their
   tests and a docs section, and the surface layer's separate heights for the wind and for the temperature
   and humidity (both the canopy-air top for now). Results are bit for bit. (#NNN)
+- `canopy_flow_geometry` sets a window's stress ratio, displacement, roughness and each cohort's wind share
+  from the cohorts' drag over the pack's top (`set_canopy_flow` in `ed_fast_state`). (#NNN)
 
 ### Changed
 

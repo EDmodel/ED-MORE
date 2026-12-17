@@ -626,9 +626,9 @@ The air the canopy exchanges with is the air at the top of its canopy air space,
 `can_depth` (the tallest cohort plus `[aerodynamics].canopy_freeboard`, floored; the slow step resizes it
 daily). **Each patch has its own $`z_c`$, so each patch has its own forcing.** The move is a neutral
 surface layer: potential temperature and specific humidity are conserved, and the wind follows the
-patch's own log profile, with roughness $`z_0 = 0.13\,h`$ and displacement $d = 0.63\,h$ for canopy
-height $h$ (`canopy_roughness`, at the default `[aerodynamics].z0m_ratio` and `d_ratio`; snow burial
-lowers both), the profile the aerodynamics itself starts from. The forcing's heights are declared in
+patch's own log profile, with the roughness $`z_0`$ and displacement $d$ its canopy's drag gives
+(`canopy_flow_geometry`, [canopy aerodynamics](canopy_aerodynamics.md) §5; a pack the canopy stands on
+raises the displacement to the pack's top), the profile the aerodynamics itself starts from. The forcing's heights are declared in
 `[forcing]`: `tq_height` and `wind_height`, measured above the **zero plane**
 (`height_above = "zero_plane"`: a reanalysis, whose model has no displacement height, which is also how
 CLM and JULES read reanalysis heights) or above the **ground** (`"ground"`: a flux tower above this

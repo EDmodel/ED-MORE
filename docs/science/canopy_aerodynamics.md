@@ -12,7 +12,7 @@ CO₂; the per-cohort in-canopy wind and leaf and wood boundary-layer conductanc
 conductance. Like ED2's `canopy_turbulence8`, it carries no integrated state and is recomputed from the
 current CAS and vegetation state. The physics combines ED2 and CLM: CLM5's four-range Monin–Obukhov
 surface layer, ED2's Nusselt coefficients with forced and free convection combined as Churchill (1977)
-(eq. (11)), ED2's per-cohort wind extinction, and a CLM4-like ground conductance.
+(eq. (11)), the wind through the canopy's drag after Massman (1997) as ED2 takes it, and a CLM4-like ground conductance.
 
 Symbols: $`u_*`$ = friction velocity; $\zeta = z/L$ = Monin–Obukhov stability parameter ($L$ = Obukhov
 length); $`z_{0m}, z_{0h}, z_{0q}`$ = roughness lengths for momentum, heat and vapour; $d$ = displacement
@@ -24,22 +24,18 @@ caller-owned arrays.
 
 ## 1. Roughness, displacement, and the reference geometry
 
-Roughness and displacement scale with the canopy top height $h$, and a snow pack that buries the canopy
-blends the roughness toward that of snow, by the burial fraction `snowfac`:
-
-```math
-z_{0m} = (1-\mathrm{snowfac})\,c_{z0}\,h + \mathrm{snowfac}\,z_{0,snow}, \qquad
-d = c_d\,h\,(1-\mathrm{snowfac}) \qquad(1)
-```
-
-with $`c_{z0}=`$ `z0m_ratio` (0.13, ED2 `vh2vr`), $`c_d=`$ `d_ratio` (0.63, ED2 `vh2dh`) and
-$`z_{0,snow}=`$ `snow_rough`, which also floors $`z_{0m}`$ (`canopy_roughness`). The burial fraction is
-ED2's: the pack's depth over the canopy height, capped at 0.99 (`canopy_burial_fraction`). While a pack
-lies on the canopy, its height is its tallest top bent by the pack, $`\max h\,(1-b)`$ over the cohorts, as
-their crowns' burial reads it (eq. (1b)), so a pack that buries a crown's top buries the canopy's
-roughness too. It is taken
-from the pack at the start of the forcing window, and the roughness is fixed for the window. It is
-distinct from the water layer's cover of the ground ([ground_surface_layers](ground_surface_layers.md) eq. (11)). The height
+The canopy's roughness length $`z_{0m}`$ and displacement height $d$ come from its drag (§5, eqs. (12)–(15);
+`canopy_flow_geometry`): each cohort's drag coefficient times its leaf and wood area, spread over its crown,
+sets the stress ratio $`\beta=u_*/u_h`$, and the wind profile it gives sets $d$ and $`z_{0m}`$. They are
+set once per forcing window, from the cohorts' exposed areas and the pack at the window's start. The
+canopy stands on a **bed**: the pack's top, so a pack that buries the canopy's crowns lifts the displacement
+height to the pack's top and leaves the ground's roughness over it. The ground's roughness length $`z_{0g}`$ is the
+soil's, `soil_rough`, and the pack's, `snow_rough`, by the pack's cover of the ground at the window's
+start, in their logarithms, which is the roughness a surface of patches of two roughnesses has (a log
+profile averages the logarithms; Mason 1988). The height of the canopy is its tallest drag-bearing top,
+at least $`z_{0g}\,e^{\kappa/c_1}`$ above the bed, so a patch without cohorts has $`z_{0m}=z_{0g}\,e^{\psi_h}`$
+(1.21 $`z_{0g}`$) and $d$ at the bed. The pack is distinct from the water layer's cover of the ground
+([ground_surface_layers](ground_surface_layers.md) eq. (11)), which the cover above uses. The height
 above the displacement, $`z_{ldis}=\max(z_{ref}-d,\,2z_{0m})`$, is the surface-layer thickness the
 Monin–Obukhov solve integrates over. The CAS depth is
 $`\max(\text{min\_canopy\_depth},\,h+\text{canopy\_freeboard})`$, the tallest cohort plus a freeboard
@@ -58,7 +54,7 @@ f_{exp} = \min\!\left(1,\ \max\!\left(0,\ \frac{h' - z_{snow}}{h' - c\,h'}\right
 ```
 
 with $`c`$ the crown base fraction and $`b`$ the bending (`crown_exposed_fraction`), 1 with no pack or a
-pack below the crown. The leaves and wood under the pack leave the canopy for the window: the
+pack below the crown. The exposed share is the drag the crown carries (§5), over the pack's top. The leaves and wood under the pack leave the canopy for the window: the
 cohort's LAI and WAI become their exposed shares, so the two-stream, the gas exchange, the
 transpiration, the open fraction $W$, the interception and the tissues' exchange all see only what
 stands above the snow, and the buried part's ground is the pack's. Its gross photosynthesis is that
@@ -213,8 +209,7 @@ $b = 0.45$), with $`z_{0g}=`$ `soil_rough` (0.01 m) and $\nu$ the air's kinemati
 canopy air's temperature. It spans only the thin layer between the soil and its roughness height. The
 turbulent layer above it is the canopy air's own exchange with the atmosphere, eq. (6), so on bare
 ground the two in series are CLM5's bare-soil resistance from the soil to $`z_{ref}`$. A patch with no
-cohorts, or only shorter ones, takes the canopy height whose roughness is the soil's,
-`soil_rough`/`z0m_ratio` (7.7 cm), so its $`z_{0m}`$ is $`z_{0g}`$. ED2 uses $`u_*\,\mathrm{temp1}`$
+cohorts has the roughness $`z_{0m}=z_{0g}\,e^{\psi_h}`$ of §1. ED2 uses $`u_*\,\mathrm{temp1}`$
 here, the canopy air's own factor, which counts the surface layer twice
 ([ED2 comparison](../ed2_comparison.md) §4.9).
 
@@ -222,7 +217,7 @@ The stability is a bulk Richardson number of that layer,
 
 ```math
 \mathrm{stab} = \min\!\left(10,\ \max\!\left(0,\ \frac{2\,g\,h_a\,(T_{CAS}-T_g)}{(T_{CAS}+T_g)\,u_*^2}\right)\right),
-\qquad h_a = h\,(1-\mathrm{snowfac}) \qquad(7b)
+\qquad h_a = h-z_{bed} \qquad(7b)
 ```
 
 with $`T_g`$ the temperature of the surface the canopy air meets: the water layer's top layer where the
@@ -235,9 +230,9 @@ WAI are the patch's leaf and wood area indices (`open_canopy_fraction`; the kern
 canopy, where the wood leaves much of the ground open ($W \approx 0.5$ at a WAI of 0.7), a cold pack
 lies under the same stable layer as the ground beneath the leaves; undamped, the open share would let
 the pack sublimate through a stable winter night as through a neutral one. The layer is the canopy's height
-above the pack, $`h_a`$, the height the displacement scales with (eq. (1)): a canopy the pack buries leaves
+above the pack, $`h_a`$: a canopy the pack buries leaves
 no layer between, and its exchange is damped once, by the surface layer of eq. (6). A patch with no
-cohorts has the soil's canopy height of 7.7 cm, a layer thin enough that the factor is 0.97 at
+cohorts has a canopy of 3.5 $`z_{0g}`$, 3.5 cm, a layer thin enough that the factor is 0.97 at
 $`u_*`$ = 0.3 m s⁻¹ and a ground 2 K colder; only on a calm night, at the $`u_*`$ floor and 3 K, does
 it fall to about 0.7. A patch with no
 cohorts ($W=1$) couples its ground as bare soil; under a closed canopy the dense form sets the
@@ -251,39 +246,19 @@ $`g_{g,net}`$ is the ground sensible and latent conductance in the surface energ
 
 The in-canopy wind sets the forced convection at each cohort's leaves and wood.
 
-**Canopy-top wind** comes from the log profile with the surface-layer stability correction
-(`reduced_wind`): the momentum denominator of eq. (3), taken from $`z_{0m}`$ up to the canopy top at
-the surface layer's Obukhov length, so the profile and $`u_*`$ share CLM5's four ranges:
+**Canopy-top wind** is the friction velocity over the stress ratio, $`u_h=u_*/\beta`$ (§5), floored at
+`ugbmin`. Each cohort meets the mean of the in-canopy wind of eq. (14) over its crown,
 
 ```math
-u_h = \frac{u_*}{\kappa}\,D_m\big(\zeta_h;\ h-d,\ z_{0m}\big), \qquad
-\zeta_h = \zeta\,\frac{h-d}{z_{ldis}} \qquad(8)
+u_{ico} = \max\!\big(u_{g,min},\ u_h\,\overline{u(z)/u_h}\big) \qquad(8)
 ```
 
-floored at `ugbmin`. When $`u_*`$ is not on its floor the profile passes through $`u_m`$ at
-$`z_{ldis}`$, so $`u_h<u_m`$; on a calm night with $`u_*=u_{*,min}`$ it lies above that profile.
-
-From the top cohort down, the wind attenuates through each cohort's crowns by ED2's per-cohort
-extinction, here with **closed crowns**: every cohort's crowns cover its patch (crown area 1, as in the
-two-stream radiation, [canopy_radiation_transfer](canopy_radiation_transfer.md) §3), so the wind meets
-all of the cohort's leaf and wood area. The wood drags on the wind as the leaves do, as in ED2's Massman
-scheme, whose drag reads the leaf and wood area together, and as the interception and the radiation
-read them; a leafless crown slows the wind by its branches. Cohorts of one height are one layer, as they
-are in the radiation ([canopy_radiation_transfer](canopy_radiation_transfer.md) §4): PAI below is the
-layer's summed leaf and wood area (LAI + WAI, their exposed shares under a snow pack), every member
-meets the layer's wind, and a cohort split into two of half the density meets the same wind as the
-whole one. The wind at a layer's mid-crown (also floored at `ugbmin`) and the value handed to the layer
-below are
-
-```math
-u_{ico} = u_h\,e^{-0.25\,\mathrm{PAI}}, \qquad
-u_h \leftarrow u_h\,e^{-0.50\,\mathrm{PAI}} \qquad(9)
-```
-
-so the cascade walks from the top down. The kernel's cohort arrays run bottom to top (the radiation
-convention) while the cohort block is gathered tallest first, so `canopy_aerodynamics` takes the
-gather's ascending order (`static%order`), puts the cohorts bottom to top, and puts its outputs back;
-the permutation is the identity for $n\le1$.
+(`crown_wind_ratio`, with the floor `ugbmin`, the wind of eq. (14)'s mean over the crown from the larger of
+its base and the bed to its top). The wind meets the wood as it meets the leaves: the drag reads leaf and
+wood area together, as the interception and the radiation read them, and a leafless crown slows the wind by
+its branches. Cohorts of one height meet one wind, and a cohort split into two of half the density meets the
+same wind as the whole one, because the profile depends on the cumulative drag alone. The ratios are set
+once per window with the geometry, so the per-sample work is one division and a product.
 
 **Boundary-layer conductance** of each cohort's leaves (flat plate) and wood (cylinder) is ED2's Nusselt
 kernel `boundary_layer_conductance`: forced convection (Reynolds number) and free convection
@@ -366,8 +341,8 @@ z_{0m}=(h-d)\,e^{-\kappa/\beta+\psi_h} \qquad(15)
 $`\psi_h`$ being the roughness sublayer's influence function (0.193, ED2's `infunc`, after Raupach 1994; zero
 ignores the sublayer). A cohort's wind is the mean of eq. (14) over its crown (`crown_wind_ratio`). For a
 uniform canopy $`d/h=1-(\beta^2/\zeta_h)(1-e^{-\zeta_h/\beta^2})`$; at $`C_d=0.2`$, $`h=20`$ m and
-$`z_{0g}=0.01`$ m, plant area indices 0.5, 2 and 6 give $\beta$ 0.26, 0.32 and 0.32, $d/h$ 0.47, 0.75 and
-0.92, and $`z_{0m}/h`$ 0.138, 0.087 and 0.030. With no drag, $d=z_{bed}$ and $`z_{0m}=z_{0g}e^{\psi_h}`$
+$`z_{0g}=0.01`$ m, plant area indices 0.5, 2 and 6 give $\beta$ 0.26, 0.32 and 0.32, $d/h$ 0.48, 0.75 and
+0.91, and $`z_{0m}/h`$ 0.137, 0.087 and 0.030. With no drag, $d=z_{bed}$ and $`z_{0m}=z_{0g}e^{\psi_h}`$
 (1.21 $`z_{0g}`$); a carpet lower than $`z_{0g}\,e^{\kappa/c_1}`$ has $`z_{0m}=0.35\,(h-d)`$.
 
 The **resistance of the air** between two heights under an eddy diffusivity that follows the wind and has a
@@ -383,10 +358,12 @@ The `[aerodynamics]` block, held in `aero_params_t`; every key is optional.
 | Symbol | Config key | Meaning |
 |---|---|---|
 | $`\kappa`$ | none (`von_karman` in `ed_constants`) | von Karman constant (0.4) |
-| $`c_{z0}`$ | `z0m_ratio` | roughness length over canopy height (0.13) |
-| $`c_d`$ | `d_ratio` | displacement height over canopy height (0.63) |
-| $`z_{0,snow}`$ | `snow_rough` | snow-surface roughness, a buried canopy's $`z_{0m}`$ and the $`z_{0m}`$ floor (0.001 m) |
-| $`z_{0g}`$ | `soil_rough` | bare soil's roughness length (0.01 m, CLM's `zlnd`): the soil coefficient of eq. (7), a bare patch's $`z_{0m}`$ and the length scale of the water layer's cover ([ground_surface_layers](ground_surface_layers.md) eq. (11)) |
+| $`c_1`$ | `stress_ratio_dense` | $`u_*/u_h`$ of a dense canopy (0.320, Massman 1997; ED2's `c1_m97`), eq. (13) |
+| $`c_3`$ | `stress_ratio_rate` | the drag's rate of closing $`u_*/u_h`$ onto $`c_1`$ (15.1; ED2's `c3_m97`), eq. (13) |
+| $`\psi_h`$ | `roughness_sublayer` | the roughness sublayer's influence function (0.193; ED2's `infunc`), eq. (15) |
+| $`C_d`$ | `[pft].drag_coefficient` | the drag coefficient of a PFT's leaves and wood (0.2 each; ED2's `cdrag0`), eq. (12) |
+| $`z_{0,snow}`$ | `snow_rough` | snow-surface roughness (0.001 m): the pack's share of the ground's roughness, §1 |
+| $`z_{0g}`$ | `soil_rough` | bare soil's roughness length (0.01 m, CLM's `zlnd`): the soil's share of the ground's roughness, the soil coefficient of eq. (7) and the length scale of the water layer's cover ([ground_surface_layers](ground_surface_layers.md) eq. (11)) |
 | none | `n_iter_mo` | the most Monin–Obukhov sweeps (20); they stop when $`u_*\cdot\mathrm{temp1}`$ settles to $`10^{-4}`$ |
 | $`\zeta_m,\zeta_t`$ | `zeta_m`, `zeta_t` | momentum and scalar range transitions of CLM5 (1.574, 0.465) |
 | none | `zeta_max_stable` | cap on the stable $\zeta$, of the first guess and of each sweep (0.5) |
@@ -403,27 +380,25 @@ The `[aerodynamics]` block, held in `aero_params_t`; every key is optional.
 | none | `aflat_*`, `bflat_*` | flat-plate (leaf) Nusselt coefficients (`aero_params_t` only, no TOML key) |
 | none | `ocyli_*`, `acyli_*`, `bcyli_*` | cylinder (wood) Nusselt coefficients (`aero_params_t` only, no TOML key) |
 
-The leaf width and branch diameter that set $\ell$ are PFT traits (`[pft]`).
+The leaf width and branch diameter that set $\ell$, and the drag coefficient, are PFT traits (`[pft]`).
 
 ## Code map
 
 | Concept | Routine (`ed_canopy_aerodynamics` unless noted) |
 |---|---|
-| the per-patch entry point | `canopy_aerodynamics` (cohorts reordered, then `aerodynamics_bottom_to_top`) |
-| roughness and displacement, eq. (1) | `canopy_roughness`; burial fraction `canopy_burial_fraction` |
+| the per-patch entry point | `canopy_aerodynamics` (the canopy's flow from `canopy_flow_geometry`) |
+| the canopy's flow, set once per window: $\beta$, $d$, $`z_{0m}`$ and each cohort's wind share, §1, §5 | `canopy_flow_geometry`, called by `set_canopy_flow` in `ed_fast_state` |
 | a crown's share above the snow, eq. (1b) | `ed_allometry_lib`: `crown_exposed_fraction` (applied in `ed_fast_state`: `gather_patch`) |
 | Monin–Obukhov solve ($`u_*`$, temp1, $\zeta$), eqs. (2)–(4) | `mo_surface_layer` |
 | profile denominators $D_m, D_h$ | `d_mom`, `d_heat` |
 | stability functions $`\Psi_m,\Psi_h`$, eq. (5) | `stabfunc1`, `stabfunc2` |
 | atmosphere↔CAS conductances, eq. (6) | `cas_atm_conductances` |
 | per-stage re-solve of eq. (6) | `canopy_air_conductances`, called by `refresh_cas_conductances` in `ed_fast_integ_derivs` |
-| ground conductance and open fraction $W$, eq. (7) | `soil_conductance`, `open_canopy_fraction`; blended inside `aerodynamics_bottom_to_top` |
-| canopy-top wind, eq. (8) | `reduced_wind` |
-| in-canopy wind, eq. (9) | `aerodynamics_bottom_to_top` (inline, closed-crown extinction) |
+| ground conductance and open fraction $W$, eq. (7) | `soil_conductance`, `open_canopy_fraction`; blended inside `canopy_aerodynamics` |
+| canopy-top wind $u_*/\beta$ and the cohorts' winds, eq. (8) | `canopy_aerodynamics` |
 | leaf and wood Nusselt boundary layer, eqs. (10)–(11) | `boundary_layer_conductance` |
 | types | `ed_biophysics_params`: `aero_params_t`; `aero_env_t`, `aero_args_t`, `aero_out_t` |
 | filling the environment | `set_aero_env_atm` (the reference level), `set_aero_env_canopy` (the canopy air and ground) |
-| cohorts of one height are one layer | `ed_numerics`: `equal_height_layers` |
 | the drag profile, stress ratio, displacement, roughness, crown winds and the resistance of the air, eqs. (12)–(16) | `ed_canopy_flow_lib`: `drag_profile`, `stress_ratio`, `ground_stress_ratio`, `canopy_height_floor`, `flow_roughness`, `crown_wind_ratio`, `profile_integral`, `ground_eddy_resistance` |
 
 ## References
