@@ -904,7 +904,7 @@ contains
       type(file_row_t), intent(in) :: r
       type(polygon_t),  intent(in) :: poly
       real(wp)    :: buf(poly%patch%n), sbuf(N_SURFACE_LAYER_MAX)
-      integer(ik) :: ibuf(poly%patch%n), npat, npft, ip, kp
+      integer(ik) :: npat, npft, ip, kp
       npat = poly%patch%n
       npft = poly%n_pft
       associate (p => poly%patch)
@@ -982,7 +982,7 @@ contains
       type(polygon_t),   intent(inout) :: poly
       type(ed_config_t), intent(in)    :: cfg
       real(wp)    :: buf(poly%patch%n), sbuf(N_SURFACE_LAYER_MAX), ice_before(poly%patch%n)
-      integer(ik) :: ibuf(poly%patch%n), npat, npft, ip, kp, ns
+      integer(ik) :: npat, npft, ip, kp, ns
       integer(c_size_t) :: ns_file
       npat = poly%patch%n
       npft = poly%n_pft

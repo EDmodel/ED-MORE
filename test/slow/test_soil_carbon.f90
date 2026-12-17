@@ -22,7 +22,7 @@ program test_soil_carbon
    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
    use ed_test_assert, only : check, check_true, test_report
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : yr_day, kgcday_2_umols, cp_organic, c2b
+   use ed_constants,          only : yr_day, cp_organic, c2b
    use ed_patch_state_vars,   only : litter_input_t, soil_carbon_state_t
    use ed_soil_carbon,   only : soil_carbon_out_t, soil_carbon_bad_pool, SOILC_NEG_TOL, SOILC_MAX_PLAUSIBLE, &
                                 build_litter_input, soil_carbon_step, solve_soil_carbon_steady_state,    &

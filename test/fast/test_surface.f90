@@ -86,7 +86,7 @@
 program test_surface
    use ed_test_assert,        only : check, check_true, test_report
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : t_3ple, stefan_boltzmann, rho_ice, cp_organic, cp_ice, latent_heat_fusion
+   use ed_constants,          only : t_3ple, stefan_boltzmann, cp_organic, cp_ice, latent_heat_fusion
    use ed_numerics,           only : supply_limit
    use ed_therm_lib,          only : temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,      &
                                      internal_energy_liquid, sat_specific_humidity, cas_heat_capacity,     &

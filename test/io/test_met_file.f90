@@ -672,8 +672,7 @@ contains
       type(met_source_t)     :: src
       type(met_cursor_t)     :: cur
       type(forcing_params_t) :: fc
-      real(wp)    :: lon(3), lat(3), d
-      integer(ik) :: idx
+      real(wp)    :: lon(3), lat(3)
       print '(a)', '-- test: nearest-grid match --'
       lon = [-80.0_wp, -76.5_wp, -70.0_wp]
       lat = [40.0_wp, 42.44_wp, 45.0_wp]

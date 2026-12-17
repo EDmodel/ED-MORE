@@ -94,7 +94,6 @@ contains
       type(stage_bflux_t), optional, intent(out) :: bf  ! per-stage boundary-flux rates for the ESDIRK2 ledger
       real(wp),            optional, intent(in)  :: eval_enthalpy, eval_shv   ! [J/kg], [kg/kg] (default y's)
 
-      type(surface_state_t)      :: y_stage
       type(cas_boundary_t)       :: cas_stage   ! the CAS boundary with this stage's conductances
       type(soil_state_t) :: se
       type(soil_heat_env_t)     :: eforc
