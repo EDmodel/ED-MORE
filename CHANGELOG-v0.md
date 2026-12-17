@@ -836,6 +836,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- A water layer a sublimating pack left with round-off water, and so a meaningless temperature, no longer has that
+  temperature read: the stage fuses it into its neighbour, or lets a lone one skip the compaction and grain growth
+  that read it (a Debug build stopped on the overflow). Water and energy are conserved exactly; only runs that
+  leave such a layer differ, at round-off. (#125)
 - The negative-water-read counter (`mean_work_water_neg_read_py`) counts a surface whose water is below zero by
   more than round-off. A cohort whose leaf has no area hands all its surface water to its wood, and the leaf's
   water after that pass is zero to round-off (about 5e-20 kg/m2 against 5e-4 held), which the counter had read

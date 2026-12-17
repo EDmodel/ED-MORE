@@ -142,8 +142,19 @@ contains
       do j = 1_ik, n
          st%ice_start = st%ice_start + water_layer_ice(work(j))
       end do
-      call pack_compact(work, n, params, wind, dt)
-      call pack_grain_growth(work, n, params, tables, t_below, below_depth, dt)
+      !---~---
+      !   A layer a sublimating pack left with a round-off of its water holds an energy that is
+      ! round-off too, and its temperature, energy over water, is meaningless: the laws below
+      ! must not read it. Such a layer is no layer: it fuses into its neighbour with its energy
+      ! (pack_fuse_pair), and a lone one takes no part in the compaction or the grains' growth;
+      ! the film path below hands its energy to the node it lies on. Every other layer goes
+      ! through in the order it always does.
+      !---~---
+      call fuse_negligible_layers(work, n, params, min_depth)
+      if (.not. (n == 1_ik .and. layer_negligible(work(1), min_depth))) then
+         call pack_compact(work, n, params, wind, dt)
+         call pack_grain_growth(work, n, params, tables, t_below, below_depth, dt)
+      end if
       st%snowfall    = max(0.0_wp, snowfall) * dt
       snow_enth      = max(0.0_wp, snowfall) * snow_h * dt
       rain_enth      = (max(0.0_wp, rainfall) * rain_h + shed_enth) * dt
@@ -287,6 +298,36 @@ contains
          if (.not. changed) exit
       end do
    end subroutine pack_settle
+
+   !---~---
+   !   Whether a layer is thinner than a billionth of the least a layer may be (min_depth): the
+   ! round-off a sublimating pack leaves of its water, as the water of a thinner dusting that is
+   ! still there is many orders above it.
+   !---~---
+   elemental logical function layer_negligible(layer, min_depth) result(negligible)
+      type(surface_layer_t), intent(in) :: layer
+      real(wp),              intent(in) :: min_depth   ! [m]
+      real(wp), parameter :: NEGLIGIBLE_SHARE = 1.0e-9_wp   ! [-] of min_depth
+      negligible = layer_thickness(layer) < NEGLIGIBLE_SHARE * min_depth
+   end function layer_negligible
+
+   !--- Each layer of a pack of more than one that layer_negligible names fuses into its neighbour, the one below for the top.
+   pure subroutine fuse_negligible_layers(pack, n, params, min_depth)
+      type(surface_layer_t),  intent(inout) :: pack(:)
+      integer(ik),            intent(inout) :: n
+      type(water_material_t), intent(in)    :: params
+      real(wp),               intent(in)    :: min_depth   ! [m]
+      integer(ik) :: j
+      j = 1_ik
+      do while (j <= n .and. n > 1_ik)
+         if (layer_negligible(pack(j), min_depth)) then
+            call pack_fuse_pair(pack, n, max(j - 1_ik, 1_ik), params)
+            j = max(j - 1_ik, 1_ik)
+         else
+            j = j + 1_ik
+         end if
+      end do
+   end subroutine fuse_negligible_layers
 
    !--- [m] A water layer's thickness: its matrix's, or its water's volume where that is more (surface_layer_total_depth).
    elemental real(wp) function layer_thickness(layer) result(thick)

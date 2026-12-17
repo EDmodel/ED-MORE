@@ -146,6 +146,7 @@ program test_surface
    call test_layer_exchange()
    call test_partial_litter()
    call test_pack_layering()
+   call test_roundoff_layer()
    call test_pack_split_fuse()
 
    call test_report('test_surface')
@@ -1728,6 +1729,60 @@ contains
       call check('a trace of litter: the bare soil''s sensible heat', h_ground, h_b, 1.0e-2_wp)
       call check('a trace of litter: the bare soil''s heat into the soil', g_top, g_b, 1.0e-2_wp)
    end subroutine test_partial_litter
+
+   !---~---
+   !   18. A layer a sublimating pack left with round-off water (1e-13 kg/m2) and an energy residual
+   ! of either sign has a meaningless temperature, millions of kelvin either way: the stage must not
+   ! read it (a Debug build stops on the overflow it would make), and must keep its water and
+   ! energy. Alone it is a film at the node's temperature, its energy handed to the node
+   ! (film_heat); under a real layer it fuses into the layer.
+   !---~---
+   subroutine test_roundoff_layer()
+      type(water_material_t)  :: p
+      type(water_stage_out_t) :: st
+      type(surface_layer_t)   :: pack(N_WATER_MAX)
+      real(wp), parameter :: DT = 900.0_wp, W_TINY = 1.0e-13_wp
+      real(wp) :: resid(2), w0, e0
+      integer(ik) :: n, c, j
+      print '(a)', 'test_roundoff_layer:'
+      resid = [1.0e-3_wp, -1.0e-3_wp]
+      do c = 1, 2
+         pack = surface_layer_t()
+         pack(1) = cold_pack(W_TINY, 268.0_wp, p)
+         pack(1)%energy = pack(1)%energy + resid(c)
+         pack(1)%grain = 400.0e-6_wp
+         call internal_energy_to_temp(pack(1)%energy, pack(1)%water, 0.0_wp, pack(1)%temp, pack(1)%fliq)
+         call check_true('the residual makes the temperature meaningless', abs(pack(1)%temp - 270.0_wp) > 1.0e5_wp, pack(1)%temp)
+         w0 = pack(1)%water
+         e0 = pack(1)%energy
+         n  = 1_ik
+         call water_layer_stage(0.0_wp, 0.0_wp, 0.0_wp, 0.0_wp, 265.0_wp, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+                                p, tables, MIN_DEPTH, 270.0_wp, 0.0_wp, NODE_DEPTH, pack, n, st)
+         call check_true('alone it is a film, no layer', n == 1_ik .and. .not. st%is_layer, real(n, wp))
+         call check('the film is at the node''s temperature', pack(1)%temp, 270.0_wp, 1.0e-9_wp)
+         call check('its water is kept', pack(1)%water + st%free%water, w0, 0.0_wp)
+         call check('its energy is kept, less the heat the node gave',                                      &
+                    pack(1)%energy + st%free%energy - st%film_heat, e0, 1.0e-12_wp)
+         !--- Under a real layer.
+         pack = surface_layer_t()
+         pack(1) = cold_pack(W_TINY, 268.0_wp, p)
+         pack(1)%energy = pack(1)%energy + resid(c)
+         pack(1)%grain = 400.0e-6_wp
+         pack(2) = cold_pack(20.0_wp, 262.0_wp, p)
+         pack(2)%grain = 400.0e-6_wp
+         call internal_energy_to_temp(pack(1)%energy, pack(1)%water, 0.0_wp, pack(1)%temp, pack(1)%fliq)
+         w0 = sum(pack(1:2)%water)
+         e0 = sum(pack(1:2)%energy)
+         n  = 2_ik
+         call water_layer_stage(0.0_wp, 0.0_wp, 0.0_wp, 0.0_wp, 265.0_wp, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+                                p, tables, MIN_DEPTH, 270.0_wp, 0.0_wp, NODE_DEPTH, pack, n, st)
+         call check('under a real layer the water is kept', sum(pack(1:n)%water) + st%free%water, w0, 1.0e-12_wp)
+         call check('and the energy', sum(pack(1:n)%energy) + st%free%energy, e0, 1.0e-9_wp)
+         do j = 1_ik, n
+            call check_true('no layer is left with round-off water', pack(j)%water > 1.0e-6_wp, pack(j)%water)
+         end do
+      end do
+   end subroutine test_roundoff_layer
 
    !---~---
    !   17. The layering. A cold pack of 250 kg/m2 at 250 kg/m3, 1 m in one layer as an older file
