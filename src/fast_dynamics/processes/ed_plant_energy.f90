@@ -490,7 +490,7 @@ contains
    !---~---
    !   The saturation deficit and its slope over surface water of liquid share fliq, at the
    ! canopy-air state: liquid water's (q_def, dqsat_dt) when it is all liquid, and otherwise
-   ! the liquid and ice saturations mixed by the liquid share (R4).
+   ! the liquid and ice saturations mixed by the liquid share.
    !---~---
    pure subroutine frozen_share_saturation(fliq, qsat_liq, dqsat_liq, qsat_ice, dqsat_ice, q_cas, q_def, q_def_s,  &
                                            slope_s)

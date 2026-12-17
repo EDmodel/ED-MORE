@@ -227,7 +227,7 @@ contains
       capture(WOOD)  = change(WOOD) - transfer + drip(WOOD) + unload(WOOD)
       !---~---
       !   What the store lets go, each surface's drip at its phase and energy, the energy its
-      ! tissue holds for it, and its unloaded ice at its tissue's temperature (R7).
+      ! tissue holds for it, and its unloaded ice at its tissue's temperature.
       !---~---
       liq_out   = 0.0_wp
       ice_out   = 0.0_wp

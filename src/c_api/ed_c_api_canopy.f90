@@ -146,7 +146,7 @@ contains
    ! reaching the ground, and for each cohort (nh x ncoh, hour fastest) its leaf-absorbed VIS and
    ! the downwelling VIS (beam plus diffuse) at the top of its layer, what an upward-facing sensor
    ! there would read. Cohorts come in any order and are sorted by height as the fast loop does
-   ! (apply_rt_forcing). The ground is the caller's: its albedo per band, the bare soil's
+   ! (canopy_ground_radiation). The ground is the caller's: its albedo per band, the bare soil's
    ! (soil_surface_albedo), the litter's or their mix (ground_optics_mix), as the caller's ground
    ! is; no snow.
    !---~---
