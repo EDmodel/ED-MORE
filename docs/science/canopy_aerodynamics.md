@@ -327,6 +327,16 @@ drops out). The wind's stress ratio $`\beta=u_*/u_h`$ rises from the bare ground
 canopy's $`c_1`$ with the drag (Massman 1997 eq. 6; ED2's `c1_m97` 0.320 and `c3_m97` 15.1, whose
 $`c_1-c_2`$ is $`\beta_0`$), and the bare ground's is its own log law at the canopy's height:
 
+**The crown here is where a cohort's drag sits, not a crown structure.** Its base is
+`[allometry].crown_base_fraction` of the cohort's height (0.5 where the PFT file is silent), the same share
+for every plant of a PFT whatever its size or its neighbours; the leaf and wood area are spread evenly
+between base and top, the stem below the base carries none, and the cohorts' crowns add without competing
+for space. The drag profile and the snow's burial of a crown (eq. (1b)) are its only uses: the radiation,
+photosynthesis and the competition for light take each cohort as a thin layer at its height. A drag
+profile needs some vertical spread (with all of a cohort's drag at one height the displacement would be
+the canopy's height and the roughness length 0), and a stand of one cohort has an empty trunk space
+below its crown base, where the ground's resistance (eq. (16)) is most sensitive to the fraction.
+
 ```math
 \beta=c_1-(c_1-\beta_0)\,e^{-c_3\zeta_h}, \qquad
 \beta_0=\min\!\Big(c_1,\ \frac{\kappa}{\ln\big((h-z_{bed})/z_{0g}\big)}\Big) \qquad(13)
