@@ -532,7 +532,7 @@ contains
       ! snow pack, the surface layers' slots).
       !---~---
       format_text = ''
-      call nc_check(nc_get_att_text_f(r%ncid, NC_GLOBAL, 'state_format', format_text), 'state state_format')
+      if (nc_get_att_text_f(r%ncid, NC_GLOBAL, 'state_format', format_text) /= NC_NOERR) format_text = ''
       if (len_trim(format_text) == 0) then
          print '(a)', ' init  : the state file has no state_format: it is read as the layout before the format was recorded'
       else
