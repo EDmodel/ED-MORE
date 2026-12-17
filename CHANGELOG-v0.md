@@ -17,6 +17,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - The reference output-selection file `ed_io_config.toml` is renamed `ed_config_io.toml`, to sit with
   `ed_config_main.toml` and `ed_config_pft.toml`, and `edmore --dump-io-config` writes the new name. Rename
   your own copy or point `[output].io_config` at it by its path; the keys are unchanged. (#NNN)
+- The Python floor is 3.11 (`requires-python` was `>=3.9`, which the code never ran on), and `tomli` is no
+  longer a dependency. `edmore.forcing.write_forcing_file` raises `ValueError`, not `SystemExit`, for a
+  missing value or a wrong humidity set; the command-line tools still exit with the message. Calibrated files
+  carry every digit of a fitted value (they were rounded to six), so a calibrated run reads the best trial's
+  value. A calibration on a directory queue stops, naming the queue, when no task has finished for longer
+  than the longest timeout plus a grace. (#NNN)
 - A forcing file that cannot drive the run stops it at open, naming the cause, where it was read as if it
   could: a variable whose `units` attribute is missing or is not the unit the model reads (rain in mm/h, a
   temperature in degC), a `time:calendar` other than standard, Gregorian or proleptic Gregorian, a `Snowf`
