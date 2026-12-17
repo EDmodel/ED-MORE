@@ -33,7 +33,8 @@ module ed_output_state
                                    NC_INT, NC_NOERR, NC_NOWRITE, NC_WRITE, nc_def_dim_f
    use ed_netcdf_write,     only : define_var, put_global_text, RESTART_DEFLATE
    use ed_output_params,    only : N_FREQ, TIER_FAST, freq_letter
-   use ed_output_types,     only : output_files_t, output_buffers_t, MISSING_VALUE, slab_col, slab_var, record_length
+   use ed_output_types,     only : output_files_t, output_buffers_t, slab_col, slab_var, record_length
+   use ed_state_reduce,     only : MISSING_VALUE
    use ed_output_integrate, only : queue_pending
    implicit none
    private

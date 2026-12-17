@@ -48,7 +48,10 @@ src/
 │                  diagnostic accumulators; ed_state_defaults: the values
 │                  a field holds before it has a real one; ed_state_coupling:
 │                  what crosses a boundary between the tiers and the steps
-│                  (owed amounts, deferred flags) and the rules for each
+│                  (owed amounts, deferred flags) and the rules for each;
+│                  ed_state_reduce: the spatial reductions of the stand (cohort
+│                  to patch, polygon, PFT and size class; patch to polygon
+│                  and site) and the polygon totals
 │
 │  ── PROCESSES, timescale first ──────────────────────────────────────────────
 ├── fast_dynamics/       sub-daily, one dt_fast per step
@@ -183,7 +186,7 @@ the last column is its `target_link_libraries` edges.
 `ed_c_api` is built with the tests or with `-DED_BUILD_PYLIB=ON`; `ed_py` only with the option.
 
 `ed_output` carries no netCDF. The netCDF-free half of the output subsystem (the registry, the file
-set's setup, the extract, the reductions, the temporal integrators) is a separate target from the
+set's setup, the extract, the temporal integrators) is a separate target from the
 writer, `ed_output_stream`, so the stepper can tick the integrators without pulling in a C
 dependency. The fast loop links `ed_output` because it stages the FAST tier's sub-step samples in a
 polygon's output buffers.

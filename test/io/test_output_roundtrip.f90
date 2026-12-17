@@ -52,7 +52,7 @@ program test_output_roundtrip
    use ed_constants,          only : n_soil_layer_max, kgc_2_umol, day_sec
    use ed_soil_params,        only : soil_profile_t
    use ed_soil_hydr_lib,      only : SOIL_RETENTION_VG
-   use ed_output_types,       only : MISSING_VALUE
+   use ed_state_reduce,       only : MISSING_VALUE
    use ed_test_support, only : banner, check, check_close, test_pft_table
    use test_ro_support,       only : set_site_agb, set_site_gpp, set_site_soil_temp
    implicit none

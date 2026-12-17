@@ -19,7 +19,7 @@ module ed_output_registry
    use ed_output_types,     only : var_desc_t, output_registry_t, MAX_OUTPUT_VARS, AGG_MEAN, AGG_LAST,            &
                                    AGG_TMEAN, AGG_RATE, DIM_SCALAR, DIM_COHORT, DIM_PATCH, DIM_SOIL, DIM_PFT,      &
                                    DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE, XTYPE_DOUBLE, XTYPE_INT, ragged_dim
-   use ed_output_reduce, only : W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB
+   use ed_state_reduce, only : W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB
    use ed_constants,         only : cm2_to_m2, kgc_2_umol, day_sec
    use ed_output_extract,     only : src_class, SRCK_FAST, SRC_NONE, FLD_C_NPLANT, FLD_C_DIAMETER, FLD_C_HEIGHT,                 &
                                      FLD_C_BASAL_AREA, FLD_C_AGB, FLD_C_LEAF_AREA, FLD_C_GROWTH_AVG, FLD_C_PFT,   &

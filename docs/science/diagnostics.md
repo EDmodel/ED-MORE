@@ -22,7 +22,7 @@ aggregation engine underneath is described in §4.
   [2] CAPTURE     ed_diag_vars              dt-weighted accumulators for everything the fast loop
       │                                       computes per dt_fast and would otherwise discard
       │
-  [3] REDUCE      ed_output_reduce      ONE weighted aggregation:
+  [3] REDUCE      ed_state_reduce           ONE weighted aggregation:
       │                                       cohort -> {patch, site, PFT, diameter class}; patch -> site
       │
   [4] INTEGRATE   ed_output_integrate       temporal folding per (variable, tier)

@@ -14,7 +14,8 @@ module ed_output_integrate
    use ed_output_types,     only : var_desc_t, integ_buffer_t, output_files_t, output_buffers_t,                  &
                                    pending_record_t, record_queue_t, AGG_MEAN, AGG_RATE, AGG_LAST, AGG_TMEAN,     &
                                    DIM_SCALAR, DIM_COHORT, DIM_PATCH,                                             &
-                                   DIM_SOIL, DIM_SOIL_PATCH, MISSING_VALUE, N_WEIGHT, slab_col, slab_var
+                                   DIM_SOIL, DIM_SOIL_PATCH, slab_col, slab_var
+   use ed_state_reduce,     only : MISSING_VALUE, N_WEIGHT
    use ed_polygon_state_vars, only : polygon_t
    use ed_constants,     only : n_soil_layer_max
    use ed_diag_vars,          only : N_CO_FAST_ROWS

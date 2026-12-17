@@ -44,7 +44,7 @@ module ed_region
    use ed_met_grid,                 only : select_box_cells, select_site_cell, GRID_OK, GRID_ERR_NO_CELL
    use ed_met_era5land,             only : era5land_grid
    use ed_slow_ledger,              only : slow_ledger_total_failures
-   use ed_output_reduce,            only : print_summary, total_area, total_agb, total_lai
+   use ed_state_reduce,            only : print_summary, total_area, total_agb, total_lai
    use ed_polygon,                  only : polygon_run_t, polygon_prepare, polygon_step, polygon_report,  &
                                            RUN_OK, RUN_FINISHED, RUN_ERR_NAN, RUN_ERR_AREA, RUN_ERR_BOUNDS
    use ed_output_types,             only : output_files_t, output_buffers_t

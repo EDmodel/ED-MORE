@@ -37,7 +37,7 @@ module ed_polygon
    use ed_met,                        only : met_cursor_init
    use ed_output_types,               only : output_files_t, output_buffers_t
    use ed_output_integrate,           only : output_tick
-   use ed_output_reduce,              only : total_area
+   use ed_state_reduce,              only : total_area
    implicit none
    private
 

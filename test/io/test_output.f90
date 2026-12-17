@@ -7,7 +7,7 @@
 !      parse_stream_mask; §5): the registration list and its defaults, the io_config lines
 !      (names and patterns, the most specific winning), the axes' bookkeeping, the tier
 !      switches, the unknown-key trap, and the snapshot each state has.
-!   2. THE REDUCTION (ed_output_reduce: reduce_cohort_to_polygon, reduce_cohort_to_patch,
+!   2. THE REDUCTION (ed_state_reduce: reduce_cohort_to_polygon, reduce_cohort_to_patch,
 !      reduce_cohort_to_pft, reduce_cohort_to_size, reduce_patch_columns_to_sites,
 !      gather_patch_columns, diameter_class_index; §2 eqs. (1)-(3)): the weighted aggregation,
 !      extensive against intensive, the PFT and size-class closure, empty sets, unsampled
@@ -59,16 +59,16 @@ program test_output
    use ed_output_params,        only : FREQ_FAST, FREQ_DAILY, FREQ_MONTHLY, FREQ_ANNUAL, FREQ_NONE, N_FREQ
    use ed_output_types,         only : output_registry_t, var_desc_t, integ_buffer_t, output_files_t,          &
                                        output_buffers_t, diag_setup_t, slab_col, MAX_OUTPUT_VARS,               &
-                                       MISSING_VALUE, AGG_MEAN, AGG_RATE, AGG_LAST, AGG_TMEAN, DIM_SCALAR,      &
-                                       DIM_COHORT, DIM_PATCH, N_WEIGHT
+                                       AGG_MEAN, AGG_RATE, AGG_LAST, AGG_TMEAN, DIM_SCALAR,                     &
+                                       DIM_COHORT, DIM_PATCH
    use ed_output_registry,      only : build_output_registry, build_freq_index, find_var_index,                &
                                        apply_variable_override, parse_stream_mask, selection_t,                 &
                                        apply_selections, resolve_streams, glob_match, OVR_TRUE, OVR_FALSE,      &
                                        OVR_MASK
-   use ed_output_reduce,        only : reduce_cohort_to_polygon, reduce_cohort_to_patch, reduce_cohort_to_pft,  &
+   use ed_state_reduce,        only : reduce_cohort_to_polygon, reduce_cohort_to_patch, reduce_cohort_to_pft,  &
                                        reduce_cohort_to_size, reduce_patch_columns_to_sites,                    &
                                        gather_patch_columns, diameter_class_index, W_NONE, W_NPLANT, W_LEAF_AREA,    &
-                                       W_BASAL_AREA, total_agb, total_lai, total_nplant
+                                       W_BASAL_AREA, total_agb, total_lai, total_nplant, MISSING_VALUE, N_WEIGHT
    use ed_output_extract,       only : extract_variable, extract_fast_scalar, FLD_C_AGB, FLD_C_DIAG0,           &
                                        FLD_P_DIAG0, SRC_F_PA0, SRC_F_PY0, SRC_F_CO0
    use ed_output_integrate,     only : alloc_integ_buffer, reset_buffer, integrate_scalar, integrate_slab,      &
@@ -357,7 +357,7 @@ contains
       end do
    end function in_tier
 
-   !--- 2. THE REDUCTION (ed_output_reduce; docs/science/diagnostics.md §2, eqs. (1)-(3)).
+   !--- 2. THE REDUCTION (ed_state_reduce; docs/science/diagnostics.md §2, eqs. (1)-(3)).
 
    !---~---
    !   Two patches, three cohorts, deliberately unequal nplant / basal_area so that a SUM, a

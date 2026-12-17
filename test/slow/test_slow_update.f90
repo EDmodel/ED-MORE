@@ -317,7 +317,7 @@ module test_slow_update_cohorts
                                 max_cohort_count
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_test_stand, only : one_stand
-   use ed_output_reduce, only : total_nplant, total_agb
+   use ed_state_reduce, only : total_nplant, total_agb
    use ed_diag_vars,        only : alloc_cohort_diag, cohort_diag_value, CO_LEAF_TEMP, CO_WOOD_TEMP
    use ed_allometry_lib,   only : storage_carbon_target
    use ed_test_support, only : banner, build_test_config, check, check_close
@@ -862,7 +862,7 @@ module test_slow_update_gaps
    use ed_diag_vars,                   only : PA_DISTURB_AREA, PA_LE, PA_MORT_C_CULL, alloc_patch_diag, patch_diag_value
    use ed_constants,                   only : yr_sec
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
-   use ed_output_reduce, only : total_area, total_nplant
+   use ed_state_reduce, only : total_area, total_nplant
    use ed_test_support, only : banner, build_test_config, check, check_close
    use ed_slow_state,  only : kill_report_t, decide_disturbance
    implicit none
@@ -1096,7 +1096,7 @@ module test_slow_update_patches
    use ed_polygon_state_vars,        only : polygon_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_slow_update, only : fuse_patches, terminate_patches, sort_patches, patch_light_profile
-   use ed_output_reduce, only : total_nplant, total_area
+   use ed_state_reduce, only : total_nplant, total_area
    use ed_cohort_state_vars, only : cohort_surface_water
    use ed_patch_state_vars, only : ground_surface_state_t, surface_layer_t, surface_layer_of, water_layer_ice
    use ed_ground_surface_params, only : WATER_LAYER

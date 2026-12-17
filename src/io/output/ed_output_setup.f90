@@ -16,8 +16,9 @@ module ed_output_setup
                                        alloc_cohort_diag, alloc_patch_diag, alloc_site_diag
    use ed_output_params,    only : N_FREQ, TIER_FAST, N_DIAMETER_CLASS_DEFAULT, DIAMETER_EDGES_DEFAULT, FREQ_NONE
    use ed_output_types,     only : output_files_t, output_buffers_t, MAX_DIAMETER_CLASS, DIM_COHORT, DIM_PATCH,        &
-                                   DIM_SOIL, DIM_PFT, DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE, MISSING_VALUE,          &
+                                   DIM_SOIL, DIM_PFT, DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE,                         &
                                    MISSING_INT, var_desc_t, slab_var
+   use ed_state_reduce,     only : MISSING_VALUE
    use ed_constants,         only : n_soil_layer_max
    use ed_output_registry,    only : build_output_registry, freq_bit, parse_stream_mask, selection_t,           &
                                      apply_selections, resolve_streams, OVR_TRUE, OVR_FALSE, OVR_MASK

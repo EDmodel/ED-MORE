@@ -36,7 +36,7 @@ module ed_c_api_demography
    use ed_slow_ledger,     only : slow_ledger_t
    use ed_slow_update,   only : accumulate_recruit_pool, update_cohort_states, fill_cohort_deriv,        &
                                 age_patches, update_overtopping_lai, sort_cohorts
-   use ed_output_reduce,   only : total_agb, total_lai, total_nplant, total_basal_area
+   use ed_state_reduce,   only : total_agb, total_lai, total_nplant, total_basal_area
    use ed_allometry_lib,            only : diameter_to_height, size_to_leaf_carbon, size_to_wood_carbon,  &
                                            storage_carbon_target
    implicit none
