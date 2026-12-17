@@ -40,20 +40,27 @@ contains
    !---~---
    !   Solve a(k) x(k-1) + b(k) x(k) + c(k) x(k+1) = d(k), k = 1..n, by the Thomas sweep
    ! (a(1) and c(n) are not used). No pivoting: the systems it solves are diagonally
-   ! dominant. A pivot is kept away from zero, so a degenerate input gives a finite x.
+   ! dominant. A pivot is kept away from zero, so a degenerate input gives a finite x; the
+   ! x is then no solution, and floored says so (a pivot below tiny_num in size was replaced), for
+   ! the caller to refuse it.
    !---~---
-   pure subroutine thomas_solve(a, b, c, d, x, n)
+   pure subroutine thomas_solve(a, b, c, d, x, n, floored)
       integer(ik), intent(in)  :: n
       real(wp),    intent(in)  :: a(n), b(n), c(n), d(n)
       real(wp),    intent(out) :: x(n)
+      logical, optional, intent(out) :: floored   ! .true. if a pivot was replaced
       real(wp)    :: cp(n), dp(n), denom
       integer(ik) :: k
       x = 0.0_wp
+      if (present(floored)) floored = abs(b(1)) < tiny_num
       denom = sign(max(abs(b(1)), tiny_num), b(1))
       cp(1) = c(1) / denom
       dp(1) = d(1) / denom
       do k = 2_ik, n
          denom = b(k) - a(k) * cp(k-1)
+         if (present(floored)) then
+            if (abs(denom) < tiny_num) floored = .true.
+         end if
          denom = sign(max(abs(denom), tiny_num), denom)
          cp(k) = c(k) / denom
          dp(k) = (d(k) - a(k) * dp(k-1)) / denom

@@ -180,6 +180,32 @@ In the fast loop the cascade runs once per fast step, at the step's start, as ca
 surface water's evaporation is the energy stages' own flux. Each cohort holds one combined
 leaf-and-wood bucket, filled tallest first and shared between leaf and wood by capacity, and the
 update reaches both integrators as a constant rate whose Euler step over the fast step reproduces it.
+
+**The surface water evaporates no more than it holds.** The wet pathway's evaporation over the step is
+held to the water the surface has after the step's catch, $`S`$ [kg m⁻² s⁻¹ over the step], by a smooth
+law. With the demand $`d = f_{wet}\,\mathrm{ref}/h_v`$ of the pathway's evaporation, the flux that passes
+is
+
+```math
+E = S\,(1 - e^{-d/S}),
+```
+
+so $`E \to d`$ while $`d \ll S`$, $`E \to S`$ as $`d \gg S`$ and $`E = 0`$ on an empty surface, and its slope in
+the demand is $`e^{-d/S}`$ (`supply_limit`). The pathway's
+reference flux takes the share $`E/d`$ that passes and its slope in the tissue's temperature the factor
+$`e^{-d/S}`$, which is the tangent the tissue's balance starts from and the canopy air's Newton solve
+differentiates. The balance, eq. (1), then holds a curve, not a line: the latent heat the tissue pays is
+the law applied to the demand's line at the step's mean temperature,
+$`d = f_{wet}(\mathrm{ref}_0 + \mathrm{slope}_0\,\overline{\Delta T})/h_v`$ with the unheld line. The
+tangent at the canopy-air temperature leaves $`S`$ by the curve's curvature once the demand outgrows it, so
+the balance takes the tangent where the curve is at the mean temperature it found and relaxes again, until
+the tangent and the curve there differ by less than $`10^{-10}`$ K of the balance's coupling or 8 passes
+(`HELD_TOL`, `HELD_PASSES`): Newton's iteration on the balance. A dry surface, one with no water to give and
+one whose demand is small or below zero starts on the curve and takes no pass; the rest take a few. The flux is the curve's at the last mean temperature, below $`S`$ whatever the tissue's warming,
+and the surface water ends the step non-negative up to round-off. What the last tangent still differs from
+the curve by stays in the tissue as stored heat, which joins the melt in the tissue's commit, so the tissue,
+the canopy air and the water close exactly. A demand below zero (dew) is not limited; what a full surface
+cannot hold drips at the next step's capture. The law has no parameter: its scale is the water the surface holds.
 What passes a cohort carries its energy: the rain above the canopy at $`u_{liq}`$ of the air's
 temperature, the snow at $`u_{ice}`$ of it below 0 °C; a cohort lets its liquid go as rain and its ice,
 dripping or unloaded, as snow, each at its tissue's temperature. The crowns' snow sublimates through
@@ -203,10 +229,15 @@ evapotranspiration from about 900 to 1,400 mm yr⁻¹, and transpiration falls b
 surface water off removes most of it, at the cost of the interception process. The switch is off by
 default; examples 04 and 05 turn it on.
 
-The surface water is clamped at its boundary after the march, not inside it. It evaporates at a
-conductance frozen at the step's start and only roughly rescaled by what it holds, so it can overdraw
-below zero; left negative, it would create water in the next step's interception, so it is floored at
-zero and the shortfall is booked as a negative outflow, while water above capacity leaves as outflow.
+Surface water above its capacity stays on the surface to the step's end, and drips to the ground at the
+next step's capture (`intercept_cohort`), at the energy its tissue holds for it: the column loses no
+water and no energy to a cut. Dew on a surface that is already full is the one source of such water, since
+the catch itself is bounded by the room the capacity leaves. A capacity is a physical bound, a film can
+hold no more, so the drip is the water above it, `min(water, capacity)` kept. The water dripped over a
+step is reported as `mean_veg_surface_drip_py`; it is inside the throughfall, not a term of the water
+budget. A surface's evaporation never exceeds the water it holds after the step's catch (below), so it
+ends the step non-negative up to round-off; a surface that ends below zero by more than round-off stops the
+run, naming the cohort and its amounts.
 
 The surface water's evaporation is the wetted share's latent pathway of eqs. (1)–(2) above.
 
@@ -223,8 +254,8 @@ the tissue's own heat capacity, and the commit reads the temperature back with t
 water, so the surface water's share of the step's heat is a step behind. Surface water far heavier
 than its tissue that evaporates within the step (a falling leaf's, or a stem's at the first rains)
 would leave its sensible heat to the tissue alone if it were in the step's capacity; the step's balance
-therefore runs on the tissue's own water, and the surface water joins at the commit. A cohort's drip,
-and the update's cut at capacity, leave at the store's own energy, $`u_{s,0}`$, and cost the tissue
+therefore runs on the tissue's own water, and the surface water joins at the commit. A cohort's drip
+leaves at the store's own energy, $`u_{s,0}`$, and cost the tissue
 nothing; its unloaded ice leaves as ice at the tissue's temperature, and the balance is charged its
 difference from $`u_{s,0}`$. Surface water one tissue passes to the other within a
 cohort, as the cohort's surface water is re-shared by capacity, leaves the giver at the giver's
@@ -488,7 +519,7 @@ and its share keeps its heat and its share of the water's.
 | the fast step's energy commit | `ed_plant_energy`: `commit_tissue_energy` |
 | a cohort's temperatures from its energies; holding them through a change of mass | `ed_cohort_state_vars`: `cohort_tissue_temps`, `set_cohort_tissue_temps`, `hold_cohort_tissue_temps` |
 | ground surface (the snow/bare blend) and skin fluxes | `ed_surface`: `ground_surface_exchange`, `ground_surface_fluxes` |
-| canopy interception, rain and snow, and unloading | `ed_canopy_water`: `intercept_cohort`, swept over the cohorts by `canopy_interception`; `limit_surface_evaporation`, `clamp_surface_water` |
+| canopy interception, rain and snow, and unloading | `ed_canopy_water`: `intercept_cohort`, swept over the cohorts by `canopy_interception`; `check_surface_water` (the end-of-step floor check); the limit on the wet pathway, `limit_film_pathway` in `ed_plant_energy`, from `supply_limit` in `ed_numerics` |
 
 ## References
 - Deardorff, J. W. (1978). Efficient prediction of ground surface temperature and moisture, with inclusion of a layer of vegetation. *Journal of Geophysical Research*, 83(C4), 1889–1903. doi:10.1029/JC083iC04p01889 — the wetted fraction's 2/3 power.

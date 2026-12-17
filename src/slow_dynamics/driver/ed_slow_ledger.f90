@@ -11,6 +11,7 @@
 ! run's worst soil-carbon checks.
 !---~---
 module ed_slow_ledger
+   use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,                only : wp, ik
    use ed_config,               only : ed_config_t
    use ed_cohort_state_vars,    only : cohort_surface_water, cohort_carbon_supply
@@ -29,6 +30,7 @@ module ed_slow_ledger
    public :: slow_tissue_energy, slow_co2_handoff, litter_carbon_total
    public :: slow_ledger_open, slow_ledger_rebase, slow_ledger_declare, slow_ledger_mark, slow_ledger_report
    public :: slow_ledger_heat_open, slow_ledger_heat_close, slow_ledger_soil_check, slow_ledger_failures
+   public :: slow_ledger_total_failures, slow_ledger_finite
    public :: SLOW_PHASE_ALLOCATE, SLOW_PHASE_GROW, SLOW_PHASE_GROWTH_WATER, SLOW_PHASE_RECRUIT,     &
              SLOW_PHASE_COHORT, SLOW_PHASE_DISTURB, SLOW_PHASE_PATCH, SLOW_PHASE_CANOPY,             &
              SLOW_PHASE_SOILC, SLOW_PHASE_TISSUE_WATER
@@ -110,6 +112,7 @@ module ed_slow_ledger
       real(wp)            :: worst_lignin = 0.0_wp   ! [kgC/m2/day] max |lignin passive-tracer residual|
       real(wp)            :: worst_lambda = 0.0_wp   ! [-] max fraction of any pool withdrawn in one step
       integer(ik)         :: lambda_pool  = 0_ik     ! the pool that attained it
+      integer(ik)         :: n_seam_nonfinite = 0_ik ! soil-carbon checks that returned a non-finite number
       character(len=19)   :: step_label   = ''       ! the current step's start, for the dates above
    end type slow_ledger_t
 
@@ -205,6 +208,12 @@ contains
       type(soil_carbon_out_t), intent(in)    :: out
       integer(ik),             intent(in)    :: n_patch
       ledger%n_seam = ledger%n_seam + 1_ik
+      !--- A comparison with NaN is false, so a non-finite check would pass the worst-value tests below.
+      if (.not. (ieee_is_finite(out%rh_seam_gap) .and. ieee_is_finite(out%lignin_resid)               &
+                 .and. ieee_is_finite(out%lambda_max))) then
+         ledger%n_seam_nonfinite = ledger%n_seam_nonfinite + 1_ik
+         return
+      end if
       if (abs(out%rh_seam_gap) > ledger%worst_rh_gap) then
          ledger%worst_rh_gap        = abs(out%rh_seam_gap)
          ledger%worst_rh_gap_when   = ledger%step_label
@@ -524,10 +533,7 @@ contains
       !   The verdict, eq. (2): each phase and currency against its declared flux and
       ! the per-mark floors; a breach is reported, not fatal (§5).
       !---~---
-      nbad = 0_ik
-      do p = 1_ik, N_SLOW_PHASE
-         nbad = nbad + slow_ledger_failures(ledger, p)
-      end do
+      nbad = slow_ledger_total_failures(ledger)
       if (nbad == 0_ik) then
          print '(a)', 'VERDICT: every phase closes within tolerance on all three currencies.'
       else
@@ -577,15 +583,55 @@ contains
                       ledger%store_last%energy, ledger%n_mark(p))
    end function slow_ledger_failures
 
-   !--- 1 if this residual breaches the mixed relative/absolute tolerance, else 0.
+   !---~---
+   !   How many of the run's phase and currency residuals breach eq. (2), over every phase.
+   !---~---
+   pure integer(ik) function slow_ledger_total_failures(ledger) result(nbad)
+      type(slow_ledger_t), intent(in) :: ledger
+      integer(ik) :: p
+      nbad = 0_ik
+      do p = 1_ik, N_SLOW_PHASE
+         nbad = nbad + slow_ledger_failures(ledger, p)
+      end do
+   end function slow_ledger_total_failures
+
+   !---~---
+   !   Whether every number the ledger keeps is finite: the phases' residual sums, the store
+   ! it last saw, and the soil-carbon seam's checks. One NaN residual turns its running sum
+   ! NaN for good, so the sums are what the guard reads.
+   !---~---
+   pure logical function slow_ledger_finite(ledger) result(ok)
+      type(slow_ledger_t), intent(in) :: ledger
+      integer(ik) :: p
+      ok = ledger%n_seam_nonfinite == 0_ik
+      do p = 1_ik, N_SLOW_PHASE
+         ok = ok .and. ieee_is_finite(ledger%resid_sum(p)%carbon)                                   &
+                 .and. ieee_is_finite(ledger%resid_sum(p)%water)                                    &
+                 .and. ieee_is_finite(ledger%resid_sum(p)%energy)                                   &
+                 .and. ieee_is_finite(ledger%decl_gross(p)%carbon)                                  &
+                 .and. ieee_is_finite(ledger%decl_gross(p)%water)                                   &
+                 .and. ieee_is_finite(ledger%decl_gross(p)%energy)
+      end do
+      ok = ok .and. ieee_is_finite(ledger%store_last%carbon) .and. ieee_is_finite(ledger%store_last%water) &
+                .and. ieee_is_finite(ledger%store_last%energy)
+   end function slow_ledger_finite
+
+   !---~---
+   !   1 if this residual breaches the mixed relative/absolute tolerance, else 0. A residual
+   ! or a tolerance that is not a number breaches: only a finite residual inside the tolerance
+   ! passes.
+   !---~---
    pure integer(ik) function breaches(resid, gross, atol_per_mark, store, nmark)
       real(wp),    intent(in) :: resid, gross, atol_per_mark, store
       integer(ik), intent(in) :: nmark
       real(wp) :: tol
       tol = BUDGET_RTOL_FLUX * abs(gross)                                                          &
           + real(nmark, wp) * (atol_per_mark + SLOW_ROUNDOFF_FRAC * abs(store))
-      breaches = 0_ik
-      if (abs(resid) > tol) breaches = 1_ik
+      breaches = 1_ik
+      !--- Only a finite residual can pass; a comparison with NaN is not made (it traps in a debug build).
+      if (ieee_is_finite(resid) .and. ieee_is_finite(tol)) then
+         if (abs(resid) <= tol) breaches = 0_ik
+      end if
    end function breaches
 
 end module ed_slow_ledger

@@ -57,11 +57,11 @@ program test_fast_integ_kernels
                                       GRP_CO2, GRP_SE, GRP_THETA, state_init, state_sub, state_err_diff,           &
                                       zero_like, state_accum, state_extrap, state_to_array, state_entry_rules,     &
                                       ensure_output_capacity, ensure_forcing_capacity, WOOD, LEAF,                 &
-                                      surface_source_slopes_t, stage_bflux_t, clamp_cas_point
+                                      surface_source_slopes_t, stage_bflux_t, clamp_cas_point, cas_extrapolate
    use ed_fast_integ_derivs,   only : surface_derivs, march_derivs, set_water_state, water_derivs
    use ed_fast_integ_backward_euler, only : backward_euler_stage, advance_plant_water, newton_surface_solve,        &
                                             surface_source_slopes, surface_jacobian, surface_residual_scaled,     &
-                                            SURFACE_NEWTON_MAX
+                                            surface_residual_merit, SURFACE_NEWTON_MAX
    use ed_surface,             only : surface_env_t, ground_surface_exchange, water_layer_commit,          &
                                       water_layer_ice, store_exchange_t
    use ed_fast_integ_rk45,   only : rk45_step, RK45_P_ORDER
@@ -90,6 +90,8 @@ program test_fast_integ_kernels
    call test_be_near_saturation()
    call test_be_reported_h()
    call test_be_base_below_dry()
+   call test_cas_extrapolation()
+   call test_surface_merit()
    call test_state_vector()
    call test_tolerance_set()
    call test_error_norm()
@@ -581,6 +583,74 @@ contains
                       .and. all(y_out%soil_energy(1:nsl) == y_ref%soil_energy(1:nsl)),                            &
                       y_out%cas_shv - y_ref%cas_shv)
    end subroutine test_be_base_below_dry
+
+   !---~---
+   !   The canopy-air Newton's merit weighs the two residuals each over its tolerance: a residual of
+   ! one tolerance in either counts one, and a humidity residual ten tolerances off outweighs an
+   ! enthalpy one at the tolerance, which a merit in the residuals' own units does not.
+   !---~---
+   subroutine test_surface_merit()
+      real(wp), parameter :: DT = 900.0_wp, CAP = 15.0_wp, H = 3.0e5_wp, Q = 0.015_wp
+      real(wp) :: one_h, one_q
+      print '(a)', 'test_surface_merit:'
+      one_h = (50.0_wp + 1.0e-7_wp * H) * CAP / DT        ! [W/m2] an enthalpy residual of one tolerance
+      one_q = (1.0e-6_wp + 1.0e-7_wp * Q) * CAP / DT      ! [kg/m2/s] a humidity residual of one tolerance
+      call check('one tolerance of enthalpy counts one', surface_residual_merit(one_h, 0.0_wp, H, Q, DT, CAP), 1.0_wp, 1.0e-12_wp)
+      call check('one tolerance of humidity counts one', surface_residual_merit(0.0_wp, one_q, H, Q, DT, CAP), 1.0_wp, 1.0e-12_wp)
+      call check_true('a humidity residual ten tolerances off outweighs an enthalpy one at the tolerance',            &
+                      surface_residual_merit(one_h, 0.0_wp, H, Q, DT, CAP) < surface_residual_merit(0.0_wp,         &
+                      10.0_wp * one_q, H, Q, DT, CAP), one_q)
+   end subroutine test_surface_merit
+
+   !---~---
+   !   The canopy air ESDIRK2's third stage is evaluated at (cas_extrapolate): the humidity and the
+   ! temperature extrapolated in their logarithm. A stage-2 state that fell to a fifth of the
+   ! start's humidity, extrapolated by 1 + sqrt(2) in a straight line, is below dry; in the logarithm
+   ! it is 0.2^b of it, positive. For a small relative change the two agree to second order; with
+   ! b = 1 it is the stage-2 state; a state that is not positive has no logarithm, and the stage
+   ! is evaluated at stage 2's own and counted.
+   !---~---
+   subroutine test_cas_extrapolation()
+      integer(ik), parameter :: N = 2_ik
+      real(wp), parameter :: B = 2.4142135623730951_wp
+      type(march_state_t) :: y, y2, y0
+      type(frozen_t)      :: frozen
+      real(wp)    :: h, q, t_e, small, lin
+      integer(ik) :: nfall, nsl
+      print '(a)', 'test_cas_extrapolation:'
+      nsl = col%site%soil_profile%n_active
+      call kernel_record(col%site, col%cfg%pft%hydraulics, N, y0, frozen)
+      call state_init(y0, N, nsl, y)
+      call state_init(y0, N, nsl, y2)
+      y%cas_shv  = 0.010_wp
+      y%cas_enthalpy  = cas_temp_to_enthalpy(300.0_wp, y%cas_shv)
+      y2%cas_shv = 0.002_wp
+      y2%cas_enthalpy = cas_temp_to_enthalpy(290.0_wp, y2%cas_shv)
+      nfall = 0_ik
+      call cas_extrapolate(y, y2, B, h, q, nfall)
+      t_e = cas_enthalpy_to_temp(h, q)
+      call check('cas_extrapolate: humidity falls by the ratio to the power b', q, 0.010_wp * 0.2_wp ** B, 1.0e-12_wp)
+      call check('cas_extrapolate: temperature falls by the ratio to the power b', t_e, 300.0_wp * (290.0_wp / 300.0_wp) ** B, &
+                 1.0e-9_wp)
+      call check_true('cas_extrapolate: positive where the straight line is below dry',                         &
+                      q > 0.0_wp .and. 0.010_wp + B * (0.002_wp - 0.010_wp) < 0.0_wp .and. nfall == 0_ik, q)
+      call cas_extrapolate(y, y2, 1.0_wp, h, q, nfall)
+      call check('cas_extrapolate: b = 1 is the second state''s humidity', q, y2%cas_shv, 1.0e-15_wp)
+      call check('cas_extrapolate: b = 1 is the second state''s temperature', cas_enthalpy_to_temp(h, q), 290.0_wp, 1.0e-9_wp)
+      !--- A small relative change: the straight line's value to second order.
+      y2%cas_shv = 0.0101_wp
+      y2%cas_enthalpy = cas_temp_to_enthalpy(300.3_wp, y2%cas_shv)
+      call cas_extrapolate(y, y2, B, h, q, nfall)
+      small = 0.0101_wp / 0.010_wp - 1.0_wp
+      lin = 0.010_wp + B * (0.0101_wp - 0.010_wp)
+      call check('cas_extrapolate: close to the straight line for a small change', q, lin,                      &
+                 B * (B - 1.0_wp) * small ** 2 * 0.010_wp)
+      !--- No logarithm of a state that is not positive: stage 2's own, counted.
+      y2%cas_shv = -0.001_wp
+      call cas_extrapolate(y, y2, B, h, q, nfall)
+      call check_true('cas_extrapolate: a humidity below dry has no logarithm: stage 2''s own, counted',          &
+                      nfall == 1_ik .and. q == y2%cas_shv .and. h == y2%cas_enthalpy, q)
+   end subroutine test_cas_extrapolation
 
    !--- One first-order backward-Euler column step (see section 4's header).
    subroutine be_euler_step(y, frozen, n, nsl, dt, y_out)

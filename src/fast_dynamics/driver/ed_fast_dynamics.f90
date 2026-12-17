@@ -28,7 +28,12 @@ module ed_fast_dynamics
                                        WORK_CLAMP_STAGE, WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR,            &
                                        WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP,       &
                                        WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP,    &
-                                       WORK_WATER_FORCED_NEWTON, WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT
+                                       WORK_WATER_FORCED_NEWTON, WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT,    &
+                                       WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
+                                       WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, &
+                                       WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR,  &
+                                       WORK_STACK_VAPOUR_HELD,  &
+                                       WORK_WATER_NEG_READ
    use ed_fast_integ_stepper,          only : fast_step
    use ed_fast_state,           only : gather_patch, scatter_patch, accumulate_fast_to_slow,  &
                                        seed_start_canopy_air, plan_day_closes, close_cohort_day
@@ -365,6 +370,16 @@ contains
       poly%work_water_forced_newton  = 0.0_wp
       poly%work_water_forced_held    = 0.0_wp
       poly%work_water_held_out       = 0.0_wp
+      poly%work_aero_ustar_floor = 0.0_wp
+      poly%work_aero_zeta_held = 0.0_wp
+      poly%work_aero_wind_floor = 0.0_wp
+      poly%work_aero_stab_cap = 0.0_wp
+      poly%work_aero_coh_wind_floor = 0.0_wp
+      poly%work_aero_gbh_floor = 0.0_wp
+      poly%work_leaf_at_g0 = 0.0_wp
+      poly%work_leaf_vpd_floor = 0.0_wp
+      poly%work_stack_vapour_held = 0.0_wp
+      poly%work_water_neg_read = 0.0_wp
       do ip = 1_ik, npatch
          do isub = 1_ik, nsub
             associate (is_s => poly%patch%owner_site(ip))
@@ -391,6 +406,16 @@ contains
                poly%work_water_forced_newton  = poly%work_water_forced_newton + w(WORK_WATER_FORCED_NEWTON)
                poly%work_water_forced_held    = poly%work_water_forced_held + w(WORK_WATER_FORCED_HELD)
                poly%work_water_held_out       = poly%work_water_held_out + w(WORK_WATER_HELD_OUT)
+               poly%work_aero_ustar_floor = poly%work_aero_ustar_floor + w(WORK_AERO_USTAR_FLOOR)
+               poly%work_aero_zeta_held = poly%work_aero_zeta_held + w(WORK_AERO_ZETA_HELD)
+               poly%work_aero_wind_floor = poly%work_aero_wind_floor + w(WORK_AERO_WIND_FLOOR)
+               poly%work_aero_stab_cap = poly%work_aero_stab_cap + w(WORK_AERO_GROUND_STAB_CAP)
+               poly%work_aero_coh_wind_floor = poly%work_aero_coh_wind_floor + w(WORK_AERO_COHORT_WIND_FLOOR)
+               poly%work_aero_gbh_floor = poly%work_aero_gbh_floor + w(WORK_AERO_GBH_FLOOR)
+               poly%work_leaf_at_g0 = poly%work_leaf_at_g0 + w(WORK_LEAF_AT_G0)
+               poly%work_leaf_vpd_floor = poly%work_leaf_vpd_floor + w(WORK_LEAF_VPD_FLOOR)
+               poly%work_stack_vapour_held = poly%work_stack_vapour_held + w(WORK_STACK_VAPOUR_HELD)
+               poly%work_water_neg_read = poly%work_water_neg_read + w(WORK_WATER_NEG_READ)
             end associate
          end do
       end do

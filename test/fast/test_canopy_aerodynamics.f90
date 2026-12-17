@@ -80,6 +80,7 @@ program test_canopy_aerodynamics
    call test_separate_heights()
    call test_pack_bed()
    call test_cas_conductances()
+   call test_guard_counts()
 
    call test_report('test_canopy_aerodynamics')
 
@@ -737,5 +738,69 @@ contains
       call check('... and the re-solved vapour and CO2 conductances', abs(gk_v - gv) / gv + abs(gk_c - gc) / gc,  &
                  0.0_wp, 1.0e-12_wp)
    end subroutine test_cas_conductances
+
+   !---~---
+   !   One cohort over a 20 m canopy under the air and ground states env, with the aerodynamic
+   ! parameters cfg: the evaluation's guard counts are in out.
+   !---~---
+   subroutine guard_case(cfg, env, out)
+      type(aero_params_t), intent(in)    :: cfg
+      type(aero_env_t),    intent(in)    :: env
+      type(aero_out_t),    intent(inout) :: out
+      type(aero_args_t) :: geom
+      real(wp) :: ratio(1)
+      call flow_geom(cfg, 1_ik, [20.0_wp], [0.5_wp], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
+      call ensure_aero_out_capacity(out, 1_ik)
+      call canopy_aerodynamics(cfg, env, geom, 1_ik, ratio, [293.15_wp], [293.15_wp], [0.05_wp], [0.02_wp], out)
+   end subroutine guard_case
+
+   !---~---
+   !   The guards' counts (docs/science/diagnostics.md): a neutral breeze touches none of them; a
+   ! calm over a strongly stable canopy air raises the wind to its floor, sits friction velocity at
+   ! its floor and holds the stability at its bound; a canopy air far warmer than its ground
+   ! holds the ground's stability at its cap; a conductance floor above every value counts each
+   ! boundary layer, leaf and wood.
+   !---~---
+   subroutine test_guard_counts()
+      type(aero_params_t) :: cfg
+      type(aero_env_t)    :: env
+      type(aero_out_t)    :: out
+      real(wp)    :: raw
+      integer(ik) :: iu, nhit
+      print '(a)', 'test_guard_counts:'
+      nhit = 0_ik
+      call guard_case(cfg, neutral_env(3.0_wp), out)
+      call check_true('guards: a neutral breeze touches none of the floors and caps',                          &
+                      out%n_ustar_floor + out%n_zeta_held + out%n_wind_ref_floor + out%n_ground_stab_cap       &
+                      + out%n_gbh_floor == 0_ik, real(out%n_ustar_floor, wp))
+      env = neutral_env(0.2_wp)
+      env%can_temp = 283.15_wp
+      env%t_ground = 283.15_wp
+      call guard_case(cfg, env, out)
+      call check_true('guards: a wind under ubmin is counted', out%n_wind_ref_floor == 1_ik, real(out%n_wind_ref_floor, wp))
+      call check_true('guards: a strongly stable calm sits friction velocity at its floor',                    &
+                      out%n_ustar_floor == 1_ik .and. out%ustar == cfg%ustmin, out%ustar)
+      call check_true('guards: ...and holds the stability at its bound', out%n_zeta_held == 1_ik, real(out%n_zeta_held, wp))
+      call check_true('guards: a cohort wind at its floor is counted once',                                    &
+                      out%n_wind_cohort_floor == merge(1_ik, 0_ik, out%wind(1) == cfg%ugbmin), out%wind(1))
+      do iu = 1_ik, 3_ik
+         env = neutral_env(0.7_wp + 1.0_wp * real(iu - 1_ik, wp))
+         env%can_temp = 303.15_wp
+         env%t_ground = 263.15_wp
+         call guard_case(cfg, env, out)
+         raw = 2.0_wp * grav * 20.0_wp * (env%can_temp - env%t_ground) / ((env%can_temp + env%t_ground) * out%ustar ** 2)
+         call check_true('guards: the ground stability is counted exactly when it exceeds its cap',             &
+                         out%n_ground_stab_cap == merge(1_ik, 0_ik, raw > 10.0_wp), raw)
+         nhit = nhit + out%n_ground_stab_cap
+      end do
+      call check_true('guards: a canopy air far warmer than its ground holds the ground stability at its cap',  &
+                      nhit > 0_ik, real(nhit, wp))
+      cfg%gbhmos_min = 1.0e3_wp
+      call guard_case(cfg, neutral_env(3.0_wp), out)
+      call check_true('guards: a boundary-layer floor above every value counts the leaf and the wood',         &
+                      out%n_gbh_floor == 2_ik, real(out%n_gbh_floor, wp))
+      call check_true('guards: ...and the ground stability is free again', out%n_ground_stab_cap == 0_ik,       &
+                      real(out%n_ground_stab_cap, wp))
+   end subroutine test_guard_counts
 
 end program test_canopy_aerodynamics

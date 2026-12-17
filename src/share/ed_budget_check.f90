@@ -9,6 +9,7 @@
 ! process module and the driver test conservation the same way.
 !---~---
 module ed_budget_check
+   use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds, only : wp, ik
    implicit none
    private
@@ -41,12 +42,14 @@ contains
 
    !---~---
    !   The closure test: |resid| <= rtol |scale| + atol, with scale the gross boundary
-   ! flux of the window.
+   ! flux of the window. A residual that is not a number does not close.
    !---~---
    elemental pure function closure_ok(resid, scale, rtol, atol) result(ok)
       real(wp), intent(in) :: resid, scale, rtol, atol
       logical              :: ok
-      ok = abs(resid) <= rtol * abs(scale) + atol
+      ok = .false.
+      !--- A residual or a scale that is not a number never closes; the comparison is not made on one.
+      if (ieee_is_finite(resid) .and. ieee_is_finite(scale)) ok = abs(resid) <= rtol * abs(scale) + atol
    end function closure_ok
 
    !---~---

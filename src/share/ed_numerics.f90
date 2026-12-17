@@ -8,12 +8,12 @@
 !---~---
 module ed_numerics
    use ed_kinds,       only : wp, ik
-   use ed_constants,   only : safe_exp
+   use ed_constants,   only : safe_exp, lnexp_max
    use, intrinsic :: ieee_arithmetic, only : ieee_is_nan
    implicit none
    private
 
-   public :: quadratic_smaller_root, adaptive_step_update, smooth_max0, smooth_step
+   public :: quadratic_smaller_root, adaptive_step_update, smooth_max0, smooth_step, supply_limit
    public :: sufficient_decrease, fraction_to_boundary
    public :: root_bracket_t, regula_falsi_point, illinois_narrow
    public :: logistic, clamp01, clamp, cbrt, linear_interpolate, weighted_mean, exp_minus_one
@@ -171,6 +171,40 @@ contains
       f  = u * u * (3.0_wp - 2.0_wp * u)
       df = 6.0_wp * u * (1.0_wp - u)
    end subroutine smooth_step
+
+   !---~---
+   !   A one-way flux limited by the supply behind it, continuously: the demand d (> 0) the supply
+   ! s could meet in a step, x = d / s, passes as s (1 - exp(-x)). It equals d for a small demand,
+   ! stays below both d and s whatever the demand is, and goes to zero with the supply, so a
+   ! store that supplies it cannot be drawn below empty. Returns the share of the demand that
+   ! passes, ratio = (1 - exp(-x)) / x, and the limited flux's slope in the demand, exp(-x), so
+   ! a balance linearized in the demand takes both (limited = ratio d at the demand, slope
+   ! dratio). A demand of zero or less is not limited: ratio = dratio = 1.
+   !---~---
+   elemental subroutine supply_limit(demand, supply, ratio, dratio)
+      real(wp), intent(in)  :: demand   ! [flux] what the flux would be without a limit
+      real(wp), intent(in)  :: supply   ! [flux] the most the store can give over the step, as a rate
+      real(wp), intent(out) :: ratio    ! [-] the share of the demand that passes
+      real(wp), intent(out) :: dratio   ! [-] d (limited flux) / d demand
+      real(wp) :: x
+      if (demand <= 0.0_wp) then
+         ratio  = 1.0_wp
+         dratio = 1.0_wp
+      else if (supply <= 0.0_wp) then
+         ratio  = 0.0_wp
+         dratio = 0.0_wp
+      else
+         x      = demand / supply
+         if (x > lnexp_max) then
+            ratio = 1.0_wp / x          ! exp(-x) is below round-off of one
+         else if (x < 1.0e-4_wp) then
+            ratio = 1.0_wp - 0.5_wp * x * (1.0_wp - x / 3.0_wp)   ! the series; the quotient below is 0/0 at x = 0
+         else
+            ratio = -exp_minus_one(-x) / x
+         end if
+         dratio = safe_exp(-x)
+      end if
+   end subroutine supply_limit
 
    !--- Whether x, which should be zero, is round-off of the magnitudes it was made from (scale).
    elemental logical function within_roundoff(x, scale) result(ok)

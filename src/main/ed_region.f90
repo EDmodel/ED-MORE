@@ -20,6 +20,7 @@
 ! interpreter. ed_main makes the status fatal.
 !---~---
 module ed_region
+   use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,                    only : wp, ik
    use ed_constants,                only : day_sec, yr_day
    use ed_numerics,                 only : ascending_order
@@ -42,6 +43,7 @@ module ed_region
    use ed_maps_params,              only : map_inputs_t
    use ed_met_grid,                 only : select_box_cells, select_site_cell, GRID_OK, GRID_ERR_NO_CELL
    use ed_met_era5land,             only : era5land_grid
+   use ed_slow_ledger,              only : slow_ledger_total_failures
    use ed_output_reduce,            only : print_summary, total_area, total_agb, total_lai
    use ed_polygon,                  only : polygon_run_t, polygon_prepare, polygon_step, polygon_report,  &
                                            RUN_OK, RUN_FINISHED, RUN_ERR_NAN, RUN_ERR_AREA, RUN_ERR_BOUNDS
@@ -844,26 +846,31 @@ contains
                write(*,'(a)') '-----------------------------------------------------------------------------'
                write(*,'(a,f12.9,a,f12.9)') ' site area start=', run%area_start, '  end=', a1
             end if
-            if (abs(a1 - 1.0_wp) > AREA_TOL) st = RUN_ERR_AREA
+            if (.not. ieee_is_finite(a1) .or. abs(a1 - 1.0_wp) > AREA_TOL) st = RUN_ERR_AREA
             if (reg%verbose) call polygon_report(reg%cfg, run)
          end associate
       else
          if (reg%verbose) then
             write(*,'(a)') '-----------------------------------------------------------------------------'
-            write(*,'(a)') '  polygon      lat      lon  AGB kgC/m2    LAI  cohorts  area error  energy/water fails'
+            write(*,'(a)') '  polygon      lat      lon  AGB kgC/m2    LAI  cohorts  area error  energy/water/slow fails'
          end if
          do p = 1_ik, size(reg%poly, kind=ik)
             associate (poly => reg%poly(p), run => reg%run(p))
                a1 = total_area(poly)
-               if (abs(a1 - 1.0_wp) > AREA_TOL) then
+               if (.not. ieee_is_finite(a1) .or. abs(a1 - 1.0_wp) > AREA_TOL) then
                   st = RUN_ERR_AREA
                   n_bad = n_bad + 1_ik
                end if
                if (reg%verbose)                                                                    &
-                  write(*,'(i9,2f9.2,f12.4,f7.3,i9,es12.2,2(1x,i0))') poly%id,                      &
+                  write(*,'(i9,2f9.2,f12.4,f7.3,i9,es12.2,3(1x,i0))') poly%id,                      &
                         poly%latitude_deg, poly%longitude_deg, total_agb(poly),                     &
                         total_lai(poly), poly%cohort%n, a1 - 1.0_wp,                          &
-                        run%ledgers%energy%n_fail, run%ledgers%water%n_fail
+                        run%ledgers%energy%n_fail, run%ledgers%water%n_fail,                        &
+                        slow_ledger_total_failures(run%ledgers%slow)
+               if (slow_ledger_total_failures(run%ledgers%slow) > 0_ik)                              &
+                  write(*,'(a,i0,a,i0,a)') ' WARNING: polygon ', poly%id, ': ',                       &
+                        slow_ledger_total_failures(run%ledgers%slow),                                  &
+                        ' slow-ledger phase/currency residual(s) exceed tolerance'
             end associate
          end do
          if (n_bad > 0_ik) write(*,'(a,i0,a)') ' ERROR: ', n_bad, ' polygon(s) did not conserve area'

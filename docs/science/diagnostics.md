@@ -493,15 +493,13 @@ is its change over the record divided by the record's length.
 Water [kg m⁻² s⁻¹]:
 
 ```math
-P + S - \mathrm{ET} - R - O_v - \Delta W = -\epsilon_W
+P + S - \mathrm{ET} - R - \Delta W = -\epsilon_W
 ```
 
 - $`P`$, the precipitation (`mean_precip_py`); $`S`$, the tissue water the slow step shed to the pond
   (`mean_shed_water_py`);
 - $`\mathrm{ET}`$ (`mean_et_py`); $`R`$, surface runoff plus drainage (`mean_runoff_py`, its two parts
   `mean_runoff_surf_py` and `mean_drainage_py`);
-- $`O_v`$, the water on the leaves' and wood's surfaces above their capacity, which the update removes
-  (`mean_veg_surface_overflow_py`);
 - $`\Delta W`$, the gain of every store: soil, the ground's surface layers (the water layer with its pond,
   and the litter), plants, the leaves' and wood's surface water, and canopy-air vapour
   (`mean_water_store_gain_py`);
@@ -535,7 +533,7 @@ R_n + G_b + P_e - H - \lambda E - O_e - \Delta E_{soil} - \Delta E_{canopy} - \D
 - $`P_e`$, the enthalpy the precipitation carries in (`mean_precip_enth_py`): the rain the leaves
   and wood catch, the snowfall onto the pack and the rain and snow reaching the ground;
 - $`O_e`$, the enthalpy the outflows carry out (`mean_outflow_enth_py`): the surface runoff, the
-  drainage through the column's bottom, the surface water's overflow, and the exported vapour's
+  drainage through the column's bottom, and the exported vapour's
   beyond $`\lambda E`$. Both are carried by water crossing the column's boundary, not by the air;
 - $`\Delta E`$, the energy gains of the soil column, of the canopy air and the tissues, and of the
   ground's surface layers, the water layer with its pond and the litter (`mean_heat_gain_soil_py`, `mean_heat_gain_canopy_py`,
@@ -564,7 +562,7 @@ solved; each is a count per fast step, summed over the polygon's patches.
 | Variable | Counts |
 |---|---|
 | `mean_work_rk45_rescue_py` | `dt_fast` steps RK45 abandoned and marched again on ESDIRK2 |
-| `mean_work_clamp_stage_py` | stage inputs the canopy-air clamp bounded |
+| `mean_work_clamp_stage_py` | stage inputs the canopy-air clamp bounded (RK45's stages), and ESDIRK2 stage evaluations that had no logarithmic extrapolation to form |
 | `mean_work_stage_unconverged_py` | ESDIRK2 stages whose canopy-air Newton did not converge |
 | `mean_work_stage_singular_py` | stages that took the Newton's singular-Jacobian damped-diagonal step |
 | `mean_work_march_floor_error_py` | sub-steps accepted at the floor length with an error above 1 |
@@ -577,13 +575,23 @@ solved; each is a count per fast step, summed over the polygon's patches.
 | `mean_work_water_forced_newton_py` | of them, those whose Newton had not converged (the rest failed the error filter) |
 | `mean_work_water_forced_held_py` | of them, those over which the network held still |
 | `mean_work_water_held_out_py` | core nodes held out of the network for the rest of a step |
+| `mean_work_aero_ustar_floor_py` | surface-layer solves (one per patch and fast step) whose friction velocity sat at its floor `ustmin` |
+| `mean_work_aero_zeta_held_py` | surface-layer solves in which a sweep held the stability at `zeta_max_stable` or at its unstable bound |
+| `mean_work_aero_wind_floor_py` | solves whose reference wind was raised to its floor `ubmin` |
+| `mean_work_aero_stab_cap_py` | solves whose stability between the ground and the canopy air sat at its cap (10) |
+| `mean_work_aero_coh_wind_floor_py` | cohorts whose in-canopy wind was raised to its floor `ugbmin` |
+| `mean_work_aero_gbh_floor_py` | leaf and wood boundary-layer conductances that sat at their floor `gbhmos_min` |
+| `mean_work_leaf_at_g0_py` | leaf solves whose stomata sat at the cuticular conductance `g0` (at night, and wherever the law falls below it) |
+| `mean_work_leaf_vpd_floor_py` | leaf solves of the Medlyn and Katul laws whose vapour deficit was raised to the floor `vpd_min` |
+| `mean_work_stack_vapour_held_py` | stack solves in which a node's live vapour, past the smooth supply limit, was held at what empties the node |
+| `mean_work_water_neg_read_py` | cohorts whose leaf or wood water, or a surface's water after the step's catch and its pass to the other surface, read below zero by more than round-off at the step's start, which the energy balance then read as zero |
 
 A nonzero count is a step the model took off its own equations, though the budgets still close. The
 stage, soil-heat and stack counts are of the accepted sub-steps of the committed march, and the stage
 and soil-heat counts are of the ESDIRK2 march only.
-The surface-water clamp's two parts, `mean_veg_surface_clamp_cut_py` (water removed above capacity) and
-`mean_veg_surface_clamp_fill_py` (a shortfall below zero filled), add up to the net `mean_veg_surface_overflow_py`
-(cut minus fill) of the water budget above.
+The surface water above a capacity drips to the ground at the next step's capture, with its own
+energy; `mean_veg_surface_drip_py` reports it. It is inside the throughfall, so the budgets above carry
+no term for it.
 
 ### The slow rows
 

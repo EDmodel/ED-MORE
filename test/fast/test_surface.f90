@@ -87,6 +87,7 @@ program test_surface
    use ed_test_assert,        only : check, check_true, test_report
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : t_3ple, stefan_boltzmann, rho_ice, cp_organic, cp_ice, latent_heat_fusion
+   use ed_numerics,           only : supply_limit
    use ed_therm_lib,          only : temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,      &
                                      internal_energy_liquid, sat_specific_humidity, cas_heat_capacity,     &
                                      enthalpy_vapor, sat_specific_humidity_temp_deriv
@@ -138,6 +139,7 @@ program test_surface
    call test_stack_water()
    call test_freezing_onset()
    call test_whole_sublimation()
+   call test_vapour_supply_limit()
    call test_layer_exchange()
    call test_partial_litter()
    call test_pack_layering()
@@ -1306,7 +1308,8 @@ contains
    !---~---
    !   A cold pack on the ice line is its balance's closed form: its energy over the step is
    ! E^n + dt af (r0 + dr/dT (T - T^n)), each term per unit of the pack's own area, at its root
-   ! T = (E^n + dt af (r0 - dr/dT T^n)) / (W c_ice - dt af dr/dT).
+   ! T = (E^n + dt af (r0 - dr/dT T^n)) / (W c_ice - dt af dr/dT). Its vapour is the saturating flux
+   ! of the water the pack holds (supply_limit), a share of the pack's 30 kg/m2 just under one.
    !---~---
    subroutine test_pack_closed_form(env0, p)
       type(surface_env_t),    intent(in) :: env0
@@ -1315,7 +1318,7 @@ contains
       type(surface_node_t) :: node
       type(node_flux_t)    :: flux
       real(wp), parameter :: AF = 0.7_wp, G_BASE = 0.4_wp
-      real(wp) :: dh_dt, w_n, dw_dt, l_vap, r0, drdt, t_root
+      real(wp) :: dh_dt, w_n, dw_dt, l_vap, r0, drdt, t_root, ratio, dratio
       env = env0
       env%can_temp = 262.0_wp
       env%can_shv  = 1.0e-3_wp
@@ -1331,6 +1334,9 @@ contains
       dh_dt = env%ggnet * env%rho_air * env%cp_cas
       w_n   = env%ggnet * env%rho_air * (sat_specific_humidity(node%temp, env%press, 0.0_wp) - env%can_shv)
       dw_dt = env%ggnet * env%rho_air * sat_specific_humidity_temp_deriv(node%temp, env%press, 0.0_wp)
+      call supply_limit(w_n, node%water / (env%dt * AF), ratio, dratio)
+      w_n   = ratio * w_n
+      dw_dt = dratio * dw_dt
       l_vap = enthalpy_vapor(node%temp) - cp_ice * node%temp
       r0    = node%rad - dh_dt * (node%temp - env%can_temp) - l_vap * w_n - G_BASE * (node%temp - node%t_below)
       drdt  = -(4.0_wp * p%emissivity * stefan_boltzmann * node%temp ** 3 + dh_dt + l_vap * dw_dt + G_BASE)
@@ -1587,6 +1593,68 @@ contains
       call check('whole sublimation: its energy change is what its surroundings gave', snow%energy - e0, gain,     &
                  1.0e-9_wp * abs(e0))
    end subroutine test_whole_sublimation
+
+   !---~---
+   !   A node's live vapour is the saturating flux of the water it holds (supply_limit): over the step
+   ! it never takes more than the node holds, it rises with the water and is zero for none, and
+   ! the stack counts the evaluations in which the tangent of that flux still carried a node past its
+   ! water so that the vapour was held at what empties it (vapour_held). A pack with
+   ! ordinary forcing has none; one of a trace of water under 4 kW/m2 of radiation, the tangent
+   ! of whose flux is steep, has some.
+   !---~---
+   subroutine test_vapour_supply_limit()
+      real(wp), parameter :: DT = 900.0_wp
+      type(surface_env_t)    :: env
+      type(water_material_t) :: p
+      type(surface_node_t)   :: node(1)
+      type(node_flux_t)      :: flux(1)
+      real(wp)    :: water(5), taken(5), rad
+      integer(ik) :: i, irad, it, fb, held, nheld, held_first
+      print '(a)', 'test_vapour_supply_limit:'
+      call cold_env(env)
+      env%dt       = DT
+      env%can_temp = 270.0_wp
+      env%can_shv  = 0.3_wp * sat_specific_humidity(270.0_wp, env%press)
+      env%ggnet    = 0.05_wp
+      water = [1.0e-2_wp, 1.0e-4_wp, 1.0e-6_wp, 1.0e-8_wp, 1.0e-10_wp]
+      do i = 1_ik, 5_ik
+         node(1) = surface_node_t()
+         node(1)%water  = water(i)
+         node(1)%energy = temp_to_internal_energy(0.0_wp, water(i), 268.0_wp, 0.0_wp)
+         node(1)%area   = 0.6_wp
+         node(1)%emiss  = p%emissivity
+         call internal_energy_to_temp(node(1)%energy, node(1)%water, 0.0_wp, node(1)%temp, node(1)%fliq)
+         node(1)%rad    = node(1)%emiss * (env%lw_down - stefan_boltzmann * node(1)%temp ** 4)
+         node(1)%g_below = 0.0_wp
+         call surface_stack_balance(node, 1_ik, env, flux, it, fb, vapour_held=held)
+         taken(i) = flux(1)%w_flux * DT
+         if (i == 1_ik) held_first = held
+         call check_true('supply limit: a node gives no more vapour than it holds', taken(i) <= water(i) * (1.0_wp + 1.0e-9_wp), &
+                         taken(i))
+      end do
+      call check_true('supply limit: the vapour given rises with the water held',                                  &
+                      all(taken(1:4) >= taken(2:5)), taken(1))
+      call check_true('supply limit: a node with a trace of water gives a trace', taken(5) <= 1.0e-10_wp * (1.0_wp + 1.0e-9_wp), &
+                      taken(5))
+      call check_true('supply limit: an ordinary stack holds no vapour', held_first == 0_ik, real(held_first, wp))
+      nheld = 0_ik
+      do i = 1_ik, 5_ik
+         do irad = 1_ik, 8_ik
+            rad = 500.0_wp * real(irad, wp)
+            node(1) = surface_node_t()
+            node(1)%water  = water(i)
+            node(1)%energy = temp_to_internal_energy(0.0_wp, water(i), 268.0_wp, 0.0_wp)
+            node(1)%area   = 0.6_wp
+            node(1)%emiss  = p%emissivity
+            call internal_energy_to_temp(node(1)%energy, node(1)%water, 0.0_wp, node(1)%temp, node(1)%fliq)
+            node(1)%rad    = rad
+            node(1)%g_below = 0.0_wp
+            call surface_stack_balance(node, 1_ik, env, flux, it, fb, vapour_held=held)
+            nheld = nheld + held
+         end do
+      end do
+      call check_true('supply limit: a steep tangent is held at the water and counted', nheld > 0_ik, real(nheld, wp))
+   end subroutine test_vapour_supply_limit
 
    !---~---
    !   15. A layer holding 3 kg/m2 takes a step's exchange, 1 kJ/m2 in and 0.5 kg/m2 of vapour out;

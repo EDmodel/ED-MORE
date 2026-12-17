@@ -50,8 +50,8 @@ module ed_fast_integ_backward_euler
    public :: backward_euler_stage, advance_plant_water, advance_surf_water_full
    public :: water_step
    public :: water_jacobian_error, substep_in_bounds, classify_fast_leaves, inert_groups, solve_node   ! used only by the tests
-   public :: newton_surface_solve, surface_source_slopes, surface_jacobian, surface_residual_scaled, &
-             SURFACE_NEWTON_MAX                                                        ! used only by the tests
+   public :: newton_surface_solve, surface_source_slopes, surface_jacobian, surface_residual_scaled,   &
+             surface_residual_merit, SURFACE_NEWTON_MAX                                                     ! used only by the tests
 
    !---~---
    !   The canopy-air Newton (newton_surface_solve). A stage's balance counts as solved when its
@@ -164,8 +164,8 @@ contains
    ! atmospheric exchange through the coupled 2x2 Newton, and soil heat (implicit,
    ! Thomas). Soil water moves at the water network's steady rate; plant water is passed
    ! through and advanced once (advance_plant_water). The base y is where the stage's stores
-   ! start; a base outside the physical range (ESDIRK2's extrapolated one) is evaluated at the
-   ! canopy air eval_enthalpy, eval_shv instead (clamp_cas_point): the conductances to the
+   ! start; ESDIRK2's extrapolated base is evaluated at the canopy air eval_enthalpy, eval_shv
+   ! instead (cas_extrapolate): the conductances to the
    ! atmosphere and the Newton's first iterate, while the stores still start from y, so the
    ! stage's fluxes account for all of its change.
    !---~---
@@ -262,8 +262,11 @@ contains
       !   [fast].debug_error stops the run when the soil heat's own budget misses by more than
       ! soil_energy_budget_atol [K] of the column's heat capacity.
       !---~---
-      if (ec%debug_error .and. abs(eflux%energy_resid) > ec%soil_energy_budget_atol * eflux%heat_capacity)    &
-         error stop 'soil heat step: energy budget did not close'
+      if (ec%debug_error) then
+         if (.not. ieee_is_finite(eflux%energy_resid)) error stop 'soil heat step: energy budget residual is not a number'
+         if (abs(eflux%energy_resid) > ec%soil_energy_budget_atol * eflux%heat_capacity)                       &
+            error stop 'soil heat step: energy budget did not close'
+      end if
       y_out%soil_energy(1:nsl) = se%energy(1:nsl)
 
       !---~---
@@ -322,6 +325,7 @@ contains
             bf%stack_newton   = surf_tend%stack_newton
             bf%stack_fallback = surf_tend%stack_fallback
             bf%stack_sweep_cap = surf_tend%stack_sweep_cap
+            bf%stack_vapour_held = surf_tend%stack_vapour_held
             bf%stage_unconverged = 0_ik
             if (.not. converged) bf%stage_unconverged = 1_ik
             bf%stage_singular = 0_ik
@@ -353,7 +357,7 @@ contains
    ! line search and an evaluation cap; it never stops the run. Returns surf_tend at the solution,
    ! from which backward_euler_stage commits the box, the solution itself, the steps taken and
    ! whether it converged. The balance's stores start from y; its first iterate is y's canopy air,
-   ! or first_enthalpy, first_shv when given (a base outside the physical range, clamped).
+   ! or first_enthalpy, first_shv when given (the extrapolated base's, in the logarithm).
    !---~---
    subroutine newton_surface_solve(y, cas, frozen, t_ground, n, dt, cas_mass_capacity, g_atm_heat, g_atm_vapour, &
                                    slopes, surf_tend, cas_enthalpy, cas_shv, steps, ok, first_enthalpy, first_shv,   &
@@ -428,7 +432,7 @@ contains
             delq = (-R_q*J11 + R_H*J21)/detJ
          end if
          lam = surface_domain_step(Hk, qk, delH, delq)
-         rn0 = R_H*R_H + R_q*R_q
+         rn0 = surface_residual_merit(R_H, R_q, Hk, qk, dt, cas_mass_capacity)
          Ht = Hk
          qt = qk
          RHt = R_H
@@ -447,7 +451,7 @@ contains
             nfeval = nfeval + 1_ik
             RHt = cas_mass_capacity*(Ht - H0)/dt - surf_tend%src_enth - g_atm_heat*(cas%box%atm_enthalpy - Ht)
             Rqt = cas_mass_capacity*(qt - q0)/dt - surf_tend%src_vap  - g_atm_vapour*(cas%box%atm_specific_humidity  - qt)
-            if (sufficient_decrease(RHt*RHt + Rqt*Rqt, rn0, lam)) exit
+            if (sufficient_decrease(surface_residual_merit(RHt, Rqt, Ht, qt, dt, cas_mass_capacity), rn0, lam)) exit
             lam = 0.5_wp*lam
          end do
          Hk = Ht
@@ -501,6 +505,21 @@ contains
       scaled = max(abs(r_h)*dt/cas_mass_capacity / (SURFACE_ATOL_ENTH + SURFACE_RTOL*abs(h)),                   &
                    abs(r_q)*dt/cas_mass_capacity / (SURFACE_ATOL_SHV + SURFACE_RTOL*abs(q)))
    end function surface_residual_scaled
+
+   !---~---
+   !   The line search's merit: the sum of the squares of the two residuals, each over its tolerance
+   ! as surface_residual_scaled has it, so the humidity counts as much as the enthalpy. In their
+   ! own units the enthalpy residual (W/m2) outweighs the humidity's (kg/m2/s) by some six orders,
+   ! and a step that moves the humidity toward its balance is refused for the enthalpy's
+   ! round-off, however far the humidity is from it.
+   !---~---
+   pure real(wp) function surface_residual_merit(r_h, r_q, h, q, dt, cas_mass_capacity) result(merit)
+      real(wp), intent(in) :: r_h, r_q                 ! [W/m2], [kg/m2/s] the residuals
+      real(wp), intent(in) :: h, q                     ! [J/kg], [kg/kg] the canopy air's state
+      real(wp), intent(in) :: dt, cas_mass_capacity    ! [s], [kg/m2]
+      merit = (r_h * dt / cas_mass_capacity / (SURFACE_ATOL_ENTH + SURFACE_RTOL * abs(h))) ** 2                &
+              + (r_q * dt / cas_mass_capacity / (SURFACE_ATOL_SHV + SURFACE_RTOL * abs(q))) ** 2
+   end function surface_residual_merit
 
    !---~---
    !   The backward-Euler canopy-air box commit, through the shared box kernel
@@ -1572,7 +1591,7 @@ contains
       real(wp)    :: r(c2 - c1 + 1_ik), lo(c2 - c1 + 1_ik), di(c2 - c1 + 1_ik), up(c2 - c1 + 1_ik)
       real(wp)    :: dx(c2 - c1 + 1_ik), x(c2 - c1 + 1_ik), merit, merit_try, lam
       integer(ik) :: n, it, ib, j, c
-      logical     :: taken, one
+      logical     :: taken, one, singular
       n = c2 - c1 + 1_ik
       swept = .false.
       if (n == 1_ik) then
@@ -1596,8 +1615,8 @@ contains
          if (solved) return
          taken = .false.
          if (merit == merit) then
-            call thomas_solve(lo, di, up, -r, dx, n)
-            if (all(ieee_is_finite(dx))) then
+            call thomas_solve(lo, di, up, -r, dx, n, singular)
+            if (.not. singular .and. all(ieee_is_finite(dx))) then
                lam = 1.0_wp
                do j = 1_ik, n
                   call node_step_limit(profile, drive%porous, c1 + j - 1_ik, ts(c1 + j - 1_ik), dx(j), lam)

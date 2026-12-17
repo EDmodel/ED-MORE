@@ -108,6 +108,13 @@ module ed_leaf_gas_exchange
       !---~---
       real(wp)    :: beta_stomata    = 1.0_wp  ! [-] the slow, stomatal control, eq. (10) (1 = unstressed)
       real(wp)    :: beta_nonstomata = 1.0_wp  ! [-] the fast control, the psi_leaf ramp on the potential rates, eq. (9)
+      !---~---
+      !   Which of the solve's floors bound it, counted by the callers: the leaf's stomata sit at the
+      ! cuticular conductance g0 (no net assimilation to drive them, or a law that falls below it), and
+      ! the vapour deficit the stomatal law read was raised to its floor (the Medlyn and Katul laws').
+      !---~---
+      logical     :: at_g0       = .false.
+      logical     :: vpd_floored = .false.
    end type leaf_out_t
 
    !---~---
@@ -553,6 +560,8 @@ contains
          !--- The two water-stress controls the solve applied, as diagnostic values.
          flux%beta_stomata    = beta_stomata
          flux%beta_nonstomata = beta_nonstomata
+         flux%at_g0       = p%stomata .and. gs <= p%g0
+         flux%vpd_floored = sm /= SM_LEUNING .and. env%vpd < 1.0e3_wp * p%vpd_min
       end subroutine fill_flux
 
    end subroutine solve_leaf_gas_exchange
@@ -794,7 +803,7 @@ contains
    !---~---
    subroutine leaf_gas_exchange_batch(n, par, leaf_temp, vpd, ca, pressure, vapor_pressure, psi_leaf, gb, &
                                       table, pft, vcmax25, rd25, a_gross, gs, rd, psi,        &
-                                      a_net, ci, cs, transp, limitation, beta_stom, beta_nonstom)
+                                      a_net, ci, cs, transp, limitation, beta_stom, beta_nonstom, n_at_g0, n_vpd_floored)
       integer(ik),         intent(in)  :: n                                                 ! [-] number of leaves
       !---~---
       !   Each leaf's environment, as leaf_env_t: par [umol photon/m2 leaf/s], leaf_temp [K],
@@ -814,10 +823,14 @@ contains
       real(wp),    optional, intent(out) :: a_net(n), ci(n), cs(n), transp(n)
       real(wp),    optional, intent(out) :: beta_stom(n), beta_nonstom(n)
       integer(ik), optional, intent(out) :: limitation(n)
+      !--- The leaves whose stomata sat at g0, and whose vapour deficit was raised to its floor (leaf_out_t).
+      integer(ik), optional, intent(out) :: n_at_g0, n_vpd_floored
       type(leaf_env_t)          :: env
       type(leaf_out_t)         :: flux
       type(leaf_photo_pft_t)    :: p
       integer(ik) :: i
+      if (present(n_at_g0))       n_at_g0       = 0_ik
+      if (present(n_vpd_floored)) n_vpd_floored = 0_ik
       do i = 1_ik, n
          env%par = par(i)
          env%leaf_temp = leaf_temp(i)
@@ -845,6 +858,8 @@ contains
          if (present(limitation))   limitation(i)   = flux%limitation
          if (present(beta_stom))    beta_stom(i)    = flux%beta_stomata
          if (present(beta_nonstom)) beta_nonstom(i) = flux%beta_nonstomata
+         if (present(n_at_g0) .and. flux%at_g0)                n_at_g0       = n_at_g0 + 1_ik
+         if (present(n_vpd_floored) .and. flux%vpd_floored)    n_vpd_floored = n_vpd_floored + 1_ik
       end do
    end subroutine leaf_gas_exchange_batch
 

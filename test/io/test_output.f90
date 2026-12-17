@@ -755,7 +755,7 @@ contains
       type(output_registry_t) :: reg
       type(polygon_t)         :: poly
       type(diag_setup_t)      :: dp
-      character(len=40), parameter :: NAMES(11) = [character(len=40) ::  &
+      character(len=40), parameter :: NAMES(21) = [character(len=40) ::  &
             'mean_work_stage_unconverged_py',  &
             'mean_work_stage_singular_py',  &
             'mean_work_march_floor_error_py',  &
@@ -766,7 +766,17 @@ contains
             'mean_work_stack_sweep_cap_py',  &
             'mean_work_water_forced_newton_py',  &
             'mean_work_water_forced_held_py',  &
-            'mean_work_water_held_out_py']
+            'mean_work_water_held_out_py',  &
+            'mean_work_aero_ustar_floor_py',  &
+            'mean_work_aero_zeta_held_py',  &
+            'mean_work_aero_wind_floor_py',  &
+            'mean_work_aero_stab_cap_py',  &
+            'mean_work_aero_coh_wind_floor_py',  &
+            'mean_work_aero_gbh_floor_py',  &
+            'mean_work_leaf_at_g0_py',  &
+            'mean_work_leaf_vpd_floor_py',  &
+            'mean_work_stack_vapour_held_py',  &
+            'mean_work_water_neg_read_py']
       real(wp)    :: slab(64), scal
       logical     :: vslab(64)
       integer(ik) :: i, k, n_out
@@ -784,6 +794,16 @@ contains
       poly%work_water_forced_newton = 9.0_wp
       poly%work_water_forced_held = 10.0_wp
       poly%work_water_held_out = 11.0_wp
+      poly%work_aero_ustar_floor = 12.0_wp
+      poly%work_aero_zeta_held = 13.0_wp
+      poly%work_aero_wind_floor = 14.0_wp
+      poly%work_aero_stab_cap = 15.0_wp
+      poly%work_aero_coh_wind_floor = 16.0_wp
+      poly%work_aero_gbh_floor = 17.0_wp
+      poly%work_leaf_at_g0 = 18.0_wp
+      poly%work_leaf_vpd_floor = 19.0_wp
+      poly%work_stack_vapour_held = 20.0_wp
+      poly%work_water_neg_read = 21.0_wp
       do i = 1_ik, size(NAMES, kind=ik)
          k = find_var_index(reg, trim(NAMES(i)))
          call check(k > 0_ik, trim(NAMES(i))//' registered')
@@ -792,8 +812,7 @@ contains
          call extract_variable(poly, dp, reg%var(k), scal, slab, vslab, n_out)
          call check_close(scal, real(i, wp) * reg%var(k)%scale, 1.0e-9_wp, trim(NAMES(i))//' reads its polygon field')
       end do
-      call check(find_var_index(reg, 'mean_veg_surface_clamp_cut_py') > 0_ik, 'the clamp''s removed water registered')
-      call check(find_var_index(reg, 'mean_veg_surface_clamp_fill_py') > 0_ik, 'the clamp''s filled water registered')
+      call check(find_var_index(reg, 'mean_veg_surface_drip_py') > 0_ik, 'the surface water''s drip registered')
       call free_polygon(poly)
    end subroutine test_work_counters
 

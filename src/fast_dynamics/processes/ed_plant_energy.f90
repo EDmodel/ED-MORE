@@ -12,6 +12,7 @@ module ed_plant_energy
    use ed_constants,          only : tiny_num, stefan_boltzmann, latent_heat_vap_3ple, cp_liq, t_3ple
    use ed_therm_lib,          only : enthalpy_vapor, tissue_surface_state, internal_energy_ice
    use ed_canopy_water,       only : canopy_water_out_t
+   use ed_numerics,           only : supply_limit
    implicit none
    private
 
@@ -111,12 +112,24 @@ module ed_plant_energy
    !   One latent pathway of a tissue's balance (docs/science/vegetation_energy_dynamics.md eq.
    ! (2)): the latent flux ref + slope*(T - T_cas), linearized about the canopy-air
    ! temperature, and h_vap, the energy per kg evaporated it was built with, which turns it
-   ! back into mass. The default is no pathway.
+   ! back into mass. The default is no pathway. A pathway held to a supply (limit_film_pathway)
+   ! keeps the line it was held from (free_ref, free_slope) and the supply: slope and ref are then
+   ! the held flux's tangent at the canopy-air temperature, which the tissue's relaxation uses, and
+   ! the flux the tissue pays over the step is the held function of the line's value at the step's
+   ! mean temperature (tissue_energy_balance).
    !---~---
+   !--- A held pathway's tangent is retaken at the step's mean temperature at most this often, until it is on the curve to this [K].
+   integer(ik), parameter :: HELD_PASSES = 8_ik
+   real(wp),    parameter :: HELD_TOL    = 1.0e-10_wp
+
    type :: latent_pathway_t
       real(wp) :: slope = 0.0_wp            ! [W/m2/K] the flux's change per kelvin of tissue warming
       real(wp) :: ref   = 0.0_wp            ! [W/m2]   at the canopy-air temperature
       real(wp) :: h_vap = latent_heat_vap_3ple   ! [J/kg]   energy per kg evaporated
+      logical  :: held  = .false.           ! the flux is held to a supply
+      real(wp) :: supply     = 0.0_wp       ! [kg/m2 ground/s] the supply it is held to
+      real(wp) :: free_ref   = 0.0_wp       ! [W/m2]   the unheld line at the canopy-air temperature
+      real(wp) :: free_slope = 0.0_wp       ! [W/m2/K] and its slope
    end type latent_pathway_t
 
 contains
@@ -162,10 +175,12 @@ contains
       real(wp), intent(out) :: surface_evap  ! [kg/m2/s] surface-water evaporation over the step (dew if negative)
       real(wp), intent(out) :: dh         ! [W/m2]   sensible heat into the canopy air over the step
       real(wp), intent(out) :: drnet      ! [W/m2]   net radiation the tissue absorbs over the step
-      real(wp), intent(out) :: latent     ! [W/m2]   the heat that melted its surface water over the step (froze it if < 0)
+      real(wp), intent(out) :: latent     ! [W/m2]   the heat its store gains beyond its temperature: what melted its surface water
+                                          !          (froze it if < 0), and what a held latent flux left in it
       real(wp) :: les_dry, ler_dry, les_wet, ler_wet, denom
-      real(wp) :: numer, dt_prev, dt_avg, d3, flux3, room, f_line, f_flat, f_rest, y, a_end, a_mean
+      real(wp) :: numer, dt_avg, demand, ratio, dratio
       logical  :: on_plateau
+      integer(ik) :: pass
       les_wet = f_wet * wet%slope
       ler_wet = f_wet * wet%ref
       les_dry = (1.0_wp - f_wet) * dry%slope
@@ -178,20 +193,69 @@ contains
       !---~---
       denom   = h_coeff + les_dry + les_wet + lw_slope
       numer   = abs_sw + abs_lw + q_extra - (ler_dry + ler_wet)
-      dt_prev = t_store0 - t_cas
+      call relax_tissue(numer, denom, store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room, freeze_room,  &
+                        dt_temp, dt_avg, latent, on_plateau)
+      !---~---
+      !   A pathway held to a supply (limit_film_pathway) is a curve, not a line: its latent heat is
+      ! the held function of the unheld line's value at the step's mean temperature. The relaxation
+      ! above ran on the curve's tangent at the canopy-air temperature, which leaves the supply by
+      ! the curve's curvature once the demand outgrows it. The curve at the mean temperature the
+      ! relaxation found is compared with the tangent there: where the two agree to HELD_TOL
+      ! (their difference, over the balance's coupling, in kelvin) the tangent is on the curve, as it
+      ! is for a dry surface, one with no water to give, and one whose demand is small or below zero
+      ! (dew). Where they do not, the balance takes the tangent where the curve is at that mean
+      ! temperature and relaxes again, until they agree: Newton's iteration on the balance, which
+      ! converges in a few passes, each a relaxation. The flux is then the curve's at the mean
+      ! temperature, below the supply whatever the tissue's warming; what the last tangent still
+      ! differs from it by stays in the tissue as stored heat (latent), so the tissue, the canopy
+      ! air and the water close exactly.
+      !---~---
+      surface_evap = (ler_wet + les_wet * dt_avg) / wet%h_vap
+      if (wet%held .and. f_wet > 0.0_wp) then
+         do pass = 0_ik, HELD_PASSES
+            demand = f_wet * (wet%free_ref + wet%free_slope * dt_avg) / wet%h_vap
+            call supply_limit(demand, wet%supply, ratio, dratio)
+            surface_evap = ratio * demand
+            if (abs(surface_evap - (ler_wet + les_wet * dt_avg) / wet%h_vap) * wet%h_vap                        &
+                <= HELD_TOL * (1.0_wp + abs(dt_avg)) * max(denom, tiny_num) .or. pass == HELD_PASSES) exit
+            les_wet = f_wet * dratio * wet%free_slope
+            ler_wet = surface_evap * wet%h_vap - les_wet * dt_avg
+            denom   = h_coeff + les_dry + les_wet + lw_slope
+            numer   = abs_sw + abs_lw + q_extra - (ler_dry + ler_wet)
+            call relax_tissue(numer, denom, store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room, freeze_room, &
+                              dt_temp, dt_avg, latent, on_plateau)
+         end do
+         latent = latent + (ler_wet + les_wet * dt_avg) - surface_evap * wet%h_vap
+      end if
+      t_store   = t_cas + dt_temp
+      if (on_plateau) t_store = t_3ple     ! the step ends on the plateau, exactly
+      transp    = (ler_dry + les_dry * dt_avg) / dry%h_vap
+      dh        = h_coeff * dt_avg
+      drnet     = abs_sw + abs_lw - lw_slope * dt_avg
+   end subroutine tissue_energy_balance
 
-      !---~---
-      !   Exact exponential relaxation, eqs. (3)-(7), on a line of the tissue's energy in its
-      ! temperature (relax_segment). The surface water's plateau at t_3ple splits the step
-      ! (vegetation_energy_dynamics.md, "Surface water of either phase"): a tissue heading
-      ! across t_3ple that holds the phase the crossing turns -- ice to warm past it, liquid to
-      ! cool past it -- relaxes along its line until it reaches t_3ple, then holds there while
-      ! the net heat at t_3ple, flux3, melts or freezes its surface water, and relaxes along the
-      ! other line once that phase is gone. Each piece is exact, so the step's average offset
-      ! (every reported flux) and its endpoint close eq. (7) with the latent heat. The share of
-      ! the step to the crossing, f_line, inverts the line's exponential (its series at small
-      ! argument); with no coupling it is the linear rise, and with no heat capacity none.
-      !---~---
+   !---~---
+   !   The tissue's relaxation over the step on one line of its balance, numer - denom * offset
+   ! (eqs. (3)-(7)): its end-of-step offset dt_temp from the canopy-air temperature, the step's mean
+   ! offset dt_avg, the heat melted (froze if < 0) on the surface water's plateau at t_3ple, and
+   ! whether the step ends on it. The plateau splits the step (vegetation_energy_dynamics.md,
+   ! "Surface water of either phase"): a tissue heading across t_3ple that holds the phase the
+   ! crossing turns -- ice to warm past it, liquid to cool past it -- relaxes along its line until
+   ! it reaches t_3ple, then holds there while the net heat at t_3ple, flux3, melts or freezes its
+   ! surface water, and relaxes along the other line once that phase is gone. Each piece is exact,
+   ! so the step's average offset (every reported flux) and its endpoint close eq. (7) with the
+   ! latent heat. The share of the step to the crossing, f_line, inverts the line's exponential (its
+   ! series at small argument); with no coupling it is the linear rise, and with no heat capacity
+   ! none. A tissue with no area takes t_parent.
+   !---~---
+   elemental pure subroutine relax_tissue(numer, denom, store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room,  &
+                                          freeze_room, dt_temp, dt_avg, latent, on_plateau)
+      real(wp), intent(in)  :: numer, denom   ! [W/m2], [W/m2/K] the balance's forcing and coupling
+      real(wp), intent(in)  :: store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room, freeze_room
+      real(wp), intent(out) :: dt_temp, dt_avg, latent
+      logical,  intent(out) :: on_plateau
+      real(wp) :: dt_prev, d3, flux3, room, f_line, f_flat, f_rest, y, a_end, a_mean
+      dt_prev = t_store0 - t_cas
       latent  = 0.0_wp
       d3      = t_3ple - t_cas
       flux3   = numer - denom * d3
@@ -235,14 +299,7 @@ contains
             end if
          end if
       end if
-
-      t_store   = t_cas + dt_temp
-      if (on_plateau) t_store = t_3ple     ! the step ends on the plateau, exactly
-      transp    = (ler_dry + les_dry * dt_avg) / dry%h_vap
-      dh        = h_coeff * dt_avg
-      drnet     = abs_sw + abs_lw - lw_slope * dt_avg
-      surface_evap = (ler_wet + les_wet * dt_avg) / wet%h_vap
-   end subroutine tissue_energy_balance
+   end subroutine relax_tissue
 
    !---~---
    !   One piece of the exact relaxation, eqs. (3)-(7): from the offset a [K] over the share frac of
@@ -362,10 +419,12 @@ contains
          call frozen_share_saturation(env%leaf_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
                                       q_def, q_def_s, slope_s)
          leaf_wet = latent_pathway(h_evap - env%leaf_surf_u0(i), rho, veg_surface%g_surf_leaf(i), slope_s, q_def_s)
+         call limit_film_pathway(leaf_wet, veg_surface%f_wet_c(i), veg_surface%supply_leaf(i))
          wood_dry = latent_pathway_t(h_vap=h_evap)                ! wood does not transpire
          call frozen_share_saturation(env%wood_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
                                       q_def, q_def_s, slope_s)
          wood_wet = latent_pathway(h_evap - env%wood_surf_u0(i), rho, veg_surface%g_surf_wood(i), slope_s, q_def_s)
+         call limit_film_pathway(wood_wet, veg_surface%f_wet_c(i), veg_surface%supply_wood(i))
          !---~---
          !   Each tissue's longwave about the emission the two-stream's abs_lw is net of, its own
          ! start-of-step temperature t0: the slope at t0, and the net longwave
@@ -402,6 +461,31 @@ contains
          rnet_canopy      = rnet_canopy      + drnet_w
       end do
    end subroutine canopy_tissue_energy
+
+   !---~---
+   !   A surface-water pathway held to what its water can give (docs/science/
+   ! vegetation_energy_dynamics.md, "The canopy's surface water"): the pathway's evaporation over
+   ! the wetted share is the demand, and it passes as supply_limit's saturating flux of the water
+   ! the surface holds after the step's catch, so it goes smoothly to zero as the surface dries and
+   ! never takes more than there is. The pathway's reference flux takes the share that passes and its
+   ! slope in the tissue's temperature the limited flux's slope, so the balance relaxes with the
+   ! latent term it will pay and the Newton solve of the canopy air differentiates the same
+   ! function. Dew (a demand below zero) is not limited: what a full surface cannot hold drips
+   ! from the next step's capture.
+   !---~---
+   pure subroutine limit_film_pathway(wet, f_wet, supply)
+      type(latent_pathway_t), intent(inout) :: wet
+      real(wp),               intent(in)    :: f_wet    ! [-] the wetted fraction
+      real(wp),               intent(in)    :: supply   ! [kg/m2 ground/s] the water the surface holds, as a rate
+      real(wp) :: ratio, dratio
+      call supply_limit(f_wet * wet%ref / wet%h_vap, supply, ratio, dratio)
+      wet%held       = .true.
+      wet%supply     = supply
+      wet%free_ref   = wet%ref
+      wet%free_slope = wet%slope
+      wet%ref        = ratio * wet%ref
+      wet%slope      = dratio * wet%slope
+   end subroutine limit_film_pathway
 
    !---~---
    !   The saturation deficit and its slope over surface water of liquid share fliq, at the

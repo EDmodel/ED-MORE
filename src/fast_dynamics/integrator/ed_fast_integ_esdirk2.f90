@@ -10,7 +10,7 @@ module ed_fast_integ_esdirk2
    use ed_kinds, only : wp, ik
    use ed_site_state_vars, only : site_surface_t
    use ed_fast_integ_types, only : march_state_t, frozen_t, stage_bflux_t, boundary_flux_t, error_control_t,   &
-                               esdirk2_stages_t, state_init, state_extrap, state_err_diff, bflux_bweight, clamp_cas_point
+                               esdirk2_stages_t, state_init, state_extrap, state_err_diff, bflux_bweight, cas_extrapolate
    use ed_fast_integ_backward_euler, only : backward_euler_stage, advance_plant_water, advance_surf_water_full
    implicit none
    private
@@ -37,7 +37,7 @@ contains
       type(march_state_t),  intent(inout) :: y_out, y_err   ! filled in place
       type(esdirk2_stages_t),    intent(inout) :: stages    ! this thread's stage storage and source slopes
       type(boundary_flux_t), optional, intent(out) :: bf   ! b-weighted boundary-flux AMOUNTS over dt (ledger)
-      !--- Stage-clamp count (the report's WORK_CLAMP_STAGE): only the stage-3 base is clamped.
+      !--- Stage-clamp count (the report's WORK_CLAMP_STAGE): the stage-3 evaluations with no extrapolation to form.
       integer(ik), optional, intent(inout) :: clamp_n
       real(wp), parameter :: GAMMA = 0.2928932188134524_wp   ! 1 - 1/sqrt(2)
       real(wp), parameter :: BETA  = 2.4142135623730951_wp   ! (1-gamma)/gamma = 1 + sqrt(2)
@@ -49,18 +49,16 @@ contains
          !--- Stage 2: a gamma*dt backward-Euler stage from y_n.
          call backward_euler_stage(y, frozen, site, ec, n, nsl, GAMMA*dt, stages%slopes, Y2, sf2, bf=bf2)
          !---~---
-         !   Stage 3 from the extrapolated base. Extrapolating by BETA can carry the canopy-air
-         ! enthalpy to a temperature where qsat overflows, and a stiff sink (frost on a thin, cold
-         ! snow layer) its humidity below dry, so the stage is evaluated at the base's canopy air
-         ! clamped to a physical range, an identity in range. Its stores still start from the base
-         ! itself, which is no state the march passes through, so the stage's fluxes account for
-         ! the whole step's change and the ledgers close. Soil water needs no clamp: it moves at a
-         ! steady rate, so the base stays between its ends.
+         !   Stage 3 from the extrapolated base. Extrapolating by BETA in a straight line can carry the
+         ! canopy-air enthalpy to a temperature where qsat overflows, and a stiff sink (frost on a thin,
+         ! cold snow layer) its humidity below dry, so the stage is evaluated at the canopy air
+         ! extrapolated in the logarithm of humidity and temperature (cas_extrapolate), which stays
+         ! positive. Its stores still start from the base itself, which is no state the march passes
+         ! through, so the stage's fluxes account for the whole step's change and the ledgers close.
+         ! Soil water needs no such care: it moves at a steady rate, so the base stays between its ends.
          !---~---
          call state_extrap(y, BETA, Y2, n, nsl, base3)
-         enth_e = base3%cas_enthalpy
-         shv_e  = base3%cas_shv
-         call clamp_cas_point(enth_e, shv_e, nfire=clamp_n)
+         call cas_extrapolate(y, Y2, BETA, enth_e, shv_e, nfall=clamp_n)
          call backward_euler_stage(base3, frozen, site, ec, n, nsl, GAMMA*dt, stages%slopes, Y3, sf3, bf=bf3,     &
                                    eval_enthalpy=enth_e, eval_shv=shv_e)
          call state_init(Y3, n, nsl, y_out)

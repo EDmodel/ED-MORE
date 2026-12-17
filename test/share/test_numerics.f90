@@ -22,12 +22,14 @@
 !  12. cbrt: the real cube root, with the sign of its argument.
 !  13. exp_minus_one: exp(x) - 1 to round-off, its first-order term exactly at |x| of 1e-20, and
 !      continuous where its series meets exp(x) - 1.
+!  14. supply_limit: a demand far below the supply passes whole, the flux never exceeds the demand
+!      or the supply, it goes to zero with the supply, and its slope is the flux's derivative.
 !---~---
 program test_numerics
    use ed_test_assert, only : check, check_true, test_report
    use ed_kinds,          only : wp, ik
    use ed_numerics,       only : quadratic_smaller_root, adaptive_step_update, ascending_order, conserved, &
-                                 pair_mean, equal_height_layers, linear_interpolate, cbrt, exp_minus_one
+                                 pair_mean, equal_height_layers, linear_interpolate, cbrt, exp_minus_one, supply_limit
    use ed_linear_algebra,   only : thomas_solve
    use ed_time,           only : ed_time_t, is_leap_year, days_in_month, days_in_year, day_of_year,           &
                                  time_advance_days, time_advance_months, time_lt, time_eq, string_to_time,    &
@@ -52,6 +54,7 @@ program test_numerics
    call test_slope_sun()
    call test_interpolation()
    call test_exp_minus_one()
+   call test_supply_limit()
 
    call test_report('test_numerics')
 
@@ -64,6 +67,7 @@ contains
       integer(ik), parameter :: NMAX = 8_ik, N = 4_ik
       real(wp) :: a(NMAX), b(NMAX), c(NMAX), d(NMAX), x(NMAX), xtrue(N)
       integer(ik) :: k
+      logical :: floored
       a = 0.0_wp
       b = 0.0_wp
       c = 0.0_wp
@@ -85,6 +89,16 @@ contains
       do k = 1_ik, N
          call check('thomas x', x(k), xtrue(k), 1.0e-12_wp)
       end do
+      call thomas_solve(a, b, c, d, x, N, floored)
+      call check_true('thomas: a diagonally dominant system floors no pivot', .not. floored)
+      !--- A singular one (the second pivot is zero) is finite, and says its pivot was replaced.
+      b(1) = 1.0_wp
+      c(1) = 1.0_wp
+      a(2) = 1.0_wp
+      b(2) = 1.0_wp
+      call thomas_solve(a, b, c, d, x, N, floored)
+      call check_true('thomas: a singular system gives a finite x', all(abs(x(1:N)) < huge(1.0_wp)))
+      call check_true('thomas: ...and reports the pivot it replaced', floored)
    end subroutine test_thomas
 
    !--- 12. The real cube root: exact on cubes, odd in x, zero at zero.
@@ -463,4 +477,41 @@ contains
                       abs(below / above - 1.0_wp) < 1.0e-15_wp, below / above - 1.0_wp)
    end subroutine test_exp_minus_one
 
+   !---~---
+   !   14. The supply limit: s (1 - exp(-d/s)) for a demand d and a supply s.
+   !---~---
+   subroutine test_supply_limit()
+      real(wp) :: ratio, dratio, d, h, rp, rm, dummy
+      integer(ik) :: k
+      call supply_limit(1.0e-8_wp, 1.0e-3_wp, ratio, dratio)
+      call check('supply_limit: a demand far below the supply passes whole', ratio, 1.0_wp, 1.0e-5_wp)
+      call check('supply_limit: ...and its slope is one', dratio, 1.0_wp, 1.0e-5_wp)
+      call supply_limit(2.0e-4_wp, 2.0e-4_wp, ratio, dratio)
+      call check('supply_limit: a demand equal to the supply passes 1 - 1/e of it', ratio * 2.0e-4_wp,           &
+                 2.0e-4_wp * (1.0_wp - exp(-1.0_wp)), 1.0e-15_wp)
+      call check('supply_limit: ...and its slope is 1/e', dratio, exp(-1.0_wp), 1.0e-14_wp)
+      do k = 1, 8
+         d = 10.0_wp ** (k - 4)
+         call supply_limit(d, 1.0_wp, ratio, dratio)
+         call check_true('supply_limit: the flux stays below the supply and the demand',                       &
+                         ratio * d <= 1.0_wp .and. ratio <= 1.0_wp .and. ratio > 0.0_wp, d)
+      end do
+      call supply_limit(1.0e6_wp, 1.0e-4_wp, ratio, dratio)
+      call check('supply_limit: a demand 1e10 times the supply passes the supply', ratio * 1.0e6_wp, 1.0e-4_wp, 1.0e-10_wp)
+      call supply_limit(1.0e-300_wp, 1.0e300_wp, ratio, dratio)
+      call check('supply_limit: a vanishing demand over a huge supply is finite and whole', ratio, 1.0_wp, 1.0e-12_wp)
+      call supply_limit(1.0e-4_wp, 0.0_wp, ratio, dratio)
+      call check_true('supply_limit: an empty store gives nothing and its slope is zero',                      &
+                      ratio == 0.0_wp .and. dratio == 0.0_wp, ratio)
+      call supply_limit(-1.0e-4_wp, 0.0_wp, ratio, dratio)
+      call check_true('supply_limit: a demand of zero or less is not limited',                                 &
+                      ratio == 1.0_wp .and. dratio == 1.0_wp, ratio)
+      d = 3.0e-5_wp
+      h = 1.0e-9_wp
+      call supply_limit(d, 1.0e-4_wp, ratio, dratio)
+      call supply_limit(d + h, 1.0e-4_wp, rp, dummy)
+      call supply_limit(d - h, 1.0e-4_wp, rm, dummy)
+      call check('supply_limit: the slope is the limited flux''s difference quotient', dratio,                 &
+                 (rp * (d + h) - rm * (d - h)) / (2.0_wp * h), 1.0e-6_wp)
+   end subroutine test_supply_limit
 end program test_numerics

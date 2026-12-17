@@ -21,6 +21,7 @@
 ! than passing a quantity through, and a production run closes it to 1e-17.
 !---~---
 program test_slow_ledger
+   use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan, ieee_positive_inf
    use ed_kinds,                only : wp, ik
    use ed_ground_surface_params, only : WATER_LAYER
    use ed_config,               only : ed_config_t
@@ -40,7 +41,8 @@ program test_slow_ledger
                                        slow_ledger_open, slow_ledger_declare, slow_ledger_mark,    &
                                        slow_fast_carbon_handover, slow_tissue_energy, SLOW_PHASE_GROW, &
                                        SLOW_PHASE_ALLOCATE, SLOW_PHASE_RECRUIT, SLOW_PHASE_TISSUE_WATER, &
-                                       SLOW_PHASE_GROWTH_WATER, slow_ledger_failures, litter_carbon_total
+                                       SLOW_PHASE_GROWTH_WATER, slow_ledger_failures, litter_carbon_total, &
+                                       slow_ledger_total_failures, slow_ledger_finite
    use ed_plant_hydr_lib,       only : water_curve_t, tissue_water_to_psi
    use ed_constants,            only : grav_head, n_soil_layer_max, umol_2_kgc, rho_h2o
    use ed_test_support, only : banner, build_test_config, check, check_close
@@ -198,9 +200,48 @@ program test_slow_ledger
    !---~---
    call check_tissue_water_ledger()
 
+   !---~---
+   !   9. A residual that is not a number is a failure, never a pass: a comparison with NaN is
+   ! false, so a ledger that tests "residual above tolerance" would print "closes" for it.
+   !---~---
+   call check_nonfinite_residual()
+
    print '(a)', 'test_slow_ledger: ALL PASSED'
 
 contains
+   !---~---
+   !   A finite residual inside its tolerance passes; a NaN or an infinite one breaches, in each
+   ! currency, and the ledger's finiteness test and its total count both see it.
+   !---~---
+   subroutine check_nonfinite_residual()
+      type(slow_ledger_t) :: nl
+      real(wp)            :: nan
+      nan = ieee_value(1.0_wp, ieee_quiet_nan)
+      nl = slow_ledger_t()
+      nl%n_mark(SLOW_PHASE_GROW) = 1_ik
+      call check(slow_ledger_failures(nl, SLOW_PHASE_GROW) == 0_ik .and. slow_ledger_finite(nl),            &
+                 'non-finite residual: a zero residual closes and the ledger is finite')
+      nl%resid_sum(SLOW_PHASE_GROW)%water = 1.0e-3_wp
+      call check(slow_ledger_failures(nl, SLOW_PHASE_GROW) == 1_ik,                                         &
+                 'non-finite residual: a finite residual above the tolerance breaches')
+      nl%resid_sum(SLOW_PHASE_GROW)%water = nan
+      call check(slow_ledger_failures(nl, SLOW_PHASE_GROW) == 1_ik,                                         &
+                 'non-finite residual: a NaN water residual breaches')
+      call check(.not. slow_ledger_finite(nl) .and. slow_ledger_total_failures(nl) == 1_ik,                 &
+                 'non-finite residual: the ledger is not finite and the total counts the failure')
+      nl%resid_sum(SLOW_PHASE_GROW)%water = 0.0_wp
+      nl%resid_sum(SLOW_PHASE_GROW)%carbon = nan
+      call check(slow_ledger_failures(nl, SLOW_PHASE_GROW) == 1_ik, 'non-finite residual: a NaN carbon residual breaches')
+      nl%resid_sum(SLOW_PHASE_GROW)%carbon = 0.0_wp
+      nl%resid_sum(SLOW_PHASE_GROW)%energy = nan
+      call check(slow_ledger_failures(nl, SLOW_PHASE_GROW) == 1_ik, 'non-finite residual: a NaN energy residual breaches')
+      nl%resid_sum(SLOW_PHASE_GROW)%energy = ieee_value(1.0_wp, ieee_positive_inf)
+      call check(slow_ledger_failures(nl, SLOW_PHASE_GROW) == 1_ik, 'non-finite residual: an infinite residual breaches')
+      nl%resid_sum(SLOW_PHASE_GROW)%energy = 0.0_wp
+      nl%store_last%water = nan
+      call check(slow_ledger_failures(nl, SLOW_PHASE_GROW) >= 1_ik .and. .not. slow_ledger_finite(nl),      &
+                 'non-finite residual: a NaN store makes the tolerance NaN and breaches')
+   end subroutine check_nonfinite_residual
    !---~---
    !   Every water amount a slow step moves into or out of the tissue is declared or taken from
    ! the soil, so the ledger's water residual is zero across each: (a) a recruitment, whose

@@ -49,7 +49,11 @@ module ed_fast_integ_types
              WORK_WATER_CUT_SLOT, WORK_WATER_CUT_LAYER, WORK_STACK_NEWTON, WORK_STACK_FALLBACK,                  &
              WORK_WATER_FORCED_HELD, WORK_WATER_LINE_SEARCH, WORK_WATER_BLOCK_SWEEP, WORK_WATER_HELD_OUT, N_WORK,        &
              WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE,         &
-             WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_SWEEP_CAP
+             WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_SWEEP_CAP,                  &
+             WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP, &
+             WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR,  &
+             WORK_STACK_VAPOUR_HELD,  &
+             WORK_WATER_NEG_READ
    public :: GRP_ENTH, GRP_SHV, GRP_CO2, GRP_SE, GRP_LEAF_W, GRP_WOOD_W, GRP_THETA, N_TOL_GROUP
    public :: tol_set_t, error_control_t
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
@@ -65,7 +69,7 @@ module ed_fast_integ_types
    public :: state_to_array, state_entry_rules
    public :: state_init, state_accum, state_extrap, state_sub, state_err_diff, zero_like
    public :: bflux_zero, bflux_add, bflux_bweight
-   public :: clamp_cas, clamp_cas_point, diagnose_soil_temps, at_temp_bound, STATE_TEMP_MIN, STATE_TEMP_MAX
+   public :: clamp_cas, clamp_cas_point, cas_extrapolate, diagnose_soil_temps, at_temp_bound, STATE_TEMP_MIN, STATE_TEMP_MAX
 
    !---~---
    !   The temperature bounds of a march state [K]: clamp_cas holds a stage's canopy air inside
@@ -391,7 +395,25 @@ module ed_fast_integ_types
    integer(ik), parameter :: WORK_MARCH_TRIAL_CAP      = 30_ik
    integer(ik), parameter :: WORK_SOIL_HEAT_UNCONVERGED = 31_ik
    integer(ik), parameter :: WORK_STACK_SWEEP_CAP      = 32_ik
-   integer(ik), parameter :: N_WORK                 = 32_ik
+   !---~---
+   !   Where a floor or a cap bound the step's surface-layer and leaf-solve results, counted at the
+   ! step's start evaluation, the one every stage's conductances come from: the surface layer's
+   ! friction velocity at its floor, a stability sweep held at a bound, the reference wind at its
+   ! floor, the ground's stability at its cap; the cohorts whose in-canopy wind or boundary-layer
+   ! conductance sat at its floor; and the leaves whose stomata sat at the cuticular conductance or
+   ! whose vapour deficit was raised to its floor.
+   !---~---
+   integer(ik), parameter :: WORK_AERO_USTAR_FLOOR = 33_ik   ! surface-layer solves whose friction velocity sat at its floor
+   integer(ik), parameter :: WORK_AERO_ZETA_HELD = 34_ik   ! surface-layer solves in which a sweep held the stability at a bound
+   integer(ik), parameter :: WORK_AERO_WIND_FLOOR = 35_ik   ! solves whose reference wind was raised to its floor
+   integer(ik), parameter :: WORK_AERO_GROUND_STAB_CAP = 36_ik   ! solves whose ground stability sat at its cap
+   integer(ik), parameter :: WORK_AERO_COHORT_WIND_FLOOR = 37_ik   ! cohorts whose in-canopy wind was raised to its floor
+   integer(ik), parameter :: WORK_AERO_GBH_FLOOR = 38_ik   ! leaf and wood boundary-layer conductances at their floor
+   integer(ik), parameter :: WORK_LEAF_AT_G0 = 39_ik   ! leaf solves whose stomata sat at the cuticular conductance
+   integer(ik), parameter :: WORK_LEAF_VPD_FLOOR = 40_ik   ! leaf solves whose vapour deficit was raised to its floor
+   integer(ik), parameter :: WORK_STACK_VAPOUR_HELD = 41_ik   ! stack solves that held a node's vapour at its water
+   integer(ik), parameter :: WORK_WATER_NEG_READ = 42_ik   ! cohorts whose tissue or surface water read negative
+   integer(ik), parameter :: N_WORK                 = 42_ik
 
    !---~---
    !   The per-patch conservation ledgers. The per-kernel ledgers close by construction;
@@ -448,9 +470,7 @@ module ed_fast_integ_types
       real(wp)       :: melt_export         = 0.0_wp   ! [kg/m2] over this dt_fast: the water layer's ice to liquid, net
       real(wp)       :: sublimation_export  = 0.0_wp   ! [kg/m2] over this dt_fast (deposition < 0)
       real(wp)       :: shed_water_export   = 0.0_wp   ! [kg/m2] over this dt_fast
-      real(wp)       :: veg_surface_overflow_export  = 0.0_wp   ! [kg/m2] over this dt_fast
-      real(wp)       :: veg_surface_cut_export  = 0.0_wp        ! [kg/m2] over this dt_fast: the part above capacity
-      real(wp)       :: veg_surface_fill_export = 0.0_wp        ! [kg/m2] over this dt_fast: the part below zero
+      real(wp)       :: veg_surface_drip_export = 0.0_wp        ! [kg/m2] over this dt_fast: surface water above capacity, dripped
       real(wp)       :: water_store_gain    = 0.0_wp   ! [kg/m2] over this dt_fast
       real(wp)       :: veg_surface_water_store          = 0.0_wp   ! [kg/m2] at the step's end
       real(wp)       :: soil_water_store    = 0.0_wp   ! [kg/m2] at the step's end
@@ -589,6 +609,7 @@ module ed_fast_integ_types
       integer(ik) :: stack_newton   = 0_ik    ! the ground surface stack's Newton iterations (surface_stack_balance)
       integer(ik) :: stack_fallback = 0_ik    ! 1 if it fell back to Gauss-Seidel sweeps
       integer(ik) :: stack_sweep_cap = 0_ik   ! 1 if those sweeps reached their cap
+      integer(ik) :: stack_vapour_held = 0_ik   ! 1 if a node's vapour was held at the water it holds
       real(wp), allocatable :: leaf_temp(:)   ! [K]        diagnosed per-cohort leaf temperature
       real(wp), allocatable :: wood_temp(:)   ! [K]        diagnosed per-cohort wood temperature
       !---~---
@@ -879,6 +900,7 @@ module ed_fast_integ_types
       type(store_exchange_t) :: stores                           ! [W/m2], [kg/m2/s] each surface store's exchange
       integer(ik) :: stack_newton = 0_ik, stack_fallback = 0_ik   ! the stage's surface stack's work (surface_tend_t's)
       integer(ik) :: stack_sweep_cap = 0_ik                       ! 1 if the stack's sweeps reached their cap
+      integer(ik) :: stack_vapour_held = 0_ik                     ! 1 if the stack held a node's vapour at its water
       integer(ik) :: stage_unconverged = 0_ik     ! 1 if the stage's canopy-air Newton did not converge
       integer(ik) :: stage_singular    = 0_ik     ! 1 if it took the singular-Jacobian damped-diagonal step
       integer(ik) :: soil_heat_unconverged = 0_ik ! 1 if the stage's soil-heat Newton did not converge
@@ -920,6 +942,7 @@ module ed_fast_integ_types
       type(store_exchange_t) :: stores
       integer(ik) :: stack_newton = 0_ik, stack_fallback = 0_ik   ! the stages' surface stack's work, summed
       integer(ik) :: stack_sweep_cap = 0_ik, stage_unconverged = 0_ik, stage_singular = 0_ik   ! the stages' counts, summed
+      integer(ik) :: stack_vapour_held = 0_ik                                                  ! the stages' held vapours, summed
       integer(ik) :: soil_heat_unconverged = 0_ik
       real(wp) :: veg_surface_evap    = 0.0_wp    ! [kg/m2] leaf and wood surface water evaporated (dew < 0)
       real(wp) :: h_canopy     = 0.0_wp    ! [J/m2]  the leaves' and wood's sensible heat to the CAS
@@ -1349,6 +1372,7 @@ contains
       acc%stack_newton      = s2%stack_newton + s3%stack_newton
       acc%stack_fallback    = s2%stack_fallback + s3%stack_fallback
       acc%stack_sweep_cap   = s2%stack_sweep_cap + s3%stack_sweep_cap
+      acc%stack_vapour_held = s2%stack_vapour_held + s3%stack_vapour_held
       acc%stage_unconverged = s2%stage_unconverged + s3%stage_unconverged
       acc%stage_singular    = s2%stage_singular + s3%stage_singular
       acc%soil_heat_unconverged = s2%soil_heat_unconverged + s3%soil_heat_unconverged
@@ -1400,6 +1424,7 @@ contains
       acc%stack_newton      = acc%stack_newton + s%stack_newton
       acc%stack_fallback    = acc%stack_fallback + s%stack_fallback
       acc%stack_sweep_cap   = acc%stack_sweep_cap + s%stack_sweep_cap
+      acc%stack_vapour_held = acc%stack_vapour_held + s%stack_vapour_held
       acc%stage_unconverged = acc%stage_unconverged + s%stage_unconverged
       acc%stage_singular    = acc%stage_singular + s%stage_singular
       acc%soil_heat_unconverged = acc%soil_heat_unconverged + s%soil_heat_unconverged
@@ -1468,6 +1493,36 @@ contains
       enthalpy = cas_temp_to_enthalpy(t, shv_c)
       if (present(nfire)) nfire = nfire + 1_ik
    end subroutine clamp_cas_point
+
+   !---~---
+   !   The canopy air a stage is evaluated at when its base is the extrapolation (1 - b) y + b Y2 of
+   ! two states: the humidity and the temperature each extrapolated in their logarithm, shv = shv_y
+   ! (shv_2 / shv_y)^b and T = T_y (T_2 / T_y)^b, so both stay positive for any b and the
+   ! extrapolation cannot reach a humidity below dry or a temperature below zero, as a straight
+   ! line through the two can. The enthalpy follows from the two. It equals the straight line to
+   ! the second order in the stage's relative change. Where a logarithm is undefined (a state that
+   ! is not positive in humidity or temperature) there is no extrapolation to form, and the stage
+   ! is evaluated at Y2 itself; nfall counts those calls.
+   !---~---
+   pure subroutine cas_extrapolate(y, y2, b, enthalpy, shv, nfall)
+      type(march_state_t),   intent(in)    :: y, y2
+      real(wp),              intent(in)    :: b           ! [-] the extrapolation weight
+      real(wp),              intent(out)   :: enthalpy    ! [J/kg]
+      real(wp),              intent(out)   :: shv         ! [kg/kg]
+      integer(ik), optional, intent(inout) :: nfall
+      real(wp) :: t_y, t_2, t_e
+      t_y = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_shv)
+      t_2 = cas_enthalpy_to_temp(y2%cas_enthalpy, y2%cas_shv)
+      if (y%cas_shv > 0.0_wp .and. y2%cas_shv > 0.0_wp .and. t_y > 0.0_wp .and. t_2 > 0.0_wp) then
+         shv      = y%cas_shv * (y2%cas_shv / y%cas_shv) ** b
+         t_e      = t_y * (t_2 / t_y) ** b
+         enthalpy = cas_temp_to_enthalpy(t_e, shv)
+      else
+         shv      = y2%cas_shv
+         enthalpy = y2%cas_enthalpy
+         if (present(nfall)) nfall = nfall + 1_ik
+      end if
+   end subroutine cas_extrapolate
 
    !---~---
    !   Is a temperature at or beyond a state bound? Within a microkelvin counts as at it, since a

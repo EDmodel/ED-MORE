@@ -217,6 +217,10 @@ How the report works:
   loss; the same beside a declared 0 is carbon with no provenance at all.
 - **A breach is reported at the end of the run, not fatal**, as with the fast loop's budgets: a run
   that breaches it is telling you something, and stopping it midway tells you less.
+- **A residual that is not a number breaches.** The test passes only a finite residual inside the
+  tolerance, so a NaN or an infinite residual, or a NaN store, fails it. The step's end check also
+  stops the run on a non-finite slow-ledger sum or soil-carbon seam check, as it does for the fast
+  ledgers. A run of many polygons prints each polygon's slow-ledger failures beside its fast ones.
 
 ## 6. Plausibility
 

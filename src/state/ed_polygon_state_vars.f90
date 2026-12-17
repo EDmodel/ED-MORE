@@ -135,6 +135,16 @@ module ed_polygon_state_vars
       real(wp)           :: work_water_forced_newton  = 0.0_wp   ! forced water sub-steps whose Newton had not converged
       real(wp)           :: work_water_forced_held    = 0.0_wp   ! forced water sub-steps over which the network held still
       real(wp)           :: work_water_held_out       = 0.0_wp   ! water core nodes held out for the rest of a step
+      real(wp)           :: work_aero_ustar_floor = 0.0_wp   ! surface-layer solves whose friction velocity sat at its floor
+      real(wp)           :: work_aero_zeta_held = 0.0_wp   ! surface-layer solves in which a sweep held the stability at a bound
+      real(wp)           :: work_aero_wind_floor = 0.0_wp   ! solves whose reference wind was raised to its floor
+      real(wp)           :: work_aero_stab_cap = 0.0_wp   ! solves whose ground stability sat at its cap
+      real(wp)           :: work_aero_coh_wind_floor = 0.0_wp   ! cohorts whose in-canopy wind was raised to its floor
+      real(wp)           :: work_aero_gbh_floor = 0.0_wp   ! leaf and wood boundary-layer conductances at their floor
+      real(wp)           :: work_leaf_at_g0 = 0.0_wp   ! leaf solves whose stomata sat at the cuticular conductance
+      real(wp)           :: work_leaf_vpd_floor = 0.0_wp   ! leaf solves whose vapour deficit was raised to its floor
+      real(wp)           :: work_stack_vapour_held = 0.0_wp   ! stack evaluations that held a node's vapour at its water
+      real(wp)           :: work_water_neg_read = 0.0_wp   ! cohorts whose tissue or surface water read negative
    end type polygon_t
 
 contains

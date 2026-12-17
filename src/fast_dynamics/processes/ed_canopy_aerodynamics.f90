@@ -110,6 +110,16 @@ module ed_canopy_aerodynamics
       real(wp), allocatable :: wind(:)               ! [m/s] per-cohort in-canopy wind
       real(wp), allocatable :: leaf_gbh(:), leaf_gbw(:)   ! [m/s] leaf boundary-layer heat/vapour conductance
       real(wp), allocatable :: wood_gbh(:), wood_gbw(:)   ! [m/s] wood boundary-layer heat/vapour conductance
+      !---~---
+      !   How often this evaluation's floors and caps bound a result (docs/science/diagnostics.md):
+      ! 1 if friction velocity sat at its floor (ustmin), 1 if a sweep's stability was held at a
+      ! bound (zeta_max_stable or the unstable bound), 1 if the reference wind was raised to its floor
+      ! (ubmin), 1 if the ground's stability was held at its cap, and the cohorts whose in-canopy wind
+      ! was raised to its floor (ugbmin) or whose boundary-layer conductance (leaf or wood) sat at
+      ! its floor (gbhmos_min).
+      !---~---
+      integer(ik) :: n_ustar_floor = 0_ik, n_zeta_held = 0_ik, n_wind_ref_floor = 0_ik, n_ground_stab_cap = 0_ik
+      integer(ik) :: n_wind_cohort_floor = 0_ik, n_gbh_floor = 0_ik
    end type aero_out_t
 
 contains
@@ -185,18 +195,22 @@ contains
       real(wp),            intent(in)    :: leaf_width(:)     ! [m]  leaf width (boundary layer)
       real(wp),            intent(in)    :: branch_diam(:)    ! [m]  branch diameter (wood boundary layer)
       type(aero_out_t),    intent(inout) :: out               ! the patch's winds, conductances and boundary layers
-      real(wp)    :: stab, denom
-      integer(ik) :: ico
+      real(wp)    :: stab, denom, stab_raw
+      integer(ik) :: ico, held(2)
 
       !--- 1. Roughness and displacement: the canopy's, fixed for the window.
       out%rough    = geom%rough
       out%displace = geom%displace
       out%n_coh    = n
+      out%n_ground_stab_cap = 0_ik
 
       !--- 2. CLM Monin-Obukhov surface layer (canopy z0h = z0m).
       call mo_surface_layer(cfg, env%u_ref, env%zref_wind, env%zref_scalar, geom%displace, geom%rough,        &
                             env%theta_atm, env%shv_atm, env%can_temp, env%can_shv, out%ustar,                 &
-                            out%heat_transfer_factor, out%zeta, out%rib, out%obu)
+                            out%heat_transfer_factor, out%zeta, out%rib, out%obu, held=held)
+      out%n_ustar_floor     = held(1)
+      out%n_zeta_held       = held(2)
+      out%n_wind_ref_floor  = merge(1_ik, 0_ik, env%u_ref < cfg%ubmin)
       out%vapour_transfer_factor = out%heat_transfer_factor   ! z0q = z0h => scalar factors equal
       out%tstar = out%heat_transfer_factor * (env%theta_atm - env%can_temp)
 
@@ -215,8 +229,9 @@ contains
       denom     = (env%can_temp + env%t_ground) * out%ustar ** 2
       stab      = 0.0_wp
       if (denom > tiny_num) then
-         stab = max(0.0_wp, min(GROUND_STAB_MAX, 2.0_wp * grav * (geom%veg_height - geom%bed_height)           &
-                    * (env%can_temp - env%t_ground) / denom))
+         stab_raw = 2.0_wp * grav * (geom%veg_height - geom%bed_height) * (env%can_temp - env%t_ground) / denom
+         stab     = max(0.0_wp, min(GROUND_STAB_MAX, stab_raw))
+         if (stab_raw > GROUND_STAB_MAX) out%n_ground_stab_cap = 1_ik
       end if
       out%rturb = ground_air_resistance(cfg, env, geom, out)
       out%ggnet = 1.0_wp / (1.0_wp / max(out%ggsub, tiny_num) + (1.0_wp + cfg%gamma_g * stab) * out%rturb)
@@ -229,6 +244,7 @@ contains
       do ico = 1_ik, n
          out%wind(ico) = max(cfg%ugbmin, out%uh * wind_ratio(ico))
       end do
+      out%n_wind_cohort_floor = count(out%uh * wind_ratio(1:n) < cfg%ugbmin)
 
       !--- 5. Per-cohort leaf (flat plate) + wood (cylinder) boundary layers [m/s].
       do ico = 1_ik, n
@@ -239,6 +255,7 @@ contains
                                               branch_diam(ico), .false.)
          out%wood_gbw(ico) = cfg%gbh_2_gbw * out%wood_gbh(ico)
       end do
+      out%n_gbh_floor = count(out%leaf_gbh(1:n) <= cfg%gbhmos_min) + count(out%wood_gbh(1:n) <= cfg%gbhmos_min)
    end subroutine canopy_aerodynamics
 
    !---~---
@@ -251,13 +268,17 @@ contains
    ! and very-stable branches, so the solve is safe under -fpe0.
    !---~---
    pure subroutine mo_surface_layer(cfg, u_ref, zref_wind, zref_scalar, displace, rough, theta_atm, shv_atm,     &
-                                    can_theta, can_shv, ustar, heat_transfer_factor, zeta, rib, obu)
+                                    can_theta, can_shv, ustar, heat_transfer_factor, zeta, rib, obu, held)
       type(aero_params_t), intent(in)  :: cfg   ! aerodynamic parameters
       real(wp),            intent(in)  :: u_ref                    ! [m/s] the wind at zref_wind
       real(wp),            intent(in)  :: zref_wind, zref_scalar   ! [m] the heights of the wind and of the scalars
       real(wp),            intent(in)  :: displace, rough, theta_atm, shv_atm   ! [m],[m],[K],[kg/kg]
       real(wp),            intent(in)  :: can_theta, can_shv   ! [K], [kg/kg] canopy-air temperature and humidity
       real(wp),            intent(out) :: ustar, heat_transfer_factor, zeta, rib, obu   ! [m/s], [-], [-], [-], [m]
+      !--- 1 where the result's friction velocity was raised to ustmin, and where a sweep's zeta was held at a bound.
+      integer(ik), optional, intent(out) :: held(2)
+      real(wp)    :: ustar_raw, zeta_raw
+      logical     :: zeta_held
       real(wp)    :: uref, zldis, zldis_t, height_ratio, z0m, thv_atm, thv_can, dthv, dth, dqh, um, thvstar, wc, coupling_prev
       integer(ik) :: it
 
@@ -298,6 +319,7 @@ contains
       ustar = cfg%ustmin
       heat_transfer_factor = von_karman / log(zldis_t / z0m)
       coupling_prev = -1.0_wp
+      zeta_held = .false.
       do it = 1_ik, cfg%n_iter_mo
          ustar   = max(cfg%ustmin, von_karman * um / d_mom(zeta, zldis, z0m, cfg))
          heat_transfer_factor   = von_karman / d_heat(zeta * height_ratio, zldis_t, z0m, cfg)
@@ -312,7 +334,9 @@ contains
          ! whatever the wind. CLM5 also holds |zeta| >= 0.01; that bound is left out, since
          ! nothing here divides by zeta near neutral and it would put a jump in u* there.
          !---~---
-         zeta    = min(cfg%zeta_max_stable, max(zeta, ZETA_UNSTABLE_MIN))
+         zeta_raw = zeta
+         zeta     = min(cfg%zeta_max_stable, max(zeta, ZETA_UNSTABLE_MIN))
+         if (zeta /= zeta_raw) zeta_held = .true.
          !---~---
          !   The convective velocity follows this sweep's buoyancy flux, so it fades to zero as
          ! the air turns neutral and the wind has no jump there.
@@ -325,8 +349,13 @@ contains
          end if
       end do
       !--- ustar and heat_transfer_factor at the last sweep's zeta.
-      ustar = max(cfg%ustmin, von_karman * um / d_mom(zeta, zldis, z0m, cfg))
+      ustar_raw = von_karman * um / d_mom(zeta, zldis, z0m, cfg)
+      ustar = max(cfg%ustmin, ustar_raw)
       heat_transfer_factor = von_karman / d_heat(zeta * height_ratio, zldis_t, z0m, cfg)
+      if (present(held)) then
+         held(1) = merge(1_ik, 0_ik, ustar_raw < cfg%ustmin)
+         held(2) = merge(1_ik, 0_ik, zeta_held)
+      end if
       obu   = zldis / sign(max(abs(zeta), 1.0e-6_wp), zeta)   ! clamp-ok: a finite Obukhov length near neutral
    end subroutine mo_surface_layer
 

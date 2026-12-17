@@ -188,10 +188,21 @@ y_{n+1} = Y_3 \qquad(1)
 ```
 
 The base is no state the step passes through: under a stiff sink (frost on a thin, cold snow layer)
-its canopy air can fall below dry, or its temperature leave any physical range. The second solve
-is then evaluated at the base's canopy air clamped to a physical range (its conductances to the
-atmosphere and the Newton's first iterate), while its stores start from the base itself, so the
-stages' fluxes still account for the whole step's change (§5b).
+a straight-line extrapolation of its canopy air can fall below dry, or its temperature leave any
+physical range. The second solve is evaluated at the canopy air extrapolated in the logarithm of the
+humidity and of the temperature,
+
+```math
+q_e = q_n\left(\frac{q_2}{q_n}\right)^{\beta}, \qquad T_e = T_n\left(\frac{T_2}{T_n}\right)^{\beta},
+```
+
+with $`\beta = 1+\sqrt2`$ the extrapolation's weight on the first stage's end state: both stay positive for any
+weight, and the extrapolation is the straight line's to second order in the stage's relative change. These
+set the conductances to the atmosphere and the Newton's first iterate, while the stores start from the
+base itself, so the stages' fluxes still account for the whole step's change (§5b). A state with no
+logarithm (a humidity or temperature that is not positive) has no extrapolation to form: the second
+solve is evaluated at the first stage's end state, and the evaluation is counted
+(`mean_work_clamp_stage_py`).
 
 The step is its last stage (the method is stiffly accurate), and the difference between the two
 stages' increments is the free first-order error estimate:
@@ -257,6 +268,11 @@ of the same patch's day. It takes new ones, at the current iterate, when:
   taken at the iterate cut it by far more near the solution, so a smaller fall says the held ones no
   longer describe the surface.
 
+The line search halves a step until it lowers a merit by Armijo's test, the merit being the sum of the squares of the two
+residuals each over its tolerance (`surface_residual_merit`), so the humidity weighs as much as the enthalpy: in
+their own units the enthalpy residual outweighs the humidity's by about six orders of magnitude, and a step
+that moves the humidity toward its balance would be refused for the enthalpy's round-off.
+
 A solve takes fresh slopes at most 4 times (`SURFACE_NEWTON_MAX`), the step bound of a Newton that
 takes them at every step, and once more when its last step was on held slopes and left it unsolved.
 Its steps on held slopes, which cost one evaluation of the surface each (more when the line search
@@ -291,7 +307,7 @@ option is to take smaller steps.
   trial sub-steps, which bounds the explicit work spent on a step that will be redone, or it finishes
   on a railed state — its fifth- and fourth-order solutions can rail together, so the error estimate
   alone would accept it. A state is railed when the canopy air or a soil layer ends at or beyond the
-  bounds the stage clamp holds the canopy air inside, 180 and 350 K. The whole `dt_fast` is marched
+  bounds RK45's stage clamp holds the canopy air inside, 180 and 350 K. The whole `dt_fast` is marched
   again rather than resumed from the failure: a resume would sum two schemes' boundary fluxes in one step's ledger, and a railed final state has
   no sub-step to resume from. Nothing needs rolling back: the dynamic state is written only by the
   update, after the march that is kept.
@@ -317,7 +333,7 @@ you refine; a *bookkeeping* difference is a conservation defect.
 | soil water | the water network's, moved at its steady rate outside the tableau | the network's, at the same rate inside the tableau | unified — both commit the network's θ |
 | canopy-air condensation sink | per-stage rate | per-stage rate | unified |
 | adaptive error norm | one norm over the whole march state | same | unified |
-| stability clamps | the extrapolation base's evaluation point only (canopy air) | every stage input (canopy air) | numerics |
+| stability clamps | none: the extrapolation base's evaluation point is formed in logarithms | every stage input (canopy air) | numerics |
 
 **There are no *physics* rows.** The two schemes solve the same equations; what remains is one
 numerics row (where clamps apply).

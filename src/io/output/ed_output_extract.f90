@@ -63,7 +63,12 @@ module ed_output_extract
              SRC_PY_WORK_STACK_SWEEP_CAP,                                                                  &
              SRC_PY_WORK_WATER_FORCED_NEWTON,                                                                  &
              SRC_PY_WORK_WATER_FORCED_HELD,                                                                  &
-             SRC_PY_WORK_WATER_HELD_OUT
+             SRC_PY_WORK_WATER_HELD_OUT,                                                                  &
+             SRC_PY_WORK_AERO_USTAR_FLOOR, SRC_PY_WORK_AERO_ZETA_HELD, SRC_PY_WORK_AERO_WIND_FLOOR, &
+             SRC_PY_WORK_AERO_GROUND_STAB_CAP, SRC_PY_WORK_AERO_COHORT_WIND_FLOOR, SRC_PY_WORK_AERO_GBH_FLOOR, &
+             SRC_PY_WORK_LEAF_AT_G0, SRC_PY_WORK_LEAF_VPD_FLOOR,  &
+             SRC_PY_WORK_STACK_VAPOUR_HELD,  &
+             SRC_PY_WORK_WATER_NEG_READ
    !--- FAST-tier sources (5000-5999): read from the fast loop's staging.
    public :: SRC_F_SOIL_TEMP, SRC_F_SOIL_WATER, SRC_F_SOIL_LAYER
    public :: SRC_F_COH_GPP, SRC_F_COH_HEIGHT, SRC_F_COH_NPP, SRC_F_CO0
@@ -208,6 +213,16 @@ module ed_output_extract
    integer(ik), parameter :: SRC_PY_WORK_WATER_FORCED_NEWTON = 4049_ik
    integer(ik), parameter :: SRC_PY_WORK_WATER_FORCED_HELD = 4050_ik
    integer(ik), parameter :: SRC_PY_WORK_WATER_HELD_OUT = 4051_ik
+   integer(ik), parameter :: SRC_PY_WORK_AERO_USTAR_FLOOR = 4052_ik
+   integer(ik), parameter :: SRC_PY_WORK_AERO_ZETA_HELD = 4053_ik
+   integer(ik), parameter :: SRC_PY_WORK_AERO_WIND_FLOOR = 4054_ik
+   integer(ik), parameter :: SRC_PY_WORK_AERO_GROUND_STAB_CAP = 4055_ik
+   integer(ik), parameter :: SRC_PY_WORK_AERO_COHORT_WIND_FLOOR = 4056_ik
+   integer(ik), parameter :: SRC_PY_WORK_AERO_GBH_FLOOR = 4057_ik
+   integer(ik), parameter :: SRC_PY_WORK_LEAF_AT_G0 = 4058_ik
+   integer(ik), parameter :: SRC_PY_WORK_LEAF_VPD_FLOOR = 4059_ik
+   integer(ik), parameter :: SRC_PY_WORK_STACK_VAPOUR_HELD = 4060_ik
+   integer(ik), parameter :: SRC_PY_WORK_WATER_NEG_READ = 4061_ik
 
    !---~---
    !   FAST-tier staged sources (SRCK_FAST): read from the fast loop's staging, never from the
@@ -760,6 +775,26 @@ contains
          val = poly%work_water_forced_held
       case (SRC_PY_WORK_WATER_HELD_OUT)
          val = poly%work_water_held_out
+      case (SRC_PY_WORK_AERO_USTAR_FLOOR)
+         val = poly%work_aero_ustar_floor
+      case (SRC_PY_WORK_AERO_ZETA_HELD)
+         val = poly%work_aero_zeta_held
+      case (SRC_PY_WORK_AERO_WIND_FLOOR)
+         val = poly%work_aero_wind_floor
+      case (SRC_PY_WORK_AERO_GROUND_STAB_CAP)
+         val = poly%work_aero_stab_cap
+      case (SRC_PY_WORK_AERO_COHORT_WIND_FLOOR)
+         val = poly%work_aero_coh_wind_floor
+      case (SRC_PY_WORK_AERO_GBH_FLOOR)
+         val = poly%work_aero_gbh_floor
+      case (SRC_PY_WORK_LEAF_AT_G0)
+         val = poly%work_leaf_at_g0
+      case (SRC_PY_WORK_LEAF_VPD_FLOOR)
+         val = poly%work_leaf_vpd_floor
+      case (SRC_PY_WORK_STACK_VAPOUR_HELD)
+         val = poly%work_stack_vapour_held
+      case (SRC_PY_WORK_WATER_NEG_READ)
+         val = poly%work_water_neg_read
       case default
          if (source_id > FLD_PY_DIAG0 .and. source_id <= FLD_PY_DIAG0 + N_PY_ROWS) then
             val = MISSING_VALUE

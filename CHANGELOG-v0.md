@@ -175,6 +175,53 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- The line search of the canopy air's stage Newton judges a step by the two residuals each over its
+  tolerance, not in their own units. The enthalpy residual (W/m2) outweighed the humidity's (kg/m2/s) by about six
+  orders, so a step that moved the humidity toward its balance was refused for the enthalpy's round-off and the
+  solve stopped at its cap of evaluations with the humidity unsolved: every unconverged stage of the temperate
+  site's calibrated run was a humidity one. The supply-limited evaporation had raised their number by half; with
+  the scaled merit that rise is gone and the base's own count falls by a third. No tolerance or cap changes. (#123)
+
+- A surface-water pathway's evaporation over the step is the supply-limited law applied to the demand's line at
+  the step's mean temperature, not to its tangent at the canopy air's, which left the supply by the line's
+  curvature and drove the surface water below zero, 0.15 mm per year of water filled in at the tropical forest site and
+  0.02 at the temperate one. The surface water now ends the step non-negative up to round-off, so the update's
+  fill is removed and a surface below zero by more than round-off stops the run, naming the cohort and its
+  amounts (`check_surface_water`); `mean_veg_surface_clamp_fill_py` and the water and enthalpy terms it
+  carried in the whole-column budgets are removed. Upgrading: drop `mean_veg_surface_clamp_fill_py` from an IO
+  configuration. (#123)
+
+- The surface water above a capacity drips to the ground and no longer leaves the column. The update used
+  to cut what dew left above the capacities and book it as water and energy exported by the whole
+  column, 1.4 to 2.1 mm per year at the forest sites; the water now stays on its surface to the step's end and drips
+  at the next step's capture, the drip law already there (`intercept_cohort`), carrying the energy its tissue
+  holds for it, so the whole-water and whole-energy budgets carry no term for it. `mean_veg_surface_overflow_py` and
+  `mean_veg_surface_clamp_cut_py` are replaced by `mean_veg_surface_drip_py`, the water that dripped, which is
+  inside the throughfall and not a budget term. Upgrading: rename the two removed names in an IO
+  configuration to the new one. (#123)
+
+- A node of the ground surface stack gives its live vapour as the saturating flux of the water it holds
+  over the step, $E = S(1 - e^{-d/S})$ (`supply_limit`), instead of the full saturation flux cut at the
+  water that empties it, so the vapour goes to zero smoothly as the node empties and its slope enters the stack's
+  Jacobian. What the flux's tangent still carries past the water is held at what empties the node, as
+  before, and counted in `mean_work_stack_vapour_held_py`. The closed-form test of a cold pack's root
+  asserts the limited linearisation. (#123)
+
+- ESDIRK2's third stage is evaluated at the canopy air extrapolated in the logarithm of the humidity and of
+  the temperature instead of a straight line clamped to a physical range, so the extrapolation is
+  positive by construction. It equals the straight line to second order in the stage's relative change, so
+  results move by that second-order term, a median of 5e-7 in a variable's relative change over a week of the
+  synthetic test run and at most 1e-3; `mean_work_clamp_stage_py` counts, for ESDIRK2, the evaluations with no
+  logarithm to form. RK45's stage clamp is unchanged. (#123)
+
+- The evaporation of the leaves' and wood's surface water is held to the water the surface holds by a
+  smooth law, $E = S(1 - e^{-d/S})$ for a demand $d$ and a supply $S$ (`supply_limit`), applied to the wet
+  latent pathway inside the energy balance, so the tissue's temperature and the canopy air's Newton
+  solve see the limited flux and its slope. It replaces the cap that scaled the surface-water
+  conductance between the two solves of the step. It has no parameter. The cut-and-fill clamp stays as the guard for
+  what the step's dew and catch put above capacity, and for the shortfall the linearised flux still leaves;
+  the shortfall falls by 87 to 99.8 % at the four tower sites (see the report of the numerical sweep), the cut does not move. (#123)
+
 - The surface layer solves each patch from its own displacement to the forcing's heights, $z_m - d$ for the
   wind and $z_T - d$ for the temperature and humidity, instead of from the patch's canopy-air top: an
   open-terrain wind is taken at its blending height with the gridded temperature and humidity (potential
@@ -425,6 +472,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Added
 
+- Ten counters in the `numerics` group of the daily tier, for the guards that no output observed:
+  `mean_work_aero_ustar_floor_py`, `_aero_zeta_held_py`, `_aero_wind_floor_py`, `_aero_stab_cap_py`,
+  `_aero_coh_wind_floor_py` and `_aero_gbh_floor_py` (the surface layer's friction-velocity, stability and
+  wind floors and caps, and the boundary-layer conductance floor), `_leaf_at_g0_py` and `_leaf_vpd_floor_py`
+  (the leaf solve's cuticular conductance and vapour-deficit floor), `_water_neg_read_py` (tissue or surface
+  water read negative and taken as zero) and `_stack_vapour_held_py` (the ground stack's vapour held at the water
+  a node holds). Each is a count per fast step, listed in the reference IO configuration and in
+  `docs/science/diagnostics.md`; the counters change no result. (#123)
+
 - The rain/snow split is one equation with three `[forcing]` keys: `precip_all_snow_temp` and
   `precip_all_rain_temp` [K], the temperatures at and below and at and above which all precipitation is
   snow or rain, and `precip_wet_bulb_weight` in [0, 1], the weight of the wet-bulb temperature against the
@@ -607,6 +663,20 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Changed
 
+- The surface-water pathway's iteration in the tissue energy balance stops when the tangent is on the curve, and
+  does not run at all for a dry surface, one with no water to give, or a demand that is small or below zero
+  (dew). The iteration took one relaxation more than it needed, to confirm the last change, and ran for every wet
+  surface: on the tropical site's first four months an evaporating surface took 2.8 relaxations and now takes 1.5,
+  and a surface with a demand of zero or below took 1.6 and now 0.5. It reaches the same fixed point, to 1e-10 K
+  of the balance's coupling: the mean latent heat flux over the tropical site's six years is 65.761 W/m2 both
+  before and after. (#123)
+
+- A tridiagonal solve whose pivot had to be replaced to stay finite is refused instead of used. The
+  surface stack takes its Gauss-Seidel sweeps, the soil-heat solve is reported unconverged
+  (`mean_work_soil_heat_fail_py`), and the water network's block solve takes no Newton step from it
+  (`thomas_solve` reports the replacement through `floored`). Runs that never replace a pivot are
+  bit-for-bit unchanged. (#123)
+
 - What crosses a boundary between the tiers and the steps is stated in one place, `ed_state_coupling`,
   with the rules for each kind (an owed amount crosses one boundary, is restart state, is cleared on
   delivery and delivered only when both tiers run; a step accumulator is filled and read within a
@@ -706,6 +776,19 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   fit moves a leaf angle. (#114)
 
 ### Fixed
+
+- The negative-water-read counter (`mean_work_water_neg_read_py`) counts a surface whose water is below zero by
+  more than round-off. A cohort whose leaf has no area hands all its surface water to its wood, and the leaf's
+  water after that pass is zero to round-off (about 5e-20 kg/m2 against 5e-4 held), which the counter had read
+  as negative: every count at the temperate, savanna and tundra sites was of this kind, and no store was read
+  negative by more than round-off. (#123)
+
+- The slow conservation ledger reported "every phase closes" for a NaN residual, because its test was
+  "residual above tolerance". It now fails on any residual that is not a number; the end-of-step check
+  stops the run on a non-finite slow-ledger sum or soil-carbon seam check (the fast ledgers were already
+  checked); a run of many polygons prints each polygon's slow-ledger failures; and the soil-heat debug
+  check and the per-layer face check read a NaN as a failure. Bit-for-bit for every run whose residuals are
+  finite. (#123)
 
 - A restart is exact with thermal acclimation on: the thermal acclimation runs after the fast loop
   of its step, and the state file's growth temperature rebuilds each site's leaf table when the

@@ -47,6 +47,7 @@ program test_plant_energy
                                  sat_specific_humidity, sat_specific_humidity_temp_deriv, tissue_temp_to_energy, &
                                  tissue_surface_energy
    use ed_canopy_water,   only : canopy_water_out_t, alloc_canopy_water_out
+   use ed_numerics,       only : supply_limit
    use ed_plant_energy,   only : tissue_energy_balance, latent_pathway_t, plant_energy_env_t, canopy_tissue_energy,  &
                                  commit_tissue_energy, tissue_hcap_per_dt
    implicit none
@@ -68,6 +69,7 @@ program test_plant_energy
    call test_surface_water_capture()
    call test_surface_water_transfer()
    call test_surface_water_evaporation()
+   call test_held_evaporation()
    call test_tissue_longwave()
    call test_commit()
    call test_commit_buried()
@@ -584,6 +586,52 @@ contains
    ! off by O(d^2), the linearization's error. A linearization about the canopy air's
    ! temperature instead is off at first order, and not exact anywhere but at T_cas.
    !---~---
+   !---~---
+   !   A pathway held to a supply pays no more than the supply whatever the tissue's warming, and one
+   ! held to a supply it never reaches pays what the unheld pathway does.
+   !---~---
+   subroutine test_held_evaporation()
+      real(wp) :: dt_temp, t_store, transp, dh, drnet, surface_evap, surface_evap_free, lat, s_rate, ratio, dratio
+      real(wp), parameter :: H_VAP = 2.45e6_wp
+      type(latent_pathway_t) :: free, held, none
+      integer(ik) :: k
+      print '(a)', 'test_held_evaporation:'
+      free = latent_pathway_t(slope=60.0_wp, ref=40.0_wp, h_vap=H_VAP)
+      do k = 1_ik, 3_ik
+         !--- A supply of one, one tenth and one hundredth of a kilogram per square metre an hour.
+         s_rate = 1.0e-3_wp / 3600.0_wp * 10.0_wp ** (-(k - 1_ik))
+         call supply_limit(40.0_wp / H_VAP, s_rate, ratio, dratio)
+         held = latent_pathway_t(slope=dratio * 60.0_wp, ref=ratio * 40.0_wp, h_vap=H_VAP,                           &
+                                 held=.true., supply=s_rate, free_ref=40.0_wp, free_slope=60.0_wp)
+         call tissue_energy_balance(900.0_wp, -50.0_wp, 0.0_wp, 12.0_wp, 6.0_wp, none, held, 1.0_wp, 298.0_wp, 298.0_wp, &
+                                    50.0_wp, 298.0_wp, 0.0_wp, 0.0_wp, dt_temp, t_store, transp, surface_evap, dh,       &
+                                    drnet, lat)
+         call check_true('a held pathway pays no more than its supply, however warm the tissue', surface_evap <=      &
+                         s_rate, surface_evap)
+         call check_true('and it pays something while it has demand', surface_evap > 0.0_wp, surface_evap)
+         call check_true('the balance has found the curve: the heat the tissue is left to keep is round-off',          &
+                         abs(lat) <= 1.0e-8_wp * surface_evap * H_VAP, lat)
+      end do
+      !--- A supply far above the demand leaves the pathway as the unheld one is, to its second order.
+      s_rate = 1.0e6_wp
+      held = latent_pathway_t(slope=60.0_wp, ref=40.0_wp, h_vap=H_VAP, held=.true., supply=s_rate,                    &
+                              free_ref=40.0_wp, free_slope=60.0_wp)
+      call tissue_energy_balance(900.0_wp, -50.0_wp, 0.0_wp, 12.0_wp, 6.0_wp, none, held, 1.0_wp, 298.0_wp, 298.0_wp, &
+                                 50.0_wp, 298.0_wp, 0.0_wp, 0.0_wp, dt_temp, t_store, transp, surface_evap, dh,       &
+                                 drnet, lat)
+      call tissue_energy_balance(900.0_wp, -50.0_wp, 0.0_wp, 12.0_wp, 6.0_wp, none, free, 1.0_wp, 298.0_wp, 298.0_wp, &
+                                 50.0_wp, 298.0_wp, 0.0_wp, 0.0_wp, dt_temp, t_store, transp, surface_evap_free, dh,  &
+                                 drnet, lat)
+      call check('a supply it never reaches changes nothing', surface_evap, surface_evap_free, 1.0e-6_wp * surface_evap_free)
+      !--- Dew is not held.
+      held = latent_pathway_t(slope=60.0_wp, ref=-40.0_wp, h_vap=H_VAP, held=.true., supply=1.0e-9_wp,                &
+                              free_ref=-40.0_wp, free_slope=60.0_wp)
+      call tissue_energy_balance(-100.0_wp, -50.0_wp, 0.0_wp, 12.0_wp, 6.0_wp, none, held, 1.0_wp, 298.0_wp, 298.0_wp, &
+                                 50.0_wp, 298.0_wp, 0.0_wp, 0.0_wp, dt_temp, t_store, transp, surface_evap, dh,        &
+                                 drnet, lat)
+      call check_true('dew passes whatever the supply', surface_evap < 0.0_wp, surface_evap)
+   end subroutine test_held_evaporation
+
    subroutine test_tissue_longwave()
       real(wp) :: t_star, t_fix, t, e(3), p1, p2, rnet, lo, hi, mid
       integer(ik) :: k
@@ -875,6 +923,9 @@ contains
       env%wood_emiss = 0.90_wp
       env%transp_held = .false.
       call alloc_canopy_water_out(veg_surface, n)
+      !--- Surface water that can give and take far more than these tests' fluxes: the limit does not bind.
+      veg_surface%supply_leaf = 1.0e12_wp
+      veg_surface%supply_wood = 1.0e12_wp
       veg_surface%capture_h = internal_energy_liquid(T_CAS)
    end subroutine canopy_inputs
 
