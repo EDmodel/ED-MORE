@@ -16,15 +16,16 @@ module ed_fast_integ_stepper
    use ed_config,             only : ed_config_t
    use ed_fast_params,        only : INTEG_ESDIRK2, INTEG_RK45
    use ed_site_state_vars,    only : site_surface_t
-   use ed_fast_integ_types,       only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,     &
-                                     fast_workspace_t, step_exports_t, march_state_t, frozen_t,           &
-                                     boundary_flux_t, error_control_t, WORK_INTEG_STEPS, WORK_INTEG_REJECT,        &
-                                     WORK_RK45_RESCUE, WORK_CLAMP_STAGE, WORK_STACK_NEWTON, WORK_STACK_FALLBACK,   &
-                                     WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR,          &
-                                     WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED,       &
-                                     WORK_STACK_SWEEP_CAP, WORK_STACK_VAPOUR_HELD,                                  &
-                                     state_init, state_sub, zero_like,                                             &
-                                     bflux_zero, bflux_add
+   use ed_fast_integ_types,       only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
+                                         fast_output_t, fast_workspace_t, step_exports_t, frozen_t, &
+                                         WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_RK45_RESCUE, &
+                                         WORK_CLAMP_STAGE, WORK_STACK_NEWTON, WORK_STACK_FALLBACK, &
+                                         WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, &
+                                         WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE, &
+                                         WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, &
+                                         WORK_STACK_SWEEP_CAP, WORK_STACK_VAPOUR_HELD
+   use ed_fast_integ_march,       only : march_state_t, boundary_flux_t, error_control_t, state_init, &
+                                         state_sub, zero_like, bflux_zero, bflux_add
    use ed_fast_integ_control,       only : build_error_control, state_wrms_grouped, step_control_factor
    use ed_fast_integ_frozen,        only : build_frozen, record_water_flows
    use ed_fast_integ_water,    only : water_step

@@ -9,8 +9,9 @@
 module ed_test_water_network
    use ed_kinds, only : wp, ik
    use ed_constants, only : rho_h2o, tiny_num, n_soil_layer_max
-   use ed_fast_integ_types, only : fast_static_state_t, water_drive_t, water_work_t, tol_set_t, &
-                                   ensure_static_capacity, GRP_THETA, N_WORK, water_porous_t
+   use ed_fast_integ_types, only : fast_static_state_t, ensure_static_capacity, N_WORK
+   use ed_fast_integ_march, only : tol_set_t, GRP_THETA
+   use ed_fast_integ_water_types, only : water_drive_t, water_work_t, water_porous_t
    use ed_fast_state, only : derive_cohort_terms
    use ed_fast_integ_derivs, only : set_water_state
    use ed_fast_integ_water, only : water_step

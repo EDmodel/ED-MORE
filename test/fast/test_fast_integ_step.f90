@@ -65,9 +65,9 @@ program test_fast_integ_step
                                        surface_layer_of, ground_store_present, surface_layer_energy_at
    use ed_ground_surface_lib,   only : water_layer_bulk_density
    use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER, N_POROUS
-   use ed_fast_integ_types,     only : frozen_t, march_state_t, ensure_output_capacity, WORK_RK45_RESCUE,          &
-                                       WORK_INTEG_STEPS, surface_state_t, surface_tend_t, WORK_MARCH_NONFINITE,     &
-                                       WORK_MARCH_TRIAL_CAP
+   use ed_fast_integ_types,     only : frozen_t, ensure_output_capacity, WORK_RK45_RESCUE, &
+                                       WORK_INTEG_STEPS, WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP
+   use ed_fast_integ_march,     only : march_state_t, surface_state_t, surface_tend_t
    use ed_test_fast_fixture,    only : fast_column_t, make_fast_column, gather_column, reset_column, step_column,  &
                                        set_diurnal_forcing, set_noon_forcing, set_coldsnap_forcing, set_air,        &
                                        set_ground_tiles, frozen_record, all_ledgers_closed, NSL, DT_FAST,           &

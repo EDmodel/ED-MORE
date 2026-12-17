@@ -52,12 +52,15 @@ program test_fast_integ_kernels
    use ed_ground_surface_params, only : WATER_LAYER
    use ed_patch_state_vars,    only : soil_state_t, surface_layer_t, ground_store_t, water_layer_ice
    use ed_site_state_vars,     only : site_surface_t
-   use ed_fast_integ_types,    only : surface_state_t, surface_tend_t, march_state_t, march_tend_t, frozen_t,      &
-                                      error_control_t, tol_set_t, fast_dynamic_state_t, GRP_ENTH, GRP_SHV,         &
-                                      GRP_CO2, GRP_SE, GRP_THETA, state_init, state_sub, state_err_diff,           &
-                                      zero_like, state_accum, state_extrap, state_to_array, state_entry_rules,     &
-                                      ensure_output_capacity, ensure_forcing_capacity, WOOD, LEAF,                 &
-                                      surface_source_slopes_t, stage_bflux_t, clamp_cas_point, cas_extrapolate
+   use ed_fast_integ_types,    only : frozen_t, fast_dynamic_state_t, ensure_output_capacity, &
+                                      ensure_forcing_capacity
+   use ed_fast_integ_march,    only : surface_state_t, surface_tend_t, march_state_t, march_tend_t, &
+                                      error_control_t, tol_set_t, GRP_ENTH, GRP_SHV, GRP_CO2, GRP_SE, &
+                                      GRP_THETA, state_init, state_sub, state_err_diff, zero_like, &
+                                      state_accum, state_extrap, state_to_array, state_entry_rules, &
+                                      surface_source_slopes_t, stage_bflux_t, clamp_cas_point, &
+                                      cas_extrapolate
+   use ed_fast_integ_water_types, only : WOOD, LEAF
    use ed_fast_integ_derivs,   only : surface_derivs, march_derivs, set_water_state, water_derivs
    use ed_fast_integ_stage,          only : backward_euler_stage, advance_plant_water, &
                                             newton_surface_solve, surface_source_slopes, surface_jacobian, &

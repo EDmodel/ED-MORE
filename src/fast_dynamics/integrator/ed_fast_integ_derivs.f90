@@ -25,10 +25,11 @@ module ed_fast_integ_derivs
    use ed_canopy_aerodynamics, only : canopy_air_conductances
    use ed_plant_energy,   only : plant_energy_env_t, canopy_tissue_energy
    use ed_canopy_water,   only : canopy_water_out_t
-   use ed_fast_integ_types, only : surface_state_t, surface_tend_t, cas_boundary_t,                                  &
-                               march_state_t, frozen_t, march_tend_t, fast_static_state_t,                    &
-                               water_drive_t, water_tend_t, water_work_t, ensure_water_capacity, POND, WOOD, LEAF, &
-                               water_porous_t, water_state_t
+   use ed_fast_integ_types, only : frozen_t, fast_static_state_t
+   use ed_fast_integ_march, only : surface_state_t, surface_tend_t, cas_boundary_t, march_state_t, &
+                                   march_tend_t
+   use ed_fast_integ_water_types, only : water_drive_t, water_tend_t, water_work_t, ensure_water_capacity, &
+                                        POND, WOOD, LEAF, water_porous_t, water_state_t
    use ed_site_state_vars, only : site_surface_t
    use ed_soil_hydr_lib,   only : soil_water_relations, soil_theta_to_unknown, pond_water_relations,              &
                                   pond_water_to_head, soil_ice_t, soil_layer_curve_t, kirchhoff_state

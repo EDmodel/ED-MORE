@@ -36,15 +36,14 @@ module ed_fast_integ_frozen
    use ed_site_state_vars,    only : site_surface_t
    use ed_canopy_aerodynamics, only : aero_env_t, aero_args_t, aero_out_t, set_aero_env_atm, set_aero_env_canopy
    use ed_pft_params,       only : leaf_photo_table_t, hydraulics_table_t
-   use ed_fast_integ_types,       only : fast_dynamic_state_t, fast_static_state_t, fast_forcing_t, fast_output_t,     &
-                                     march_state_t, frozen_t, surface_state_t,                            &
-                                     surface_tend_t, cas_boundary_t,                                              &
-                                     plant_water_t, step_exports_t,                                              &
-                                     water_work_t, POND, WOOD, WORK_WATER_NFAIL,                                &
-                                     WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR,          &
-                                     WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR,                    &
-                                     WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR,                  &
-                                     WORK_WATER_NEG_READ
+   use ed_fast_integ_types,       only : fast_dynamic_state_t, fast_static_state_t, fast_forcing_t, &
+                                         fast_output_t, frozen_t, step_exports_t, WORK_WATER_NFAIL, &
+                                         WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
+                                         WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, &
+                                         WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, &
+                                         WORK_WATER_NEG_READ
+   use ed_fast_integ_march,       only : march_state_t, surface_state_t, surface_tend_t, cas_boundary_t
+   use ed_fast_integ_water_types, only : plant_water_t, water_work_t, POND, WOOD
    use ed_fast_integ_derivs, only : canopy_demand, set_water_state
    use ed_state_defaults,   only : is_unset_negative
    use ed_biophysics_params, only : aero_params_t

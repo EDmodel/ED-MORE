@@ -4,7 +4,7 @@
 ! target accuracy means the same on each: the grouped error norm state_wrms_grouped and
 ! the step factor step_control_factor (the integral controller). The march state mixes
 ! units, so each entry's error is scaled by its group's (rtol, atol) (the seven groups of
-! ed_fast_integ_types; the surface water and the pond carry none). The run's error control is
+! ed_fast_integ_march; the surface water and the pond carry none). The run's error control is
 ! built from [fast] (build_error_control), with its budget stops; default_error_control
 ! serves the tests (docs/science/numerical_scheme.md eqs. (3)-(4)). water_scales sets the
 ! scale of each of the soil-plant water network's stores, against which its sub-step
@@ -15,8 +15,10 @@ module ed_fast_integ_control
    use ed_constants,     only : tiny_num, rho_h2o
    use ed_numerics,      only : adaptive_step_update
    use ed_config,        only : ed_config_t
-   use ed_fast_integ_types,  only : march_state_t, tol_set_t, error_control_t, GRP_THETA, fast_static_state_t, POND, &
-                                state_to_array, state_entry_rules, water_porous_t
+   use ed_fast_integ_types,  only : fast_static_state_t
+   use ed_fast_integ_march,  only : march_state_t, tol_set_t, error_control_t, GRP_THETA, state_to_array, &
+                                    state_entry_rules
+   use ed_fast_integ_water_types, only : POND, water_porous_t
    use ed_soil_params,   only : soil_profile_t
    use ed_pft_params,    only : hydraulics_table_t
    implicit none
@@ -73,7 +75,7 @@ contains
 
    !---~---
    !   The default tolerance set: one `rtol` for every group and the per-field default atols
-   ! (tol_set_t's initial values, ed_fast_integ_types).
+   ! (tol_set_t's initial values, ed_fast_integ_march).
    !---~---
    pure function default_tol_set(rtol) result(tols)
       real(wp), intent(in) :: rtol

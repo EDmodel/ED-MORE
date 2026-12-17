@@ -22,7 +22,8 @@ program test_fast_integ_schemes
    use ed_fast_params,          only : INTEG_ESDIRK2, INTEG_RK45, RK45_RTOL
    use ed_therm_lib,            only : cas_enthalpy_to_temp, cas_temp_to_enthalpy
    use ed_ground_surface_lib,   only : porous_layer_temp
-   use ed_fast_integ_types,     only : march_state_t, frozen_t, error_control_t, surface_tend_t, boundary_flux_t, &
+   use ed_fast_integ_types,     only : frozen_t
+   use ed_fast_integ_march,     only : march_state_t, error_control_t, surface_tend_t, boundary_flux_t, &
                                        surface_source_slopes_t, state_init, state_sub
    use ed_fast_integ_stage,            only : backward_euler_stage, advance_plant_water
    use ed_fast_integ_esdirk2,   only : esdirk2_step

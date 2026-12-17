@@ -36,9 +36,10 @@ module ed_test_fast_fixture
    use ed_plant_hydr_lib,      only : tissue_psi_to_water
    use ed_pft_params,          only : hydraulics_table_t
    use ed_fast_state,          only : static_state_fixture
-   use ed_fast_integ_types,    only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,   &
-                                      fast_workspace_t, step_report_t, march_state_t, frozen_t, error_control_t,  &
+   use ed_fast_integ_types,    only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
+                                      fast_output_t, fast_workspace_t, step_report_t, frozen_t, &
                                       alloc_dynamic_state, ensure_forcing_capacity, ensure_output_capacity
+   use ed_fast_integ_march,    only : march_state_t, error_control_t
    use ed_canopy_water,       only : alloc_canopy_water_out
    use ed_fast_integ_control, only : build_error_control
    use ed_fast_integ_frozen, only : build_frozen, record_water_flows

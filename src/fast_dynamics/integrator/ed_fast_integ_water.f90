@@ -12,16 +12,17 @@ module ed_fast_integ_water
    use ed_fast_integ_derivs, only : water_derivs, node_balance, wood_potentials, unknowns_from_water, &
                                     core_node_relations, pond_slack_head
    use ed_fast_integ_control, only : water_scales
-   use ed_fast_integ_types,   only : tol_set_t, fast_static_state_t, water_drive_t, water_tend_t, &
-                                     water_state_t, water_flows_t, water_work_t, GRP_THETA, POND, WOOD, &
-                                     LEAF, COHORT_STORES, WORK_WATER_NSUB, WORK_WATER_NEWTON, &
+   use ed_fast_integ_types,   only : fast_static_state_t, WORK_WATER_NSUB, WORK_WATER_NEWTON, &
                                      WORK_WATER_REJECT, WORK_WATER_NFAIL, WORK_WATER_FORCED_NEWTON, &
                                      WORK_WATER_FORCED_FAST, WORK_WATER_FORCED_CUT, &
                                      WORK_WATER_FORCED_COHORT, WORK_WATER_NODE_UNSOLVED, &
                                      WORK_WATER_FAST_POND, WORK_WATER_FAST_SLOT, WORK_WATER_FAST_LAYER, &
                                      WORK_WATER_CUT_POND, WORK_WATER_CUT_SLOT, WORK_WATER_CUT_LAYER, &
                                      WORK_WATER_FORCED_HELD, WORK_WATER_LINE_SEARCH, &
-                                     WORK_WATER_BLOCK_SWEEP, WORK_WATER_HELD_OUT, water_porous_t
+                                     WORK_WATER_BLOCK_SWEEP, WORK_WATER_HELD_OUT
+   use ed_fast_integ_march,   only : tol_set_t, GRP_THETA
+   use ed_fast_integ_water_types, only : water_drive_t, water_tend_t, water_state_t, water_flows_t, &
+                                        water_work_t, POND, WOOD, LEAF, COHORT_STORES, water_porous_t
    use ed_numerics,     only : sufficient_decrease, fraction_to_boundary, root_bracket_t, regula_falsi_point,       &
                                illinois_narrow
    use ed_soil_hydr_lib,   only : pond_water_to_head, soil_layer_curve_t, curve_kinks, on_curve_corner

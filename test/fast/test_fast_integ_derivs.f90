@@ -23,7 +23,8 @@ program test_fast_integ_derivs
    use ed_kinds, only : wp, ik
    use ed_constants, only : grav_head, rho_h2o, tiny_num
    use ed_linear_algebra, only : arrowhead_allocate
-   use ed_fast_integ_types, only : POND, WORK_WATER_NFAIL, water_tend_t, COHORT_STORES
+   use ed_fast_integ_types, only : WORK_WATER_NFAIL
+   use ed_fast_integ_water_types, only : POND, water_tend_t, COHORT_STORES
    use ed_fast_integ_derivs, only : water_derivs, node_balance, wood_potentials, kirchhoff_face, &
                                     pond_slack_head
    use ed_soil_hydr_lib, only : soil_ice_t, soil_layer_curve_t, soil_theta_to_unknown, &

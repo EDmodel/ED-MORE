@@ -19,9 +19,9 @@ module ed_fast_integ_stage
    use ed_patch_state_vars,      only : soil_state_t
    use ed_fast_integ_derivs,     only : surface_derivs, cas_conductances
    use ed_canopy_air_space,      only : cas_box_step_implicit, cas_env_t
-   use ed_fast_integ_types,      only : march_state_t, frozen_t, surface_state_t, cas_boundary_t, &
-                                        surface_tend_t, stage_bflux_t, error_control_t, state_init, &
-                                        surface_source_slopes_t
+   use ed_fast_integ_types,      only : frozen_t
+   use ed_fast_integ_march,      only : march_state_t, surface_state_t, cas_boundary_t, surface_tend_t, &
+                                        stage_bflux_t, error_control_t, state_init, surface_source_slopes_t
    use ed_site_state_vars,       only : site_surface_t
    use ed_therm_lib,             only : cas_enthalpy_to_temp, cas_heat_capacity
    use ed_numerics,              only : sufficient_decrease, fraction_to_boundary

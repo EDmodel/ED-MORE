@@ -13,9 +13,10 @@ module ed_fast_integ_rk45
    use ed_therm_lib,          only : cas_enthalpy_to_temp, internal_energy_liquid
    use ed_fast_integ_derivs, only : march_derivs, cas_conductances
    use ed_site_state_vars,  only : site_surface_t
-   use ed_fast_integ_types,       only : march_state_t, frozen_t, march_tend_t, surface_tend_t, stage_bflux_t, &
-                                     boundary_flux_t, state_init, state_accum, state_sub, clamp_cas,               &
-                                     diagnose_soil_temps, at_temp_bound
+   use ed_fast_integ_types,       only : frozen_t
+   use ed_fast_integ_march,       only : march_state_t, march_tend_t, surface_tend_t, stage_bflux_t, &
+                                         boundary_flux_t, state_init, state_accum, state_sub, clamp_cas, &
+                                         diagnose_soil_temps, at_temp_bound
    implicit none
    private
 

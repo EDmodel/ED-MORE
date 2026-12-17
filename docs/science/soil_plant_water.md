@@ -212,7 +212,7 @@ Fixed in the code: the uptake ramp's width (10⁻² MPa), the transpiration corn
 
 | Concept | Routine |
 |---|---|
-| the records: drive, evaluation, state, flows, workspace | `ed_fast_integ_types`: `water_drive_t` (the porous layers: `water_porous_t`), `water_tend_t`, `water_state_t`, `water_flows_t`, `water_work_t`, `ensure_water_capacity` |
+| the records: drive, evaluation, state, flows, workspace | `ed_fast_integ_water_types`: `water_drive_t` (the porous layers: `water_porous_t`), `water_tend_t`, `water_state_t`, `water_flows_t`, `water_work_t`, `ensure_water_capacity` |
 | the state from the model's, and the flows, inflows and Jacobian at one state | `ed_fast_integ_derivs`: `set_water_state`, `water_derivs` |
 | the step: sub-steps, Newton, the Newton matrix, the held-out nodes, commit | `ed_fast_integ_water`: `water_step` (and its sub-step routines), `substep_in_bounds`, `water_commit_substep` |
 | the node classes: fast nodes and blocks (the pond's searches among them), the cohorts' leaves, inert groups, a node's own solve, kinks; an empty pond's start | `ed_fast_integ_water`: `classify_fast`, `classify_fast_leaves`, `fast_blocks`, `solve_block`, `inert_groups`, `seen_links`, `solve_node`, `chop_at_kinks`, and `water_step` with `pond_slack_head`; `ed_fast_integ_derivs`: `node_balance` |
