@@ -1571,7 +1571,7 @@ contains
             write(*,'(2a)') '   - ', trim(unknown%line(i))
          end do
          write(*,'(a)') '   Every key ED-MORE reads is listed in ed_config_main.toml and ed_config_pft.toml;'
-         write(*,'(a)') '   CHANGELOG.md lists the keys that were renamed or retired.'
+         write(*,'(a)') '   CHANGELOG-v0.md lists the keys that were renamed or retired.'
       end if
       if (miss%n > 0_ik .or. unknown%n > 0_ik)                                                     &
          error stop 'ed_config: the configuration has missing, unknown or inapplicable keys (see above)'

@@ -118,7 +118,7 @@ library building standalone, keeps the kernels eligible for OpenMP `target` offl
 property worth holding, though offload is not a speedup and has no build option — see
 [`docs/building.md`](../docs/building.md), "Parallel builds"), and lets a
 test link one kernel library alone. It is checked on every ctest run, by `kernels_patch_only`
-(`scripts/lint/check_kernel_state.py`), because the library boundary cannot hold it: every module
+(`scripts/lint/check_kernels_patch_only.py`), because the library boundary cannot hold it: every module
 file goes to one shared directory, so any file can use any built module. **If a new routine needs
 `polygon_t`, it is driver code**, and it belongs in a `driver/` folder. The integrator
 (`fast_dynamics/integrator`), which steps one patch, holds to the same rule with one addition, the
@@ -179,7 +179,7 @@ the last column is its `target_link_libraries` edges.
 | `ed_model` (interface) | the coupled model, as one name | `ed_stepper`, `ed_fast`, `ed_slow`, `ed_init` |
 | `ed_output_stream` | `io/output/ed_output_stream`, the writer, and `ed_output_state`, the output's part of the state file | `ed_netcdf_c`, `ed_output` |
 | `ed_run` | `main/ed_polygon`, `main/ed_region` | `ed_model`, `ed_maps`, `ed_output_stream` |
-| `edmore` (program) | `main/edmore` | `ed_run` |
+| `edmore` (program) | `main/ed_main` | `ed_run` |
 | `ed_c_api` (objects) | `c_api/` | `ed_run` |
 | `ed_py` (`libedmore.so`) | the `ed_c_api` objects | `ed_run` |
 
