@@ -14,6 +14,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- The reference output-selection file `ed_io_config.toml` is renamed `ed_config_io.toml`, to sit with
+  `ed_config_main.toml` and `ed_config_pft.toml`, and `edmore --dump-io-config` writes the new name. Rename
+  your own copy or point `[output].io_config` at it by its path; the keys are unchanged. (#NNN)
 - `[aerodynamics].z0m_ratio` and `d_ratio` are removed, and a configuration that sets either stops the run:
   a canopy's roughness length and displacement height come from its drag (`ed_canopy_flow_lib`), not from
   fixed shares of its height. Delete the two keys; a fitted `z0m_ratio` is not carried over, so refit the

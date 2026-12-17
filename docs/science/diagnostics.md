@@ -638,12 +638,12 @@ F tier is off by default, and a tier whose `[output.<tier>].enabled` is false wr
 `io_config` says.
 
 ```bash
-edmore --dump-io-config [main.toml]   # writes ed_io_config.toml: every variable, ready to uncomment
+edmore --dump-io-config [main.toml]   # writes ed_config_io.toml: every variable, ready to uncomment
 ```
 
 lists every variable under its group, with its default tiers (`false`: off) and the tiers it can be
 on: F with a sub-step value, D and M with a value at the step's end, Y as well off the cohort and patch
-axes. The shipped `ed_io_config.toml` is that list, generated from the reference configs.
+axes. The shipped `ed_config_io.toml` is that list, generated from the reference configs.
 
 **`io_config`** is a TOML file of `[variables]` lines. Each names a variable, or a pattern of names
 with `*` for any run of characters (quoted, as TOML wants it), and gives it tiers, `true` (its

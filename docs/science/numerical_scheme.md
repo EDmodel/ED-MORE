@@ -623,7 +623,7 @@ debug_error         = false      # true = HALT on a non-closing budget. Use it w
 
 [output]
 # The work counters are ordinary output variables, off by default; for a numerics study select them in
-# the io config: "mean_work_*_py" = "D M Y"   (ed_io_config.toml, the numerics group)
+# the io config: "mean_work_*_py" = "D M Y"   (ed_config_io.toml, the numerics group)
 ```
 
 **Three traps worth naming.**

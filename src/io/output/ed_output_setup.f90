@@ -147,7 +147,7 @@ contains
 
    !---~---
    !   Build a file set's registry and settings, with no buffers yet, so a caller can apply the
-   ! ed_io_config.toml overrides (which change the buffers needed) before
+   ! ed_config_io.toml overrides (which change the buffers needed) before
    ! finalize_output_files and alloc_output_buffers.
    !---~---
    subroutine setup_output_files(files, cfg)

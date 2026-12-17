@@ -3,7 +3,7 @@
 This page explains how to set up a run: the files it needs, what each block of the main config controls,
 the PFT file, how to choose the output, and the region and multi-site runs. Every key, with its default
 and units, is in the reference files `ed_config_main.toml`, `ed_config_pft.toml` and
-`ed_io_config.toml`; this page explains what a block does and the keys that need explaining.
+`ed_config_io.toml`; this page explains what a block does and the keys that need explaining.
 
 ED-MORE organises a landscape as **polygon › site › patch › cohort**. A polygon is a place (one forcing
 cell). It holds one or more sites (terrain and soil), a site holds patches (stands of one age since
@@ -19,7 +19,7 @@ simulates one polygon; a region run simulates many.
 | forcing | the meteorology: the ED_ERA5land archive or one forcing file ([The forcing file](#the-forcing-file)) | for a run with `[forcing].forcing_on = true` |
 | census CSV | a cohort inventory to start from (`[init].census_file`) | `[init].init_mode = 1` |
 | state file | a checkpoint to restart from (`[init].restart_file`) | `[init].init_mode = 2` |
-| output-selection file (`ed_io_config.toml`) | which diagnostic variables are written (`[output].io_config`) | optional |
+| output-selection file (`ed_config_io.toml`) | which diagnostic variables are written (`[output].io_config`) | optional |
 | soil and Chave E maps | per-cell soil and height-allometry inputs (`[maps]`) | a region run, or a site run that takes its soil from them |
 
 A missing file is a hard error.
@@ -33,7 +33,7 @@ A missing file is a hard error.
 With no argument, `edmore` reads `./ed_config_main.toml`. Relative paths inside the configs resolve
 against the directory you launch from, not the config's own location.
 
-`edmore --dump-io-config [main.toml]` writes `ed_io_config.toml`, listing every output variable,
+`edmore --dump-io-config [main.toml]` writes `ed_config_io.toml`, listing every output variable,
 and exits without running.
 
 ## The parameter philosophy
@@ -532,7 +532,7 @@ the files as it does for any run and continues none. A run that is not a restart
 ### Choosing variables
 
 `[output].io_config` names a TOML file with a `[variables]` table. `edmore --dump-io-config` generates
-a file of this kind, [`ed_io_config.toml`](../ed_io_config.toml), listing every variable with its
+a file of this kind, [`ed_config_io.toml`](../ed_config_io.toml), listing every variable with its
 default tiers, axis and units; every line is commented out, so the generated file changes nothing. Each
 line names a variable, or a pattern with `*` (quoted: `"mean_*_py"`), and what is written:
 
