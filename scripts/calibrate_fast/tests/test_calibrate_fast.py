@@ -93,6 +93,21 @@ def test_defaults_come_from_the_base_then_the_record():
         set_defaults([Param("x", "main", "nowhere.key", 0.0, 1.0)], lambda *_: None)
 
 
+def test_a_pft_key_the_model_defaults_is_found_in_its_pft_table(tmp_path):
+    """The parameter record lists only the keys the model reads from a file; drag_coefficient, left out
+    of the PFT file, is in the PFT table the run writes, at the model's default."""
+    table = tmp_path / "t_pft_parameters.csv"
+    table.write_text("pft,growth_form,drag_coefficient,vcmax25\n1,1,2.00000000E-01,5.0E+01\n"
+                     "2,1,3.00000000E-01,4.0E+01\n")
+    rec = calibrate_fast.pft_table_record(table)
+    assert rec[("pft", "pft.drag_coefficient", 2)] == (False, 0.3)
+    cal = Calibration.__new__(Calibration)
+    cal.base, cal.record = RunConfig({}, {"pft": {}}), rec
+    ps = [Param("drag_coefficient_pft2", "pft", "pft.drag_coefficient", 0.02, 0.7, "log", pft=2)]
+    set_defaults(ps, lambda key, file, pft: cal.setting(key, None, file, pft))
+    assert ps[0].default == 0.3
+
+
 def test_a_setting_comes_from_the_base_then_the_record_and_flags_read_text():
     """The record holds a logical as text: "false" must read as false (read as true, it would switch
     off the Kattge & Knorr values, as if the model's own acclimation were on)."""
