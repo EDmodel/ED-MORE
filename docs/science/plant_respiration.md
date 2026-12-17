@@ -129,14 +129,13 @@ quoted at another datum (ED2 references stem and root respiration at 15 °C) is 
 PFT file is written**, never at runtime.
 
 Leaf $R_d$ reaches these functions through the dispatcher `temp_response(form, …)`, so its form follows the
-run's configured selection; stem and root call `peaked_arrhenius_scale` directly and are always peaked.
-Both routes end in the same code, and that is the point: the temperature response (`ed_therm_lib`) sits
+run's configured selection; stem and root call the same dispatcher, so all three tissues follow it.
+Every route ends in the same code, and that is the point: the temperature response (`ed_therm_lib`) sits
 in the shared library at the root of the dependency DAG precisely so leaf, stem and root cannot drift
 into three near-copies of an Arrhenius — a change to the deactivation normalisation or to the clamped
 `safe_exp` reaches every tissue at once. Stem and root take the leaf's $`E_a, H_d, \Delta S`$ too,
 `[leaf_physiology]`'s `ea_rd`, `hd_rd` and `ds_rd` (46390 / 200000 / 490 in the reference config), set in
-one place. Stem and root always use them in the peaked form, while leaf $`R_d`$ takes
-`temp_response_form`, so the three tissues share one thermal shape under the default `peaked`.
+one place. Under `arrhenius` the three tissues drop $`H_d`$ and $`\Delta S`$ together.
 
 ## 5. Growth respiration on realized growth
 
@@ -211,7 +210,7 @@ Per-PFT traits the respiration consumes (PFT file, `[pft]`).
 | $`f_{\mathrm{ag}}`$ | `aboveground_frac` | aboveground fraction of woody carbon; scales the stem area (eq. (3)) |
 | $g$ | `growth_resp_factor` | construction-cost fraction charged on realized growth (shipped 0.3) |
 | $`R_{d25}`$ | `rd25` (plastic per cohort) | leaf dark-respiration capacity — see [`plant_traits.md`](plant_traits.md), [`leaf_gas_exchange.md`](leaf_gas_exchange.md) |
-| $`E_a, H_d, \Delta S`$ | `[leaf_physiology]` `ea_rd`, `hd_rd`, `ds_rd` | peaked-Arrhenius parameters, the leaf $R_d$'s, shared by stem and root |
+| $`E_a, H_d, \Delta S`$ | `[leaf_physiology]` `ea_rd`, `hd_rd`, `ds_rd` | Arrhenius parameters, the leaf $R_d$'s, shared by stem and root; $H_d$ and $\Delta S$ act under the peaked form |
 
 ## Code map
 

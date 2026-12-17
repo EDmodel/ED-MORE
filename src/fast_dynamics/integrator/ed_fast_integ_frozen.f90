@@ -155,11 +155,11 @@ contains
                                     frozen%tissue%h_coeff_leaf, frozen%tissue%g_transp_leaf, out%gpp_coh,        &
                                     out%leaf_resp_coh, out%capture, out%cdiag,                                   &
                                     out%report%work(WORK_LEAF_AT_G0), out%report%work(WORK_LEAF_VPD_FLOOR))
-      call canopy_maintenance_respiration(cfg%leaf_physiology%ea_rd, cfg%leaf_physiology%hd_rd,                   &
-                                          cfg%leaf_physiology%ds_rd, site%soil_profile,                           &
-                                          static%root_frac_patch(1:nsl), static, dynamic%wood_temp,               &
-                                          dynamic%soil%temp, ra_stem, ra_root, out%stem_resp_coh,     &
-                                          out%root_resp_coh)
+      call canopy_maintenance_respiration(cfg%leaf_physiology%temp_response_form, cfg%leaf_physiology%ea_rd,    &
+                                          cfg%leaf_physiology%hd_rd, cfg%leaf_physiology%ds_rd,                  &
+                                          site%soil_profile, static%root_frac_patch(1:nsl), static,              &
+                                          dynamic%wood_temp, dynamic%soil%temp, ra_stem, ra_root,                &
+                                          out%stem_resp_coh, out%root_resp_coh)
       if (dynamic%ground_surface%dry_mass(LITTER_LAYER) > 0.0_wp) then
          call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, t_ground, soil_temp_root, &
                                               theta_mean, rh, out%report%exports,                                 &
@@ -645,12 +645,13 @@ contains
    !---~---
    !   canopy_maintenance_respiration -- stem and fine-root maintenance respiration, per cohort
    ! [umol/plant/s] and as patch totals [umol/m2 ground/s] (docs/science/plant_respiration.md
-   ! eqs. (3)-(4)), both on the peaked response with leaf Rd's parameters. Elemental kernels: the
+   ! eqs. (3)-(4)), both on leaf Rd's temperature response. Elemental kernels: the
    ! array actuals drive the broadcast; the patch-uniform soil temperature scale broadcasts.
    !---~---
-   subroutine canopy_maintenance_respiration(ea_rd, hd_rd, ds_rd, soil, root_frac, static, wood_temp, soil_temp, &
+   subroutine canopy_maintenance_respiration(form, ea_rd, hd_rd, ds_rd, soil, root_frac, static, wood_temp, soil_temp, &
                                              ra_stem, ra_root, stem_resp_coh, root_resp_coh)
-      real(wp),                  intent(in)    :: ea_rd, hd_rd, ds_rd ! leaf Rd's parameters, in the peaked form
+      integer(ik),               intent(in)    :: form                ! TEMP_RESPONSE_*, leaf Rd's form
+      real(wp),                  intent(in)    :: ea_rd, hd_rd, ds_rd ! leaf Rd's parameters
       real(wp),                  intent(in)    :: root_frac(:)        ! [-] the patch's fine roots by layer
       type(soil_profile_t),      intent(in)    :: soil                ! active layer count
       type(fast_static_state_t), intent(in)    :: static
@@ -665,14 +666,14 @@ contains
       !   The temperature response, summed over layers (docs/science/plant_respiration.md eq. (4)),
       ! is patch-uniform: evaluated once and broadcast over the cohorts.
       !---~---
-      tscale_root = root_zone_temp_scale(soil_temp, root_frac, soil%n_active, ea_rd, hd_rd, ds_rd)
+      tscale_root = root_zone_temp_scale(soil_temp, root_frac, soil%n_active, form, ea_rd, hd_rd, ds_rd)
       ra_stem = 0.0_wp
       ra_root = 0.0_wp
       call stem_maintenance_respiration(wood_temp(1:n), static%diameter(1:n), static%height(1:n),   &
                                    static%wai_whole(1:n), static%nplant(1:n),                    &
                                    static%aboveground_frac(1:n),                                 &
                                    static%stem_resp_factor25(1:n), static%sap_volume(1:n),      &
-                                   static%stem_resp_sapwood25(1:n), ea_rd, hd_rd, ds_rd,          &
+                                   static%stem_resp_sapwood25(1:n), form, ea_rd, hd_rd, ds_rd,          &
                                    stem_resp_arr(1:n))
       call fine_root_maintenance_respiration(tscale_root, static%broot(1:n),                        &
                                    static%root_resp_factor25(1:n), root_resp_arr(1:n))
