@@ -33,14 +33,14 @@ module ed_fast_integ_update
 
    !---~---
    !   What the update moved besides the march, which the ledgers book: the surface water's
-   ! overflow at its capacity and deficit below zero, and their net enthalpy at the tissues'
+   ! deficit below zero and its enthalpy at the tissues'
    ! start-of-step temperatures, the tissue store (surface water included) before and after, the
    ! ground's surface stores at the step's end, and the vapour the ground and the crowns gave
    ! from ice.
    !---~---
    type :: commit_amounts_t
-      real(wp) :: surf_overflow = 0.0_wp, surf_deficit = 0.0_wp   ! [kg/m2]
-      real(wp) :: surf_net_enth = 0.0_wp                          ! [J/m2] (overflow - deficit) x u_liq
+      real(wp) :: surf_deficit = 0.0_wp                           ! [kg/m2]
+      real(wp) :: surf_net_enth = 0.0_wp                          ! [J/m2] - deficit x u_liq
       real(wp) :: tissue_store0 = 0.0_wp, tissue_store1 = 0.0_wp  ! [J/m2]
       type(ground_store_t) :: surface1                            ! [kg/m2], [J/m2] the ground's surface stores at the end
       real(wp) :: vapour_ice = 0.0_wp                             ! [kg/m2] the ground's vapour from its frozen share
@@ -94,10 +94,8 @@ contains
                                         - y_out%leaf_surf_water(1:n)) * (1.0_wp - frozen%tissue%leaf_surf_fliq0(1:n)) &
                                        + (wood_surf_water0(1:n) + frozen%veg_surface%intercept_wood(1:n) * dt_fast   &
                                         - y_out%wood_surf_water(1:n)) * (1.0_wp - frozen%tissue%wood_surf_fliq0(1:n)))
-         call clamp_surface_water(y_out%leaf_surf_water, y_out%wood_surf_water, frozen%veg_surface%cap_leaf,        &
-                                  frozen%veg_surface%cap_wood, frozen%tissue%leaf_surf_u0,                        &
-                                  frozen%tissue%wood_surf_u0, n, moved%surf_overflow, moved%surf_deficit,         &
-                                  moved%surf_net_enth)
+         call clamp_surface_water(y_out%leaf_surf_water, y_out%wood_surf_water, frozen%tissue%leaf_surf_u0,         &
+                                  frozen%tissue%wood_surf_u0, n, moved%surf_deficit, moved%surf_net_enth)
       end if
       call unpack_column_state(y_out, n, nsl, dynamic)
       !--- The capacities this step held, which the next step books its change from.
@@ -289,14 +287,15 @@ contains
       ! The budgets): the same amounts the two whole-column ledgers below set against their
       ! stores. The water's enthalpy is split by direction: the precipitation's in (what the
       ! surfaces keep of the rain and snow, and the rain and snow reaching the ground), and the outflows' out (the
-      ! drainage, the runoff, the surface water's overflow, and the exported vapour's beyond LE).
+      ! drainage, the runoff, and the exported vapour's beyond LE).
       !---~---
       report%exports%intercept_export    = intercept_total * dt_fast
       report%exports%infiltration_export = frozen%hydrology%pond_infil * dt_fast
       report%exports%sublimation_export  = sum(acc%stores%vapour_out(WATER_LAYER:N_SURFACE_STORE))
       report%exports%shed_water_export   = static%shed_water_rate * dt_fast
-      report%exports%veg_surface_overflow_export  = moved%surf_overflow - moved%surf_deficit
-      report%exports%veg_surface_cut_export       = moved%surf_overflow
+      !--- The surface water above capacity that dripped to the ground this step (inside the throughfall, no export).
+      report%exports%veg_surface_drip_export      = sum(frozen%veg_surface%drip_leaf(1:n)                       &
+                                                        + frozen%veg_surface%drip_wood(1:n)) * dt_fast
       report%exports%veg_surface_fill_export      = moved%surf_deficit
       report%exports%water_store_gain    = (w_soil1 + cas_mass_capacity*shv1 + w_plant1 + surf_water1 + ground_w1)  &
                                            - (w_soil0 + cas_mass_capacity*shv0 + w_plant0 + surf_water0 + ground_w0)
@@ -343,14 +342,14 @@ contains
                         w_soil1 + cas_mass_capacity*shv1 + w_plant1 + surf_water1 + ground_w1,             &
                         acc%whole_wat_in + (forcing%rainfall + forcing%snowfall + static%shed_water_rate)*dt_fast, &
                         acc%whole_wat_out + (frozen%hydrology%runoff_surf + frozen%hydrology%drainage)*dt_fast  &
-                        + moved%surf_overflow - moved%surf_deficit,                                        &
+                        - moved%surf_deficit,                                                              &
                         dt_fast, BUDGET_WATER_RATE_FLOOR, 'whole_water', halt)
       !---~---
       !   Whole energy: the free water's heat stays in the water layer's store, its flows moving it
       ! between the stores; the throughfall and the shed water come in at their enthalpy (the
       ! stage's inflow_enth), the surface water's catch at the precipitation's less what it let go
       ! at its own (veg_surface%enth_in), and the runoff (at the free water's temperature) and the
-      ! update's cut (at the tissues', moved%surf_net_enth) leave.
+      ! update's fill (at the tissues', moved%surf_net_enth) leave.
       !---~---
       call budget_check(report%ledgers%whole_energy,                                                               &
                         e_soil0 + frozen%stage_soil_heat + cas_mass_capacity*enth0 + moved%tissue_store0      &

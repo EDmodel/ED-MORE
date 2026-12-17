@@ -283,7 +283,7 @@ module ed_diag_vars
    integer(ik), parameter, public :: PA_ICE_MELT             = 49_ik  ! [kg/m2/s] the water layer's ice that melts, net
    integer(ik), parameter, public :: PA_WATER_LAYER_EVAP     = 50_ik  ! [kg/m2/s] water layer -> canopy air (deposition < 0)
    integer(ik), parameter, public :: PA_SHED_WATER           = 51_ik  ! [kg/m2/s] tissue water the slow step shed to the pond
-   integer(ik), parameter, public :: PA_VEG_SURFACE_OVERFLOW = 52_ik  ! [kg/m2/s] their surface water above capacity, removed
+   integer(ik), parameter, public :: PA_VEG_SURFACE_DRIP     = 52_ik  ! [kg/m2/s] their surface water above capacity, dripped
    integer(ik), parameter, public :: PA_WATER_STORE_GAIN     = 53_ik  ! [kg/m2/s] change of every water store
    integer(ik), parameter, public :: PA_VEG_SURFACE_WATER    = 54_ik  ! [kg/m2] water on the leaves' and wood's surfaces
    integer(ik), parameter, public :: PA_SOIL_WATER_TOTAL     = 55_ik  ! [kg/m2] the soil column's water, liquid and ice
@@ -318,13 +318,9 @@ module ed_diag_vars
    integer(ik), parameter, public :: PA_CANOPY_SNOW          = 72_ik  ! [kg/m2] the crowns' snow
    integer(ik), parameter, public :: PA_CANOPY_SUBLIMATION   = 73_ik  ! [kg/m2/s] the crowns' snow -> canopy air (deposition < 0)
    integer(ik), parameter, public :: PA_CANOPY_UNLOAD        = 74_ik  ! [kg/m2/s] snow the wind unloads from the crowns
-   !---~---
-   !   The two parts of the surface-water clamp whose net is PA_VEG_SURFACE_OVERFLOW: the water the
-   ! clamp removed above the capacities, and the shortfall below zero it filled.
-   !---~---
-   integer(ik), parameter, public :: PA_VEG_SURFACE_CUT      = 75_ik  ! [kg/m2/s] their surface water above capacity, removed
-   integer(ik), parameter, public :: PA_VEG_SURFACE_FILL     = 76_ik  ! [kg/m2/s] their surface water below zero, filled
-   integer(ik), parameter, public :: N_PA_FAST_ROWS         = 76_ik  ! the fast loop's last row; the slow rows follow
+   !--- The shortfall below zero the surface-water floor filled.
+   integer(ik), parameter, public :: PA_VEG_SURFACE_FILL     = 75_ik  ! [kg/m2/s] their surface water below zero, filled
+   integer(ik), parameter, public :: N_PA_FAST_ROWS         = 75_ik  ! the fast loop's last row; the slow rows follow
    !--- 8. SLOW rows: litter
    !---~---
    !   SLOW-loop patch diagnostics. They share this block (and its weight) with the fast rows

@@ -362,6 +362,8 @@ contains
       call fit(frozen%veg_surface%capture_h, n)
       call fit(frozen%veg_surface%unload_leaf, n)
       call fit(frozen%veg_surface%unload_wood, n)
+      call fit(frozen%veg_surface%drip_leaf, n)
+      call fit(frozen%veg_surface%drip_wood, n)
       call fit(frozen%veg_surface%supply_leaf, n)
       call fit(frozen%veg_surface%supply_wood, n)
       call fit(frozen%roots%root_share, nsl)
@@ -430,6 +432,8 @@ contains
       call move_alloc(from%veg_surface%capture_h, to%veg_surface%capture_h)
       call move_alloc(from%veg_surface%unload_leaf, to%veg_surface%unload_leaf)
       call move_alloc(from%veg_surface%unload_wood, to%veg_surface%unload_wood)
+      call move_alloc(from%veg_surface%drip_leaf, to%veg_surface%drip_leaf)
+      call move_alloc(from%veg_surface%drip_wood, to%veg_surface%drip_wood)
       call move_alloc(from%veg_surface%supply_leaf, to%veg_surface%supply_leaf)
       call move_alloc(from%veg_surface%supply_wood, to%veg_surface%supply_wood)
       call move_alloc(from%roots%root_share, to%roots%root_share)
@@ -749,6 +753,8 @@ contains
       veg_surface%capture_h      = 0.0_wp
       veg_surface%unload_leaf    = 0.0_wp
       veg_surface%unload_wood    = 0.0_wp
+      veg_surface%drip_leaf      = 0.0_wp
+      veg_surface%drip_wood      = 0.0_wp
       veg_surface%supply_leaf    = 0.0_wp
       veg_surface%supply_wood    = 0.0_wp
       veg_surface%enth_in        = 0.0_wp

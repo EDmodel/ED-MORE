@@ -493,15 +493,15 @@ is its change over the record divided by the record's length.
 Water [kg m⁻² s⁻¹]:
 
 ```math
-P + S - \mathrm{ET} - R - O_v - \Delta W = -\epsilon_W
+P + S + F_v - \mathrm{ET} - R - \Delta W = -\epsilon_W
 ```
 
 - $`P`$, the precipitation (`mean_precip_py`); $`S`$, the tissue water the slow step shed to the pond
   (`mean_shed_water_py`);
 - $`\mathrm{ET}`$ (`mean_et_py`); $`R`$, surface runoff plus drainage (`mean_runoff_py`, its two parts
   `mean_runoff_surf_py` and `mean_drainage_py`);
-- $`O_v`$, the water on the leaves' and wood's surfaces above their capacity, which the update removes
-  (`mean_veg_surface_overflow_py`);
+- $`F_v`$, the shortfall below zero the surface water's floor fills (`mean_veg_surface_clamp_fill_py`),
+  which enters the budget as a negative outflow;
 - $`\Delta W`$, the gain of every store: soil, the ground's surface layers (the water layer with its pond,
   and the litter), plants, the leaves' and wood's surface water, and canopy-air vapour
   (`mean_water_store_gain_py`);
@@ -535,7 +535,7 @@ R_n + G_b + P_e - H - \lambda E - O_e - \Delta E_{soil} - \Delta E_{canopy} - \D
 - $`P_e`$, the enthalpy the precipitation carries in (`mean_precip_enth_py`): the rain the leaves
   and wood catch, the snowfall onto the pack and the rain and snow reaching the ground;
 - $`O_e`$, the enthalpy the outflows carry out (`mean_outflow_enth_py`): the surface runoff, the
-  drainage through the column's bottom, the surface water's overflow, and the exported vapour's
+  drainage through the column's bottom, and the exported vapour's
   beyond $`\lambda E`$. Both are carried by water crossing the column's boundary, not by the air;
 - $`\Delta E`$, the energy gains of the soil column, of the canopy air and the tissues, and of the
   ground's surface layers, the water layer with its pond and the litter (`mean_heat_gain_soil_py`, `mean_heat_gain_canopy_py`,
@@ -591,9 +591,9 @@ solved; each is a count per fast step, summed over the polygon's patches.
 A nonzero count is a step the model took off its own equations, though the budgets still close. The
 stage, soil-heat and stack counts are of the accepted sub-steps of the committed march, and the stage
 and soil-heat counts are of the ESDIRK2 march only.
-The surface-water clamp's two parts, `mean_veg_surface_clamp_cut_py` (water removed above capacity) and
-`mean_veg_surface_clamp_fill_py` (a shortfall below zero filled), add up to the net `mean_veg_surface_overflow_py`
-(cut minus fill) of the water budget above.
+The surface water above a capacity drips to the ground at the next step's capture, with its own
+energy; `mean_veg_surface_drip_py` reports it. It is inside the throughfall, so the budgets above carry
+no term for it.
 
 ### The slow rows
 

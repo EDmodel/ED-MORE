@@ -175,6 +175,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- The surface water above a capacity drips to the ground and no longer leaves the column. The update used
+  to cut what dew left above the capacities and book it as water and energy exported by the whole
+  column, 1.4 to 2.1 mm per year at the forest sites; the water now stays on its surface to the step's end and drips
+  at the next step's capture, the drip law already there (`intercept_cohort`), carrying the energy its tissue
+  holds for it, so the whole-water and whole-energy budgets carry no term for it. `mean_veg_surface_overflow_py` and
+  `mean_veg_surface_clamp_cut_py` are replaced by `mean_veg_surface_drip_py`, the water that dripped, which is
+  inside the throughfall and not a budget term; `mean_veg_surface_clamp_fill_py` enters the water budget as a
+  negative outflow. Upgrading: rename the two removed names in an IO configuration to the new one. (#NNN)
+
 - A node of the ground surface stack gives its live vapour as the saturating flux of the water it holds
   over the step, $E = S(1 - e^{-d/S})$ (`supply_limit`), instead of the full saturation flux cut at the
   water that empties it, so the vapour goes to zero smoothly as the node empties and its slope enters the stack's

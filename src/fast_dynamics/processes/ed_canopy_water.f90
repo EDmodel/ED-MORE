@@ -6,7 +6,7 @@
 ! law for rain and snow and the wind's unloading of its ice (intercept_cohort); the step's
 ! capture, swept down the height-sorted cohorts (canopy_interception); the vapour exchange of each
 ! tissue's surface water held to what it holds (supply_limit, in ed_plant_energy); the surface water
-! kept within its capacities at the step's end (clamp_surface_water); and a moss's cells'
+! floored at zero at the step's end (clamp_surface_water); and a moss's cells'
 ! uptake of the water on its shoots (absorb_surface_water). Surface water is part of its
 ! tissue's energy, its phase the one that energy gives (ed_therm_lib's tissue_surface_state),
 ! and its evaporation is the tissue energy balance's wet pathway (ed_plant_energy).
@@ -80,6 +80,7 @@ module ed_canopy_water
       real(wp), allocatable :: capture_leaf(:), capture_wood(:)   ! [kg/m2 ground/s]
       real(wp), allocatable :: capture_h(:)                       ! [J/kg]
       real(wp), allocatable :: unload_leaf(:), unload_wood(:)     ! [kg/m2 ground/s]
+      real(wp), allocatable :: drip_leaf(:), drip_wood(:)         ! [kg/m2 ground/s] the water above the capacity, dripped
       !---~---
       !   What each surface can give to evaporation over the step, as a rate: the water it holds
       ! after the step's catch, drip and unloading. Its evaporation is held to it smoothly
@@ -109,6 +110,8 @@ contains
       call fresh(out%capture_wood)
       call fresh(out%capture_h)
       call fresh(out%unload_leaf)
+      call fresh(out%drip_leaf)
+      call fresh(out%drip_wood)
       call fresh(out%unload_wood)
       call fresh(out%supply_leaf)
       call fresh(out%supply_wood)
@@ -139,7 +142,7 @@ contains
    !---~---
    pure subroutine intercept_cohort(above, water, fliq, temp, area, k_int, max_liq, max_ice, law, wind, dt,    &
                                     below, change, transfer, capture, capture_h, unload, cap, sigma,            &
-                                    frozen_cover, enth_in)
+                                    frozen_cover, enth_in, drip_out)
       type(precip_stream_t),    intent(in)  :: above         ! the rain and snow reaching the cohort
       real(wp),                 intent(in)  :: water(2)      ! [kg/m2 ground] the leaves' and wood's surface water
       real(wp),                 intent(in)  :: fliq(2)       ! [-] its liquid share, its tissue's energy's
@@ -161,6 +164,7 @@ contains
       real(wp),                 intent(out) :: sigma         ! [-] the wetted fraction
       real(wp),                 intent(out) :: frozen_cover  ! [-] its frozen share
       real(wp),                 intent(out) :: enth_in       ! [W/m2] the energy the store takes from the water passing
+      real(wp), optional,       intent(out) :: drip_out(2)   ! [kg/m2 ground/s] each surface's drip, the water above its capacity
       real(wp) :: f_pi, grab_rain, grab_snow, grab, w0, f_c, w_max, room, q_intr, q_snow, q_rain, w_new, over
       real(wp) :: w_kept, w_end, unload_frac, drip(2), liq_out, ice_out, e_liq_out, e_ice_out, pass, p
       integer(ik) :: k
@@ -217,6 +221,7 @@ contains
          sigma     = 0.0_wp
       end if
       frozen_cover   = sigma * (1.0_wp - f_c)
+      if (present(drip_out)) drip_out = drip
       capture(LEAF)  = change(LEAF) + transfer + drip(LEAF) + unload(LEAF)
       capture(WOOD)  = change(WOOD) - transfer + drip(WOOD) + unload(WOOD)
       !---~---
@@ -272,7 +277,7 @@ contains
       type(canopy_water_out_t), intent(inout) :: out                             ! allocated for n cohorts
       type(precip_stream_t),    intent(out)   :: through                         ! what reaches the ground
       type(precip_stream_t) :: above, below
-      real(wp)    :: change(2), capture(2), unload(2), cap(2), enth_in
+      real(wp)    :: change(2), capture(2), unload(2), cap(2), enth_in, drip(2)
       integer(ik) :: i
       above       = top
       out%enth_in = 0.0_wp
@@ -281,12 +286,14 @@ contains
                                [leaf_temp(i), wood_temp(i)], [lai(i), wai(i)], [leaf_k(i), wood_k(i)],          &
                                [leaf_max(i), wood_max(i)], [leaf_ice_max(i), wood_ice_max(i)], law, wind, dt,   &
                                below, change, out%transfer_lw(i), capture, out%capture_h(i), unload, cap,       &
-                               out%f_wet_c(i), out%frozen_cover(i), enth_in)
+                               out%f_wet_c(i), out%frozen_cover(i), enth_in, drip)
          out%intercept_leaf(i) = change(LEAF)
          out%intercept_wood(i) = change(WOOD)
          out%capture_leaf(i)   = capture(LEAF)
          out%capture_wood(i)   = capture(WOOD)
          out%unload_leaf(i)    = unload(LEAF)
+         out%drip_leaf(i)      = drip(LEAF)
+         out%drip_wood(i)      = drip(WOOD)
          out%unload_wood(i)    = unload(WOOD)
          out%cap_leaf(i)       = cap(LEAF)
          out%cap_wood(i)       = cap(WOOD)
@@ -301,32 +308,25 @@ contains
 
 
    !---~---
-   !   clamp_surface_water -- each cohort's leaf and wood surface water at the step's end, capped
-   ! at the capacities the step's capture set (leaf_cap, wood_cap) and floored at 0. The excess
-   ! cut (overflow) and the shortfall filled (deficit) are returned, so the column's water
-   ! budget can count them, and their net enthalpy at the energy each tissue's surface water
-   ! held at the step's start, the energy the tissue's commit values its surface water's change at.
+   !   clamp_surface_water -- each cohort's leaf and wood surface water at the step's end, floored at
+   ! 0, and the shortfall below zero returned with its net enthalpy at the energy each tissue's
+   ! surface water held at the step's start, so the column's water and energy budgets can count
+   ! it. Water above a capacity is not cut here: it stays on the surface and drips to the ground
+   ! at the next step's capture (intercept_cohort), at the energy its tissue holds for it.
    !---~---
-   pure subroutine clamp_surface_water(leaf_water, wood_water, leaf_cap, wood_cap, u_leaf0, u_wood0, n,      &
-                                     surf_overflow, surf_deficit, surf_net_enth)
+   pure subroutine clamp_surface_water(leaf_water, wood_water, u_leaf0, u_wood0, n, surf_deficit, surf_net_enth)
       real(wp),    intent(inout) :: leaf_water(:), wood_water(:)   ! [kg/m2 ground] the surface water
-      real(wp),    intent(in)    :: leaf_cap(:), wood_cap(:)       ! [kg/m2 ground] their capacities over the step
       real(wp),    intent(in)    :: u_leaf0(:), u_wood0(:)         ! [J/kg] its specific energy at the step's start
       integer(ik), intent(in)    :: n                              ! [-] number of cohorts
-      real(wp),    intent(inout) :: surf_overflow, surf_deficit    ! [kg/m2 ground] added to: the excess cut, the shortfall
-      real(wp),    intent(inout) :: surf_net_enth                  ! [J/m2 ground] added to: (overflow - deficit) x u
-      real(wp)    :: cut_leaf, cut_wood
+      real(wp),    intent(inout) :: surf_deficit                   ! [kg/m2 ground] added to: the shortfall filled
+      real(wp),    intent(inout) :: surf_net_enth                  ! [J/m2 ground] added to: -deficit x u
       integer(ik) :: i
       do i = 1_ik, n
-         cut_leaf = max(0.0_wp, leaf_water(i) - leaf_cap(i)) - max(0.0_wp, -leaf_water(i))
-         cut_wood = max(0.0_wp, wood_water(i) - wood_cap(i)) - max(0.0_wp, -wood_water(i))
-         surf_overflow = surf_overflow + max(0.0_wp, leaf_water(i) - leaf_cap(i))                             &
-                                       + max(0.0_wp, wood_water(i) - wood_cap(i))
-         surf_deficit  = surf_deficit  + max(0.0_wp, -leaf_water(i))                                         &
-                                       + max(0.0_wp, -wood_water(i))
-         surf_net_enth = surf_net_enth + cut_leaf * u_leaf0(i) + cut_wood * u_wood0(i)
-         leaf_water(i) = min(max(leaf_water(i), 0.0_wp), leaf_cap(i))
-         wood_water(i) = min(max(wood_water(i), 0.0_wp), wood_cap(i))
+         surf_deficit  = surf_deficit  + max(0.0_wp, -leaf_water(i)) + max(0.0_wp, -wood_water(i))
+         surf_net_enth = surf_net_enth - max(0.0_wp, -leaf_water(i)) * u_leaf0(i)                      &
+                                       - max(0.0_wp, -wood_water(i)) * u_wood0(i)
+         leaf_water(i) = max(leaf_water(i), 0.0_wp)
+         wood_water(i) = max(wood_water(i), 0.0_wp)
       end do
    end subroutine clamp_surface_water
 

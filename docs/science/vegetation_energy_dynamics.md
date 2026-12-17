@@ -220,10 +220,14 @@ evapotranspiration from about 900 to 1,400 mm yr⁻¹, and transpiration falls b
 surface water off removes most of it, at the cost of the interception process. The switch is off by
 default; examples 04 and 05 turn it on.
 
-The surface water is clamped at its boundary after the march, not inside it. It evaporates at a
-conductance frozen at the step's start and only roughly rescaled by what it holds, so it can overdraw
-below zero; left negative, it would create water in the next step's interception, so it is floored at
-zero and the shortfall is booked as a negative outflow, while water above capacity leaves as outflow.
+Surface water above its capacity stays on the surface to the step's end, and drips to the ground at the
+next step's capture (`intercept_cohort`), at the energy its tissue holds for it: the column loses no
+water and no energy to a cut. Dew on a surface that is already full is the one source of such water, since
+the catch itself is bounded by the room the capacity leaves. A capacity is a physical bound, a film can
+hold no more, so the drip is the water above it, `min(water, capacity)` kept. The water dripped over a
+step is reported as `mean_veg_surface_drip_py`; it is inside the throughfall, not a term of the water
+budget. After the march the surface water is floored at zero, and a shortfall is booked as a negative
+outflow.
 
 The surface water's evaporation is the wetted share's latent pathway of eqs. (1)–(2) above.
 
@@ -240,8 +244,8 @@ the tissue's own heat capacity, and the commit reads the temperature back with t
 water, so the surface water's share of the step's heat is a step behind. Surface water far heavier
 than its tissue that evaporates within the step (a falling leaf's, or a stem's at the first rains)
 would leave its sensible heat to the tissue alone if it were in the step's capacity; the step's balance
-therefore runs on the tissue's own water, and the surface water joins at the commit. A cohort's drip,
-and the update's cut at capacity, leave at the store's own energy, $`u_{s,0}`$, and cost the tissue
+therefore runs on the tissue's own water, and the surface water joins at the commit. A cohort's drip
+leaves at the store's own energy, $`u_{s,0}`$, and cost the tissue
 nothing; its unloaded ice leaves as ice at the tissue's temperature, and the balance is charged its
 difference from $`u_{s,0}`$. Surface water one tissue passes to the other within a
 cohort, as the cohort's surface water is re-shared by capacity, leaves the giver at the giver's
@@ -505,7 +509,7 @@ and its share keeps its heat and its share of the water's.
 | the fast step's energy commit | `ed_plant_energy`: `commit_tissue_energy` |
 | a cohort's temperatures from its energies; holding them through a change of mass | `ed_cohort_state_vars`: `cohort_tissue_temps`, `set_cohort_tissue_temps`, `hold_cohort_tissue_temps` |
 | ground surface (the snow/bare blend) and skin fluxes | `ed_surface`: `ground_surface_exchange`, `ground_surface_fluxes` |
-| canopy interception, rain and snow, and unloading | `ed_canopy_water`: `intercept_cohort`, swept over the cohorts by `canopy_interception`; `clamp_surface_water`; the limit on the wet pathway, `limit_film_pathway` in `ed_plant_energy`, from `supply_limit` in `ed_numerics` |
+| canopy interception, rain and snow, and unloading | `ed_canopy_water`: `intercept_cohort`, swept over the cohorts by `canopy_interception`; `clamp_surface_water` (the floor at zero); the limit on the wet pathway, `limit_film_pathway` in `ed_plant_energy`, from `supply_limit` in `ed_numerics` |
 
 ## References
 - Deardorff, J. W. (1978). Efficient prediction of ground surface temperature and moisture, with inclusion of a layer of vegetation. *Journal of Geophysical Research*, 83(C4), 1889–1903. doi:10.1029/JC083iC04p01889 — the wetted fraction's 2/3 power.

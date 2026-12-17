@@ -470,8 +470,7 @@ module ed_fast_integ_types
       real(wp)       :: melt_export         = 0.0_wp   ! [kg/m2] over this dt_fast: the water layer's ice to liquid, net
       real(wp)       :: sublimation_export  = 0.0_wp   ! [kg/m2] over this dt_fast (deposition < 0)
       real(wp)       :: shed_water_export   = 0.0_wp   ! [kg/m2] over this dt_fast
-      real(wp)       :: veg_surface_overflow_export  = 0.0_wp   ! [kg/m2] over this dt_fast
-      real(wp)       :: veg_surface_cut_export  = 0.0_wp        ! [kg/m2] over this dt_fast: the part above capacity
+      real(wp)       :: veg_surface_drip_export = 0.0_wp        ! [kg/m2] over this dt_fast: surface water above capacity, dripped
       real(wp)       :: veg_surface_fill_export = 0.0_wp        ! [kg/m2] over this dt_fast: the part below zero
       real(wp)       :: water_store_gain    = 0.0_wp   ! [kg/m2] over this dt_fast
       real(wp)       :: veg_surface_water_store          = 0.0_wp   ! [kg/m2] at the step's end

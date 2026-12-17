@@ -19,10 +19,9 @@
 !      temperature).
 !   1d. THE EVAPORATION'S SUPPLY: the interception sets each surface's supply, the water it
 !      holds after the step's catch, as the rate its evaporation is held to (supply_limit).
-!   1e. THE CLAMP (clamp_surface_water): a store above its capacity returns the overflow, one below
-!      zero the deficit, one within them is left; the store and the overflow less the deficit are
-!      the water before, and their net enthalpy is the overflow less the deficit at the energy
-!      each tissue's surface water held.
+!   1e. THE FLOOR (clamp_surface_water): a store above its capacity is left to drip at the next
+!      capture, one below zero is floored with its deficit and that deficit's enthalpy, one within
+!      them is left; the store less the deficit is the water before.
 !   2. A MOSS'S UPTAKE (absorb_surface_water): a tree keeps the water on its leaves; a moss whose
 !      cells have room for part of it fills them to saturation and keeps the rest on its leaves,
 !      and one with room for all takes all; each keeps its water. A moss's cells take only the
@@ -284,45 +283,37 @@ contains
    !---~---
    subroutine test_clamp()
       integer(ik), parameter :: N = 2_ik
-      real(wp) :: leaf(N), wood(N), leaf0(N), wood0(N), cap_l(N), cap_w(N), u_l(N), u_w(N)
-      real(wp) :: over, deficit, enth, over0, deficit0, enth0, enth_expect
+      real(wp) :: leaf(N), wood(N), leaf0(N), wood0(N), u_l(N), u_w(N)
+      real(wp) :: deficit, enth, deficit0, enth0, enth_expect
       print '(a)', 'test_clamp:'
       leaf0 = [0.30_wp, -2.0e-4_wp]
       wood0 = [0.02_wp, 0.5_wp]
-      cap_l = [0.25_wp, 0.4_wp]
-      cap_w = [0.05_wp, 0.3_wp]
       u_l   = [3.0e5_wp, 2.0e5_wp]     ! [J/kg]
       u_w   = [3.5e5_wp, -1.0e5_wp]
       leaf = leaf0
       wood = wood0
-      over0 = 0.01_wp
       deficit0 = 0.002_wp
       enth0 = 100.0_wp
-      over = over0
       deficit = deficit0
       enth = enth0
-      call clamp_surface_water(leaf, wood, cap_l, cap_w, u_l, u_w, N, over, deficit, enth)
-      call check('the leaf over its capacity is cut to it', leaf(1), cap_l(1), 0.0_wp)
-      call check('the wood within its capacity is untouched', wood(1), wood0(1), 0.0_wp)
+      call clamp_surface_water(leaf, wood, u_l, u_w, N, deficit, enth)
+      call check('the leaf above any capacity is left as it is, to drip at the next capture', leaf(1), leaf0(1), 0.0_wp)
+      call check('the wood above any capacity is left as it is', wood(2), wood0(2), 0.0_wp)
       call check('the leaf below zero is brought to zero', leaf(2), 0.0_wp, 0.0_wp)
-      call check('the wood over its capacity is cut to it', wood(2), cap_w(2), 0.0_wp)
-      call check('the overflow is the excess over the capacities, added to what it was', over - over0,                  &
-                 (leaf0(1) - cap_l(1)) + (wood0(2) - cap_w(2)), 1.0e-15_wp)
       call check('the deficit is the shortfall below zero, added to what it was', deficit - deficit0, 2.0e-4_wp, 1.0e-15_wp)
-      call check('the store and the overflow less the deficit are the water before',                                      &
-                 sum(leaf + wood) + (over - over0) - (deficit - deficit0), sum(leaf0 + wood0), 1.0e-15_wp)
-      enth_expect = (leaf0(1) - cap_l(1)) * u_l(1) + (wood0(2) - cap_w(2)) * u_w(2) - 2.0e-4_wp * u_l(2)
-      call check('the net enthalpy is the overflow less the deficit at each surface''s energy', enth - enth0, enth_expect, &
+      call check('the store less the deficit is the water before', sum(leaf + wood) - (deficit - deficit0),             &
+                 sum(leaf0 + wood0), 1.0e-15_wp)
+      enth_expect = -2.0e-4_wp * u_l(2)
+      call check('the enthalpy is minus the deficit at its surface''s energy', enth - enth0, enth_expect,               &
                  1.0e-10_wp * abs(enth_expect))
-      !--- Within the capacities nothing is cut and nothing is added.
+      !--- With nothing below zero nothing is added.
       leaf = [0.1_wp, 0.2_wp]
       wood = [0.03_wp, 0.1_wp]
-      over = 0.0_wp
       deficit = 0.0_wp
       enth = 0.0_wp
-      call clamp_surface_water(leaf, wood, cap_l, cap_w, u_l, u_w, N, over, deficit, enth)
-      call check_true('within the capacities: no overflow, no deficit, no enthalpy', over == 0.0_wp .and. deficit == 0.0_wp &
-                      .and. enth == 0.0_wp .and. leaf(1) == 0.1_wp .and. wood(2) == 0.1_wp, over)
+      call clamp_surface_water(leaf, wood, u_l, u_w, N, deficit, enth)
+      call check_true('with none below zero: no deficit, no enthalpy', deficit == 0.0_wp .and. enth == 0.0_wp           &
+                      .and. leaf(1) == 0.1_wp .and. wood(2) == 0.1_wp, deficit)
    end subroutine test_clamp
 
    !---~---
