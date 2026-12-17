@@ -203,7 +203,8 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - ESDIRK2's third stage is evaluated at the canopy air extrapolated in the logarithm of the humidity and of
   the temperature instead of a straight line clamped to a physical range, so the extrapolation is
   positive by construction. It equals the straight line to second order in the stage's relative change, so
-  results move at round-off; `mean_work_clamp_stage_py` counts, for ESDIRK2, the evaluations with no
+  results move by that second-order term, a median of 5e-7 in a variable's relative change over a week of the
+  synthetic test run and at most 1e-3; `mean_work_clamp_stage_py` counts, for ESDIRK2, the evaluations with no
   logarithm to form. RK45's stage clamp is unchanged. (#NNN)
 
 - The evaporation of the leaves' and wood's surface water is held to the water the surface holds by a
@@ -464,7 +465,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Added
 
-- Eleven counters in the `numerics` group of the daily tier, for the guards that no output observed:
+- Ten counters in the `numerics` group of the daily tier, for the guards that no output observed:
   `mean_work_aero_ustar_floor_py`, `_aero_zeta_held_py`, `_aero_wind_floor_py`, `_aero_stab_cap_py`,
   `_aero_coh_wind_floor_py` and `_aero_gbh_floor_py` (the surface layer's friction-velocity, stability and
   wind floors and caps, and the boundary-layer conductance floor), `_leaf_at_g0_py` and `_leaf_vpd_floor_py`
