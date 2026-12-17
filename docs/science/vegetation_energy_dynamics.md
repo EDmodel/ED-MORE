@@ -180,6 +180,23 @@ In the fast loop the cascade runs once per fast step, at the step's start, as ca
 surface water's evaporation is the energy stages' own flux. Each cohort holds one combined
 leaf-and-wood bucket, filled tallest first and shared between leaf and wood by capacity, and the
 update reaches both integrators as a constant rate whose Euler step over the fast step reproduces it.
+
+**The surface water evaporates no more than it holds.** The wet pathway's evaporation over the step is
+held to the water the surface has after the step's catch, $`S`$ [kg m⁻² s⁻¹ over the step], by a smooth
+law. With the demand $`d = f_{wet}\,\mathrm{ref}/h_v`$ of the pathway's evaporation, the flux that passes
+is
+
+```math
+E = S\,(1 - e^{-d/S}),
+```
+
+so $`E \to d`$ while $`d \ll S`$, $`E \to S`$ as $`d \gg S`$ and $`E = 0`$ on an empty surface, and its slope in
+the demand is $`e^{-d/S}`$ (`supply_limit`). The pathway's
+reference flux takes the share $`E/d`$ that passes and its slope in the tissue's temperature the factor
+$`e^{-d/S}`$, so the tissue's energy balance pays the latent heat of the water it evaporates and the canopy
+air's Newton solve differentiates the same function. A demand below zero (dew) is not limited; what a
+full surface cannot hold drips at the next step's capture. The law has no parameter: its scale is the
+water the surface holds.
 What passes a cohort carries its energy: the rain above the canopy at $`u_{liq}`$ of the air's
 temperature, the snow at $`u_{ice}`$ of it below 0 °C; a cohort lets its liquid go as rain and its ice,
 dripping or unloaded, as snow, each at its tissue's temperature. The crowns' snow sublimates through
@@ -488,7 +505,7 @@ and its share keeps its heat and its share of the water's.
 | the fast step's energy commit | `ed_plant_energy`: `commit_tissue_energy` |
 | a cohort's temperatures from its energies; holding them through a change of mass | `ed_cohort_state_vars`: `cohort_tissue_temps`, `set_cohort_tissue_temps`, `hold_cohort_tissue_temps` |
 | ground surface (the snow/bare blend) and skin fluxes | `ed_surface`: `ground_surface_exchange`, `ground_surface_fluxes` |
-| canopy interception, rain and snow, and unloading | `ed_canopy_water`: `intercept_cohort`, swept over the cohorts by `canopy_interception`; `limit_surface_evaporation`, `clamp_surface_water` |
+| canopy interception, rain and snow, and unloading | `ed_canopy_water`: `intercept_cohort`, swept over the cohorts by `canopy_interception`; `clamp_surface_water`; the limit on the wet pathway, `limit_film_pathway` in `ed_plant_energy`, from `supply_limit` in `ed_numerics` |
 
 ## References
 - Deardorff, J. W. (1978). Efficient prediction of ground surface temperature and moisture, with inclusion of a layer of vegetation. *Journal of Geophysical Research*, 83(C4), 1889–1903. doi:10.1029/JC083iC04p01889 — the wetted fraction's 2/3 power.

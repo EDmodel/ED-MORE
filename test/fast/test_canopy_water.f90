@@ -17,9 +17,8 @@
 !      and snow in are what the cohorts' stores change by, with what reaches the ground, in water
 !      and in enthalpy, whether the first cohort is dry or over its capacity (and drips at its own
 !      temperature).
-!   1d. THE EVAPORATION'S LIMIT (limit_surface_evaporation): a surface's evaporation conductance
-!      is scaled so that its evaporation over the step is at most what it holds and catches, and
-!      is left alone below that and for dew.
+!   1d. THE EVAPORATION'S SUPPLY: the interception sets each surface's supply, the water it
+!      holds after the step's catch, as the rate its evaporation is held to (supply_limit).
 !   1e. THE CLAMP (clamp_surface_water): a store above its capacity returns the overflow, one below
 !      zero the deficit, one within them is left; the store and the overflow less the deficit are
 !      the water before, and their net enthalpy is the overflow less the deficit at the energy
@@ -34,7 +33,7 @@ program test_canopy_water
    use ed_kinds,          only : wp, ik
    use ed_canopy_water,   only : intercept_cohort, absorb_surface_water, precip_stream_t, canopy_water_law_t,    &
                                  canopy_water_out_t, alloc_canopy_water_out, canopy_interception,              &
-                                 limit_surface_evaporation, clamp_surface_water
+                                 clamp_surface_water
    use ed_constants,      only : t_3ple
    use ed_therm_lib,      only : internal_energy_liquid, internal_energy_ice
    implicit none
@@ -254,42 +253,26 @@ contains
    end subroutine test_cascade
 
    !---~---
-   !   1d. Two cohorts' leaves and wood, each at a conductance of 2 m/s, evaporating at the rates the
-   ! step starts with over 100 s. The first cohort's leaf holds 0.01 kg/m2 and catches 5e-5 kg/m2/s
-   ! (0.015 in all) against a rate that drains 0.02, so its conductance is scaled by 0.75; its wood
-   ! holds 0.5, more than it drains: unchanged. The second's leaf is dew (a rate below zero):
-   ! unchanged; its wood holds 0.01 and loses 1e-4 kg/m2/s to drip and unloading, which leaves
-   ! nothing: conductance 0.
+   !   1d. THE EVAPORATION'S SUPPLY: the interception sets each surface's supply, the water it holds
+   ! after the step's catch, drip and unloading, as a rate over the step. A leaf holding 0.01 kg/m2
+   ! and catching nothing supplies 0.01 over the step; one holding 0.2 and with room for 0.2 supplies
+   ! it all; the supply is never negative.
    !---~---
    subroutine test_evaporation_limit()
-      integer(ik), parameter :: N = 2_ik
-      real(wp), parameter :: DT = 100.0_wp
       type(canopy_water_out_t) :: veg
+      type(precip_stream_t)    :: through
+      type(canopy_water_law_t) :: law
       print '(a)', 'test_evaporation_limit:'
-      call alloc_canopy_water_out(veg, N)
-      veg%g_surf_leaf = 2.0_wp
-      veg%g_surf_wood = 2.0_wp
-      veg%intercept_leaf = [5.0e-5_wp, 0.0_wp]
-      veg%intercept_wood = [0.0_wp, -1.0e-4_wp]
-      call limit_surface_evaporation(N, DT, [0.01_wp, 0.2_wp], [0.5_wp, 0.01_wp], [2.0e-4_wp, -1.0e-5_wp],               &
-                                     [2.0e-4_wp, 2.0e-4_wp], veg)
-      call check('evaporation above what the surface holds and catches: the conductance is scaled to it',               &
-                 veg%g_surf_leaf(1), 2.0_wp * 0.015_wp / 0.02_wp, 1.0e-14_wp)
-      call check('evaporation below what the surface holds: the conductance is unchanged', veg%g_surf_wood(1), 2.0_wp,   &
-                 0.0_wp)
-      call check('dew is left alone', veg%g_surf_leaf(2), 2.0_wp, 0.0_wp)
-      call check('water the store lets go is not also evaporated: nothing left, no evaporation', veg%g_surf_wood(2),      &
-                 0.0_wp, 0.0_wp)
-      !--- The scaled conductance holds the step's evaporation to the water there.
-      call check('the scaled evaporation over the step is what the surface holds and catches',                            &
-                 veg%g_surf_leaf(1) / 2.0_wp * 2.0e-4_wp * DT, 0.015_wp, 1.0e-14_wp)
-      !--- A surface that evaporates nothing keeps its conductance whatever it holds.
-      call alloc_canopy_water_out(veg, N)
-      veg%g_surf_leaf = 3.0_wp
-      veg%g_surf_wood = 3.0_wp
-      call limit_surface_evaporation(N, DT, [0.0_wp, 0.0_wp], [0.0_wp, 0.0_wp], [0.0_wp, 0.0_wp], [0.0_wp, 0.0_wp], veg)
-      call check_true('no evaporation, no scaling', all(veg%g_surf_leaf == 3.0_wp) .and. all(veg%g_surf_wood == 3.0_wp),    &
-                      veg%g_surf_leaf(1))
+      call alloc_canopy_water_out(veg, 2_ik)
+      law = canopy_water_law_t(alpha_pi=1.0_wp, cover_liq=1.0_wp, cover_ice=1.0_wp, unload_length=1.0e6_wp)
+      call canopy_interception(2_ik, precip_stream_t(rain=0.0_wp, snow=0.0_wp, rain_h=0.0_wp, snow_h=0.0_wp),         &
+                               [0.01_wp, 0.2_wp], [0.0_wp, 0.0_wp], [1.0_wp, 1.0_wp], [1.0_wp, 1.0_wp],              &
+                               [280.0_wp, 280.0_wp], [280.0_wp, 280.0_wp], [1.0_wp, 1.0_wp], [0.0_wp, 0.0_wp],        &
+                               [0.5_wp, 0.5_wp], [0.5_wp, 0.5_wp], [0.2_wp, 0.2_wp], [0.2_wp, 0.2_wp],               &
+                               [0.2_wp, 0.2_wp], [0.2_wp, 0.2_wp], law, 0.0_wp, 100.0_wp, veg, through)
+      call check('the supply is the water the leaf holds, over the step', veg%supply_leaf(1), 0.01_wp / 100.0_wp, 1.0e-14_wp)
+      call check('a full leaf supplies all it holds', veg%supply_leaf(2), 0.2_wp / 100.0_wp, 1.0e-14_wp)
+      call check('a surface with no water supplies none', veg%supply_wood(1), 0.0_wp, 0.0_wp)
    end subroutine test_evaporation_limit
 
    !---~---

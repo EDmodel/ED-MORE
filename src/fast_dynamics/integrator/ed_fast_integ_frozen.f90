@@ -58,7 +58,7 @@ module ed_fast_integ_frozen
    use ed_canopy_aerodynamics, only : canopy_aerodynamics, cas_atm_conductances
    use ed_plant_energy,   only : plant_energy_env_t, sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff, &
                                  tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_EVAP
-   use ed_canopy_water,   only : canopy_water_out_t, canopy_interception, limit_surface_evaporation,             &
+   use ed_canopy_water,   only : canopy_water_out_t, canopy_interception,             &
                                  precip_stream_t, canopy_water_law_t
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
@@ -211,7 +211,7 @@ contains
       call ground_inflow(site%soil_profile, forcing, dynamic, out%aero%ggnet, qcas, rho, &
                          t_soil_top, nsl, cfg%ground_surface, frozen)
       frozen%water_drive%pond_capacity = cfg%ground_surface%water%pond_capacity
-      call transpiration_demand(dt_fast, cfg%canopy_water_on, n, dynamic, frozen)
+      call transpiration_demand(dt_fast, n, dynamic, frozen)
       call porous_network_drive(cfg%ground_surface, frozen)
 
       !--- The start states: the water network's, from the stores' state^n water and an empty pond, and the march's.
@@ -362,6 +362,8 @@ contains
       call fit(frozen%veg_surface%capture_h, n)
       call fit(frozen%veg_surface%unload_leaf, n)
       call fit(frozen%veg_surface%unload_wood, n)
+      call fit(frozen%veg_surface%supply_leaf, n)
+      call fit(frozen%veg_surface%supply_wood, n)
       call fit(frozen%roots%root_share, nsl)
       call fit(frozen%roots%qloss_frozen, n)
       call fit(frozen%roots%root_heat, nsl)
@@ -428,6 +430,8 @@ contains
       call move_alloc(from%veg_surface%capture_h, to%veg_surface%capture_h)
       call move_alloc(from%veg_surface%unload_leaf, to%veg_surface%unload_leaf)
       call move_alloc(from%veg_surface%unload_wood, to%veg_surface%unload_wood)
+      call move_alloc(from%veg_surface%supply_leaf, to%veg_surface%supply_leaf)
+      call move_alloc(from%veg_surface%supply_wood, to%veg_surface%supply_wood)
       call move_alloc(from%roots%root_share, to%roots%root_share)
       call move_alloc(from%roots%qloss_frozen, to%roots%qloss_frozen)
       call move_alloc(from%roots%root_heat, to%roots%root_heat)
@@ -745,6 +749,8 @@ contains
       veg_surface%capture_h      = 0.0_wp
       veg_surface%unload_leaf    = 0.0_wp
       veg_surface%unload_wood    = 0.0_wp
+      veg_surface%supply_leaf    = 0.0_wp
+      veg_surface%supply_wood    = 0.0_wp
       veg_surface%enth_in        = 0.0_wp
       veg_surface%g_surf_leaf    = 0.0_wp
       veg_surface%g_surf_wood    = 0.0_wp
@@ -915,9 +921,8 @@ contains
    ! The leaf is credited the liquid enthalpy of the sapflow that replaces its transpiration,
    ! as the stages will, estimated as if the sapflow matched it, and the surface is solved again.
    !---~---
-   subroutine transpiration_demand(dt_fast, canopy_water_on, n, dynamic, frozen)
+   subroutine transpiration_demand(dt_fast, n, dynamic, frozen)
       real(wp),                   intent(in)    :: dt_fast
-      logical,                    intent(in)    :: canopy_water_on
       integer(ik),                intent(in)    :: n
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       type(frozen_t),      intent(inout) :: frozen
@@ -932,9 +937,6 @@ contains
       cas_start = frozen%cas
       cas_start%mo_live = .false.
       call canopy_demand(y_stage, cas_start, frozen%tissue, frozen%veg_surface, n, sf0)
-      if (canopy_water_on)                                                                                    &
-         call limit_surface_evaporation(n, dt_fast, dynamic%leaf_surf_water, dynamic%wood_surf_water,              &
-                                     sf0%leaf_surface_evap, sf0%wood_surface_evap, frozen%veg_surface)
       do i = 1_ik, n
          t_up_wl = merge(dynamic%wood_temp(i), dynamic%leaf_temp(i), sf0%transp_c(i) >= 0.0_wp)
          frozen%tissue%qwflux_wl(i) = sf0%transp_c(i) * internal_energy_liquid(t_up_wl)

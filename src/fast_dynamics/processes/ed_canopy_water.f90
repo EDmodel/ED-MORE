@@ -4,8 +4,8 @@
 ! (docs/science/vegetation_energy_dynamics.md, "The canopy's surface water"), water of either
 ! phase: one cohort's capacity-limited store, shared by its leaves and wood, with one capture
 ! law for rain and snow and the wind's unloading of its ice (intercept_cohort); the step's
-! capture, swept down the height-sorted cohorts (canopy_interception); the evaporation of each
-! tissue's surface water held to what it holds (limit_surface_evaporation); the surface water
+! capture, swept down the height-sorted cohorts (canopy_interception); the vapour exchange of each
+! tissue's surface water held to what it holds (supply_limit, in ed_plant_energy); the surface water
 ! kept within its capacities at the step's end (clamp_surface_water); and a moss's cells'
 ! uptake of the water on its shoots (absorb_surface_water). Surface water is part of its
 ! tissue's energy, its phase the one that energy gives (ed_therm_lib's tissue_surface_state),
@@ -19,7 +19,7 @@ module ed_canopy_water
    private
 
    public :: canopy_water_out_t, precip_stream_t, canopy_water_law_t
-   public :: alloc_canopy_water_out, intercept_cohort, canopy_interception, limit_surface_evaporation
+   public :: alloc_canopy_water_out, intercept_cohort, canopy_interception
    public :: clamp_surface_water, absorb_surface_water
 
    integer(ik), parameter :: LEAF = 1_ik, WOOD = 2_ik   ! a cohort's two surfaces
@@ -80,6 +80,12 @@ module ed_canopy_water
       real(wp), allocatable :: capture_leaf(:), capture_wood(:)   ! [kg/m2 ground/s]
       real(wp), allocatable :: capture_h(:)                       ! [J/kg]
       real(wp), allocatable :: unload_leaf(:), unload_wood(:)     ! [kg/m2 ground/s]
+      !---~---
+      !   What each surface can give to evaporation over the step, as a rate: the water it holds
+      ! after the step's catch, drip and unloading. Its evaporation is held to it smoothly
+      ! (supply_limit, applied to the latent pathway in ed_plant_energy).
+      !---~---
+      real(wp), allocatable :: supply_leaf(:), supply_wood(:)     ! [kg/m2 ground/s]
       !--- The energy the canopy's surface water takes from the water passing through it.
       real(wp) :: enth_in = 0.0_wp                                ! [W/m2]
    end type canopy_water_out_t
@@ -104,6 +110,8 @@ contains
       call fresh(out%capture_h)
       call fresh(out%unload_leaf)
       call fresh(out%unload_wood)
+      call fresh(out%supply_leaf)
+      call fresh(out%supply_wood)
       out%enth_in = 0.0_wp
    contains
       pure subroutine fresh(a)
@@ -282,6 +290,8 @@ contains
          out%unload_wood(i)    = unload(WOOD)
          out%cap_leaf(i)       = cap(LEAF)
          out%cap_wood(i)       = cap(WOOD)
+         out%supply_leaf(i)    = max(leaf_water(i) + change(LEAF) * dt, 0.0_wp) / dt
+         out%supply_wood(i)    = max(wood_water(i) + change(WOOD) * dt, 0.0_wp) / dt
          out%enth_in           = out%enth_in + enth_in
          above = below        ! cascades to the next (shorter) cohort
       end do
@@ -289,31 +299,6 @@ contains
    end subroutine canopy_interception
 
 
-   !---~---
-   !   limit_surface_evaporation -- the evaporation conductance of each tissue's surface water
-   ! scaled so that its evaporation over dt, at the rate leaf_surface_evap/wood_surface_evap
-   ! the step starts with, cannot exceed the water it holds over the step: what it held and the
-   ! step's net change, its catch less what dripped and the wind unloaded, so water the store
-   ! lets go to the ground is not also evaporated (docs/science/soil_plant_water.md §4). Dew
-   ! (a rate <= 0) is left alone.
-   !---~---
-   pure subroutine limit_surface_evaporation(n, dt, leaf_water, wood_water, leaf_surface_evap, wood_surface_evap, veg_surface)
-      integer(ik),              intent(in)    :: n                                 ! [-] number of cohorts
-      real(wp),                 intent(in)    :: dt                                ! [s]
-      real(wp),                 intent(in)    :: leaf_water(:), wood_water(:)      ! [kg/m2 ground] the surface water
-      real(wp),                 intent(in)    :: leaf_surface_evap(:), wood_surface_evap(:)   ! [kg/m2 ground/s] at the start
-      type(canopy_water_out_t), intent(inout) :: veg_surface                              ! its conductances scaled in place
-      real(wp)    :: avail_leaf, avail_wood
-      integer(ik) :: i
-      do i = 1_ik, n
-         avail_leaf = max(0.0_wp, leaf_water(i) + veg_surface%intercept_leaf(i) * dt)
-         if (leaf_surface_evap(i) > tiny_num) veg_surface%g_surf_leaf(i) = veg_surface%g_surf_leaf(i)                          &
-              * min(1.0_wp, avail_leaf / (leaf_surface_evap(i)*dt))
-         avail_wood = max(0.0_wp, wood_water(i) + veg_surface%intercept_wood(i) * dt)
-         if (wood_surface_evap(i) > tiny_num)                                                                     &
-            veg_surface%g_surf_wood(i) = veg_surface%g_surf_wood(i) * min(1.0_wp, avail_wood / (wood_surface_evap(i)*dt))
-      end do
-   end subroutine limit_surface_evaporation
 
    !---~---
    !   clamp_surface_water -- each cohort's leaf and wood surface water at the step's end, capped

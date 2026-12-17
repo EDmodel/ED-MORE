@@ -12,6 +12,7 @@ module ed_plant_energy
    use ed_constants,          only : tiny_num, stefan_boltzmann, latent_heat_vap_3ple, cp_liq, t_3ple
    use ed_therm_lib,          only : enthalpy_vapor, tissue_surface_state, internal_energy_ice
    use ed_canopy_water,       only : canopy_water_out_t
+   use ed_numerics,           only : supply_limit
    implicit none
    private
 
@@ -362,10 +363,12 @@ contains
          call frozen_share_saturation(env%leaf_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
                                       q_def, q_def_s, slope_s)
          leaf_wet = latent_pathway(h_evap - env%leaf_surf_u0(i), rho, veg_surface%g_surf_leaf(i), slope_s, q_def_s)
+         call limit_film_pathway(leaf_wet, veg_surface%f_wet_c(i), veg_surface%supply_leaf(i))
          wood_dry = latent_pathway_t(h_vap=h_evap)                ! wood does not transpire
          call frozen_share_saturation(env%wood_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
                                       q_def, q_def_s, slope_s)
          wood_wet = latent_pathway(h_evap - env%wood_surf_u0(i), rho, veg_surface%g_surf_wood(i), slope_s, q_def_s)
+         call limit_film_pathway(wood_wet, veg_surface%f_wet_c(i), veg_surface%supply_wood(i))
          !---~---
          !   Each tissue's longwave about the emission the two-stream's abs_lw is net of, its own
          ! start-of-step temperature t0: the slope at t0, and the net longwave
@@ -402,6 +405,27 @@ contains
          rnet_canopy      = rnet_canopy      + drnet_w
       end do
    end subroutine canopy_tissue_energy
+
+   !---~---
+   !   A surface-water pathway held to what its water can give (docs/science/
+   ! vegetation_energy_dynamics.md, "The canopy's surface water"): the pathway's evaporation over
+   ! the wetted share is the demand, and it passes as supply_limit's saturating flux of the water
+   ! the surface holds after the step's catch, so it goes smoothly to zero as the surface dries and
+   ! never takes more than there is. The pathway's reference flux takes the share that passes and its
+   ! slope in the tissue's temperature the limited flux's slope, so the balance relaxes with the
+   ! latent term it will pay and the Newton solve of the canopy air differentiates the same
+   ! function. Dew (a demand below zero) is not limited: what a full surface cannot hold drips
+   ! from the next step's capture.
+   !---~---
+   pure subroutine limit_film_pathway(wet, f_wet, supply)
+      type(latent_pathway_t), intent(inout) :: wet
+      real(wp),               intent(in)    :: f_wet    ! [-] the wetted fraction
+      real(wp),               intent(in)    :: supply   ! [kg/m2 ground/s] the water the surface holds, as a rate
+      real(wp) :: ratio, dratio
+      call supply_limit(f_wet * wet%ref / wet%h_vap, supply, ratio, dratio)
+      wet%ref   = ratio * wet%ref
+      wet%slope = dratio * wet%slope
+   end subroutine limit_film_pathway
 
    !---~---
    !   The saturation deficit and its slope over surface water of liquid share fliq, at the

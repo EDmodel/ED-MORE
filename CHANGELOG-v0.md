@@ -175,6 +175,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- The evaporation of the leaves' and wood's surface water is held to the water the surface holds by a
+  smooth law, $E = S(1 - e^{-d/S})$ for a demand $d$ and a supply $S$ (`supply_limit`), applied to the wet
+  latent pathway inside the energy balance, so the tissue's temperature and the canopy air's Newton
+  solve see the limited flux and its slope. It replaces the cap that scaled the surface-water
+  conductance between the two solves of the step. It has no parameter. The cut-and-fill clamp stays as the guard for
+  what the step's dew and catch put above capacity, and for the shortfall the linearised flux still leaves;
+  the shortfall falls by 87 to 99.8 % at the four tower sites (see the report of the numerical sweep), the cut does not move. (#NNN)
+
 - The surface layer solves each patch from its own displacement to the forcing's heights, $z_m - d$ for the
   wind and $z_T - d$ for the temperature and humidity, instead of from the patch's canopy-air top: an
   open-terrain wind is taken at its blending height with the gridded temperature and humidity (potential

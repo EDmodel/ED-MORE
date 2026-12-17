@@ -875,6 +875,9 @@ contains
       env%wood_emiss = 0.90_wp
       env%transp_held = .false.
       call alloc_canopy_water_out(veg_surface, n)
+      !--- Surface water that can give and take far more than these tests' fluxes: the limit does not bind.
+      veg_surface%supply_leaf = 1.0e3_wp
+      veg_surface%supply_wood = 1.0e3_wp
       veg_surface%capture_h = internal_energy_liquid(T_CAS)
    end subroutine canopy_inputs
 
