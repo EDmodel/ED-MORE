@@ -456,7 +456,7 @@ contains
       real(wp),                  intent(in)    :: wood_temp(:)     ! [K] per-cohort wood temperature
       type(aero_out_t),          intent(inout) :: aero
       real(wp),                  intent(out)   :: tcas, qcas, press, rho, cp_cas, t_ground
-      call set_aero_env_atm(aenv, forcing%wind, static%z_top, forcing%air_temp, forcing%shv_atm)
+      call set_aero_env_atm(aenv, forcing%wind, static%z_top, static%z_top, forcing%air_temp, forcing%shv_atm)
       tcas = cas_enthalpy_to_temp(cas%can_enthalpy, cas%can_shv)
       qcas = cas%can_shv
       press = forcing%press

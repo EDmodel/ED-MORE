@@ -153,7 +153,14 @@ its temperature and humidity and the pressure of its top. The profile factor mat
 and damp the nocturnal CO₂ build-up under the canopy. The kernel also reports the temperature scale
 $`t_*=\mathrm{temp1}\,\Delta\theta`$, and $`\mathrm{Rib}`$, $\zeta$ and $L$ as diagnostics.
 
-**The reference level.** $`z_{ref}`$ is the canopy-air top, where the forcing is moved to
+**The reference heights.** The surface layer takes the wind at one height, $`z_{ref,wind}`$, and the
+temperature and humidity at another, $`z_{ref,scalar}`$ (`aero_env_t`), each above the displacement, so $`z_{ldis}`$
+of eqs. (2)–(3) is the wind's and the scalars' is $`z_{ldis,T}=\max(z_{ref,scalar}-d,\,2z_{0m})`$. The
+stability parameter is the wind height's, and the scalar profile's is $`\zeta\,z_{ldis,T}/z_{ldis}`$ over
+$`z_{ldis,T}`$, so neutral the scalar factor is $`\kappa/\ln(z_{ldis,T}/z_{0m})`$ while $`u_*`$ keeps the
+log law at the wind's height. The model sets both to the canopy-air top.
+
+**The reference level.** $`z_{ref}`$ (both heights) is the canopy-air top, where the forcing is moved to
 ([forcing](forcing.md) §8), and both potential temperatures are referenced to it: $`\theta_{atm}`$ is
 the air temperature there and $`\theta_{CAS}`$ the canopy-air temperature, so
 $`\Delta\theta = T_{atm} - T_{CAS}`$. That is the difference the canopy air's energy budget
@@ -316,6 +323,59 @@ molar $`g_{b,mol}=g_{bw}\,\rho_{mol}`$ with $`\rho_{mol}=p/(R\,T_{cas})`$, the m
 air [mol m⁻³], the air the vapour goes into
 ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), eq. (2)).
 
+## 5. The wind through a canopy of arbitrary structure
+
+The laws are in `ed_canopy_flow_lib`, as plain numbers, after Massman (1997), the closure ED2 uses
+(`icanturb = 2` of `canopy_struct_dynamics`). Heights are above the ground; the profile starts at the
+**bed**, the surface the plants stand on (the ground, or a snow pack's top). Cohort $i$ spreads its drag
+area, the drag coefficient $`C_{d,i}`$ times its exposed leaf and wood area index, evenly over its crown from
+$`b_i`$ (its base, or the bed if that is above it) to $`t_i`$ (its top). The **cumulative drag** below $z$ is
+
+```math
+\zeta(z)=\sum_i a_i\,\min\!\big(\max(z-b_i,\,0),\,t_i-b_i\big), \qquad a_i=\frac{C_{d,i}\,(L_i+W_i)}{t_i-b_i},
+\qquad \zeta_h=\zeta(h)=\sum_i C_{d,i}\,(L_i+W_i) \qquad(12)
+```
+
+with $h$ the tallest top. It is piecewise linear between the crowns' bases and tops, so every integral
+below is exact, with no layer grid (`drag_profile`; a crown with no drag, no depth or wholly under the bed
+drops out). The wind's stress ratio $`\beta=u_*/u_h`$ rises from the bare ground's $`\beta_0`$ to the dense
+canopy's $`c_1`$ with the drag (Massman 1997 eq. 6; ED2's `c1_m97` 0.320 and `c3_m97` 15.1, whose
+$`c_1-c_2`$ is $`\beta_0`$), and the bare ground's is its own log law at the canopy's height:
+
+```math
+\beta=c_1-(c_1-\beta_0)\,e^{-c_3\zeta_h}, \qquad
+\beta_0=\min\!\Big(c_1,\ \frac{\kappa}{\ln\big((h-z_{bed})/z_{0g}\big)}\Big) \qquad(13)
+```
+
+with $`z_{0g}`$ the ground's roughness length (`stress_ratio`, `ground_stress_ratio`). Below the height
+$`z_{0g}\,e^{\kappa/c_1}`$ (3.5 $`z_{0g}`$, `canopy_height_floor`) the log law would give more than $`c_1`$, and
+$`\beta_0=c_1`$. Inside the canopy the wind falls with the drag it has passed,
+
+```math
+\frac{u(z)}{u_h}=\exp\!\Big(-\frac{\zeta_h-\zeta(z)}{2\beta^2}\Big) \qquad(14)
+```
+
+(Massman's $`n=\zeta_h/(2\beta^2)`$), the displacement height is the canopy's height less the wind
+profile's integral (Massman 1997 eq. 10), and the roughness length follows from it (`flow_roughness`):
+
+```math
+d=h-\int_{z_{bed}}^{h}\exp\!\Big(-\frac{\zeta_h-\zeta(z)}{\beta^2}\Big)dz, \qquad
+z_{0m}=(h-d)\,e^{-\kappa/\beta+\psi_h} \qquad(15)
+```
+
+$`\psi_h`$ being the roughness sublayer's influence function (0.193, ED2's `infunc`, after Raupach 1994; zero
+ignores the sublayer). A cohort's wind is the mean of eq. (14) over its crown (`crown_wind_ratio`). For a
+uniform canopy $`d/h=1-(\beta^2/\zeta_h)(1-e^{-\zeta_h/\beta^2})`$; at $`C_d=0.2`$, $`h=20`$ m and
+$`z_{0g}=0.01`$ m, plant area indices 0.5, 2 and 6 give $\beta$ 0.26, 0.32 and 0.32, $d/h$ 0.47, 0.75 and
+0.92, and $`z_{0m}/h`$ 0.138, 0.087 and 0.030. With no drag, $d=z_{bed}$ and $`z_{0m}=z_{0g}e^{\psi_h}`$
+(1.21 $`z_{0g}`$); a carpet lower than $`z_{0g}\,e^{\kappa/c_1}`$ has $`z_{0m}=0.35\,(h-d)`$.
+
+The **resistance of the air** between two heights under an eddy diffusivity that follows the wind and has a
+floor, $`K(z)=K_w\,u(z)/u_h+K_0`$, is $`\int dz/K(z)`$ (`ground_eddy_resistance`). With $`w=u/u_h`$ and a
+segment on which the exponent of $w$ changes by $\delta$ over a depth $\Delta z$, the exact value is
+$`\Delta z\,[\ln(1+K_0/(K_w w_1))-\ln(1+K_0/(K_w w_2))]/(K_0\,\delta)`$, which is
+$`\Delta z\,(1/w_1-1/w_2)/(K_w\delta)`$ with no floor and $`\Delta z/(K_w w+K_0)`$ at $\delta=0$ (eq. (16)).
+
 ## Parameters
 
 The `[aerodynamics]` block, held in `aero_params_t`; every key is optional.
@@ -364,6 +424,7 @@ The leaf width and branch diameter that set $\ell$ are PFT traits (`[pft]`).
 | types | `ed_biophysics_params`: `aero_params_t`; `aero_env_t`, `aero_args_t`, `aero_out_t` |
 | filling the environment | `set_aero_env_atm` (the reference level), `set_aero_env_canopy` (the canopy air and ground) |
 | cohorts of one height are one layer | `ed_numerics`: `equal_height_layers` |
+| the drag profile, stress ratio, displacement, roughness, crown winds and the resistance of the air, eqs. (12)–(16) | `ed_canopy_flow_lib`: `drag_profile`, `stress_ratio`, `ground_stress_ratio`, `canopy_height_floor`, `flow_roughness`, `crown_wind_ratio`, `profile_integral`, `ground_eddy_resistance` |
 
 ## References
 
@@ -373,6 +434,10 @@ The leaf width and branch diameter that set $\ell$ are PFT traits (`[pft]`).
 - ED2 `../ED2/ED/src/dynamics/canopy_struct_dynamics.f90` (`canopy_turbulence8`): boundary layers and
   in-canopy wind.
 - CLM5 Technical Note (Oleson et al. 2018): Monin–Obukhov surface layer, stability functions.
+- Massman, W. J. (1997), An analytical one-dimensional model of momentum transfer by vegetation of
+  arbitrary structure, *Boundary-Layer Meteorol.* 83:407–421: the stress ratio, wind profile and
+  displacement of eqs. (13)–(15), with the constants ED2 holds (`ed_params.f90`); Raupach, M. R. (1994),
+  *Boundary-Layer Meteorol.* 71:211–216: the roughness sublayer's $`\psi_h`$.
 - Businger et al. (1971); Paulson (1970): surface-layer flux–profile relations.
 - Zeng & Dickinson (1998), *J. Climate* 11:2628–2644: the bare-soil coefficient of eq. (7).
 - Zeng, X., et al. (2005), Treatment of undercanopy turbulence in land models, *J. Climate* 18,

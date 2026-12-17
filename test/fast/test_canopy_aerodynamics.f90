@@ -34,6 +34,10 @@
 !   9. THE REFERENCE LEVEL (canopy_aerodynamics, §2): canopy air at the temperature and
 !      humidity of the air at the canopy-air top is neutral, with no temperature scale,
 !      whatever the reference height.
+!  9b. SEPARATE HEIGHTS (mo_surface_layer): the wind and the scalars each have their own height;
+!      neutral, u* is the log law's at the wind's height and the scalar factor the log law's at the
+!      scalars'; a lower scalar height
+!      conducts more (a smaller log) in the unstable and the stable alike.
 !  10. SNOW BURIAL (canopy_burial_fraction, canopy_roughness, eq. (1)): no snow buries
 !      nothing and leaves the canopy's own roughness and displacement; the buried share
 !      rises with the pack's depth, continuously, to ED2's cap for a pack as deep as the
@@ -70,6 +74,7 @@ program test_canopy_aerodynamics
    call test_tied_layer()
    call test_caller_order()
    call test_reference_level()
+   call test_separate_heights()
    call test_snow_burial()
    call test_cas_conductances()
 
@@ -84,7 +89,7 @@ contains
       uref  = 5.0_wp
       z0m   = 0.1_wp
       zldis = 10.0_wp                                       ! displace = 0 => zldis = zref
-      call mo_surface_layer(cfg, uref, zldis, 0.0_wp, z0m, 298.15_wp, 0.010_wp,                 &
+      call mo_surface_layer(cfg, uref, zldis, zldis, 0.0_wp, z0m, 298.15_wp, 0.010_wp,                 &
                             298.15_wp, 0.010_wp, ustar, heat_transfer_factor, zeta, rib, obu)
       ln = log(zldis / z0m)
       call check('neutral ustar', ustar, von_karman * uref / ln, 1.0e-5_wp)
@@ -94,10 +99,10 @@ contains
       !   A hair either side of neutral gives the neutral answer: the convective velocity
       ! fades with the buoyancy flux, so the wind has no jump there.
       !---~---
-      call mo_surface_layer(cfg, uref, zldis, 0.0_wp, z0m, 298.15_wp, 0.010_wp,                 &
+      call mo_surface_layer(cfg, uref, zldis, zldis, 0.0_wp, z0m, 298.15_wp, 0.010_wp,                 &
                             298.15_wp + 1.0e-9_wp, 0.010_wp, us_side, heat_transfer_factor, zeta, rib, obu)
       call check('ustar a hair unstable of neutral', us_side, ustar, 1.0e-6_wp)
-      call mo_surface_layer(cfg, uref, zldis, 0.0_wp, z0m, 298.15_wp, 0.010_wp,                 &
+      call mo_surface_layer(cfg, uref, zldis, zldis, 0.0_wp, z0m, 298.15_wp, 0.010_wp,                 &
                             298.15_wp - 1.0e-9_wp, 0.010_wp, us_side, heat_transfer_factor, zeta, rib, obu)
       call check('ustar a hair stable of neutral', us_side, ustar, 1.0e-6_wp)
    end subroutine test_neutral
@@ -106,31 +111,31 @@ contains
    subroutine test_stability_order()
       type(aero_params_t) :: cfg
       real(wp) :: us_u, us_n, us_s, t1, z, r, o, g_1
-      call mo_surface_layer(cfg, 3.0_wp, 10.0_wp, 0.0_wp, 0.1_wp, 298.15_wp, 0.010_wp,          &
+      call mo_surface_layer(cfg, 3.0_wp, 10.0_wp, 10.0_wp, 0.0_wp, 0.1_wp, 298.15_wp, 0.010_wp,          &
                             298.15_wp, 0.010_wp, us_n, t1, z, r, o)                 ! neutral
-      call mo_surface_layer(cfg, 3.0_wp, 10.0_wp, 0.0_wp, 0.1_wp, 296.15_wp, 0.010_wp,          &
+      call mo_surface_layer(cfg, 3.0_wp, 10.0_wp, 10.0_wp, 0.0_wp, 0.1_wp, 296.15_wp, 0.010_wp,          &
                             300.15_wp, 0.010_wp, us_u, t1, z, r, o)                 ! CAS warmer -> unstable
-      call mo_surface_layer(cfg, 3.0_wp, 10.0_wp, 0.0_wp, 0.1_wp, 300.15_wp, 0.010_wp,          &
+      call mo_surface_layer(cfg, 3.0_wp, 10.0_wp, 10.0_wp, 0.0_wp, 0.1_wp, 300.15_wp, 0.010_wp,          &
                             296.15_wp, 0.010_wp, us_s, t1, z, r, o)                 ! air warmer -> stable
       call check_true('unstable ustar > neutral', us_u > us_n, us_u - us_n)
       call check_true('stable ustar < neutral',   us_s < us_n, us_n - us_s)
       !--- Canopy air 3 K colder than the air at zref over a 30 m forest (d 18.9 m, z0 3.9 m).
-      call mo_surface_layer(cfg, 1.0_wp, 40.0_wp, 18.9_wp, 3.9_wp, 290.15_wp, 0.008_wp,         &
+      call mo_surface_layer(cfg, 1.0_wp, 40.0_wp, 40.0_wp, 18.9_wp, 3.9_wp, 290.15_wp, 0.008_wp,         &
                             287.15_wp, 0.008_wp, us_s, t1, z, r, o)
       g_1 = us_s * t1
       call check_true('stable sweeps within zeta_max_stable', z <= cfg%zeta_max_stable, z)
-      call mo_surface_layer(cfg, 2.0_wp, 40.0_wp, 18.9_wp, 3.9_wp, 290.15_wp, 0.008_wp,         &
+      call mo_surface_layer(cfg, 2.0_wp, 40.0_wp, 40.0_wp, 18.9_wp, 3.9_wp, 290.15_wp, 0.008_wp,         &
                             287.15_wp, 0.008_wp, us_s, t1, z, r, o)
       call check_true('stable coupling rises with wind', us_s * t1 > 1.5_wp * g_1, us_s * t1 - g_1)
       !---~---
       !   Free convection: 0.5 m/s over a 30 m forest, the canopy air 5 K warmer, where four fixed
       ! sweeps missed the coupling by 19 %.
       !---~---
-      call mo_surface_layer(cfg, 0.5_wp, 35.0_wp, 18.9_wp, 3.9_wp, 298.15_wp, 0.010_wp,         &
+      call mo_surface_layer(cfg, 0.5_wp, 35.0_wp, 35.0_wp, 18.9_wp, 3.9_wp, 298.15_wp, 0.010_wp,         &
                             303.15_wp, 0.010_wp, us_s, t1, z, r, o)
       g_1 = us_s * t1
       cfg%n_iter_mo = 200_ik
-      call mo_surface_layer(cfg, 0.5_wp, 35.0_wp, 18.9_wp, 3.9_wp, 298.15_wp, 0.010_wp,         &
+      call mo_surface_layer(cfg, 0.5_wp, 35.0_wp, 35.0_wp, 18.9_wp, 3.9_wp, 298.15_wp, 0.010_wp,         &
                             303.15_wp, 0.010_wp, us_s, t1, z, r, o)
       call check('free convection: the sweeps settle on the root', g_1, us_s * t1, 1.0e-3_wp * us_s * t1)
    end subroutine test_stability_order
@@ -143,7 +148,8 @@ contains
       real(wp), intent(in) :: u_ref   ! [m/s]
       type(aero_env_t)     :: env
       env%u_ref     = u_ref
-      env%zref      = 30.0_wp
+      env%zref_wind   = 30.0_wp
+      env%zref_scalar = 30.0_wp
       env%theta_atm = 293.15_wp
       env%can_temp  = 293.15_wp
       env%t_ground  = 293.15_wp
@@ -359,7 +365,7 @@ contains
       call canopy_aerodynamics(cfg, env, geom, 0_ik, ORDER, HEIGHT, LAI, 0.0_wp * LAI, TL, TW, LW, BD, out)
       r_edmore = 1.0_wp / (out%ustar * out%heat_transfer_factor) + 1.0_wp / out%ggnet
       nu     = cfg%kin_visc0 * (1.0_wp + cfg%dkin_visc * (298.15_wp - cfg%t_ref_air))
-      r_clm  = (log((env%zref - out%displace) / out%rough)                                        &
+      r_clm  = (log((env%zref_wind - out%displace) / out%rough)                                        &
                 + 0.13_wp * (out%rough * out%ustar / nu) ** 0.45_wp) / (von_karman * out%ustar)
       call check('a bare patch is coupled as CLM5 couples bare soil', r_edmore, r_clm, 1.0e-10_wp * r_clm)
    end subroutine test_open_canopy
@@ -508,7 +514,7 @@ contains
       geom%veg_height   = 38.0_wp
       geom%opencan_frac = 0.0_wp
       geom%snowfac      = 0.0_wp
-      call set_aero_env_atm(env, 3.0_wp, 43.0_wp, 300.0_wp, 0.015_wp)
+      call set_aero_env_atm(env, 3.0_wp, 43.0_wp, 43.0_wp, 300.0_wp, 0.015_wp)
       call set_aero_env_canopy(env, 300.0_wp, 0.015_wp, 300.0_wp)
       call ensure_aero_out_capacity(out, 1_ik)
       call canopy_aerodynamics(cfg, env, geom, 1_ik, order, [38.0_wp], [5.0_wp], [0.0_wp], [300.0_wp], [300.0_wp], [0.04_wp], &
@@ -516,6 +522,35 @@ contains
       call check('reference level: canopy air like the air above has no temperature scale', out%tstar, 0.0_wp, 0.0_wp)
       call check('reference level: canopy air like the air above is neutral', out%zeta, 0.0_wp, 0.0_wp)
    end subroutine test_reference_level
+
+   !---~---
+   !   9b. Separate heights for the wind and the scalars: a wind at 25 m and temperature and humidity at
+   ! 8 m over a surface of z0 = 0.1 m and d = 4 m. Neutral, u* = kappa u / ln((25 - d)/z0) and the
+   ! scalar factor kappa / ln((8 - d)/z0); a lower scalar height gives the larger factor whatever
+   ! the stability.
+   !---~---
+   subroutine test_separate_heights()
+      type(aero_params_t) :: cfg
+      real(wp), parameter :: U = 4.0_wp, D = 4.0_wp, Z0 = 0.1_wp, ZW = 25.0_wp, ZT = 8.0_wp
+      real(wp) :: ustar, f_t, zeta, rib, obu, us_w, f_w, f_low, f_high
+      integer(ik) :: k
+      real(wp), parameter :: AIR_DELTA(3) = [0.0_wp, -3.0_wp, 3.0_wp]   ! [K] canopy air minus air: neutral, warm, cold
+      call mo_surface_layer(cfg, U, ZW, ZT, D, Z0, 298.15_wp, 0.010_wp, 298.15_wp, 0.010_wp, ustar, f_t, zeta, rib, obu)
+      call check('separate heights, neutral: u* is the log law''s at the wind''s height', ustar,               &
+                 von_karman * U / log((ZW - D) / Z0), 1.0e-6_wp)
+      call check('separate heights, neutral: the scalar factor is the log law''s at the scalars'' height', f_t, &
+                 von_karman / log((ZT - D) / Z0), 1.0e-6_wp)
+      do k = 1_ik, 3_ik
+         call mo_surface_layer(cfg, U, ZW, ZW, D, Z0, 298.15_wp, 0.010_wp, 298.15_wp - AIR_DELTA(k), 0.010_wp,   &
+                               us_w, f_w, zeta, rib, obu)
+         call mo_surface_layer(cfg, U, ZW, ZT, D, Z0, 298.15_wp, 0.010_wp, 298.15_wp - AIR_DELTA(k), 0.010_wp,   &
+                               ustar, f_low, zeta, rib, obu)
+         call check_true('a lower scalar height conducts more', f_low > f_w, f_low - f_w)
+         call mo_surface_layer(cfg, U, ZW, ZW + 5.0_wp, D, Z0, 298.15_wp, 0.010_wp, 298.15_wp - AIR_DELTA(k),   &
+                               0.010_wp, ustar, f_high, zeta, rib, obu)
+         call check_true('a higher scalar height conducts less', f_high < f_w, f_w - f_high)
+      end do
+   end subroutine test_separate_heights
 
    !---~---
    !   10. Snow burial (docs/science/canopy_aerodynamics.md eq. (1)): a pack buries the share of

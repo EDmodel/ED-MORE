@@ -81,13 +81,14 @@ module ed_canopy_aerodynamics
 
    !--- One patch's reference-level forcing and its canopy-air and ground state.
    type :: aero_env_t
-      real(wp) :: u_ref     = 2.0_wp                ! [m/s]      wind at reference height
-      real(wp) :: zref      = 30.0_wp               ! [m]        reference height: the canopy-air top, where the forcing is sampled
-      real(wp) :: theta_atm = 298.15_wp             ! [K]        potential temp, referenced to zref (= the air temperature there)
-      real(wp) :: shv_atm   = 0.010_wp              ! [kg/kg]    specific humidity at zref
-      real(wp) :: can_temp  = 298.15_wp             ! [K]        CAS temperature, which at zref is also its potential temperature
-      real(wp) :: can_shv   = 0.010_wp              ! [kg/kg]    CAS specific humidity
-      real(wp) :: t_ground  = 298.15_wp             ! [K]        the ground surface the canopy air meets (its stability)
+      real(wp) :: u_ref       = 2.0_wp              ! [m/s]   wind at zref_wind
+      real(wp) :: zref_wind   = 30.0_wp             ! [m]     height of the wind: the canopy-air top, where the forcing is sampled
+      real(wp) :: zref_scalar = 30.0_wp             ! [m]     height of the temperature and humidity: the same top
+      real(wp) :: theta_atm   = 298.15_wp           ! [K]     potential temp, at zref_scalar (= the air temperature there)
+      real(wp) :: shv_atm     = 0.010_wp            ! [kg/kg] specific humidity at zref_scalar
+      real(wp) :: can_temp    = 298.15_wp           ! [K]     CAS temperature, at zref_scalar also its potential temperature
+      real(wp) :: can_shv     = 0.010_wp            ! [kg/kg] CAS specific humidity
+      real(wp) :: t_ground    = 298.15_wp           ! [K]     the ground surface the canopy air meets (its stability)
    end type aero_env_t
 
    !--- Per-patch canopy geometry.
@@ -241,13 +242,13 @@ contains
 
       !--- 1. Roughness + displacement from canopy height (snow blend).
       call canopy_roughness(cfg, geom, rough, displace)
-      zldis    = max(env%zref - displace, 2.0_wp * rough)
+      zldis    = max(env%zref_wind - displace, 2.0_wp * rough)
       out%rough = rough
       out%displace = displace
       out%n_coh = n
 
       !--- 2. CLM Monin-Obukhov surface layer (canopy z0h = z0m).
-      call mo_surface_layer(cfg, env%u_ref, env%zref, displace, rough, env%theta_atm,          &
+      call mo_surface_layer(cfg, env%u_ref, env%zref_wind, env%zref_scalar, displace, rough, env%theta_atm,  &
                             env%shv_atm, env%can_temp, env%can_shv, out%ustar, out%heat_transfer_factor,          &
                             out%zeta, out%rib, out%obu)
       out%vapour_transfer_factor = out%heat_transfer_factor   ! z0q = z0h => scalar factors equal
@@ -315,18 +316,22 @@ contains
    ! [-100, zeta_max_stable], as CLM5 holds it. zeta divides only in the very-unstable
    ! and very-stable branches, so the solve is safe under -fpe0.
    !---~---
-   pure subroutine mo_surface_layer(cfg, u_ref, zref, displace, rough, theta_atm, shv_atm,     &
+   pure subroutine mo_surface_layer(cfg, u_ref, zref_wind, zref_scalar, displace, rough, theta_atm, shv_atm,     &
                                     can_theta, can_shv, ustar, heat_transfer_factor, zeta, rib, obu)
       type(aero_params_t), intent(in)  :: cfg   ! aerodynamic parameters
-      real(wp),            intent(in)  :: u_ref, zref, displace, rough, theta_atm, shv_atm   ! [m/s],[m],[m],[m],[K],[kg/kg]
+      real(wp),            intent(in)  :: u_ref                    ! [m/s] the wind at zref_wind
+      real(wp),            intent(in)  :: zref_wind, zref_scalar   ! [m] the heights of the wind and of the scalars
+      real(wp),            intent(in)  :: displace, rough, theta_atm, shv_atm   ! [m],[m],[K],[kg/kg]
       real(wp),            intent(in)  :: can_theta, can_shv   ! [K], [kg/kg] canopy-air temperature and humidity
       real(wp),            intent(out) :: ustar, heat_transfer_factor, zeta, rib, obu   ! [m/s], [-], [-], [-], [m]
-      real(wp)    :: uref, zldis, z0m, thv_atm, thv_can, dthv, dth, dqh, um, thvstar, wc, coupling_prev
+      real(wp)    :: uref, zldis, zldis_t, height_ratio, z0m, thv_atm, thv_can, dthv, dth, dqh, um, thvstar, wc, coupling_prev
       integer(ik) :: it
 
       uref    = max(u_ref, cfg%ubmin)
       z0m     = rough
-      zldis   = max(zref - displace, 2.0_wp * z0m)
+      zldis   = max(zref_wind - displace, 2.0_wp * z0m)
+      zldis_t = max(zref_scalar - displace, 2.0_wp * z0m)
+      height_ratio = zldis_t / zldis   ! [-] the scalars' height over the wind's, above the displacement: zeta scales with it
       thv_atm = theta_atm * (1.0_wp + virtual_temp_factor * shv_atm)
       thv_can = can_theta * (1.0_wp + virtual_temp_factor * can_shv)
       dthv    = thv_atm - thv_can
@@ -357,11 +362,11 @@ contains
       ! the root, and a few of them can miss it by a fifth; near neutral two suffice.
       !---~---
       ustar = cfg%ustmin
-      heat_transfer_factor = von_karman / log(zldis / z0m)
+      heat_transfer_factor = von_karman / log(zldis_t / z0m)
       coupling_prev = -1.0_wp
       do it = 1_ik, cfg%n_iter_mo
          ustar   = max(cfg%ustmin, von_karman * um / d_mom(zeta, zldis, z0m, cfg))
-         heat_transfer_factor   = von_karman / d_heat(zeta, zldis, z0m, cfg)
+         heat_transfer_factor   = von_karman / d_heat(zeta * height_ratio, zldis_t, z0m, cfg)
          if (abs(ustar * heat_transfer_factor - coupling_prev) <= MO_TOL * ustar * heat_transfer_factor) exit
          coupling_prev = ustar * heat_transfer_factor
          thvstar = (heat_transfer_factor * dth) * (1.0_wp + virtual_temp_factor * shv_atm)                         &
@@ -387,7 +392,7 @@ contains
       end do
       !--- ustar and heat_transfer_factor at the last sweep's zeta.
       ustar = max(cfg%ustmin, von_karman * um / d_mom(zeta, zldis, z0m, cfg))
-      heat_transfer_factor = von_karman / d_heat(zeta, zldis, z0m, cfg)
+      heat_transfer_factor = von_karman / d_heat(zeta * height_ratio, zldis_t, z0m, cfg)
       obu   = zldis / sign(max(abs(zeta), 1.0e-6_wp), zeta)   ! clamp-ok: a finite Obukhov length near neutral
    end subroutine mo_surface_layer
 
@@ -544,14 +549,16 @@ contains
    ! here: a theta_atm left at its 298.15 K default gives the Monin-Obukhov solve a false
    ! stratification.
    !---~---
-   pure subroutine set_aero_env_atm(aenv, u_ref, zref, air_temp, shv_atm)
+   pure subroutine set_aero_env_atm(aenv, u_ref, zref_wind, zref_scalar, air_temp, shv_atm)
       type(aero_env_t), intent(inout) :: aenv       ! the environment to fill
-      real(wp),         intent(in)    :: u_ref      ! [m/s]   wind at zref
-      real(wp),         intent(in)    :: zref       ! [m]     the reference height, the canopy-air top
-      real(wp),         intent(in)    :: air_temp   ! [K]     actual air temperature at zref
-      real(wp),         intent(in)    :: shv_atm    ! [kg/kg] specific humidity at zref
-      aenv%u_ref     = u_ref
-      aenv%zref      = zref
+      real(wp),         intent(in)    :: u_ref        ! [m/s]   wind at zref_wind
+      real(wp),         intent(in)    :: zref_wind    ! [m]     the wind's height, the canopy-air top
+      real(wp),         intent(in)    :: zref_scalar  ! [m]     the temperature's and humidity's height, the same top
+      real(wp),         intent(in)    :: air_temp     ! [K]     actual air temperature at zref_scalar
+      real(wp),         intent(in)    :: shv_atm      ! [kg/kg] specific humidity at zref_scalar
+      aenv%u_ref       = u_ref
+      aenv%zref_wind   = zref_wind
+      aenv%zref_scalar = zref_scalar
       aenv%theta_atm = air_temp
       aenv%shv_atm   = shv_atm
    end subroutine set_aero_env_atm
@@ -586,7 +593,7 @@ contains
       real(wp),            intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2   ! [kg/m2/s], [kg/m2/s], [mol/m2/s]
       real(wp) :: rough, displace, ustar, heat_factor, zeta, rib, obu, can_dmol
       call canopy_roughness(cfg, geom, rough, displace)
-      call mo_surface_layer(cfg, env%u_ref, env%zref, displace, rough, env%theta_atm, env%shv_atm,      &
+      call mo_surface_layer(cfg, env%u_ref, env%zref_wind, env%zref_scalar, displace, rough, env%theta_atm, env%shv_atm,  &
                             can_temp, can_shv, ustar, heat_factor, zeta, rib, obu)
       can_dmol = cas_molar_density(rho, can_shv)
       call cas_atm_conductances(rho, can_dmol, ustar, heat_factor, heat_factor, g_atm_heat, g_atm_vapour,  &

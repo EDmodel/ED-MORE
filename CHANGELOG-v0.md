@@ -558,6 +558,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   network's forced sub-steps. Two water variables, `mean_veg_surface_clamp_cut_py` and
   `mean_veg_surface_clamp_fill_py`, give the two parts of the surface-water clamp whose net is
   `mean_veg_surface_overflow_py`. Results are bit for bit. (#117)
+- `ed_canopy_flow_lib`: the laws of the wind through a canopy of arbitrary structure (Massman 1997), their
+  tests and a docs section, and the surface layer's separate heights for the wind and for the temperature
+  and humidity (both the canopy-air top for now). Results are bit for bit. (#NNN)
 
 ### Changed
 
