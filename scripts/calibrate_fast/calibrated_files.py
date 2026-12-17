@@ -6,14 +6,12 @@ the fit set. An effective key (a scheme property, not a measurable trait) is lab
 from __future__ import annotations
 
 import json
+import numbers
 import re
 import sys
 from pathlib import Path
 
-try:
-    import tomllib
-except ModuleNotFoundError:  # py3.10 and older
-    import tomli as tomllib
+import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prepare_input" / "pft_traits"))
 import pft_traits                    # noqa: E402  (the PFT keys derived from others)
@@ -24,7 +22,9 @@ def format_value(x) -> str:
         return '"' + x + '"'
     if isinstance(x, bool):
         return "true" if x else "false"
-    return f"{x:.6g}"
+    if isinstance(x, numbers.Integral):
+        return str(int(x))
+    return repr(float(x))            # every digit, as edmore.config writes it, so a run reads the best trial's value
 
 
 def set_toml_text(text: str, key: str, value, index=None) -> str:

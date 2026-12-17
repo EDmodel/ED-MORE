@@ -23,10 +23,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-try:
-    import tomllib
-except ModuleNotFoundError:          # Python < 3.11
-    import tomli as tomllib
+import tomllib
 
 import tower_conversions as conv  # noqa: E402  (the model's conversions, this folder)
 
@@ -375,9 +372,3 @@ def to_utc(stamps_local, utc_offset):
     """UTC stamps from stamps on a clock `utc_offset` hours ahead of UTC (Panama: -5)."""
     shift = np.timedelta64(int(round(utc_offset * 3600.0)), "s")
     return np.asarray(stamps_local, dtype="datetime64[s]") - shift
-
-
-def mean_cosz_of_intervals(stamps_utc, site):
-    """The model's window-mean cos z over each record's interval."""
-    start, _ = interval_bounds(stamps_utc, site.stamp, site.timestep)
-    return conv.window_mean_cosz(start, site.timestep, site.latitude, site.longitude)

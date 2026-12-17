@@ -39,10 +39,7 @@ from edmore.config import RunConfig, load_toml        # noqa: E402
 from parameters import (DEFAULT_PRIOR_SD_U, GRADIENT_STEP_U, Param, group, interval, load, select,   # noqa: E402
                         set_defaults)
 
-try:
-    import tomllib
-except ModuleNotFoundError:  # py3.10 and older
-    import tomli as tomllib
+import tomllib
 
 REGISTRY = Path(__file__).resolve().parents[1] / "parameters.toml"
 QUIET = dict(log=lambda *_: None)
@@ -195,6 +192,16 @@ def test_a_queue_worker_counts_threads_against_its_slots(tmp_path):
         q.close()
         node.join(timeout=30)
     assert not node.is_alive()
+
+
+def test_a_queue_with_no_workers_stops_the_driver(tmp_path):
+    """A queue nobody serves is reported after the longest timeout plus the grace, not waited on forever."""
+    q = workers.QueueWorkers(tmp_path / "queue", poll=0.01, grace=0.2)
+    tasks = timed_tasks(tmp_path, 2, 1)
+    for t in tasks:
+        t.timeout = 0.1
+    with pytest.raises(RuntimeError, match="workers are gone"):
+        q.run(tasks)
 
 
 def test_command_runs_the_python_api_or_an_executable():
@@ -1323,3 +1330,32 @@ def test_a_chain_from_a_state_file_starts_at_the_state(tmp_path):
     early = Window("e", dt.datetime(2018, 6, 14), 10, "cal")
     with pytest.raises(TrialError):
         chains.run_chain(early, 365, state, [], [], tmp_path / "c", Workers(), runner, {}, 30.0)
+
+
+def test_growth_climate_reads_any_humidity_variable(tmp_path):
+    """The least-cost prior's growing-season VPD is the same whether the forcing file carries RHair, Tdew or Qair."""
+    from edmore import forcing
+    from tower_conversions import dewpoint_to_specific_humidity, sat_vapor_pressure
+    t = np.arange(np.datetime64("2001-06-01"), np.datetime64("2001-06-04"), np.timedelta64(1, "h"))
+    hour = (t - t.astype("datetime64[D]")).astype("timedelta64[h]").astype(int).astype(float)
+    n = len(t)
+    tair = (293.0 + 5.0 * np.sin(np.pi * (hour - 9) / 12))[:, None]
+    base = {"Tair": tair, "PSurf": np.full((n, 1), 1.0e5), "Wind": np.full((n, 1), 2.5), "Rainf": np.zeros((n, 1)),
+            "SWdown": np.clip(900 * np.sin(np.pi * (hour - 6) / 12), 0, None)[:, None],
+            "LWdown": np.full((n, 1), 380.0)}
+    attrs = {"title": "humidity test", "source": "synthetic", "timestep_seconds": 3600, "avg_convention": "begin",
+             "sw_input_kind": "total", "wind_meas_height_m": 10.0}
+    tdew = np.full((n, 1), 285.0)
+    humidity = {"Tdew": tdew,
+                "Qair": dewpoint_to_specific_humidity(tdew, base["PSurf"]),
+                "RHair": sat_vapor_pressure(tdew) / sat_vapor_pressure(tair)}
+    vpd = {}
+    for name, values in humidity.items():
+        path = tmp_path / f"{name}.nc"
+        forcing.write_forcing_file(path, t, [(42.4, -76.5, 300.0)], {**base, name: values}, attrs)
+        vpd[name] = priors.growth_climate(str(path), 1, [6])["vpd_day_pa"]
+    assert vpd["Tdew"] == pytest.approx(vpd["Qair"], rel=1e-6)      # the file stores float32
+    assert vpd["Tdew"] == pytest.approx(vpd["RHair"], rel=1e-5)
+    with pytest.raises(ValueError, match="carries exactly one of"):
+        forcing.write_forcing_file(tmp_path / "two.nc", t, [(42.4, -76.5, 300.0)],
+                                   {**base, "Tdew": tdew, "RHair": humidity["RHair"]}, attrs)

@@ -56,12 +56,12 @@ QC_FLAG_MEANINGS = ("observed short_gap_interpolation synthesis_or_mean_diurnal_
 
 
 def check_complete(times, arrays):
-    """ED-MORE never gap-fills: a missing value left in the file is an error, named here, not in a run."""
+    """ED-MORE never gap-fills: a missing value left in the file is a ValueError, named here, not in a run."""
     for name, arr in arrays.items():
         missing = ~np.isfinite(arr)
         if missing.any():
             k, g = np.argwhere(missing)[0]
-            raise SystemExit(f"ERROR: {name} has {int(missing.sum())} missing value(s), first at "
+            raise ValueError(f"{name} has {int(missing.sum())} missing value(s), first at "
                              f"{np.datetime_as_string(times[k], unit='m')} UTC in grid {g}. "
                              f"ED-MORE does not gap-fill: fill it upstream.")
 
@@ -80,7 +80,7 @@ def write_forcing_file(path, times, grid, arrays, attrs, qc=None, variable_attri
     times = np.asarray(times, dtype="datetime64[s]")
     humidity = [name for name in HUMIDITY_VARIABLES if name in arrays]
     if len(humidity) != 1:
-        raise SystemExit(f"ERROR: a forcing file carries exactly one of {HUMIDITY_VARIABLES}, not {humidity}")
+        raise ValueError(f"a forcing file carries exactly one of {HUMIDITY_VARIABLES}, not {humidity}")
     check_complete(times, arrays)
     lat, lon, elevation = zip(*grid)
     t0 = times[0].astype(dt.datetime)
