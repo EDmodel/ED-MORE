@@ -54,6 +54,12 @@ variables:
 }
 ```
 
+The file is read as it says it is. Every variable carries its `units` attribute, one of the spellings the
+listing shows (also `kg/kg`, `m/s`, `mm s-1` for rain, `W/m2`), and a variable in any other (rain in mm/h) stops
+the run at open, because nothing downstream can tell; the values are never rescaled. `time:calendar`, when
+present, must be `standard`, `gregorian` or `proleptic_gregorian`. A `Snowf` variable stops the run: `Rainf` is
+the total precipitation rate, rain and snow, and a `Snowf` the reader did not take would lose the snow.
+
 With `sw_partition = "passthrough"`, `SWdown` is replaced by four pre-split streams `SWdown_par_beam`,
 `SWdown_par_diffuse`, `SWdown_nir_beam`, `SWdown_nir_diffuse` [W m⁻²], all required.
 
@@ -195,8 +201,9 @@ location and loads with its first bracket. `met_advance(src, cur, now)` slides t
 `met_instant(src, cur, now)` is a **pure function of (reader state, time)**: it interpolates and
 disaggregates the loaded bracket to the instant, so it is safe to sample ahead of the threaded patch
 loop. A run that starts before the first record either stops (`[forcing].start_clamp = "error"`) or
-holds the first record (`"hold"`); the key is required. A non-recycling run past the last record
-clamps to the final interval. Without a forcing source (`[forcing].forcing_on = false`) the fast loop
+holds the first record (`"hold"`); the key is required. A non-recycling run must end within its file: the
+last record covers one more step under `avg_convention = "begin"` and ends at its stamp under `"end"`, and
+a run past that stops at open, naming both times, rather than holding the last record to its end. Without a forcing source (`[forcing].forcing_on = false`) the fast loop
 reads one fixed record at every sub-step, the `met_forcing_t` defaults: a reference climate at 288 K
 and 0.008 kg kg⁻¹, whose four shortwave streams sum to 400 W m⁻² with the sun 60° from the zenith
 ($`\cos z`$ = 0.5) and 380 W m⁻² of longwave, so the canopy radiation runs as it does on forcing, and

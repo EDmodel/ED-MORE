@@ -8,11 +8,11 @@
 module ed_met_default
    use iso_c_binding, only : c_int, c_size_t
    use ed_kinds, only : wp, ik
-   use ed_time, only : ed_time_t, time_units_base, seconds_between
+   use ed_time, only : ed_time_t, time_units_base, seconds_between, time_advance_seconds, time_to_string
    use ed_radiation_lib,    only : SWPART_PASSTHROUGH
-   use ed_forcing_params,   only : GRIDMATCH_NEAREST, LW_SYNTHESIZE
+   use ed_forcing_params,   only : GRIDMATCH_NEAREST, LW_SYNTHESIZE, METAVG_BEGIN
    use ed_met_types, only : met_record_t, met_source_t, HUMIDITY_QAIR, HUMIDITY_RHAIR,      &
-                                  HUMIDITY_TDEW, N_ED_FIELD, ED_FIELD, FLD_TAIR, FLD_RHAIR,       &
+                                  HUMIDITY_TDEW, N_ED_FIELD, ED_FIELD, FLD_TAIR, FLD_RHAIR, FLD_QAIR, FLD_TDEW, &
                                   FLD_PSURF, FLD_WIND, FLD_U10, FLD_V10, FLD_RAINF, FLD_LWDOWN,   &
                                   FLD_SWDOWN, FLD_PAR_BEAM, FLD_PAR_DIFFUSE, FLD_NIR_BEAM,        &
                                   FLD_NIR_DIFFUSE
@@ -24,11 +24,11 @@ module ed_met_default
                              NC_CHUNKED
    use ed_met_share,   only : MET_OK, MET_ERR_HUMIDITY, MET_ERR_FILE, validate_recycle_window,    &
                               first_record_after, validate_file_against_config, humidity_field,   &
-                              add_line
+                              add_line, MET_ERR_UNITS, MET_ERR_SPAN, REC_MATCH_TOL
    implicit none
    private
 
-   public :: default_file_open, default_file_record
+   public :: default_file_open, default_file_record, check_file_spans_run
 
    !--- RHair is a fraction; a value above this is a percentage written into a fractional field.
    real(wp), parameter :: RH_FRACTION_MAX = 1.5_wp
@@ -101,6 +101,17 @@ contains
             stat = MET_ERR_FILE
             return
          end if
+         !--- The model's calendar is the proleptic Gregorian one; a file on another counts its days differently.
+         st = nc_get_att_text_f(ncid, vid, 'calendar', units)
+         if (st == NC_NOERR) then
+            if (.not. calendar_accepted(units)) then
+               call add_line(why, ' met_open: the forcing file''s time calendar is "'//trim(units)//'".')
+               call add_line(why, '   ED-MORE counts days on the proleptic Gregorian calendar ("standard", "gregorian"')
+               call add_line(why, '   or "proleptic_gregorian"): rebuild the file on it.')
+               stat = MET_ERR_UNITS
+               return
+            end if
+         end if
       end block
 
       !--- The whole time axis (seconds since base_time).
@@ -119,6 +130,10 @@ contains
 
       !--- The humidity the file carries: exactly one of RHair, Tdew and Qair.
       call detect_humidity(src, ncid, stat, why)
+      if (stat /= MET_OK) return
+
+      !--- Every variable in the units the laws read, and no Snowf the model would drop.
+      call check_variable_units(ncid, stat, why)
       if (stat /= MET_OK) return
 
       !--- The file's record spacing and global attributes against [forcing].
@@ -309,6 +324,117 @@ contains
          stat = MET_ERR_HUMIDITY
       end if
    end subroutine detect_humidity
+
+   !---~---
+   !   The units of every variable the file carries, against those ED-MORE's laws read, and the
+   ! variables it must not carry. A variable in other units (Rainf in mm/h would pass as 3600
+   ! times too much rain) stops the run: nothing downstream can tell. A Snowf variable stops it
+   ! too: Rainf is the TOTAL precipitation rate and the model splits it by air temperature, so a
+   ! Snowf would be dropped and its snow lost (docs/science/forcing.md §1).
+   !---~---
+   subroutine check_variable_units(ncid, stat, why)
+      integer(c_int),                intent(in)    :: ncid
+      integer(ik),                   intent(out)   :: stat
+      character(len=:), allocatable, intent(inout) :: why
+      character(len=256) :: units
+      integer(c_int) :: vid, st
+      integer(ik)    :: j
+      stat = MET_OK
+      if (nc_inq_varid_f(ncid, 'Snowf', vid) == NC_NOERR) then
+         call add_line(why, ' met_open: the forcing file carries Snowf, which ED-MORE does not read.')
+         call add_line(why, '   Rainf is the total precipitation rate, rain and snow; the model splits it by the')
+         call add_line(why, '   air temperature. Add Snowf to Rainf and remove it from the file.')
+         stat = MET_ERR_UNITS
+         return
+      end if
+      do j = 1_ik, N_ED_FIELD
+         if (nc_inq_varid_f(ncid, trim(ED_FIELD(j)), vid) /= NC_NOERR) cycle
+         units = ''
+         st = nc_get_att_text_f(ncid, vid, 'units', units)
+         if (st /= NC_NOERR) units = '(none)'
+         if (units_accepted(j, units)) cycle
+         call add_line(why, ' met_open: the forcing variable '//trim(ED_FIELD(j))//' has units "'//trim(units)//'",')
+         call add_line(why, '   but ED-MORE reads it in '//expected_units_text(j)//'. Convert the values and set the')
+         call add_line(why, '   units attribute: the reader does not rescale.')
+         stat = MET_ERR_UNITS
+         return
+      end do
+   end subroutine check_variable_units
+
+   !--- The unit spellings accepted for each field (docs/science/forcing.md §1).
+   pure logical function units_accepted(fld, units) result(ok)
+      integer(ik),      intent(in) :: fld
+      character(len=*), intent(in) :: units
+      character(len=len(units)) :: u
+      u = adjustl(units)
+      select case (fld)
+      case (FLD_TAIR, FLD_TDEW)
+         ok = u == 'K'
+      case (FLD_QAIR)
+         ok = u == 'kg kg-1' .or. u == 'kg/kg'
+      case (FLD_RHAIR)
+         ok = u == '1'
+      case (FLD_PSURF)
+         ok = u == 'Pa'
+      case (FLD_WIND, FLD_U10, FLD_V10)
+         ok = u == 'm s-1' .or. u == 'm/s'
+      case (FLD_RAINF)
+         ok = u == 'kg m-2 s-1' .or. u == 'kg/m2/s' .or. u == 'mm s-1' .or. u == 'mm/s'
+      case default                                        ! the shortwave and longwave streams
+         ok = u == 'W m-2' .or. u == 'W/m2'
+      end select
+   end function units_accepted
+
+   pure function expected_units_text(fld) result(text)
+      integer(ik), intent(in) :: fld
+      character(len=40) :: text
+      select case (fld)
+      case (FLD_TAIR, FLD_TDEW)
+         text = '"K"'
+      case (FLD_QAIR)
+         text = '"kg kg-1" (or "kg/kg")'
+      case (FLD_RHAIR)
+         text = '"1" (a fraction)'
+      case (FLD_PSURF)
+         text = '"Pa"'
+      case (FLD_WIND, FLD_U10, FLD_V10)
+         text = '"m s-1" (or "m/s")'
+      case (FLD_RAINF)
+         text = '"kg m-2 s-1" (or "mm s-1")'
+      case default
+         text = '"W m-2" (or "W/m2")'
+      end select
+   end function expected_units_text
+
+   pure logical function calendar_accepted(calendar) result(ok)
+      character(len=*), intent(in) :: calendar
+      character(len=len(calendar)) :: c
+      c = adjustl(calendar)
+      ok = c == 'standard' .or. c == 'gregorian' .or. c == 'proleptic_gregorian'
+   end function calendar_accepted
+
+   !---~---
+   !   A run that is not recycling reads each record once, so the file must reach the run's end:
+   ! the last record stamps the start of its interval under avg_convention = "begin", so it
+   ! carries one more step, and the end of it under "end". Past that the reader would hold the
+   ! last record, every value, rain included, to the end of the run.
+   !---~---
+   subroutine check_file_spans_run(src, run_end, stat, why)
+      type(met_source_t),            intent(in)    :: src
+      type(ed_time_t),               intent(in)    :: run_end
+      integer(ik),                   intent(inout) :: stat
+      character(len=:), allocatable, intent(inout) :: why
+      real(wp) :: covered_to
+      if (src%fcfg%recycle) return
+      covered_to = src%time_sec(src%nrec)
+      if (src%fcfg%avg_convention == METAVG_BEGIN) covered_to = covered_to + src%dt_forcing
+      if (seconds_between(src%base_time, run_end) <= covered_to + REC_MATCH_TOL) return
+      call add_line(why, ' met_open: the forcing file stops at '//                                            &
+                         time_to_string(time_advance_seconds(src%base_time, covered_to))//', before the run ends at '// &
+                         time_to_string(run_end)//'.')
+      call add_line(why, '   Shorten the run, or extend the file: ED-MORE does not hold the last record to the end.')
+      stat = MET_ERR_SPAN
+   end subroutine check_file_spans_run
 
    !---~---
    !   An ED-MORE forcing file's fields at the cell, records r0..r1, read at open. Each

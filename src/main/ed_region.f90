@@ -37,7 +37,7 @@ module ed_region
    use ed_init,                     only : init_polygon
    use ed_met_types,                only : met_source_t, met_grid_t, met_cells_t, met_month_t
    use ed_forcing_params,           only : MET_BACKEND_ERA5LAND
-   use ed_met,                      only : met_open, met_open_co2, met_close, met_prefetch, met_read_ahead
+   use ed_met,                      only : met_open, met_check_span, met_open_co2, met_close, met_prefetch, met_read_ahead
    use ed_met_share,                only : MET_OK
    use ed_maps,                     only : apply_cell_mask, map_status_message, MAP_OK, read_map_inputs
    use ed_maps_params,              only : map_inputs_t
@@ -308,6 +308,9 @@ contains
             call met_open(reg%met_src, cfg%forcing, stat=st, run_start=cfg%start_time,              &
                           run_end=cfg%end_time)
          end if
+         ok = st == MET_OK
+         if (.not. ok) return
+         call met_check_span(reg%met_src, cfg%end_time, stat=st)
          ok = st == MET_OK
          if (.not. ok) return
          if (cells%ncell > 0_ik) then

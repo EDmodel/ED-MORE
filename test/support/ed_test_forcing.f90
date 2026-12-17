@@ -14,9 +14,40 @@ module ed_test_forcing
    implicit none
    private
 
-   public :: write_forcing_one_grid
+   public :: write_forcing_one_grid, put_forcing_units
 
 contains
+
+   !---~---
+   !   The units attribute a forcing variable carries, as the file contract names them
+   ! (docs/science/forcing.md §1); a file without it is refused, so every writer sets it.
+   !---~---
+   subroutine put_forcing_units(ncid, vid, name, units)
+      integer(c_int),   intent(in) :: ncid, vid
+      character(len=*), intent(in) :: name
+      character(len=*), intent(in), optional :: units   ! another spelling, to test the refusal of it
+      character(len=24) :: u
+      integer(c_int)    :: st
+      select case (trim(name))
+      case ('Tair', 'Tdew')
+         u = 'K'
+      case ('Qair')
+         u = 'kg kg-1'
+      case ('RHair')
+         u = '1'
+      case ('PSurf')
+         u = 'Pa'
+      case ('Wind', 'u10', 'v10')
+         u = 'm s-1'
+      case ('Rainf')
+         u = 'kg m-2 s-1'
+      case default
+         u = 'W m-2'
+      end select
+      if (present(units)) u = units
+      st = nc_put_att_text_f(ncid, vid, 'units', int(len_trim(u), c_size_t), trim(u))
+      call nc_check(st, 'forcing: variable units')
+   end subroutine put_forcing_units
 
    !---~---
    !   Write path with nt records step_seconds apart, counted from time_units (for example
@@ -54,6 +85,7 @@ contains
       do k = 1, 7
          st = nc_def_var_f(ncid, trim(VNAMES(k)), NC_DOUBLE, 2, dims2, vv(k))
          call nc_check(st, 'forcing: var')
+         call put_forcing_units(ncid, vv(k), VNAMES(k))
       end do
       st = nc_put_att_text_f(ncid, NC_GLOBAL, 'time_zone', 3_c_size_t, 'UTC')
       call nc_check(st, 'forcing: time_zone')
