@@ -304,10 +304,10 @@ not deleted.
 | growth and mortality (§2) | each pool's change is its tendency's | the day's net carbon from the fast loop (in); the litter (out); the growth and storage respiration owed to the canopy air (out); the dying plants' water (out); the tissues' thermal mass |
 | recruit pool (§2) | — | the seed rain (in) |
 | recruitment (§3) | — | the recruit's carbon beyond $`c_{\min}`$, heat and water (in) |
-| cohort fusion, fission (§3) | plant number, the four pools, biomass, leaf area: exact, asserted | the tissues' thermal mass |
-| the cull (§3) | — | the culled cohort's carbon, to the litter, and its water (out) |
+| cohort fusion, fission (§3) | plant number, the four pools, biomass, leaf area: exact, asserted; the tissues' water and heat capacity | — |
+| the cull (§3) | — | the culled cohort's carbon, to the litter, and its water (out); the thermal mass |
 | treefall gaps (§4) | site area | the killed canopy's carbon, to the gap's litter, and its water (out); the thermal mass |
-| patch fusion, termination (§4) | area-extensive amounts, plant number, area: exact | the thermal mass of the cohort operators they call |
+| patch fusion, termination (§4) | area-extensive amounts, plant number, area: exact | the thermal mass of the cohorts a termination removes |
 
 "The tissues' thermal mass": a cohort's heat capacity follows its biomass, so an operator that makes,
 removes or re-derives tissue at unchanged temperature changes the tissue energy with no flux

@@ -151,9 +151,9 @@ older CPU: build with `-DED_CPU_TARGET=` (empty) for a portable one, or `host` f
 build on. Use ifx: gfortran's production build is only 4–8 % faster than ifx dev. IPO and the CPU
 target are offered for ifx and gfortran; nvfortran builds debug and dev.
 
-**production builds `edmore` and `libedmore.so`, not the tests.** Under IPO each of the 47 test
-programs is a whole-program link of its own, and several tests assert results to the last bit, which
-a production build moves at round-off. With `-DED_BUILD_TESTS=ON`, 4 tests fail with ifx and 2 with
+**production builds `edmore` and `libedmore.so`, not the tests.** Under IPO each test
+program is a whole-program link of its own, and several tests assert results to the last bit, which
+a production build moves at round-off. With `-DED_BUILD_TESTS=ON`, some tests fail with ifx and with
 gfortran ([The suite runs on dev](#the-suite-runs-on-dev)). Run the suite on dev. For the same
 reason `edmore.model` and `edmore` agree to round-off on a production build, not bit for bit: each
 is optimised as a whole program of its own.
@@ -299,15 +299,15 @@ the shared fixtures in `test/support/`, the CMake checks in `test/checks/` and t
 `test/CMakeLists.txt` registers every test through `ed_add_test` and builds the test programs in
 `<build>/test/`. Each test carries one label:
 
-| Label | What it holds | Tests (dev) | Time (dev, one core) |
-|---|---|---|---|
-| `unit` | each module's test, and `edmore`'s refusals (`*_refused`, `main_failure_finalizes`) | 79 | 15 s |
-| `integration` | whole runs: `sites`, `region`, `fast_driver`, `c_api_run`, `restart_exact`, `output_files`, `example_configs_load` | 9 | 48 s |
-| `lint` | the repository's checks, one test each and named after the check (`kernels_patch_only`, `clamps_named`, `no_issue_refs`, ...), and the CMake checks of the source tree and the shipped files (`no_procedure_arguments`, `config_keys_listed`, `io_config_example`), and the Python package's copies of the licence files (`license_copy`, `notice_copy`) | 17 | 4 s |
-| `python` | the pytest suites of the Python package (`python_api`, when `libedmore.so` is built) and of the tools (`prepare_flux_tower`, `prepare_era5`, `prepare_census`, `pft_traits`, `calibrate_fast`, `calibrate_phenology`) | 8 | 50 s |
-| `long` | opt-in: example 05's Palo Verde inventory and its 150-year regrowth | 2 | 34 min on 12 threads |
+| Label | What it holds |
+|---|---|
+| `unit` | each module's test, and `edmore`'s refusals (`*_refused`, `main_failure_finalizes`) |
+| `integration` | whole runs: `sites`, `region`, `fast_driver`, `c_api_run`, `restart_exact`, `output_files`, `example_configs_load` |
+| `lint` | the repository's checks, one test each and named after the check (`kernels_patch_only`, `clamps_named`, `no_issue_refs`, ...), and the CMake checks of the source tree and the shipped files (`no_procedure_arguments`, `config_keys_listed`, `io_config_example`), and the Python package's copies of the licence files (`license_copy`, `notice_copy`) |
+| `python` | the pytest suites of the Python package (`python_api`, when `libedmore.so` is built) and of the tools (`prepare_flux_tower`, `prepare_era5`, `prepare_census`, `pft_traits`, `calibrate_fast`, `calibrate_phenology`) |
+| `long` | opt-in: example 05's Palo Verde inventory and its 150-year regrowth |
 
-A debug build has 111 tests: no `python_api` (it builds no `libedmore.so`), and no
+A debug build lacks two tests: `python_api` (it builds no `libedmore.so`) and
 `soil_nan_layer_refused` (it traps the NaN that case feeds the loader). Each pytest suite needs a
 Python that imports what it uses: numpy, netCDF4 and pytest, with pandas for the tower and census
 tools and scipy for `calibrate_fast` and `calibrate_phenology`; configure names any suite it leaves out.
@@ -336,12 +336,12 @@ environment.
 
 ### The suite runs on dev
 
-**Run the suite on a dev build** (or debug); dev passes all 100 tests with ifx and with gfortran.
+**Run the suite on a dev build** (or debug); dev passes every test with ifx and with gfortran.
 Several tests compare two computations of the same number bit for bit, or within a few units in the
 last place, and that holds only when both are compiled the same way. dev compiles each file on its
 own at `-O2`, for any x86-64 CPU. production optimises across files (IPO) and generates AVX-512 code,
 so the two sides of such a check can be compiled differently and part in the last bits. Built with
-`-DED_BUILD_TESTS=ON`, production fails 3 tests with ifx and 1 with gfortran (GCC 11.5):
+`-DED_BUILD_TESTS=ON`, production fails the tests below (ifx, and gfortran 11.5):
 
 | Test | Compiler | The check that fails | Production's value | Tolerance | Cause |
 |---|---|---|---|---|---|

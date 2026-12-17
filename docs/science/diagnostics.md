@@ -35,8 +35,8 @@ queues when a calendar month closes, after a failed step and at the end of the r
 netCDF call ([order of processes](order_of_processes.md) §6).
 
 Stage [2] is why per-cohort ecophysiology is available at all. Net assimilation, stomatal
-conductance, the intercellular CO₂ concentration, leaf and wood water potential, PLC (percent loss of
-conductivity), sap flow, root uptake, absorbed radiation and the turbulent fluxes exist only inside the
+conductance, the intercellular CO₂ concentration, leaf and wood water potential, PLC (the fraction of
+conductance lost, 0 to 1), sap flow, root uptake, absorbed radiation and the turbulent fluxes exist only inside the
 fast loop's sub-step, recomputed every `dt_fast`; without the capture each value would be discarded at
 the end of its sub-step.
 
