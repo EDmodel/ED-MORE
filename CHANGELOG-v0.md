@@ -16,7 +16,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 - The reference output-selection file `ed_io_config.toml` is renamed `ed_config_io.toml`, to sit with
   `ed_config_main.toml` and `ed_config_pft.toml`, and `edmore --dump-io-config` writes the new name. Rename
-  your own copy or point `[output].io_config` at it by its path; the keys are unchanged. (#124)
+  your own copy or point `[output].io_config` at it by its path; the keys are unchanged. The examples'
+  output-selection files follow the same pattern: `io_config_regeneration.toml`, `io_config_inventory.toml`,
+  `io_config_regrowth.toml` and `io_config_region.toml` are now `ed_config_io_<name>.toml`. (#124)
 - The Python floor is 3.11 (`requires-python` was `>=3.9`, which the code never ran on), and `tomli` is no
   longer a dependency. `edmore.forcing.write_forcing_file` raises `ValueError`, not `SystemExit`, for a
   missing value or a wrong humidity set; the command-line tools still exit with the message. Calibrated files
