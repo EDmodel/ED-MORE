@@ -763,7 +763,7 @@ agreement of those aggregates in one realization is reassurance rather than a co
 | the soil–plant water network | `ed_fast_integ_backward_euler.f90` (`water_step`), its flows and Jacobian in `ed_fast_integ_derivs.f90` (`water_derivs`) ([soil_plant_water](soil_plant_water.md)) |
 | the commit and the seven ledgers (§5b) | `src/fast_dynamics/integrator/ed_fast_integ_update.f90` (`update_dynamic_state`, `close_ledgers`) |
 | error norm and step controller, eqs. (3)–(4) | `src/fast_dynamics/integrator/ed_fast_integ_control.f90` (`state_wrms_grouped`, `step_control_factor`); the tolerance set and the error control from config: `build_tol_set`, `build_error_control` there |
-| the ground's stage, its stack's exchange and commit | `ed_fast_integ_frozen.f90` (`ground_stage`, from `build_frozen`); `ed_surface.f90` (`water_layer_stage`, `ground_surface_exchange`, from `ed_fast_integ_derivs.f90`'s `surface_derivs`); `ed_fast_integ_update.f90` (`update_dynamic_state`) |
+| the ground's stage, its stack's exchange and commit | `ed_fast_integ_frozen.f90` (`ground_stage`, from `build_frozen`); `ed_water_layer.f90` (`water_layer_stage`) and `ed_surface.f90` (`ground_surface_exchange`, from `ed_fast_integ_derivs.f90`'s `surface_derivs`); `ed_fast_integ_update.f90` (`update_dynamic_state`) |
 | patch loop, per-thread step data, order-preserving reductions (§6a) | `src/fast_dynamics/driver/ed_fast_dynamics.f90` (`fast_dynamics`) |
 | the linear solvers and the conservation test (§9) | `src/share/ed_linear_algebra.f90`, `src/share/ed_numerics.f90` (`conserved`) |
 

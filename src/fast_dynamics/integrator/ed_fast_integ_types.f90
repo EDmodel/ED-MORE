@@ -32,7 +32,8 @@ module ed_fast_integ_types
    use ed_canopy_air_space, only : cas_env_t
    use ed_plant_energy,   only : plant_energy_env_t
    use ed_canopy_water,   only : canopy_water_out_t
-   use ed_surface, only : surface_env_t, water_stage_out_t, store_exchange_t
+   use ed_surface, only : surface_env_t, store_exchange_t
+   use ed_water_layer, only : water_stage_out_t
    use ed_ground_surface_lib, only : porous_layer_temp
    use ed_soil_params, only : soil_profile_t
    use ed_diag_vars, only : N_CO_FAST_ROWS

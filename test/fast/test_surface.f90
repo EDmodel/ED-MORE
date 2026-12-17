@@ -91,23 +91,25 @@ program test_surface
    use ed_therm_lib,          only : temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,      &
                                      internal_energy_liquid, sat_specific_humidity, cas_heat_capacity,     &
                                      enthalpy_vapor, sat_specific_humidity_temp_deriv
-   use ed_patch_state_vars,   only : ground_store_t, surface_layer_t, ground_surface_state_t, ground_store_present, &
-                                     surface_layer_curve, set_surface_layer_temps, set_surface_layer_depth,         &
-                                     spill_surface_layer_water, surface_layer_of, put_surface_layer,               &
-                                     surface_layer_energy_at, set_water_layer_temp
+   use ed_patch_state_vars,   only : ground_store_t, surface_layer_t, ground_surface_state_t, &
+                                     ground_store_present, surface_layer_curve, set_surface_layer_temps, &
+                                     set_surface_layer_depth, spill_surface_layer_water, surface_layer_of, &
+                                     put_surface_layer, surface_layer_energy_at, set_water_layer_temp, &
+                                     water_layer_ice
    use ed_ground_surface_lib, only : water_layer_bulk_density, porous_layer_capacity, porous_layer_resistance,  &
                                      porous_layer_temp, porous_layer_cover, new_snow_radius, grain_radius_mix,  &
                                      snow_matrix_conductivity, refrozen_grain_radius
    use ed_ground_surface_params, only : ground_surface_layer_params_t, water_material_t, LITTER_LAYER, WATER_LAYER, &
                                         N_POROUS, N_WATER_MAX, snow_tables_t
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, soil_head_to_theta
-   use ed_surface,            only : surface_env_t, porous_node_env_t, water_stage_out_t, surface_node_t,      &
-                                     node_flux_t, surface_node_balance, surface_stack_balance, water_layer_stage,  &
-                                     water_layer_commit, commit_surface_layer_exchange,                         &
-                                     water_layer_cover_of, water_layer_ice, ground_surface_exchange, water_layer_exposed, &
-                                     store_exchange_t, N_SURFACE_STORE,                                         &
-                                     ground_exposed_shares, ground_optics_mix, surface_shortwave, snow_albedos,   &
+   use ed_surface,            only : surface_env_t, porous_node_env_t, surface_node_t, node_flux_t, &
+                                     surface_node_balance, surface_stack_balance, ground_surface_exchange, &
+                                     store_exchange_t, N_SURFACE_STORE, ground_exposed_shares, &
+                                     ground_optics_mix, surface_shortwave, snow_albedos, &
                                      ground_surface_fluxes, conductance_in_series
+   use ed_water_layer,        only : water_stage_out_t, water_layer_stage, water_layer_commit, &
+                                     commit_surface_layer_exchange, water_layer_cover_of, &
+                                     water_layer_exposed
    use ed_snow_physics,       only : fresh_snow_density
    use ed_snow_tables,        only : load_snow_tables
    implicit none

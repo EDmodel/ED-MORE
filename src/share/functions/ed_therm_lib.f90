@@ -39,7 +39,7 @@ module ed_therm_lib
    public :: dry_adiabat_pressure
    !--- Plant tissue heat.
    public :: tissue_heat_capacity, tissue_dry_heat_capacity, tissue_temp_to_energy, tissue_energy_to_temp
-   public :: tissue_surface_energy, tissue_surface_state, surface_water_energy
+   public :: tissue_surface_energy, tissue_surface_state, surface_water_energy, water_specific_energy
    !--- Soil heat.
    public :: soil_texture_to_thermal, soil_thermal_conductivity, soil_volumetric_heat_capacity
    !--- Temperature response of enzyme rates.
@@ -597,6 +597,13 @@ contains
       real(wp), intent(in) :: temp, fliq   ! [K], [-]
       u = fliq * internal_energy_liquid(temp) + (1.0_wp - fliq) * internal_energy_ice(temp)
    end function surface_water_energy
+
+   !--- [J/kg] Water's specific internal energy at a temperature and liquid fraction (the inverter's datum).
+   elemental function water_specific_energy(temp, fliq) result(u)
+      real(wp), intent(in) :: temp, fliq   ! [K], [-]
+      real(wp) :: u
+      u = fliq * internal_energy_liquid(temp) + (1.0_wp - fliq) * cp_ice * temp
+   end function water_specific_energy
 
    !---~---
    !   A tissue's internal energy with the surface water it carries, w_surf of liquid fraction fliq

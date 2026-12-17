@@ -50,7 +50,7 @@ program test_fast_integ_kernels
    use ed_soil_heat,           only : soil_heat_env_t, soil_energy_time_deriv
    use ed_ground_surface_lib,  only : porous_layer_temp
    use ed_ground_surface_params, only : WATER_LAYER
-   use ed_patch_state_vars,    only : soil_state_t, surface_layer_t, ground_store_t
+   use ed_patch_state_vars,    only : soil_state_t, surface_layer_t, ground_store_t, water_layer_ice
    use ed_site_state_vars,     only : site_surface_t
    use ed_fast_integ_types,    only : surface_state_t, surface_tend_t, march_state_t, march_tend_t, frozen_t,      &
                                       error_control_t, tol_set_t, fast_dynamic_state_t, GRP_ENTH, GRP_SHV,         &
@@ -62,8 +62,8 @@ program test_fast_integ_kernels
    use ed_fast_integ_backward_euler, only : backward_euler_stage, advance_plant_water, newton_surface_solve,        &
                                             surface_source_slopes, surface_jacobian, surface_residual_scaled,     &
                                             surface_residual_merit, SURFACE_NEWTON_MAX
-   use ed_surface,             only : surface_env_t, ground_surface_exchange, water_layer_commit,          &
-                                      water_layer_ice, store_exchange_t
+   use ed_surface,             only : surface_env_t, ground_surface_exchange, store_exchange_t
+   use ed_water_layer,         only : water_layer_commit
    use ed_fast_integ_rk45,   only : rk45_step, RK45_P_ORDER
    use ed_fast_integ_control, only : build_tol_set, build_error_control, state_wrms_grouped, step_control_factor
    use ed_fast_integ_update,   only : unpack_column_state
