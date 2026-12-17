@@ -493,15 +493,13 @@ is its change over the record divided by the record's length.
 Water [kg m⁻² s⁻¹]:
 
 ```math
-P + S + F_v - \mathrm{ET} - R - \Delta W = -\epsilon_W
+P + S - \mathrm{ET} - R - \Delta W = -\epsilon_W
 ```
 
 - $`P`$, the precipitation (`mean_precip_py`); $`S`$, the tissue water the slow step shed to the pond
   (`mean_shed_water_py`);
 - $`\mathrm{ET}`$ (`mean_et_py`); $`R`$, surface runoff plus drainage (`mean_runoff_py`, its two parts
   `mean_runoff_surf_py` and `mean_drainage_py`);
-- $`F_v`$, the shortfall below zero the surface water's floor fills (`mean_veg_surface_clamp_fill_py`),
-  which enters the budget as a negative outflow;
 - $`\Delta W`$, the gain of every store: soil, the ground's surface layers (the water layer with its pond,
   and the litter), plants, the leaves' and wood's surface water, and canopy-air vapour
   (`mean_water_store_gain_py`);

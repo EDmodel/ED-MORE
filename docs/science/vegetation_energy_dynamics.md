@@ -193,10 +193,18 @@ E = S\,(1 - e^{-d/S}),
 so $`E \to d`$ while $`d \ll S`$, $`E \to S`$ as $`d \gg S`$ and $`E = 0`$ on an empty surface, and its slope in
 the demand is $`e^{-d/S}`$ (`supply_limit`). The pathway's
 reference flux takes the share $`E/d`$ that passes and its slope in the tissue's temperature the factor
-$`e^{-d/S}`$, so the tissue's energy balance pays the latent heat of the water it evaporates and the canopy
-air's Newton solve differentiates the same function. A demand below zero (dew) is not limited; what a
-full surface cannot hold drips at the next step's capture. The law has no parameter: its scale is the
-water the surface holds.
+$`e^{-d/S}`$, which is the tangent the tissue's balance starts from and the canopy air's Newton solve
+differentiates. The balance, eq. (1), then holds a curve, not a line: the latent heat the tissue pays is
+the law applied to the demand's line at the step's mean temperature,
+$`d = f_{wet}(\mathrm{ref}_0 + \mathrm{slope}_0\,\overline{\Delta T})/h_v`$ with the unheld line. The
+tangent at the canopy-air temperature leaves $`S`$ by the curve's curvature once the demand outgrows it, so
+the balance takes the tangent where the curve is at the mean temperature it found and relaxes again, until
+the mean moves by less than $`10^{-10}`$ K or 8 passes (`HELD_TOL`, `HELD_PASSES`): Newton's iteration on the
+balance. The flux is the curve's at the last mean temperature, below $`S`$ whatever the tissue's warming,
+and the surface water ends the step non-negative up to round-off. What the last tangent still differs from
+the curve by stays in the tissue as stored heat, which joins the melt in the tissue's commit, so the tissue,
+the canopy air and the water close exactly. A demand below zero (dew) is not limited; what a full surface
+cannot hold drips at the next step's capture. The law has no parameter: its scale is the water the surface holds.
 What passes a cohort carries its energy: the rain above the canopy at $`u_{liq}`$ of the air's
 temperature, the snow at $`u_{ice}`$ of it below 0 °C; a cohort lets its liquid go as rain and its ice,
 dripping or unloaded, as snow, each at its tissue's temperature. The crowns' snow sublimates through
@@ -226,8 +234,9 @@ water and no energy to a cut. Dew on a surface that is already full is the one s
 the catch itself is bounded by the room the capacity leaves. A capacity is a physical bound, a film can
 hold no more, so the drip is the water above it, `min(water, capacity)` kept. The water dripped over a
 step is reported as `mean_veg_surface_drip_py`; it is inside the throughfall, not a term of the water
-budget. After the march the surface water is floored at zero, and a shortfall is booked as a negative
-outflow.
+budget. A surface's evaporation never exceeds the water it holds after the step's catch (below), so it
+ends the step non-negative up to round-off; a surface that ends below zero by more than round-off stops the
+run, naming the cohort and its amounts.
 
 The surface water's evaporation is the wetted share's latent pathway of eqs. (1)–(2) above.
 
@@ -509,7 +518,7 @@ and its share keeps its heat and its share of the water's.
 | the fast step's energy commit | `ed_plant_energy`: `commit_tissue_energy` |
 | a cohort's temperatures from its energies; holding them through a change of mass | `ed_cohort_state_vars`: `cohort_tissue_temps`, `set_cohort_tissue_temps`, `hold_cohort_tissue_temps` |
 | ground surface (the snow/bare blend) and skin fluxes | `ed_surface`: `ground_surface_exchange`, `ground_surface_fluxes` |
-| canopy interception, rain and snow, and unloading | `ed_canopy_water`: `intercept_cohort`, swept over the cohorts by `canopy_interception`; `clamp_surface_water` (the floor at zero); the limit on the wet pathway, `limit_film_pathway` in `ed_plant_energy`, from `supply_limit` in `ed_numerics` |
+| canopy interception, rain and snow, and unloading | `ed_canopy_water`: `intercept_cohort`, swept over the cohorts by `canopy_interception`; `check_surface_water` (the end-of-step floor check); the limit on the wet pathway, `limit_film_pathway` in `ed_plant_energy`, from `supply_limit` in `ed_numerics` |
 
 ## References
 - Deardorff, J. W. (1978). Efficient prediction of ground surface temperature and moisture, with inclusion of a layer of vegetation. *Journal of Geophysical Research*, 83(C4), 1889–1903. doi:10.1029/JC083iC04p01889 — the wetted fraction's 2/3 power.

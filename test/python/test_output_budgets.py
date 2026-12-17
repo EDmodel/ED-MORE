@@ -2,7 +2,7 @@
 """The whole-column water and energy budgets close from the output alone (docs/science/diagnostics.md
 §4, The budgets): on the daily and the sub-daily tier, every record's terms add up to its residual,
 
-    water:  precip + shed_water + veg_surface_clamp_fill - et - runoff - water_store_gain = -resid_water
+    water:  precip + shed_water - et - runoff - water_store_gain = -resid_water
     energy: rnet + heat_bottom + precip_enth - h - le - outflow_enth - heat_gain_*    = -resid_energy
 
 and the ecosystem's carbon is its vegetation's plus its soil's. A term the files leave out, or one
@@ -19,7 +19,7 @@ from netCDF4 import Dataset
 
 from test_restart_exact import EDMORE_MAIN, forced_config, synthetic_forcing
 
-WATER_IN = ["mean_precip_py", "mean_shed_water_py", "mean_veg_surface_clamp_fill_py"]
+WATER_IN = ["mean_precip_py", "mean_shed_water_py"]
 WATER_OUT = ["mean_et_py", "mean_runoff_py", "mean_water_store_gain_py"]
 ENERGY_IN = ["mean_rnet_py", "mean_heat_bottom_py", "mean_precip_enth_py"]
 ENERGY_OUT = ["mean_h_py", "mean_le_py", "mean_outflow_enth_py", "mean_heat_gain_soil_py", "mean_heat_gain_canopy_py",
@@ -79,8 +79,8 @@ def test_the_budgets_close_from_the_files(tmp_path):
 def test_the_drip_and_the_counters_are_written(tmp_path):
     out = run(tmp_path)
     paths = sorted(out.glob("b-D-*.nc"))
-    drip, fill = (read(paths, n) for n in (DRIP, "mean_veg_surface_clamp_fill_py"))
-    assert np.all(drip >= 0.0) and np.all(fill >= 0.0), "the drip and the fill are amounts, never negative"
+    drip = read(paths, DRIP)
+    assert np.all(drip >= 0.0), "the drip is an amount, never negative"
     for name in COUNTERS:
         counts = read(paths, name)
         assert counts.size and np.all(np.isfinite(counts)) and np.all(counts >= 0.0), f"{name}: a count per fast step"

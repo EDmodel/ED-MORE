@@ -813,7 +813,6 @@ contains
          call check_close(scal, real(i, wp) * reg%var(k)%scale, 1.0e-9_wp, trim(NAMES(i))//' reads its polygon field')
       end do
       call check(find_var_index(reg, 'mean_veg_surface_drip_py') > 0_ik, 'the surface water''s drip registered')
-      call check(find_var_index(reg, 'mean_veg_surface_clamp_fill_py') > 0_ik, 'the clamp''s filled water registered')
       call free_polygon(poly)
    end subroutine test_work_counters
 

@@ -6,7 +6,7 @@
 ! law for rain and snow and the wind's unloading of its ice (intercept_cohort); the step's
 ! capture, swept down the height-sorted cohorts (canopy_interception); the vapour exchange of each
 ! tissue's surface water held to what it holds (supply_limit, in ed_plant_energy); the surface water
-! floored at zero at the step's end (clamp_surface_water); and a moss's cells'
+! checked non-negative at the step's end (check_surface_water); and a moss's cells'
 ! uptake of the water on its shoots (absorb_surface_water). Surface water is part of its
 ! tissue's energy, its phase the one that energy gives (ed_therm_lib's tissue_surface_state),
 ! and its evaporation is the tissue energy balance's wet pathway (ed_plant_energy).
@@ -14,13 +14,14 @@
 module ed_canopy_water
    use ed_kinds,       only : wp, ik
    use ed_constants,   only : tiny_num
+   use ed_numerics,    only : within_roundoff
    use ed_therm_lib,   only : internal_energy_liquid, internal_energy_ice
    implicit none
    private
 
    public :: canopy_water_out_t, precip_stream_t, canopy_water_law_t
    public :: alloc_canopy_water_out, intercept_cohort, canopy_interception
-   public :: clamp_surface_water, absorb_surface_water
+   public :: check_surface_water, surface_water_below_floor, absorb_surface_water
 
    integer(ik), parameter :: LEAF = 1_ik, WOOD = 2_ik   ! a cohort's two surfaces
 
@@ -308,27 +309,45 @@ contains
 
 
    !---~---
-   !   clamp_surface_water -- each cohort's leaf and wood surface water at the step's end, floored at
-   ! 0, and the shortfall below zero returned with its net enthalpy at the energy each tissue's
-   ! surface water held at the step's start, so the column's water and energy budgets can count
-   ! it. Water above a capacity is not cut here: it stays on the surface and drips to the ground
-   ! at the next step's capture (intercept_cohort), at the energy its tissue holds for it.
+   !   Whether a surface's water at the step's end is below zero by more than round-off of what it
+   ! held and caught: the evaporation is held to that supply (supply_limit), so only round-off can
+   ! take it below zero.
    !---~---
-   pure subroutine clamp_surface_water(leaf_water, wood_water, u_leaf0, u_wood0, n, surf_deficit, surf_net_enth)
-      real(wp),    intent(inout) :: leaf_water(:), wood_water(:)   ! [kg/m2 ground] the surface water
-      real(wp),    intent(in)    :: u_leaf0(:), u_wood0(:)         ! [J/kg] its specific energy at the step's start
-      integer(ik), intent(in)    :: n                              ! [-] number of cohorts
-      real(wp),    intent(inout) :: surf_deficit                   ! [kg/m2 ground] added to: the shortfall filled
-      real(wp),    intent(inout) :: surf_net_enth                  ! [J/m2 ground] added to: -deficit x u
+   elemental logical function surface_water_below_floor(water_end, water_start, caught) result(below)
+      real(wp), intent(in) :: water_end     ! [kg/m2 ground] at the step's end
+      real(wp), intent(in) :: water_start   ! [kg/m2 ground] at the step's start
+      real(wp), intent(in) :: caught        ! [kg/m2 ground] what the step's catch added, net
+      below = water_end < 0.0_wp .and. .not. within_roundoff(water_end, water_start + max(caught, 0.0_wp))
+   end function surface_water_below_floor
+
+   !---~---
+   !   check_surface_water -- each cohort's leaf and wood surface water at the step's end. Its
+   ! evaporation is held to what it holds (supply_limit), so it ends non-negative up to round-off,
+   ! which is set to zero (the one amount, below round-off, that this adds). A cohort below zero by
+   ! more than round-off is a broken balance, and the run stops with the cohort and its amounts.
+   !---~---
+   subroutine check_surface_water(leaf_water, wood_water, leaf_start, wood_start, leaf_caught, wood_caught, n)
+      real(wp),    intent(inout) :: leaf_water(:), wood_water(:)     ! [kg/m2 ground] at the step's end
+      real(wp),    intent(in)    :: leaf_start(:), wood_start(:)     ! [kg/m2 ground] at the step's start
+      real(wp),    intent(in)    :: leaf_caught(:), wood_caught(:)   ! [kg/m2 ground] the step's net catch
+      integer(ik), intent(in)    :: n                                ! [-] number of cohorts
+      character(len=160) :: msg
       integer(ik) :: i
       do i = 1_ik, n
-         surf_deficit  = surf_deficit  + max(0.0_wp, -leaf_water(i)) + max(0.0_wp, -wood_water(i))
-         surf_net_enth = surf_net_enth - max(0.0_wp, -leaf_water(i)) * u_leaf0(i)                      &
-                                       - max(0.0_wp, -wood_water(i)) * u_wood0(i)
-         leaf_water(i) = max(leaf_water(i), 0.0_wp)
-         wood_water(i) = max(wood_water(i), 0.0_wp)
+         if (surface_water_below_floor(leaf_water(i), leaf_start(i), leaf_caught(i))) then
+            write(msg, '(a,i0,a,3es12.4)') 'surface water: the leaf of cohort ', i,                          &
+               ' ended below zero (end, start, caught) [kg/m2]:', leaf_water(i), leaf_start(i), leaf_caught(i)
+            error stop trim(msg)
+         end if
+         if (surface_water_below_floor(wood_water(i), wood_start(i), wood_caught(i))) then
+            write(msg, '(a,i0,a,3es12.4)') 'surface water: the wood of cohort ', i,                          &
+               ' ended below zero (end, start, caught) [kg/m2]:', wood_water(i), wood_start(i), wood_caught(i)
+            error stop trim(msg)
+         end if
+         leaf_water(i) = max(leaf_water(i), 0.0_wp)   ! clamp-ok: round-off below zero, checked above
+         wood_water(i) = max(wood_water(i), 0.0_wp)   ! clamp-ok: round-off below zero, checked above
       end do
-   end subroutine clamp_surface_water
+   end subroutine check_surface_water
 
    !---~---
    !   absorb_surface_water -- a moss's water is the rain and dew its shoots catch, held on them as

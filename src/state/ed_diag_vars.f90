@@ -318,9 +318,7 @@ module ed_diag_vars
    integer(ik), parameter, public :: PA_CANOPY_SNOW          = 72_ik  ! [kg/m2] the crowns' snow
    integer(ik), parameter, public :: PA_CANOPY_SUBLIMATION   = 73_ik  ! [kg/m2/s] the crowns' snow -> canopy air (deposition < 0)
    integer(ik), parameter, public :: PA_CANOPY_UNLOAD        = 74_ik  ! [kg/m2/s] snow the wind unloads from the crowns
-   !--- The shortfall below zero the surface-water floor filled.
-   integer(ik), parameter, public :: PA_VEG_SURFACE_FILL     = 75_ik  ! [kg/m2/s] their surface water below zero, filled
-   integer(ik), parameter, public :: N_PA_FAST_ROWS         = 75_ik  ! the fast loop's last row; the slow rows follow
+   integer(ik), parameter, public :: N_PA_FAST_ROWS         = 74_ik  ! the fast loop's last row; the slow rows follow
    !--- 8. SLOW rows: litter
    !---~---
    !   SLOW-loop patch diagnostics. They share this block (and its weight) with the fast rows

@@ -19,9 +19,8 @@
 !      temperature).
 !   1d. THE EVAPORATION'S SUPPLY: the interception sets each surface's supply, the water it
 !      holds after the step's catch, as the rate its evaporation is held to (supply_limit).
-!   1e. THE FLOOR (clamp_surface_water): a store above its capacity is left to drip at the next
-!      capture, one below zero is floored with its deficit and that deficit's enthalpy, one within
-!      them is left; the store less the deficit is the water before.
+!   1e. THE FLOOR CHECK (check_surface_water): a store above its capacity is left to drip at the
+!      next capture, round-off below zero is set to zero, and more than round-off is flagged.
 !   2. A MOSS'S UPTAKE (absorb_surface_water): a tree keeps the water on its leaves; a moss whose
 !      cells have room for part of it fills them to saturation and keeps the rest on its leaves,
 !      and one with room for all takes all; each keeps its water. A moss's cells take only the
@@ -32,7 +31,7 @@ program test_canopy_water
    use ed_kinds,          only : wp, ik
    use ed_canopy_water,   only : intercept_cohort, absorb_surface_water, precip_stream_t, canopy_water_law_t,    &
                                  canopy_water_out_t, alloc_canopy_water_out, canopy_interception,              &
-                                 clamp_surface_water
+                                 check_surface_water, surface_water_below_floor
    use ed_constants,      only : t_3ple
    use ed_therm_lib,      only : internal_energy_liquid, internal_energy_ice
    implicit none
@@ -283,37 +282,23 @@ contains
    !---~---
    subroutine test_clamp()
       integer(ik), parameter :: N = 2_ik
-      real(wp) :: leaf(N), wood(N), leaf0(N), wood0(N), u_l(N), u_w(N)
-      real(wp) :: deficit, enth, deficit0, enth0, enth_expect
+      real(wp) :: leaf(N), wood(N)
       print '(a)', 'test_clamp:'
-      leaf0 = [0.30_wp, -2.0e-4_wp]
-      wood0 = [0.02_wp, 0.5_wp]
-      u_l   = [3.0e5_wp, 2.0e5_wp]     ! [J/kg]
-      u_w   = [3.5e5_wp, -1.0e5_wp]
-      leaf = leaf0
-      wood = wood0
-      deficit0 = 0.002_wp
-      enth0 = 100.0_wp
-      deficit = deficit0
-      enth = enth0
-      call clamp_surface_water(leaf, wood, u_l, u_w, N, deficit, enth)
-      call check('the leaf above any capacity is left as it is, to drip at the next capture', leaf(1), leaf0(1), 0.0_wp)
-      call check('the wood above any capacity is left as it is', wood(2), wood0(2), 0.0_wp)
-      call check('the leaf below zero is brought to zero', leaf(2), 0.0_wp, 0.0_wp)
-      call check('the deficit is the shortfall below zero, added to what it was', deficit - deficit0, 2.0e-4_wp, 1.0e-15_wp)
-      call check('the store less the deficit is the water before', sum(leaf + wood) - (deficit - deficit0),             &
-                 sum(leaf0 + wood0), 1.0e-15_wp)
-      enth_expect = -2.0e-4_wp * u_l(2)
-      call check('the enthalpy is minus the deficit at its surface''s energy', enth - enth0, enth_expect,               &
-                 1.0e-10_wp * abs(enth_expect))
-      !--- With nothing below zero nothing is added.
-      leaf = [0.1_wp, 0.2_wp]
-      wood = [0.03_wp, 0.1_wp]
-      deficit = 0.0_wp
-      enth = 0.0_wp
-      call clamp_surface_water(leaf, wood, u_l, u_w, N, deficit, enth)
-      call check_true('with none below zero: no deficit, no enthalpy', deficit == 0.0_wp .and. enth == 0.0_wp           &
-                      .and. leaf(1) == 0.1_wp .and. wood(2) == 0.1_wp, deficit)
+      !--- Below zero by more than round-off of what a surface held and caught is a broken balance.
+      call check_true('water below zero by far more than round-off is flagged', surface_water_below_floor(-1.0e-6_wp, &
+                      1.0e-3_wp, 2.0e-4_wp), -1.0e-6_wp)
+      call check_true('water below zero by round-off of what it held is not', .not. surface_water_below_floor(           &
+                      -1.0e-19_wp, 1.0e-3_wp, 2.0e-4_wp), -1.0e-19_wp)
+      call check_true('water at or above zero is not', .not. surface_water_below_floor(0.0_wp, 0.0_wp, 0.0_wp), 0.0_wp)
+      call check_true('a surface that held and caught nothing has no round-off to hide behind',                         &
+                      surface_water_below_floor(-1.0e-12_wp, 0.0_wp, 0.0_wp), -1.0e-12_wp)
+      !--- The check sets round-off below zero to zero and leaves the rest as it is, above capacity included.
+      leaf = [0.30_wp, -1.0e-19_wp]
+      wood = [0.02_wp, 0.5_wp]
+      call check_surface_water(leaf, wood, [0.30_wp, 1.0e-3_wp], [0.02_wp, 0.5_wp], [0.0_wp, 0.0_wp], [0.0_wp, 0.0_wp], N)
+      call check('the leaf above any capacity is left as it is, to drip at the next capture', leaf(1), 0.30_wp, 0.0_wp)
+      call check('the wood is left as it is', wood(2), 0.5_wp, 0.0_wp)
+      call check('round-off below zero is set to zero', leaf(2), 0.0_wp, 0.0_wp)
    end subroutine test_clamp
 
    !---~---

@@ -175,14 +175,23 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- A surface-water pathway's evaporation over the step is the supply-limited law applied to the demand's line at
+  the step's mean temperature, not to its tangent at the canopy air's, which left the supply by the line's
+  curvature and drove the surface water below zero, 0.15 mm per year of water filled in at the tropical forest site and
+  0.02 at the temperate one. The surface water now ends the step non-negative up to round-off, so the update's
+  fill is removed and a surface below zero by more than round-off stops the run, naming the cohort and its
+  amounts (`check_surface_water`); `mean_veg_surface_clamp_fill_py` and the water and enthalpy terms it
+  carried in the whole-column budgets are removed. Upgrading: drop `mean_veg_surface_clamp_fill_py` from an IO
+  configuration. (#NNN)
+
 - The surface water above a capacity drips to the ground and no longer leaves the column. The update used
   to cut what dew left above the capacities and book it as water and energy exported by the whole
   column, 1.4 to 2.1 mm per year at the forest sites; the water now stays on its surface to the step's end and drips
   at the next step's capture, the drip law already there (`intercept_cohort`), carrying the energy its tissue
   holds for it, so the whole-water and whole-energy budgets carry no term for it. `mean_veg_surface_overflow_py` and
   `mean_veg_surface_clamp_cut_py` are replaced by `mean_veg_surface_drip_py`, the water that dripped, which is
-  inside the throughfall and not a budget term; `mean_veg_surface_clamp_fill_py` enters the water budget as a
-  negative outflow. Upgrading: rename the two removed names in an IO configuration to the new one. (#NNN)
+  inside the throughfall and not a budget term. Upgrading: rename the two removed names in an IO
+  configuration to the new one. (#NNN)
 
 - A node of the ground surface stack gives its live vapour as the saturating flux of the water it holds
   over the step, $E = S(1 - e^{-d/S})$ (`supply_limit`), instead of the full saturation flux cut at the
