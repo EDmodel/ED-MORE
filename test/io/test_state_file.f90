@@ -93,6 +93,7 @@ program test_state_file
    character(len=*), parameter :: FILE_R = './test_sf_r-S-20000101000000.nc'   ! a region's: polygons 35, 18, 53
    character(len=*), parameter :: FILE_O = './test_sf_o-S-20000101000000.nc'   ! a v0.4.1 file
    character(len=*), parameter :: FILE_K = './test_sf_k-S-20000101000000.nc'   ! other surface-layer slots
+   character(len=*), parameter :: FILE_F = './test_sf_f-S-20000101000000.nc'   ! a newer state_format
 
    type(ed_config_t)   :: cfg
    type(polygon_t)     :: poly, back
@@ -221,6 +222,12 @@ contains
       call check_true('other surface-layer slots: refused, naming both', .not. found .and.               &
                       index(why, 'holds the surface layers ''litter moss water'' and the run '''                   &
                                  // SURFACE_LAYER_KINDS // '''') > 0)
+      call write_newer_format('test_sf_f', FILE_F)
+      call read_restart_file(back, cfg, FILE_F, rt, found, polygon=1_ik, why=why)
+      call check_true('a newer state_format: refused, naming it', .not. found .and.                      &
+                      index(why, 'is state_format 99, which this ED-MORE (state_format 1) does not read') > 0)
+      call read_restart_file(back, cfg, FILE_A, rt, found, polygon=1_ik, why=why)
+      call check_true('a file of this state_format is read', found)
       !--- A region's file in a site run, and a site's file (FILE_A, polygon 0) in a region.
       call write_region_state('test_sf_r', [35_ik, 18_ik, 53_ik])
       call restart_file_slots(FILE_R, [0_ik], slot, why)
@@ -316,6 +323,18 @@ contains
       end do
       call nc_ok(nc_close(ncid), 'close '//path)
    end subroutine write_older_state
+
+   !--- The fixture's state at path, written as prefix, its state_format a later one's.
+   subroutine write_newer_format(prefix, path)
+      character(len=*), intent(in) :: prefix, path
+      integer(c_int) :: ncid
+      call write_state(poly, prefix, .false., .false.)
+      call nc_ok(nc_open_f(path, NC_WRITE, ncid), 'open '//path)
+      call nc_ok(nc_redef(ncid), 'redef')
+      call put_global_text(ncid, 'state_format', '99')
+      call nc_ok(nc_enddef(ncid), 'enddef')
+      call nc_ok(nc_close(ncid), 'close '//path)
+   end subroutine write_newer_format
 
    !--- The fixture's state at path, written as prefix, its surface-layer slots recorded as other than the run's.
    subroutine write_other_slots(prefix, path)

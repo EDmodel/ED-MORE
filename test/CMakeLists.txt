@@ -306,7 +306,7 @@ set(refused_cases config_unknown_keys config_bad_choice config_inapplicable_keys
                   io_config_true_off io_config_no_match io_config_tie io_config_tier_none io_config_axis
                   maps_chave_e hydraulics_pv_traits hydraulics_vulnerability allometry_diameter_height
                   allometry_chave_breast allometry_min_recruit init_census_missing
-                  init_restart_missing)
+                  init_restart_missing config_init_mode pft_angle_mean pft_growth_resp)
 if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
    list(APPEND refused_cases soil_nan_layer)
 endif()

@@ -38,6 +38,9 @@
 #   ground_surface_layer_snow_file     a grain growth file that is not there
 #   init_census_missing        a census file that is not there (init mode 1)
 #   init_restart_missing       a state file that is not there (init mode 2)
+#   config_init_mode           an init_mode that is none of the three starts
+#   pft_angle_mean             a leaf angle mean the beta fit would move into its range
+#   pft_growth_resp            a negative growth respiration factor, which the allocation would read as 0
 # Every case runs in its own directory of the build tree, on a one-day run whose input paths are
 # absolute: a refusal that stops working then costs a day's run there, never a long run in the
 # source tree.
@@ -233,6 +236,21 @@ elseif(CASE MATCHES "^allometry_")
    else()
       replace_or_fail(pft "\nmin_recruit_height *= *[^ #\n]+" "\nmin_recruit_height = 50.0" "[pft] min_recruit_height")
       set(expects "pft\\.min_recruit_height must be in \\(0, hgt_max\\) for a tree")
+   endif()
+   file(WRITE "${WORK_DIR}/ed_config_pft.toml" "${pft}")
+   replace_or_fail(text "\npft_config *= *\"[^\"]*\"" "\npft_config = \"${WORK_DIR}/ed_config_pft.toml\"" "pft_config")
+elseif(CASE STREQUAL "config_init_mode")
+   replace_or_fail(text "\ninit_mode *= *[0-9]" "\ninit_mode = 5" "init_mode")
+   set(expects "init\\.init_mode = 5 is not 0 \\(bare ground\\)")
+elseif(CASE MATCHES "^pft_")
+   #----- The PFT file's copy beside the run, with one setting the model would otherwise repair. ---#
+   file(READ "${SOURCE_DIR}/ed_config_pft.toml" pft)
+   if(CASE STREQUAL "pft_angle_mean")
+      replace_or_fail(pft "\nleaf_angle_mean *= *\\[[^]]*\\]" "\nleaf_angle_mean = [0.05, 45.0, 45.0]" "[pft] leaf_angle_mean")
+      set(expects "pft\\.leaf_angle_mean outside the beta fit's range, 0\\.09 to 89\\.91 degrees")
+   else()
+      replace_or_fail(pft "\ngrowth_resp_factor *= *\\[[^]]*\\]" "\ngrowth_resp_factor = [-0.1, 0.3, 0.3]" "[pft] growth_resp_factor")
+      set(expects "pft\\.growth_resp_factor < 0")
    endif()
    file(WRITE "${WORK_DIR}/ed_config_pft.toml" "${pft}")
    replace_or_fail(text "\npft_config *= *\"[^\"]*\"" "\npft_config = \"${WORK_DIR}/ed_config_pft.toml\"" "pft_config")

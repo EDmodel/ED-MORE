@@ -273,7 +273,9 @@ reaches the cohorts (`scripts/calibrate_fast`).
 cannot be opened, a census with no row for the site or a malformed column or row, or a state file
 without a row for each of the run's polygons or with a PFT, site or soil-layer count unlike the run's. A
 state file must hold every variable this ED-MORE reads; one from an older ED-MORE stops the run at the first
-it lacks, so start that run again from its census or bare ground. A run that asks for a stand never
+it lacks, so start that run again from its census or bare ground. A state file records its `state_format`
+(1 now); a file of a later format stops the run, naming it, and a file with none is read as the layout before
+the format was recorded, with a message saying so. `[init].init_mode` is 0, 1 or 2: another value stops the run. A run that asks for a stand never
 starts from bare ground instead. `edmore` stops, and `edmore.model.Run` raises `RuntimeError`.
 
 **The initial soil state** is `[init].soil_temp` [K] and `[init].soil_theta` [m³ m⁻³], both optional:
