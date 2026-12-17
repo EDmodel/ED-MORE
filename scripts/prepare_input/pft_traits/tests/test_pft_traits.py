@@ -4,10 +4,7 @@ import importlib.util
 import math
 from pathlib import Path
 
-try:
-    import tomllib
-except ImportError:                     # Python < 3.11
-    import tomli as tomllib
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[4]
 _spec = importlib.util.spec_from_file_location("pft_traits", Path(__file__).resolve().parents[1] / "pft_traits.py")

@@ -26,10 +26,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-try:
-    import tomllib
-except ImportError:                     # Python < 3.11
-    import tomli as tomllib
+import tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "..", "scripts", "prepare_input", "census"))

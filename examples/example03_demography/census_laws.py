@@ -20,10 +20,7 @@ off the mortality of cohorts tall enough to die in a gap.
 import json
 import os
 
-try:
-    import tomllib                      # py3.11+
-except ModuleNotFoundError:             # pragma: no cover -- py3.10 and older
-    import tomli as tomllib
+import tomllib
 
 import numpy as np
 

@@ -27,7 +27,7 @@ back to local time in post-processing.
 Usage:
   python make_tower_forcing.py --site examples/example04_column_biophysics/sites/bci/bci_site.toml --out bci_forcing.nc
 
-Dependencies: numpy, pandas, netCDF4 (and tomli on Python < 3.11).
+Dependencies: numpy, pandas, netCDF4 (Python 3.11 or later).
 """
 import argparse
 import json
@@ -170,7 +170,10 @@ def build(site, out, short_gap_max=4, start=None, end=None, report_path=None):
         gapfill_states="the mean diurnal variation",
         gapfill_short_max_records=int(short_gap_max),
     )
-    mff.write_forcing_file(out, stamps, [(site.latitude, site.longitude, site.elevation)], arrays, attrs, flags)
+    try:
+        mff.write_forcing_file(out, stamps, [(site.latitude, site.longitude, site.elevation)], arrays, attrs, flags)
+    except ValueError as err:
+        raise SystemExit(f"ERROR: {err}") from err
     report = p["report"]
     report["V5_years"] = tc.yearly_report(stamps, {k: v[:, 0] for k, v in arrays.items()},
                                           {k: v[:, 0] for k, v in flags.items()},

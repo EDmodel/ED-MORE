@@ -18,7 +18,7 @@ examples/example04_column_biophysics/sites/bci is the worked example. The tool w
 Usage:
     python make_census.py --declaration bci_census.toml --out data/bci_census2010_ed.csv
 
-Dependencies: numpy, pandas (pyreadr for .rdata tables; tomli on Python < 3.11).
+Dependencies: numpy, pandas (pyreadr for .rdata tables; Python 3.11 or later).
 """
 import argparse
 import datetime
@@ -31,10 +31,7 @@ import subprocess
 import numpy as np
 import pandas as pd
 
-try:
-    import tomllib
-except ImportError:                     # Python < 3.11
-    import tomli as tomllib
+import tomllib
 
 YR_DAY = 365.2425                       # days per year, as ed_constants
 ALIVE = ("A",)

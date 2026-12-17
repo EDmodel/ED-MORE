@@ -21,7 +21,7 @@ not written), `--short-gap-max` (overrides `[gapfill]`) and `--report` (the JSON
 `<out>.report.json`). `compare_longwave_fill.py` takes `--holdout` (share of the observed longwave
 hidden, 0.2), `--block-days` (10) and `--seed` (1).
 
-Needs numpy, pandas and netCDF4, plus tomli on Python < 3.11: the `edmore-era5` environment of
+Needs Python 3.11 or later, numpy, pandas and netCDF4: the `edmore-era5` environment of
 [`../era5/environment.yml`](../era5/environment.yml) has them. The tests use pytest:
 `python -m pytest scripts/prepare_input/flux_tower/tests`, which CTest also runs as `prepare_flux_tower`
 when the Python it finds has the dependencies.

@@ -9,12 +9,11 @@ channels:
   - conda-forge
   - nodefaults       # search conda-forge only: much faster solve, no channel mixing
 dependencies:
-  - python >=3.10
+  - python >=3.11
   - numpy
   - netcdf4          # read GDEX files; write the archive, box files and forcing files
   - cdsapi >=0.7.7   # Copernicus Climate Data Store client (download_era5land_cds.py)
   - eccodes          # GRIB decoding: the CDS delivers GRIB by default
   - python-eccodes
   - pandas           # prepare_flux_tower: tower files, gap filling, the checks
-  - tomli            # prepare_flux_tower: site TOMLs on Python < 3.11
   - pytest           # prepare_flux_tower/tests

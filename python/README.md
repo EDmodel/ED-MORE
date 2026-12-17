@@ -68,8 +68,8 @@ run(cfg.write("trial"))                                       # trial/main.toml 
 
 `pip install python/` compiles the Fortran and bundles the library: scikit-build-core drives the
 top-level CMake, and the wheel ships `edmore/libedmore.so` beside the Python modules. Installing needs a
-Fortran compiler, CMake and the netCDF C library; running needs `numpy` and `netCDF4` (and `tomli`
-below Python 3.11).
+Fortran compiler, CMake and the netCDF C library; running needs Python 3.11 or later, `numpy` and
+`netCDF4`.
 
 ```bash
 source /opt/intel/oneapi/setvars.sh                    # so CMake finds ifx
