@@ -16,7 +16,7 @@ module ed_plant_energy
    implicit none
    private
 
-   public :: plant_energy_env_t, latent_pathway_t
+   public :: plant_energy_env_t, latent_pathway_t, dew_pathway_t
    public :: tissue_energy_balance, canopy_tissue_energy, commit_tissue_energy
    public :: sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff
    public :: tissue_hcap_per_dt
@@ -41,6 +41,9 @@ module ed_plant_energy
    type :: plant_energy_env_t
       real(wp), allocatable :: h_coeff_leaf(:)   ! [W/m2/K]  leaf sensible-heat coefficient (sensible_heat_coeff)
       real(wp), allocatable :: g_transp_leaf(:)      ! [m/s]     leaf transpiration conductance (leaf_transp_coeff)
+      !--- The two conductances in series behind g_transp_leaf, each with the leaf area index: the boundary layers of the
+      ! stomatal sides and the stomata. A column that does not allocate them has no dew on its dry leaf (dew_pathway_t).
+      real(wp), allocatable :: g_bl_leaf(:), g_st_leaf(:)   ! [m/s]
       real(wp), allocatable :: abs_sw(:)      ! [W/m2]    the leaves' absorbed shortwave
       real(wp), allocatable :: abs_lw(:)      ! [W/m2]    the leaves' net longwave at the emission base
       real(wp), allocatable :: lai(:)         ! [m2/m2]   cohort leaf area index
@@ -121,6 +124,33 @@ module ed_plant_energy
    !--- A held pathway's tangent is retaken at the step's mean temperature at most this often, until it is on the curve to this [K].
    integer(ik), parameter :: HELD_PASSES = 8_ik
    real(wp),    parameter :: HELD_TOL    = 1.0e-10_wp
+   !--- A leaf's dry share, where its surface may be saturated, retakes its tangent at the mean temperature at most this often.
+   integer(ik), parameter :: DEW_PASSES = 8_ik
+   !--- The edge of the dew branch is rounded over this share of the flux the leaf's boundary layers carry for a humidity
+   ! step of a whole saturation humidity.
+   real(wp),    parameter :: DEW_EDGE_WIDTH = 1.0e-2_wp
+
+   !---~---
+   !   The dry share of a leaf where its surface is saturated (docs/science/leaf_gas_exchange.md, "Dew on the
+   ! dry leaf"). The stomata and the boundary layer in series cannot hold the surface's vapour above its
+   ! saturation at the leaf's temperature: where they would, the surface sits at saturation, the boundary layer
+   ! carries air_ref + air_slope * dT out (negative: dew, the vapour the air gives up), the stomata carry
+   ! stom_ref + stom_slope * dT from the surface to the leaf's evaporating sites, and the rest of the dew stays
+   ! on the surface as water. Both are mass fluxes [kg/m2 ground/s] of the dry share and dT is the tissue's
+   ! offset from the canopy-air temperature; h_surf is the energy a kilogram of the surface's dew pays, the
+   ! vapour's less the energy the surface water holds. The edge where the series' flux reaches the boundary layer's
+   ! is rounded over the flux width (dew_curve), so the leaf's balance, and the canopy air's Newton solve that
+   ! differentiates it, meet no corner. The default is no dew pathway.
+   !---~---
+   type :: dew_pathway_t
+      logical  :: on        = .false.
+      real(wp) :: air_ref   = 0.0_wp    ! [kg/m2/s]   the boundary layer's flux at saturation, at the canopy-air temperature
+      real(wp) :: air_slope = 0.0_wp    ! [kg/m2/s/K] and its slope
+      real(wp) :: stom_ref  = 0.0_wp    ! [kg/m2/s]   the stomata's flux from the saturated surface (leaf-ward < 0)
+      real(wp) :: stom_slope = 0.0_wp   ! [kg/m2/s/K]
+      real(wp) :: h_surf    = 0.0_wp    ! [J/kg]
+      real(wp) :: width     = 0.0_wp    ! [kg/m2/s]   the flux over which the edge is rounded
+   end type dew_pathway_t
 
    type :: latent_pathway_t
       real(wp) :: slope = 0.0_wp            ! [W/m2/K] the flux's change per kelvin of tissue warming
@@ -146,7 +176,7 @@ contains
    elemental pure subroutine tissue_energy_balance(abs_sw, abs_lw, q_extra, h_coeff, lw_slope, dry, wet, f_wet, &
                                                    t_cas, t_parent, store_hcap_per_dt, t_store0, melt_room,  &
                                                    freeze_room, dt_temp, t_store, transp, surface_evap, dh,  &
-                                                   drnet, latent)
+                                                   drnet, latent, dew)
       real(wp), intent(in)  :: abs_sw     ! [W/m2]   absorbed shortwave
       real(wp), intent(in)  :: abs_lw     ! [W/m2]   net longwave with the tissue at t_cas, the linearization base
       !---~---
@@ -177,14 +207,21 @@ contains
       real(wp), intent(out) :: drnet      ! [W/m2]   net radiation the tissue absorbs over the step
       real(wp), intent(out) :: latent     ! [W/m2]   the heat its store gains beyond its temperature: what melted its surface water
                                           !          (froze it if < 0), and what a held latent flux left in it
+      type(dew_pathway_t), intent(in), optional :: dew   ! the dry share's pathway where its surface is saturated
       real(wp) :: les_dry, ler_dry, les_wet, ler_wet, denom
       real(wp) :: numer, dt_avg, demand, ratio, dratio
-      logical  :: on_plateau
+      real(wp) :: les_free, ler_free, curve, dcurve, m_stom, m_surf
+      logical  :: on_plateau, dew_on, dew_taken
       integer(ik) :: pass
       les_wet = f_wet * wet%slope
       ler_wet = f_wet * wet%ref
       les_dry = (1.0_wp - f_wet) * dry%slope
       ler_dry = (1.0_wp - f_wet) * dry%ref
+      les_free = les_dry
+      ler_free = ler_dry
+      dew_on = .false.
+      if (present(dew)) dew_on = dew%on .and. f_wet < 1.0_wp
+      dew_taken = .false.
 
       !---~---
       !   Coupling conductance (denom, without the tissue's own inertia) and forcing (numer) of
@@ -195,6 +232,27 @@ contains
       numer   = abs_sw + abs_lw + q_extra - (ler_dry + ler_wet)
       call relax_tissue(numer, denom, store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room, freeze_room,  &
                         dt_temp, dt_avg, latent, on_plateau)
+      !---~---
+      !   The dry share where its surface may be saturated is a curve, not a line (dew_curve): the
+      ! stomatal line until the surface reaches saturation, then the boundary layer's dew with the
+      ! stomata's share. Its tangent at the canopy-air temperature is retaken at the step's mean
+      ! temperature until the two agree, as a held pathway's is below, so a balance on the stomatal
+      ! line's side of the edge is the stomatal line's, as it was, and the rest is the curve's.
+      !---~---
+      if (dew_on) then
+         do pass = 0_ik, DEW_PASSES
+            call dew_curve(dew, dry, f_wet, dt_avg, curve, dcurve, m_stom, m_surf)
+            if (abs(curve - (ler_dry + les_dry * dt_avg)) <= HELD_TOL * (1.0_wp + abs(dt_avg)) * max(denom, tiny_num)   &
+                .or. pass == DEW_PASSES) exit
+            les_dry = dcurve
+            ler_dry = curve - dcurve * dt_avg
+            dew_taken = .true.
+            denom   = h_coeff + les_dry + les_wet + lw_slope
+            numer   = abs_sw + abs_lw + q_extra - (ler_dry + ler_wet)
+            call relax_tissue(numer, denom, store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room, freeze_room,  &
+                              dt_temp, dt_avg, latent, on_plateau)
+         end do
+      end if
       !---~---
       !   A pathway held to a supply (limit_film_pathway) is a curve, not a line: its latent heat is
       ! the held function of the unheld line's value at the step's mean temperature. The relaxation
@@ -229,10 +287,89 @@ contains
       end if
       t_store   = t_cas + dt_temp
       if (on_plateau) t_store = t_3ple     ! the step ends on the plateau, exactly
-      transp    = (ler_dry + les_dry * dt_avg) / dry%h_vap
+      transp    = (ler_free + les_free * dt_avg) / dry%h_vap
+      if (dew_on) then
+         !---~---
+         !   The curve at the mean temperature the balance ended on gives the flux: the stomata carry
+         ! their share to the evaporating sites and the rest of the dew wets the surface (a negative
+         ! surface-water evaporation), the leaf paying the vapour's enthalpy for the first and the surface
+         ! water's for the second. What the last tangent paid beyond the curve stays in the tissue as
+         ! stored heat, so the tissue, the surface water and the canopy air close.
+         !---~---
+         call dew_curve(dew, dry, f_wet, dt_avg, curve, dcurve, m_stom, m_surf)
+         if (dew_taken .or. m_surf /= 0.0_wp) then
+            transp = (1.0_wp - f_wet) * m_stom
+            surface_evap = surface_evap + (1.0_wp - f_wet) * m_surf
+            latent = latent + (ler_dry + les_dry * dt_avg) - curve
+         end if
+      end if
       dh        = h_coeff * dt_avg
       drnet     = abs_sw + abs_lw - lw_slope * dt_avg
    end subroutine tissue_energy_balance
+
+   !---~---
+   !   A leaf's dry share where its surface may be saturated, at offset dT from the canopy-air
+   ! temperature (docs/science/leaf_gas_exchange.md, "Dew on the dry leaf"). The stomata and the
+   ! boundary layer in series carry the mass flux mu out of the leaf (the dry line's); the boundary
+   ! layer can carry ma out with its surface at saturation (the dew pathway's). Where mu > ma the
+   ! series would put the surface above saturation: the flux into the air is ma, the stomata carry
+   ! mt from the saturated surface to the leaf's sites, and the rest of the dew, ma - mt, wets the
+   ! surface. The edge, u = mu - ma = 0, is rounded over the flux width w: with e(u, w) the cubic
+   ! rounding of max(u, 0), the flux into the air is mu - e, the stomata's share mu - e'(mu - mt)
+   ! and the surface's the difference, so below the edge (u <= 0) the leaf is the stomatal line
+   ! exactly, above it (u >= w) the saturated surface exactly, and between them one smooth curve.
+   ! Returns the energy the dry share pays, m_s and m_x as the mass fluxes of its two destinations
+   ! (the symplast's, the surface water's; negative into the leaf), and the energy's slope in dT.
+   !---~---
+   elemental pure subroutine dew_curve(dew, dry, f_wet, dtemp, energy, denergy, m_stom, m_surf)
+      type(dew_pathway_t),    intent(in)  :: dew
+      type(latent_pathway_t), intent(in)  :: dry
+      real(wp),               intent(in)  :: f_wet, dtemp
+      real(wp),               intent(out) :: energy, denergy   ! [W/m2], [W/m2/K] the dry share's, with its area share
+      real(wp),               intent(out) :: m_stom, m_surf    ! [kg/m2/s] per dry area: into the symplast, onto the surface
+      real(wp) :: mu, su, ma, sa, mt, st, u, du, ex, dex, ddex, d_stom, d_surf, m_air, d_air
+      mu = (dry%ref + dry%slope * dtemp) / dry%h_vap
+      su = dry%slope / dry%h_vap
+      ma = dew%air_ref + dew%air_slope * dtemp
+      sa = dew%air_slope
+      mt = dew%stom_ref + dew%stom_slope * dtemp
+      st = dew%stom_slope
+      u  = mu - ma
+      du = su - sa
+      call rounded_excess(u, dew%width, ex, dex, ddex)
+      m_air  = mu - ex
+      d_air  = su - dex * du
+      m_stom = mu - dex * (mu - mt)
+      d_stom = su - dex * (su - st) - ddex * du * (mu - mt)
+      m_surf = m_air - m_stom
+      d_surf = d_air - d_stom
+      energy  = (1.0_wp - f_wet) * (dry%h_vap * m_stom + dew%h_surf * m_surf)
+      denergy = (1.0_wp - f_wet) * (dry%h_vap * d_stom + dew%h_surf * d_surf)
+   end subroutine dew_curve
+
+   !---~---
+   !   max(x, 0) with its corner rounded over [0, width] (smooth_max0's cubic), with its slope and
+   ! the slope's own slope, for a tangent that follows a smooth step.
+   !---~---
+   elemental pure subroutine rounded_excess(x, width, f, df, ddf)
+      real(wp), intent(in)  :: x, width
+      real(wp), intent(out) :: f, df, ddf
+      real(wp) :: t
+      if (x <= 0.0_wp) then
+         f = 0.0_wp
+         df = 0.0_wp
+         ddf = 0.0_wp
+      else if (x < width) then
+         t   = x / width
+         f   = x * t * (2.0_wp - t)
+         df  = t * (4.0_wp - 3.0_wp * t)
+         ddf = (4.0_wp - 6.0_wp * t) / width
+      else
+         f = x
+         df = 1.0_wp
+         ddf = 0.0_wp
+      end if
+   end subroutine rounded_excess
 
    !---~---
    !   The tissue's relaxation over the step on one line of its balance, numer - denom * offset
@@ -382,6 +519,7 @@ contains
       real(wp),                 intent(out)   :: veg_surface_evap   ! [kg/m2/s]  surface-water evaporation into it
       real(wp),                 intent(out)   :: rnet_canopy        ! [W/m2]     net radiation the canopy absorbs
       type(latent_pathway_t) :: leaf_dry, leaf_wet, wood_dry, wood_wet
+      type(dew_pathway_t)    :: leaf_dew
       real(wp)    :: q_def, h_evap, lw_slope, lw_slope_w, q_leaf, q_wood, exposed, q_def_s, slope_s
       real(wp)    :: dtl, transp_i, dh, drnet, dtw, transp_w, dh_w, drnet_w
       integer(ik) :: i
@@ -419,6 +557,22 @@ contains
          call frozen_share_saturation(env%leaf_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
                                       q_def, q_def_s, slope_s)
          leaf_wet = latent_pathway(h_evap - env%leaf_surf_u0(i), rho, veg_surface%g_surf_leaf(i), slope_s, q_def_s)
+         leaf_dew = dew_pathway_t()
+         if (allocated(env%g_bl_leaf)) then
+            if (env%g_bl_leaf(i) > tiny_num) then
+               leaf_dew%on        = .true.
+               leaf_dew%h_surf    = h_evap - env%leaf_surf_u0(i)
+               leaf_dew%air_ref   = rho * env%g_bl_leaf(i) * q_def_s
+               leaf_dew%air_slope = rho * env%g_bl_leaf(i) * slope_s
+               leaf_dew%width     = DEW_EDGE_WIDTH * rho * env%g_bl_leaf(i) * qsat_cas
+               if (env%transp_held) then
+                  leaf_dew%stom_ref = leaf_dry%ref / h_evap   ! the network's stomatal flux, held
+               else
+                  leaf_dew%stom_ref   = rho * env%g_st_leaf(i) * (env%leaf_humidity(i) * qsat_cas - q_cas - q_def_s)
+                  leaf_dew%stom_slope = rho * env%g_st_leaf(i) * (env%leaf_humidity(i) * dqsat_dt - slope_s)
+               end if
+            end if
+         end if
          call limit_film_pathway(leaf_wet, veg_surface%f_wet_c(i), veg_surface%supply_leaf(i))
          wood_dry = latent_pathway_t(h_vap=h_evap)                ! wood does not transpire
          call frozen_share_saturation(env%wood_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
@@ -447,7 +601,7 @@ contains
                                     lw_slope, leaf_dry, leaf_wet, veg_surface%f_wet_c(i), t_cas, wood_temp(i),          &
                                     env%leaf_hcap_per_dt(i), env%t_leaf0(i), env%leaf_melt_room(i),             &
                                     env%leaf_freeze_room(i), dtl, leaf_temp(i), transp_i, leaf_surface_evap(i), &
-                                    dh, drnet, leaf_latent(i))
+                                    dh, drnet, leaf_latent(i), leaf_dew)
          transp(i) = transp_i
          h_canopy         = h_canopy         + dh
          qw_canopy        = qw_canopy        + (transp_i + leaf_surface_evap(i)) * h_evap   ! what the leaf paid

@@ -153,6 +153,7 @@ contains
       call canopy_leaf_gas_exchange(static%leaf_photo, cfg%pft%hydraulics, site%soil_profile, static, forcing,     &
                                     out%aero, dynamic, tcas, qcas, press, rho, cp_cas, gpp, ra_leaf,             &
                                     frozen%tissue%h_coeff_leaf, frozen%tissue%g_transp_leaf, out%gpp_coh,        &
+                                    frozen%tissue%g_bl_leaf, frozen%tissue%g_st_leaf,                           &
                                     out%leaf_resp_coh, out%capture, out%cdiag,                                   &
                                     out%report%work(WORK_LEAF_AT_G0), out%report%work(WORK_LEAF_VPD_FLOOR),     &
                                     out%report%work(WORK_LEAF_UNCONVERGED))
@@ -318,6 +319,8 @@ contains
       call move_frozen_arrays(arrays, frozen)
       call fit(frozen%tissue%h_coeff_leaf, n)
       call fit(frozen%tissue%g_transp_leaf, n)
+      call fit(frozen%tissue%g_bl_leaf, n)
+      call fit(frozen%tissue%g_st_leaf, n)
       call fit(frozen%tissue%abs_sw, n)
       call fit(frozen%tissue%abs_lw, n)
       call fit(frozen%tissue%lai, n)
@@ -388,6 +391,8 @@ contains
       type(frozen_t), intent(inout) :: from, to
       call move_alloc(from%tissue%h_coeff_leaf, to%tissue%h_coeff_leaf)
       call move_alloc(from%tissue%g_transp_leaf, to%tissue%g_transp_leaf)
+      call move_alloc(from%tissue%g_bl_leaf, to%tissue%g_bl_leaf)
+      call move_alloc(from%tissue%g_st_leaf, to%tissue%g_st_leaf)
       call move_alloc(from%tissue%abs_sw, to%tissue%abs_sw)
       call move_alloc(from%tissue%abs_lw, to%tissue%abs_lw)
       call move_alloc(from%tissue%lai, to%tissue%lai)
@@ -536,8 +541,8 @@ contains
    !---~---
    subroutine canopy_leaf_gas_exchange(leaf_photo, hyd_table, soil, static, forcing, aero, dynamic,      &
                                        tcas, qcas, press, rho, cp_cas, gpp, ra_leaf, h_coeff_leaf,       &
-                                       g_transp_leaf, gpp_coh, leaf_resp_coh, capture, cdiag, n_at_g0, n_vpd_floored,    &
-                                       n_unconverged)
+                                       g_transp_leaf, gpp_coh, g_bl_leaf, g_st_leaf, leaf_resp_coh, capture, cdiag,      &
+                                       n_at_g0, n_vpd_floored, n_unconverged)
       type(leaf_photo_table_t),   intent(in)    :: leaf_photo   ! the site's per-PFT leaf parameters
       type(hydraulics_table_t),   intent(in)    :: hyd_table    ! per-PFT leaf PV curve
       type(soil_profile_t),       intent(in)    :: soil         ! surface-layer retention (dmax_psi seed)
@@ -549,6 +554,7 @@ contains
       real(wp),                   intent(in)    :: rho, cp_cas         ! [kg/m3], [J/kg/K] its density and specific heat
       real(wp),                   intent(out)   :: gpp, ra_leaf          ! [umol/m2 ground/s] patch totals
       real(wp),                   intent(out)   :: h_coeff_leaf(:), g_transp_leaf(:)
+      real(wp),                   intent(out)   :: g_bl_leaf(:), g_st_leaf(:)   ! [m/s] the series' two, with the leaf area
       real(wp),                   intent(inout) :: gpp_coh(:), leaf_resp_coh(:)   ! [umol/plant/s]
       !---~---
       !   Per-cohort diagnostic capture; off, the extra fields are never requested from the batch
@@ -644,6 +650,8 @@ contains
          leaf_resp_coh(i) = rd_arr(i) * static%leaf_area(i)
          h_coeff_leaf(i) = sensible_heat_coeff(EFFAREA_HEAT * static%lai(i), aero%leaf_gbh(i), rho, cp_cas)
          g_transp_leaf(i)    = leaf_transp_coeff(static%leaf_stomata_sides(i), static%lai(i), aero%leaf_gbw(i), gsw_ms)
+         g_bl_leaf(i)        = static%leaf_stomata_sides(i) * aero%leaf_gbw(i) * static%lai(i)
+         g_st_leaf(i)        = gsw_ms * static%lai(i)
       end do
    end subroutine canopy_leaf_gas_exchange
 
