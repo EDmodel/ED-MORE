@@ -61,7 +61,7 @@ program test_fast_integ_kernels
    use ed_fast_integ_derivs,   only : surface_derivs, march_derivs, set_water_state, water_derivs
    use ed_fast_integ_backward_euler, only : backward_euler_stage, advance_plant_water, newton_surface_solve,        &
                                             surface_source_slopes, surface_jacobian, surface_residual_scaled,     &
-                                            SURFACE_NEWTON_MAX
+                                            surface_residual_merit, SURFACE_NEWTON_MAX
    use ed_surface,             only : surface_env_t, ground_surface_exchange, water_layer_commit,          &
                                       water_layer_ice, store_exchange_t
    use ed_fast_integ_rk45,   only : rk45_step, RK45_P_ORDER
@@ -91,6 +91,7 @@ program test_fast_integ_kernels
    call test_be_reported_h()
    call test_be_base_below_dry()
    call test_cas_extrapolation()
+   call test_surface_merit()
    call test_state_vector()
    call test_tolerance_set()
    call test_error_norm()
@@ -582,6 +583,24 @@ contains
                       .and. all(y_out%soil_energy(1:nsl) == y_ref%soil_energy(1:nsl)),                            &
                       y_out%cas_shv - y_ref%cas_shv)
    end subroutine test_be_base_below_dry
+
+   !---~---
+   !   The canopy-air Newton's merit weighs the two residuals each over its tolerance: a residual of
+   ! one tolerance in either counts one, and a humidity residual ten tolerances off outweighs an
+   ! enthalpy one at the tolerance, which a merit in the residuals' own units does not.
+   !---~---
+   subroutine test_surface_merit()
+      real(wp), parameter :: DT = 900.0_wp, CAP = 15.0_wp, H = 3.0e5_wp, Q = 0.015_wp
+      real(wp) :: one_h, one_q
+      print '(a)', 'test_surface_merit:'
+      one_h = (50.0_wp + 1.0e-7_wp * H) * CAP / DT        ! [W/m2] an enthalpy residual of one tolerance
+      one_q = (1.0e-6_wp + 1.0e-7_wp * Q) * CAP / DT      ! [kg/m2/s] a humidity residual of one tolerance
+      call check('one tolerance of enthalpy counts one', surface_residual_merit(one_h, 0.0_wp, H, Q, DT, CAP), 1.0_wp, 1.0e-12_wp)
+      call check('one tolerance of humidity counts one', surface_residual_merit(0.0_wp, one_q, H, Q, DT, CAP), 1.0_wp, 1.0e-12_wp)
+      call check_true('a humidity residual ten tolerances off outweighs an enthalpy one at the tolerance',            &
+                      surface_residual_merit(one_h, 0.0_wp, H, Q, DT, CAP) < surface_residual_merit(0.0_wp,         &
+                      10.0_wp * one_q, H, Q, DT, CAP), one_q)
+   end subroutine test_surface_merit
 
    !---~---
    !   The canopy air ESDIRK2's third stage is evaluated at (cas_extrapolate): the humidity and the

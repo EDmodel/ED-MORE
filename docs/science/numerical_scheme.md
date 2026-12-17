@@ -268,6 +268,11 @@ of the same patch's day. It takes new ones, at the current iterate, when:
   taken at the iterate cut it by far more near the solution, so a smaller fall says the held ones no
   longer describe the surface.
 
+The line search halves a step until it lowers a merit by Armijo's test, the merit being the sum of the squares of the two
+residuals each over its tolerance (`surface_residual_merit`), so the humidity weighs as much as the enthalpy: in
+their own units the enthalpy residual outweighs the humidity's by about six orders of magnitude, and a step
+that moves the humidity toward its balance would be refused for the enthalpy's round-off.
+
 A solve takes fresh slopes at most 4 times (`SURFACE_NEWTON_MAX`), the step bound of a Newton that
 takes them at every step, and once more when its last step was on held slopes and left it unsolved.
 Its steps on held slopes, which cost one evaluation of the surface each (more when the line search

@@ -50,8 +50,8 @@ module ed_fast_integ_backward_euler
    public :: backward_euler_stage, advance_plant_water, advance_surf_water_full
    public :: water_step
    public :: water_jacobian_error, substep_in_bounds, classify_fast_leaves, inert_groups, solve_node   ! used only by the tests
-   public :: newton_surface_solve, surface_source_slopes, surface_jacobian, surface_residual_scaled, &
-             SURFACE_NEWTON_MAX                                                        ! used only by the tests
+   public :: newton_surface_solve, surface_source_slopes, surface_jacobian, surface_residual_scaled,   &
+             surface_residual_merit, SURFACE_NEWTON_MAX                                                     ! used only by the tests
 
    !---~---
    !   The canopy-air Newton (newton_surface_solve). A stage's balance counts as solved when its
@@ -432,7 +432,7 @@ contains
             delq = (-R_q*J11 + R_H*J21)/detJ
          end if
          lam = surface_domain_step(Hk, qk, delH, delq)
-         rn0 = R_H*R_H + R_q*R_q
+         rn0 = surface_residual_merit(R_H, R_q, Hk, qk, dt, cas_mass_capacity)
          Ht = Hk
          qt = qk
          RHt = R_H
@@ -451,7 +451,7 @@ contains
             nfeval = nfeval + 1_ik
             RHt = cas_mass_capacity*(Ht - H0)/dt - surf_tend%src_enth - g_atm_heat*(cas%box%atm_enthalpy - Ht)
             Rqt = cas_mass_capacity*(qt - q0)/dt - surf_tend%src_vap  - g_atm_vapour*(cas%box%atm_specific_humidity  - qt)
-            if (sufficient_decrease(RHt*RHt + Rqt*Rqt, rn0, lam)) exit
+            if (sufficient_decrease(surface_residual_merit(RHt, Rqt, Ht, qt, dt, cas_mass_capacity), rn0, lam)) exit
             lam = 0.5_wp*lam
          end do
          Hk = Ht
@@ -505,6 +505,21 @@ contains
       scaled = max(abs(r_h)*dt/cas_mass_capacity / (SURFACE_ATOL_ENTH + SURFACE_RTOL*abs(h)),                   &
                    abs(r_q)*dt/cas_mass_capacity / (SURFACE_ATOL_SHV + SURFACE_RTOL*abs(q)))
    end function surface_residual_scaled
+
+   !---~---
+   !   The line search's merit: the sum of the squares of the two residuals, each over its tolerance
+   ! as surface_residual_scaled has it, so the humidity counts as much as the enthalpy. In their
+   ! own units the enthalpy residual (W/m2) outweighs the humidity's (kg/m2/s) by some six orders,
+   ! and a step that moves the humidity toward its balance is refused for the enthalpy's
+   ! round-off, however far the humidity is from it.
+   !---~---
+   pure real(wp) function surface_residual_merit(r_h, r_q, h, q, dt, cas_mass_capacity) result(merit)
+      real(wp), intent(in) :: r_h, r_q                 ! [W/m2], [kg/m2/s] the residuals
+      real(wp), intent(in) :: h, q                     ! [J/kg], [kg/kg] the canopy air's state
+      real(wp), intent(in) :: dt, cas_mass_capacity    ! [s], [kg/m2]
+      merit = (r_h * dt / cas_mass_capacity / (SURFACE_ATOL_ENTH + SURFACE_RTOL * abs(h))) ** 2                &
+              + (r_q * dt / cas_mass_capacity / (SURFACE_ATOL_SHV + SURFACE_RTOL * abs(q))) ** 2
+   end function surface_residual_merit
 
    !---~---
    !   The backward-Euler canopy-air box commit, through the shared box kernel

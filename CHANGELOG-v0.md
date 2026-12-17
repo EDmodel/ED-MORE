@@ -175,6 +175,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- The line search of the canopy air's stage Newton judges a step by the two residuals each over its
+  tolerance, not in their own units. The enthalpy residual (W/m2) outweighed the humidity's (kg/m2/s) by about six
+  orders, so a step that moved the humidity toward its balance was refused for the enthalpy's round-off and the
+  solve stopped at its cap of evaluations with the humidity unsolved: every unconverged stage of the temperate
+  site's calibrated run was a humidity one. The supply-limited evaporation had raised their number by half; with
+  the scaled merit that rise is gone and the base's own count falls by a third. No tolerance or cap changes. (#NNN)
+
 - A surface-water pathway's evaporation over the step is the supply-limited law applied to the demand's line at
   the step's mean temperature, not to its tangent at the canopy air's, which left the supply by the line's
   curvature and drove the surface water below zero, 0.15 mm per year of water filled in at the tropical forest site and
