@@ -425,6 +425,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Added
 
+- Eleven counters in the `numerics` group of the daily tier, for the guards that no output observed:
+  `mean_work_aero_ustar_floor_py`, `_aero_zeta_held_py`, `_aero_wind_floor_py`, `_aero_stab_cap_py`,
+  `_aero_coh_wind_floor_py` and `_aero_gbh_floor_py` (the surface layer's friction-velocity, stability and
+  wind floors and caps, and the boundary-layer conductance floor), `_leaf_at_g0_py` and `_leaf_vpd_floor_py`
+  (the leaf solve's cuticular conductance and vapour-deficit floor), `_water_neg_read_py` (tissue or surface
+  water read negative and taken as zero) and `_stack_vapour_held_py` (the ground stack's vapour held at the water
+  a node holds). Each is a count per fast step, listed in the reference IO configuration and in
+  `docs/science/diagnostics.md`; the counters change no result. (#NNN)
+
 - The rain/snow split is one equation with three `[forcing]` keys: `precip_all_snow_temp` and
   `precip_all_rain_temp` [K], the temperatures at and below and at and above which all precipitation is
   snow or rain, and `precip_wet_bulb_weight` in [0, 1], the weight of the wet-bulb temperature against the

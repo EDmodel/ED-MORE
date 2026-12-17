@@ -40,7 +40,11 @@ module ed_fast_integ_frozen
                                      march_state_t, frozen_t, surface_state_t,                            &
                                      surface_tend_t, cas_boundary_t,                                              &
                                      plant_water_t, step_exports_t,                                              &
-                                     water_work_t, POND, WOOD, WORK_WATER_NFAIL
+                                     water_work_t, POND, WOOD, WORK_WATER_NFAIL,                                &
+                                     WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR,          &
+                                     WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR,                    &
+                                     WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR,                  &
+                                     WORK_WATER_NEG_READ
    use ed_fast_integ_derivs, only : canopy_demand, set_water_state
    use ed_state_defaults,   only : is_unset_negative
    use ed_biophysics_params, only : aero_params_t
@@ -137,12 +141,19 @@ contains
                                        t_surface, frozen%ground%snowfac, frozen%ground%exposed%temp,          &
                                        dynamic%leaf_temp, dynamic%wood_temp,                                  &
                                        out%aero, tcas, qcas, press, rho, cp_cas, t_ground)
+      out%report%work(WORK_AERO_USTAR_FLOOR)       = out%aero%n_ustar_floor
+      out%report%work(WORK_AERO_ZETA_HELD)         = out%aero%n_zeta_held
+      out%report%work(WORK_AERO_WIND_FLOOR)        = out%aero%n_wind_ref_floor
+      out%report%work(WORK_AERO_GROUND_STAB_CAP)   = out%aero%n_ground_stab_cap
+      out%report%work(WORK_AERO_COHORT_WIND_FLOOR) = out%aero%n_wind_cohort_floor
+      out%report%work(WORK_AERO_GBH_FLOOR)         = out%aero%n_gbh_floor
       call root_zone_environment(site%soil_profile, static%root_frac_patch(1:nsl), dynamic%soil%temp, &
                                  dynamic%soil%theta, soil_temp_root, theta_mean)
       call canopy_leaf_gas_exchange(static%leaf_photo, cfg%pft%hydraulics, site%soil_profile, static, forcing,     &
                                     out%aero, dynamic, tcas, qcas, press, rho, cp_cas, gpp, ra_leaf,             &
                                     frozen%tissue%h_coeff_leaf, frozen%tissue%g_transp_leaf, out%gpp_coh,        &
-                                    out%leaf_resp_coh, out%capture, out%cdiag)
+                                    out%leaf_resp_coh, out%capture, out%cdiag,                                   &
+                                    out%report%work(WORK_LEAF_AT_G0), out%report%work(WORK_LEAF_VPD_FLOOR))
       call canopy_maintenance_respiration(cfg%leaf_physiology%ea_rd, cfg%leaf_physiology%hd_rd,                   &
                                           cfg%leaf_physiology%ds_rd, site%soil_profile,                           &
                                           static%root_frac_patch(1:nsl), static, dynamic%wood_temp,               &
@@ -194,7 +205,7 @@ contains
       end associate
 
       call tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, out%aero, rho, cp_cas, frozen%tissue,          &
-                               frozen%veg_surface, frozen%plant)
+                               frozen%veg_surface, frozen%plant, out%report%work(WORK_WATER_NEG_READ))
       call buried_tissue_store(frozen%tissue, static%n, dt_fast, frozen%ground%buried_cap, frozen%ground%buried_energy)
       call canopy_air_boundary(cfg%aero, static%geom, out%aero, forcing, rho, cp_cas, press, frozen%cas, frozen%ground)
       call ground_inflow(site%soil_profile, forcing, dynamic, out%aero%ggnet, qcas, rho, &
@@ -515,7 +526,7 @@ contains
    !---~---
    subroutine canopy_leaf_gas_exchange(leaf_photo, hyd_table, soil, static, forcing, aero, dynamic,      &
                                        tcas, qcas, press, rho, cp_cas, gpp, ra_leaf, h_coeff_leaf,       &
-                                       g_transp_leaf, gpp_coh, leaf_resp_coh, capture, cdiag)
+                                       g_transp_leaf, gpp_coh, leaf_resp_coh, capture, cdiag, n_at_g0, n_vpd_floored)
       type(leaf_photo_table_t),   intent(in)    :: leaf_photo   ! the site's per-PFT leaf parameters
       type(hydraulics_table_t),   intent(in)    :: hyd_table    ! per-PFT leaf PV curve
       type(soil_profile_t),       intent(in)    :: soil         ! surface-layer retention (dmax_psi seed)
@@ -534,6 +545,8 @@ contains
       !---~---
       logical,                    intent(in)    :: capture
       real(wp),                   intent(inout) :: cdiag(:,:)   ! (N_CO_FAST_ROWS, ncoh) instantaneous values
+      !--- The leaves whose stomata sat at the cuticular conductance, and whose vapour deficit was raised to its floor.
+      integer(ik),                intent(out)   :: n_at_g0, n_vpd_floored
 
       !--- Bare-array batch I/O for the per-cohort physiology kernel.
       real(wp) :: par_arr(static%n), vpd_arr(static%n), gb_arr(static%n), psi_leaf_arr(static%n)
@@ -571,7 +584,7 @@ contains
          call leaf_gas_exchange_batch(n, par_arr, dynamic%leaf_temp(1:n), vpd_arr, dynamic%cas%can_co2, press, e_air, &
                                       psi_leaf_arr, gb_arr, leaf_photo, static%pft(1:n),                  &
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
-                                      psi=dmax_psi_arr(1:n),                                            &
+                                      psi=dmax_psi_arr(1:n), n_at_g0=n_at_g0, n_vpd_floored=n_vpd_floored, &
                                       a_net=a_net_arr, ci=ci_arr, cs=cs_arr,                            &
                                       beta_stom=bstom_arr, beta_nonstom=bnstom_arr)
          do i = 1_ik, n
@@ -602,7 +615,7 @@ contains
          call leaf_gas_exchange_batch(n, par_arr, dynamic%leaf_temp(1:n), vpd_arr, dynamic%cas%can_co2, press, e_air, &
                                       psi_leaf_arr, gb_arr, leaf_photo, static%pft(1:n),                  &
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
-                                      psi=dmax_psi_arr(1:n))
+                                      psi=dmax_psi_arr(1:n), n_at_g0=n_at_g0, n_vpd_floored=n_vpd_floored)
       end if
       do i = 1_ik, n
          gsw_ms  = gs_arr(i) / rho_mol
@@ -761,7 +774,8 @@ contains
    ! radiation, heat capacities and the start-of-step temperatures
    ! (docs/science/vegetation_energy_dynamics.md), and its surface-water evaporation conductances.
    !---~---
-   subroutine tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, aero, rho, cp_cas, tissue, veg_surface, plant)
+   subroutine tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, aero, rho, cp_cas, tissue, veg_surface, plant,   &
+                                  n_negative)
       real(wp),                     intent(in)    :: dt_fast
       type(ed_config_t),            intent(in)    :: cfg
       type(fast_static_state_t),    intent(in)    :: static
@@ -772,8 +786,10 @@ contains
       type(plant_energy_env_t),     intent(inout) :: tissue
       type(canopy_water_out_t),     intent(inout) :: veg_surface
       type(plant_water_t),          intent(inout) :: plant
+      integer(ik),                  intent(out)   :: n_negative   ! the cohorts whose water read negative, and was read as zero
       real(wp)    :: w_leaf, w_wood   ! [kg/m2] the surface water each tissue holds over the step
       integer(ik) :: i
+      n_negative = 0_ik
       do i = 1_ik, static%n
          tissue%lai(i)    = static%lai(i)
          tissue%abs_sw(i) = forcing%abs_sw(i)
@@ -834,6 +850,10 @@ contains
          tissue%wood_surf_u0(i) = surface_water_energy(tissue%t_wood0(i), dynamic%wood_surf_fliq(i))
          w_leaf = max(dynamic%leaf_surf_water(i) + veg_surface%intercept_leaf(i) * dt_fast, 0.0_wp)
          w_wood = max(dynamic%wood_surf_water(i) + veg_surface%intercept_wood(i) * dt_fast, 0.0_wp)
+         if (dynamic%leaf_water_mass(i) < 0.0_wp .or. dynamic%wood_water_mass(i) < 0.0_wp                         &
+             .or. dynamic%leaf_surf_water(i) + veg_surface%intercept_leaf(i) * dt_fast < 0.0_wp               &
+             .or. dynamic%wood_surf_water(i) + veg_surface%intercept_wood(i) * dt_fast < 0.0_wp)              &
+            n_negative = n_negative + 1_ik
          tissue%leaf_melt_room(i)   = latent_heat_fusion * (1.0_wp - dynamic%leaf_surf_fliq(i)) * w_leaf / dt_fast
          tissue%leaf_freeze_room(i) = latent_heat_fusion * dynamic%leaf_surf_fliq(i) * w_leaf / dt_fast
          tissue%wood_melt_room(i)   = latent_heat_fusion * (1.0_wp - dynamic%wood_surf_fliq(i)) * w_wood / dt_fast
@@ -892,11 +912,8 @@ contains
    ! It takes the canopy air's exchange the pre-pass solved at that same state, so the
    ! surface layer is not solved again, and the ground is not solved at all: the tissues'
    ! exchange does not depend on it (canopy_demand).
-   ! The evaporation conductance of each tissue's surface water is first scaled so its
-   ! potential evaporation over dt_fast cannot exceed what that water holds plus this step's
-   ! interception; then the leaf is credited the liquid enthalpy of the sapflow that replaces
-   ! its transpiration, as the stages will, estimated as if the sapflow matched it, and the
-   ! surface is solved again.
+   ! The leaf is credited the liquid enthalpy of the sapflow that replaces its transpiration,
+   ! as the stages will, estimated as if the sapflow matched it, and the surface is solved again.
    !---~---
    subroutine transpiration_demand(dt_fast, canopy_water_on, n, dynamic, frozen)
       real(wp),                   intent(in)    :: dt_fast

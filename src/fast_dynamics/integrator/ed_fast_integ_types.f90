@@ -49,7 +49,11 @@ module ed_fast_integ_types
              WORK_WATER_CUT_SLOT, WORK_WATER_CUT_LAYER, WORK_STACK_NEWTON, WORK_STACK_FALLBACK,                  &
              WORK_WATER_FORCED_HELD, WORK_WATER_LINE_SEARCH, WORK_WATER_BLOCK_SWEEP, WORK_WATER_HELD_OUT, N_WORK,        &
              WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE,         &
-             WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_SWEEP_CAP
+             WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_SWEEP_CAP,                  &
+             WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP, &
+             WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR,  &
+             WORK_STACK_VAPOUR_HELD,  &
+             WORK_WATER_NEG_READ
    public :: GRP_ENTH, GRP_SHV, GRP_CO2, GRP_SE, GRP_LEAF_W, GRP_WOOD_W, GRP_THETA, N_TOL_GROUP
    public :: tol_set_t, error_control_t
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
@@ -391,7 +395,25 @@ module ed_fast_integ_types
    integer(ik), parameter :: WORK_MARCH_TRIAL_CAP      = 30_ik
    integer(ik), parameter :: WORK_SOIL_HEAT_UNCONVERGED = 31_ik
    integer(ik), parameter :: WORK_STACK_SWEEP_CAP      = 32_ik
-   integer(ik), parameter :: N_WORK                 = 32_ik
+   !---~---
+   !   Where a floor or a cap bound the step's surface-layer and leaf-solve results, counted at the
+   ! step's start evaluation, the one every stage's conductances come from: the surface layer's
+   ! friction velocity at its floor, a stability sweep held at a bound, the reference wind at its
+   ! floor, the ground's stability at its cap; the cohorts whose in-canopy wind or boundary-layer
+   ! conductance sat at its floor; and the leaves whose stomata sat at the cuticular conductance or
+   ! whose vapour deficit was raised to its floor.
+   !---~---
+   integer(ik), parameter :: WORK_AERO_USTAR_FLOOR = 33_ik   ! surface-layer solves whose friction velocity sat at its floor
+   integer(ik), parameter :: WORK_AERO_ZETA_HELD = 34_ik   ! surface-layer solves in which a sweep held the stability at a bound
+   integer(ik), parameter :: WORK_AERO_WIND_FLOOR = 35_ik   ! solves whose reference wind was raised to its floor
+   integer(ik), parameter :: WORK_AERO_GROUND_STAB_CAP = 36_ik   ! solves whose ground stability sat at its cap
+   integer(ik), parameter :: WORK_AERO_COHORT_WIND_FLOOR = 37_ik   ! cohorts whose in-canopy wind was raised to its floor
+   integer(ik), parameter :: WORK_AERO_GBH_FLOOR = 38_ik   ! leaf and wood boundary-layer conductances at their floor
+   integer(ik), parameter :: WORK_LEAF_AT_G0 = 39_ik   ! leaf solves whose stomata sat at the cuticular conductance
+   integer(ik), parameter :: WORK_LEAF_VPD_FLOOR = 40_ik   ! leaf solves whose vapour deficit was raised to its floor
+   integer(ik), parameter :: WORK_STACK_VAPOUR_HELD = 41_ik   ! stack solves that held a node's vapour at its water
+   integer(ik), parameter :: WORK_WATER_NEG_READ = 42_ik   ! cohorts whose tissue or surface water read negative
+   integer(ik), parameter :: N_WORK                 = 42_ik
 
    !---~---
    !   The per-patch conservation ledgers. The per-kernel ledgers close by construction;

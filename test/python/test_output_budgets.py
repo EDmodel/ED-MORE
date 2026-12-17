@@ -28,7 +28,10 @@ CLAMP = ["mean_veg_surface_clamp_cut_py", "mean_veg_surface_clamp_fill_py"]
 COUNTERS = ["mean_work_stage_unconverged_py", "mean_work_stage_singular_py", "mean_work_march_floor_error_py",
             "mean_work_march_nonfinite_py", "mean_work_march_trial_cap_py", "mean_work_soil_heat_fail_py",
             "mean_work_stack_fallback_py", "mean_work_stack_sweep_cap_py", "mean_work_water_forced_newton_py",
-            "mean_work_water_forced_held_py", "mean_work_water_held_out_py"]
+            "mean_work_water_forced_held_py", "mean_work_water_held_out_py",
+            "mean_work_aero_ustar_floor_py", "mean_work_aero_zeta_held_py", "mean_work_aero_wind_floor_py", "mean_work_aero_stab_cap_py", "mean_work_aero_coh_wind_floor_py", "mean_work_aero_gbh_floor_py", "mean_work_leaf_at_g0_py", "mean_work_leaf_vpd_floor_py",
+            "mean_work_stack_vapour_held_py",
+            "mean_work_water_neg_read_py"]
 BUDGETS = [("water", WATER_IN, WATER_OUT, "mean_resid_water_py"),
            ("energy", ENERGY_IN, ENERGY_OUT, "mean_resid_energy_py")]
 

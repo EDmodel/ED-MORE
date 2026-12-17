@@ -48,6 +48,12 @@ module ed_output_registry
                                      SRC_PY_WORK_STACK_FALLBACK, SRC_PY_WORK_STACK_SWEEP_CAP,                      &
                                      SRC_PY_WORK_WATER_FORCED_NEWTON, SRC_PY_WORK_WATER_FORCED_HELD,               &
                                      SRC_PY_WORK_WATER_HELD_OUT,                                                   &
+                                     SRC_PY_WORK_AERO_USTAR_FLOOR, SRC_PY_WORK_AERO_ZETA_HELD, &
+                                     SRC_PY_WORK_AERO_WIND_FLOOR, SRC_PY_WORK_AERO_GROUND_STAB_CAP, &
+                                     SRC_PY_WORK_AERO_COHORT_WIND_FLOOR, SRC_PY_WORK_AERO_GBH_FLOOR, &
+                                     SRC_PY_WORK_LEAF_AT_G0, SRC_PY_WORK_LEAF_VPD_FLOOR,  &
+                                     SRC_PY_WORK_STACK_VAPOUR_HELD,  &
+                                     SRC_PY_WORK_WATER_NEG_READ,  &
                                      SRC_F_SOIL_WATER, SRC_F_SOIL_LAYER, SRC_F_PY0, SRC_F_PA0, SRC_F_COH_GPP,      &
                                      SRC_F_COH_HEIGHT, SRC_F_COH_NPP, SRC_F_CO0, FLD_C_DIAG0, FLD_P_DIAG0,         &
                                      FLD_PY_DIAG0, FLD_SI_DIAG0, FLD_SI_GROWTH_TEMP
@@ -617,6 +623,40 @@ contains
       call add_variable(reg, 'mean_work_water_held_out_py', &
                         'water network core nodes held out of the solve, per fast step', '1', DIM_SCALAR, &
                         AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_HELD_OUT, scale=dt_fast)
+      call add_variable(reg, 'mean_work_aero_ustar_floor_py', &
+                        'surface-layer solves whose friction velocity sat at its floor (ustmin), per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_USTAR_FLOOR, scale=dt_fast)
+      call add_variable(reg, 'mean_work_aero_zeta_held_py', &
+                        'surface-layer solves in which a sweep held the stability at a bound, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_ZETA_HELD, scale=dt_fast)
+      call add_variable(reg, 'mean_work_aero_wind_floor_py', &
+                        'surface-layer solves whose reference wind was raised to its floor (ubmin), per fast step', &
+                        '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_WIND_FLOOR, scale=dt_fast)
+      call add_variable(reg, 'mean_work_aero_stab_cap_py', &
+                        'solves whose stability between the ground and the canopy air sat at its cap, per fast step', &
+                        '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_GROUND_STAB_CAP, scale=dt_fast)
+      call add_variable(reg, 'mean_work_aero_coh_wind_floor_py', &
+                        'cohorts whose in-canopy wind was raised to its floor (ugbmin), per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_COHORT_WIND_FLOOR, scale=dt_fast)
+      call add_variable(reg, 'mean_work_aero_gbh_floor_py', &
+                        'leaf and wood boundary-layer conductances at their floor (gbhmos_min), per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_GBH_FLOOR, scale=dt_fast)
+      call add_variable(reg, 'mean_work_leaf_at_g0_py', &
+                        'leaf solves whose stomata sat at the cuticular conductance g0, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_LEAF_AT_G0, scale=dt_fast)
+      call add_variable(reg, 'mean_work_leaf_vpd_floor_py', &
+                        'leaf solves whose vapour deficit was raised to its floor (vpd_min), per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_LEAF_VPD_FLOOR, scale=dt_fast)
+      call add_variable(reg, 'mean_work_stack_vapour_held_py', &
+                        'ground surface stack solves that held the vapour of a node at the water it holds, per fast step', &
+                        '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_STACK_VAPOUR_HELD, scale=dt_fast)
+      call add_variable(reg, 'mean_work_water_neg_read_py', &
+                        'cohorts whose tissue or surface water read negative where the step reads it, per fast step', &
+                        '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_NEG_READ, scale=dt_fast)
    end subroutine register_numerics
 
 

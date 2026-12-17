@@ -656,6 +656,32 @@ program test_leaf_gas_exchange
    cfg%leaf_physiology%stomatal_model = SM_MEDLYN
    call derive_parameters(cfg)
 
+   !---~---
+   !   14. THE SOLVE'S FLOORS ARE COUNTED (leaf_out_t%at_g0, vpd_floored). A lit leaf at a
+   ! moderate deficit has its stomata above g0 and its deficit above the floor; in the dark it
+   ! sits at g0; at a deficit below the floor the Medlyn law's is raised to it, and the Leuning law
+   ! has no such floor.
+   !---~---
+   cfg%leaf_physiology%stomatal_model = SM_MEDLYN
+   call derive_parameters(cfg)
+   env = std_env()
+   call leaf_solve(env, 1_ik, flux)
+   call check(.not. flux%at_g0 .and. .not. flux%vpd_floored, 'a lit leaf at a moderate deficit meets no floor')
+   env%par = 0.0_wp
+   call leaf_solve(env, 1_ik, flux)
+   call check(flux%at_g0, 'a leaf in the dark sits at the cuticular conductance')
+   env = std_env()
+   env%vpd = 1.0_wp
+   env%vapor_pressure = vpd_to_vapor_pressure(env%leaf_temp, env%vpd)
+   call leaf_solve(env, 1_ik, flux)
+   call check(flux%vpd_floored, 'a deficit under vpd_min is raised to it')
+   cfg%leaf_physiology%stomatal_model = SM_LEUNING
+   call derive_parameters(cfg)
+   call leaf_solve(env, 1_ik, flux)
+   call check(.not. flux%vpd_floored, 'the Leuning law has no deficit floor')
+   cfg%leaf_physiology%stomatal_model = SM_MEDLYN
+   call derive_parameters(cfg)
+
    write(*,'(a)') '   PASS'
 
 contains
