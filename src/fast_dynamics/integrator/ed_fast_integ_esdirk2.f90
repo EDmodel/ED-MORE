@@ -11,7 +11,8 @@ module ed_fast_integ_esdirk2
    use ed_site_state_vars, only : site_surface_t
    use ed_fast_integ_types, only : march_state_t, frozen_t, stage_bflux_t, boundary_flux_t, error_control_t,   &
                                esdirk2_stages_t, state_init, state_extrap, state_err_diff, bflux_bweight, cas_extrapolate
-   use ed_fast_integ_backward_euler, only : backward_euler_stage, advance_plant_water, advance_surf_water_full
+   use ed_fast_integ_stage,          only : backward_euler_stage, advance_plant_water, &
+                                            advance_surf_water_full
    implicit none
    private
 

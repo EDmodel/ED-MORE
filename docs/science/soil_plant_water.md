@@ -226,7 +226,7 @@ Fixed in the code: the uptake ramp's width (10⁻² MPa), the transpiration corn
 | soil flows | `ed_fast_integ_derivs`: `kirchhoff_face`, `half_gravity`, `half_cells`, `same_material`, `node_kirchhoff` (the faces); `ed_soil_hydr_lib`: `kirchhoff_state` (the tables); `ed_soil_water`: `ground_vapour` and `store_vapour_path` (the soil's per-step terms from `ground_evaporation_setup`), `bottom_flux` (the aquifer face through `soil_water_flux`) |
 | one patch's step | `ed_fast_integ_frozen`: `ground_stage` (the pond's inflow, the water layer's free water), `ground_inflow` (the ground's evaporation boundary) and `porous_network_drive` (the porous layers), then `fast_step` calls `water_step` and `record_water_flows`, which hands the ground's stack its flows (`porous_nodes`) |
 | a porous layer's curve, and its evaporation's boundary | `ed_patch_state_vars`: `surface_layer_curve`; `ed_soil_water`: `slot_evaporation_setup` |
-| plant water over the step | `ed_fast_integ_backward_euler`: `advance_plant_water` (ESDIRK2; constant rates, RK45 integrates the same rates in its stages) |
+| plant water over the step | `ed_fast_integ_stage`: `advance_plant_water` (ESDIRK2; constant rates, RK45 integrates the same rates in its stages) |
 
 ## References
 

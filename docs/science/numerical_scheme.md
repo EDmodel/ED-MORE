@@ -759,7 +759,7 @@ agreement of those aggregates in one realization is reassurance rather than a co
 | adaptive Cash–Karp scheme | `src/fast_dynamics/integrator/ed_fast_integ_rk45.f90` (`rk45_step`, `rk45_state_railed`) |
 | the shared right-hand side | `src/fast_dynamics/integrator/ed_fast_integ_derivs.f90` (`march_derivs`, `surface_derivs`) |
 | the frozen record, Category 0 | `src/fast_dynamics/integrator/ed_fast_integ_frozen.f90` (`build_frozen`, `record_water_flows`) |
-| the implicit stage and its leaf↔canopy-air Newton, its source slopes and Jacobian (§3, "The stage Newton") | `src/fast_dynamics/integrator/ed_fast_integ_backward_euler.f90` (`backward_euler_stage`, `newton_surface_solve`, `surface_source_slopes`, `surface_jacobian`); the slopes' record `surface_source_slopes_t` in `ed_fast_integ_types.f90` |
+| the implicit stage and its leaf↔canopy-air Newton, its source slopes and Jacobian (§3, "The stage Newton") | `src/fast_dynamics/integrator/ed_fast_integ_stage.f90` (`backward_euler_stage`, `newton_surface_solve`, `surface_source_slopes`, `surface_jacobian`); the slopes' record `surface_source_slopes_t` in `ed_fast_integ_types.f90` |
 | the soil–plant water network | `ed_fast_integ_backward_euler.f90` (`water_step`), its flows and Jacobian in `ed_fast_integ_derivs.f90` (`water_derivs`) ([soil_plant_water](soil_plant_water.md)) |
 | the commit and the seven ledgers (§5b) | `src/fast_dynamics/integrator/ed_fast_integ_update.f90` (`update_dynamic_state`, `close_ledgers`) |
 | error norm and step controller, eqs. (3)–(4) | `src/fast_dynamics/integrator/ed_fast_integ_control.f90` (`state_wrms_grouped`, `step_control_factor`); the tolerance set and the error control from config: `build_tol_set`, `build_error_control` there |

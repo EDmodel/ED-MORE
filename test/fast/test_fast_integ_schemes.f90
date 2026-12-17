@@ -24,7 +24,7 @@ program test_fast_integ_schemes
    use ed_ground_surface_lib,   only : porous_layer_temp
    use ed_fast_integ_types,     only : march_state_t, frozen_t, error_control_t, surface_tend_t, boundary_flux_t, &
                                        surface_source_slopes_t, state_init, state_sub
-   use ed_fast_integ_backward_euler,   only : backward_euler_stage, advance_plant_water
+   use ed_fast_integ_stage,            only : backward_euler_stage, advance_plant_water
    use ed_fast_integ_esdirk2,   only : esdirk2_step
    use ed_fast_integ_rk45,      only : rk45_step, RK45_P_ORDER
    use ed_fast_integ_stepper,   only : adaptive_march

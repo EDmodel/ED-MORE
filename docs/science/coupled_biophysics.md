@@ -88,7 +88,7 @@ use ≤ 150 s for sub-daily fidelity (flux-tower comparison, diel cycles, energy
 
 `esdirk2_step` (`ed_fast_integ_esdirk2`) advances the coupled stores with a two-stage L-stable implicit
 stepper (γ = 1 − 1/√2, the ARS(2,2,2) value). Each stage is a backward-Euler solve
-(`backward_euler_stage`, `ed_fast_integ_backward_euler`) that calls the stores' own implicit kernels —
+(`backward_euler_stage`, `ed_fast_integ_stage`) that calls the stores' own implicit kernels —
 `cas_box_step_implicit` for the canopy air, `soil_energy_step_implicit` for the soil heat — over
 the side-effect-free surface tendencies of `ed_fast_integ_derivs` (`surface_derivs`). Within every
 stage the leaf↔CAS block is solved implicitly by a direct 2×2 Newton (`newton_surface_solve`). Soil
@@ -211,7 +211,7 @@ both cold.
 | the frozen record | `ed_fast_integ_frozen`: `build_frozen`, `record_water_flows` |
 | the update + ledgers | `ed_fast_integ_update`: `update_dynamic_state`, `close_ledgers` |
 | ESDIRK2 step (config `esdirk2`) | `ed_fast_integ_esdirk2`: `esdirk2_step` |
-| one ESDIRK2 stage | `ed_fast_integ_backward_euler`: `backward_euler_stage`, `newton_surface_solve` |
+| one ESDIRK2 stage | `ed_fast_integ_stage`: `backward_euler_stage`, `newton_surface_solve` |
 | Cash–Karp step (config `rk45`) | `ed_fast_integ_rk45`: `rk45_step`, `rk45_state_railed` |
 | whole-patch tendency right-hand side | `ed_fast_integ_derivs`: `march_derivs` (`rk45`), `surface_derivs` (both) |
 | explicit tendency siblings | `ed_soil_heat`: `soil_energy_time_deriv`; the soil and plant water tendencies are the water network's rates, set in `march_derivs` |

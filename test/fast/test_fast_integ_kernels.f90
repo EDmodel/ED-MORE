@@ -59,9 +59,10 @@ program test_fast_integ_kernels
                                       ensure_output_capacity, ensure_forcing_capacity, WOOD, LEAF,                 &
                                       surface_source_slopes_t, stage_bflux_t, clamp_cas_point, cas_extrapolate
    use ed_fast_integ_derivs,   only : surface_derivs, march_derivs, set_water_state, water_derivs
-   use ed_fast_integ_backward_euler, only : backward_euler_stage, advance_plant_water, newton_surface_solve,        &
-                                            surface_source_slopes, surface_jacobian, surface_residual_scaled,     &
-                                            surface_residual_merit, SURFACE_NEWTON_MAX
+   use ed_fast_integ_stage,          only : backward_euler_stage, advance_plant_water, &
+                                            newton_surface_solve, surface_source_slopes, surface_jacobian, &
+                                            surface_residual_scaled, surface_residual_merit, &
+                                            SURFACE_NEWTON_MAX
    use ed_surface,             only : surface_env_t, ground_surface_exchange, store_exchange_t
    use ed_water_layer,         only : water_layer_commit
    use ed_fast_integ_rk45,   only : rk45_step, RK45_P_ORDER
