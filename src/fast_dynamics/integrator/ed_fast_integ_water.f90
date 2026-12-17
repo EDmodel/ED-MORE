@@ -9,8 +9,8 @@ module ed_fast_integ_water
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_value, ieee_quiet_nan
    use ed_kinds, only : wp, ik
    use ed_constants,   only : tiny_num
-   use ed_fast_integ_derivs, only : water_derivs, node_balance, wood_potentials, unknowns_from_water, &
-                                    core_node_relations, pond_slack_head
+   use ed_fast_integ_water_derivs, only : water_derivs, node_balance, wood_potentials, unknowns_from_water, &
+                                         core_node_relations, pond_slack_head
    use ed_fast_integ_control, only : water_scales
    use ed_fast_integ_types,   only : fast_static_state_t, WORK_WATER_NSUB, WORK_WATER_NEWTON, &
                                      WORK_WATER_REJECT, WORK_WATER_NFAIL, WORK_WATER_FORCED_NEWTON, &

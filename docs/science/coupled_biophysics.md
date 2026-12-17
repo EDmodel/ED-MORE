@@ -200,7 +200,7 @@ both cold.
 | Concept | Routine |
 |---|---|
 | CAS enthalpy, humidity and CO₂ | `ed_canopy_air_space`: `cas_box_step_implicit`, `cas_box_time_deriv` |
-| soil and plant water (one network) | `ed_fast_integ_water`: `water_step`; `ed_fast_integ_derivs`: `water_derivs`, `set_water_state`; `ed_fast_integ_frozen`: `record_water_flows` |
+| soil and plant water (one network) | `ed_fast_integ_water`: `water_step`; `ed_fast_integ_water_derivs`: `water_derivs`, `set_water_state`; `ed_fast_integ_frozen`: `record_water_flows` |
 | canopy interception, rain and snow | `ed_canopy_water`: `canopy_interception`, `intercept_cohort` |
 | soil thermal (implicit BE heat) | `ed_soil_heat`: `soil_energy_step_implicit` (tridiagonal solve: `thomas_solve`, `ed_linear_algebra`) |
 | leaf/wood energy | `ed_plant_energy`: `tissue_energy_balance` — one kernel for leaf and wood, diagnostic (`store_hcap_per_dt = 0`) or prognostic (`> 0`); every cohort, `canopy_tissue_energy` |

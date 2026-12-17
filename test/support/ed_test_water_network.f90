@@ -13,7 +13,7 @@ module ed_test_water_network
    use ed_fast_integ_march, only : tol_set_t, GRP_THETA
    use ed_fast_integ_water_types, only : water_drive_t, water_work_t, water_porous_t
    use ed_fast_state, only : derive_cohort_terms
-   use ed_fast_integ_derivs, only : set_water_state
+   use ed_fast_integ_water_derivs, only : set_water_state
    use ed_fast_integ_water, only : water_step
    use ed_plant_hydr_lib, only : water_curve_t, tissue_psi_to_rwc, tissue_psi_tlp
    use ed_pft_derive, only : build_kirchhoff_table

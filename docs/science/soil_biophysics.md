@@ -357,7 +357,7 @@ Fixed in the code: the Mualem pore connectivity $L=-1$, the wet-end line over th
 | Concept | Routine |
 |---|---|
 | soil water (the network) | `ed_fast_integ_water`: `water_step` ([soil_plant_water](soil_plant_water.md)); a layer's water relations: `ed_soil_hydr_lib`: `soil_water_relations` |
-| soil water faces, eqs. (3)–(4) | `ed_fast_integ_derivs`: `kirchhoff_face`, `half_gravity`, `half_cells`, `same_material`, `node_kirchhoff`, `pond_slack_head`; the tables `ed_soil_hydr_lib`: `kirchhoff_curve_t`, `build_kirchhoff_curve`, `kirchhoff_state` |
+| soil water faces, eqs. (3)–(4) | `ed_fast_integ_water_derivs`: `kirchhoff_face`, `half_gravity`, `half_cells`, `same_material`, `node_kirchhoff`, `pond_slack_head`; the tables `ed_soil_hydr_lib`: `kirchhoff_curve_t`, `build_kirchhoff_curve`, `kirchhoff_state` |
 | the base and the evaporation | `ed_soil_water`: `bottom_flux` (the aquifer face through `soil_water_flux`), `ground_evaporation_rate` (its per-step terms from `ground_evaporation_setup`); the water reaching the pond, `pond_inflow` |
 | soil layers and profile | `ed_soil_derive`: `SOIL_LAYER_TEMPLATE`, `soil_layer_grid`, `soil_layers`, `build_soil_profile`; the types `soil_params_t` (`[soil]`) and `soil_profile_t` (what the solvers read), in `ed_soil_params` |
 | retention curves (van Genuchten, Campbell), eq. (2) | `ed_soil_hydr_lib`, with the matric potential `soil_matric_potential` [MPa] and the wet-end line `wet_conductivity` |

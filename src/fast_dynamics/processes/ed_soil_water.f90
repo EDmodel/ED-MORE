@@ -4,7 +4,7 @@
 ! its derivatives (docs/science/soil_biophysics.md, "The soil water column"):
 !   * soil_water_flux         -- Darcy flow at the geometric mean of two conductivities: the
 !                                aquifer face (the chain's faces are Kirchhoff half-cells,
-!                                ed_fast_integ_derivs: kirchhoff_face);
+!                                ed_fast_integ_water_derivs: kirchhoff_face);
 !   * bottom_flux             -- drainage through the bottom face, or a two-way aquifer;
 !   * ground_vapour           -- the evaporation of the ground's stores on the snow-free
 !                                share, each through its own path up to the ground's surface

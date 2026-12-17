@@ -126,7 +126,7 @@ program test_fast_integ_water
    use ed_fast_integ_march, only : GRP_THETA
    use ed_fast_integ_water_types, only : POND, WOOD, LEAF, water_porous_t, water_state_t, water_tend_t
    use ed_fast_state, only : derive_cohort_terms
-   use ed_fast_integ_derivs, only : set_water_state, water_derivs, node_balance, wood_potentials
+   use ed_fast_integ_water_derivs, only : set_water_state, water_derivs, node_balance, wood_potentials
    use ed_fast_integ_water, only : water_jacobian_error, substep_in_bounds, &
                                             classify_fast_leaves, solve_node, inert_groups
    use ed_fast_integ_control, only : water_scales

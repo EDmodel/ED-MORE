@@ -433,7 +433,7 @@ integrators of §3.1–3.2 and the biophysics of §2.3, is listed here.
   advected-enthalpy names are ED2's: `qwflux_wl` is the sap flow's enthalpy into the leaf, `qloss_frozen` is
   ED2's `qloss` (the root water's enthalpy leaving the soil), and `q_wood_net` is `qloss − qwflux_wl`. The
   soil water-enthalpy faces take the upward-positive sign of ED2's `qw_flux_g`.
-- **Soil water** (`ed_fast_integ_derivs`). Not ED2's thickness-weighted geometric mean of the two nodes'
+- **Soil water** (`ed_fast_integ_water_derivs`). Not ED2's thickness-weighted geometric mean of the two nodes'
   conductivities: each side of a face is a half-cell of its node's material, exact for steady flow in the
   material's Kirchhoff potential, the two halves in series between two materials. Across a material
   boundary the mean takes most of its conductivity from the thinner node, a thin litter's over a clay.

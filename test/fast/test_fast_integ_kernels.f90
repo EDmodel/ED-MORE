@@ -61,7 +61,8 @@ program test_fast_integ_kernels
                                       surface_source_slopes_t, stage_bflux_t, clamp_cas_point, &
                                       cas_extrapolate
    use ed_fast_integ_water_types, only : WOOD, LEAF
-   use ed_fast_integ_derivs,   only : surface_derivs, march_derivs, set_water_state, water_derivs
+   use ed_fast_integ_derivs,   only : surface_derivs, march_derivs
+   use ed_fast_integ_water_derivs, only : set_water_state, water_derivs
    use ed_fast_integ_stage,          only : backward_euler_stage, advance_plant_water, &
                                             newton_surface_solve, surface_source_slopes, surface_jacobian, &
                                             surface_residual_scaled, surface_residual_merit, &

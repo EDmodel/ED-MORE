@@ -213,7 +213,7 @@ Fixed in the code: the uptake ramp's width (10⁻² MPa), the transpiration corn
 | Concept | Routine |
 |---|---|
 | the records: drive, evaluation, state, flows, workspace | `ed_fast_integ_water_types`: `water_drive_t` (the porous layers: `water_porous_t`), `water_tend_t`, `water_state_t`, `water_flows_t`, `water_work_t`, `ensure_water_capacity` |
-| the state from the model's, and the flows, inflows and Jacobian at one state | `ed_fast_integ_derivs`: `set_water_state`, `water_derivs` |
+| the state from the model's, and the flows, inflows and Jacobian at one state | `ed_fast_integ_water_derivs`: `set_water_state`, `water_derivs` |
 | the step: sub-steps, Newton, the Newton matrix, the held-out nodes, commit | `ed_fast_integ_water`: `water_step` (and its sub-step routines), `substep_in_bounds`, `water_commit_substep` |
 | the node classes: fast nodes and blocks (the pond's searches among them), the cohorts' leaves, inert groups, a node's own solve, kinks; an empty pond's start | `ed_fast_integ_water`: `classify_fast`, `classify_fast_leaves`, `fast_blocks`, `solve_block`, `inert_groups`, `seen_links`, `solve_node`, `chop_at_kinks`, and `water_step` with `pond_slack_head`; `ed_fast_integ_derivs`: `node_balance` |
 | each store's error scale | `ed_fast_integ_control`: `water_scales` |
@@ -223,7 +223,7 @@ Fixed in the code: the uptake ramp's width (10⁻² MPa), the transpiration corn
 | the stores' water relations in their unknowns | `ed_soil_hydr_lib`: `soil_water_relations`, `pond_water_relations` and their inverses, `VG_PORE_CONNECTIVITY`; `ed_plant_hydr_lib`: `tissue_water_relations` and its inverses |
 | the leaf energy balance at held transpiration | `ed_plant_energy`: `transp_held` and `transp_net` of `plant_energy_env_t` |
 | plant flows | `ed_plant_hydraulics`: `root_water_uptake`, `root_water_uptake_profile`, `xylem_sapflow` (through the Kirchhoff mean, the PFT's table from `ed_pft_derive`) and the leaves' supply limit `supply_limited_transpiration`; their conductances `rhizosphere_conductance` and `xylem_max_conductance` (`ed_plant_hydr_lib`); the flows' rounded corner `smooth_max0` (`ed_numerics`) |
-| soil flows | `ed_fast_integ_derivs`: `kirchhoff_face`, `half_gravity`, `half_cells`, `same_material`, `node_kirchhoff` (the faces); `ed_soil_hydr_lib`: `kirchhoff_state` (the tables); `ed_soil_water`: `ground_vapour` and `store_vapour_path` (the soil's per-step terms from `ground_evaporation_setup`), `bottom_flux` (the aquifer face through `soil_water_flux`) |
+| soil flows | `ed_fast_integ_water_derivs`: `kirchhoff_face`, `half_gravity`, `half_cells`, `same_material`, `node_kirchhoff` (the faces); `ed_soil_hydr_lib`: `kirchhoff_state` (the tables); `ed_soil_water`: `ground_vapour` and `store_vapour_path` (the soil's per-step terms from `ground_evaporation_setup`), `bottom_flux` (the aquifer face through `soil_water_flux`) |
 | one patch's step | `ed_fast_integ_frozen`: `ground_stage` (the pond's inflow, the water layer's free water), `ground_inflow` (the ground's evaporation boundary) and `porous_network_drive` (the porous layers), then `fast_step` calls `water_step` and `record_water_flows`, which hands the ground's stack its flows (`porous_nodes`) |
 | a porous layer's curve, and its evaporation's boundary | `ed_patch_state_vars`: `surface_layer_curve`; `ed_soil_water`: `slot_evaporation_setup` |
 | plant water over the step | `ed_fast_integ_stage`: `advance_plant_water` (ESDIRK2; constant rates, RK45 integrates the same rates in its stages) |

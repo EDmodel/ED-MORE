@@ -44,7 +44,8 @@ module ed_fast_integ_frozen
                                          WORK_WATER_NEG_READ
    use ed_fast_integ_march,       only : march_state_t, surface_state_t, surface_tend_t, cas_boundary_t
    use ed_fast_integ_water_types, only : plant_water_t, water_work_t, POND, WOOD
-   use ed_fast_integ_derivs, only : canopy_demand, set_water_state
+   use ed_fast_integ_derivs, only : canopy_demand
+   use ed_fast_integ_water_derivs, only : set_water_state
    use ed_state_defaults,   only : is_unset_negative
    use ed_biophysics_params, only : aero_params_t
    use ed_patch_state_vars, only : cas_state_t, soil_carbon_state_t, cas_capacities, cas_capacity_change,          &
