@@ -118,7 +118,7 @@ module ed_plant_energy
    ! the flux the tissue pays over the step is the held function of the line's value at the step's
    ! mean temperature (tissue_energy_balance).
    !---~---
-   !--- A held pathway's tangent is retaken at the step's mean temperature at most this often, until it moves by less than this [K].
+   !--- A held pathway's tangent is retaken at the step's mean temperature at most this often, until it is on the curve to this [K].
    integer(ik), parameter :: HELD_PASSES = 8_ik
    real(wp),    parameter :: HELD_TOL    = 1.0e-10_wp
 
@@ -178,7 +178,7 @@ contains
       real(wp), intent(out) :: latent     ! [W/m2]   the heat its store gains beyond its temperature: what melted its surface water
                                           !          (froze it if < 0), and what a held latent flux left in it
       real(wp) :: les_dry, ler_dry, les_wet, ler_wet, denom
-      real(wp) :: numer, dt_prev, dt_avg, demand, ratio, dratio
+      real(wp) :: numer, dt_avg, demand, ratio, dratio
       logical  :: on_plateau
       integer(ik) :: pass
       les_wet = f_wet * wet%slope
@@ -199,30 +199,32 @@ contains
       !   A pathway held to a supply (limit_film_pathway) is a curve, not a line: its latent heat is
       ! the held function of the unheld line's value at the step's mean temperature. The relaxation
       ! above ran on the curve's tangent at the canopy-air temperature, which leaves the supply by
-      ! the curve's curvature once the demand outgrows it, so the balance takes the tangent where
-      ! the curve is at the mean temperature it found, and relaxes again, until the mean stops
-      ! moving: Newton's iteration on the balance, which converges in a few passes. Its last flux
-      ! is the curve's at the mean temperature, below the supply whatever the tissue's warming;
-      ! what the last tangent still differs from it by stays in the tissue as stored heat
-      ! (latent), so the tissue, the canopy air and the water close exactly.
+      ! the curve's curvature once the demand outgrows it. The curve at the mean temperature the
+      ! relaxation found is compared with the tangent there: where the two agree to HELD_TOL
+      ! (their difference, over the balance's coupling, in kelvin) the tangent is on the curve, as it
+      ! is for a dry surface, one with no water to give, and one whose demand is small or below zero
+      ! (dew). Where they do not, the balance takes the tangent where the curve is at that mean
+      ! temperature and relaxes again, until they agree: Newton's iteration on the balance, which
+      ! converges in a few passes, each a relaxation. The flux is then the curve's at the mean
+      ! temperature, below the supply whatever the tissue's warming; what the last tangent still
+      ! differs from it by stays in the tissue as stored heat (latent), so the tissue, the canopy
+      ! air and the water close exactly.
       !---~---
       surface_evap = (ler_wet + les_wet * dt_avg) / wet%h_vap
       if (wet%held .and. f_wet > 0.0_wp) then
-         do pass = 1_ik, HELD_PASSES
+         do pass = 0_ik, HELD_PASSES
             demand = f_wet * (wet%free_ref + wet%free_slope * dt_avg) / wet%h_vap
             call supply_limit(demand, wet%supply, ratio, dratio)
+            surface_evap = ratio * demand
+            if (abs(surface_evap - (ler_wet + les_wet * dt_avg) / wet%h_vap) * wet%h_vap                        &
+                <= HELD_TOL * (1.0_wp + abs(dt_avg)) * max(denom, tiny_num) .or. pass == HELD_PASSES) exit
             les_wet = f_wet * dratio * wet%free_slope
-            ler_wet = ratio * demand * wet%h_vap - les_wet * dt_avg
+            ler_wet = surface_evap * wet%h_vap - les_wet * dt_avg
             denom   = h_coeff + les_dry + les_wet + lw_slope
             numer   = abs_sw + abs_lw + q_extra - (ler_dry + ler_wet)
-            dt_prev = dt_avg
             call relax_tissue(numer, denom, store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room, freeze_room, &
                               dt_temp, dt_avg, latent, on_plateau)
-            if (abs(dt_avg - dt_prev) <= HELD_TOL * (1.0_wp + abs(dt_avg))) exit
          end do
-         demand = f_wet * (wet%free_ref + wet%free_slope * dt_avg) / wet%h_vap
-         call supply_limit(demand, wet%supply, ratio, dratio)
-         surface_evap = ratio * demand
          latent = latent + (ler_wet + les_wet * dt_avg) - surface_evap * wet%h_vap
       end if
       t_store   = t_cas + dt_temp

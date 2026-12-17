@@ -663,6 +663,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Changed
 
+- The surface-water pathway's iteration in the tissue energy balance stops when the tangent is on the curve, and
+  does not run at all for a dry surface, one with no water to give, or a demand that is small or below zero
+  (dew): the balance relaxed once more than it needed on every pass, and 30% of the passes it took were for
+  surfaces whose tangent was already on the curve. It reaches the same fixed point, to 1e-10 K of the balance's
+  coupling. (#NNN)
+
 - A tridiagonal solve whose pivot had to be replaced to stay finite is refused instead of used. The
   surface stack takes its Gauss-Seidel sweeps, the soil-heat solve is reported unconverged
   (`mean_work_soil_heat_fail_py`), and the water network's block solve takes no Newton step from it

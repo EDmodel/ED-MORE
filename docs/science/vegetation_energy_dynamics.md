@@ -199,8 +199,9 @@ the law applied to the demand's line at the step's mean temperature,
 $`d = f_{wet}(\mathrm{ref}_0 + \mathrm{slope}_0\,\overline{\Delta T})/h_v`$ with the unheld line. The
 tangent at the canopy-air temperature leaves $`S`$ by the curve's curvature once the demand outgrows it, so
 the balance takes the tangent where the curve is at the mean temperature it found and relaxes again, until
-the mean moves by less than $`10^{-10}`$ K or 8 passes (`HELD_TOL`, `HELD_PASSES`): Newton's iteration on the
-balance. The flux is the curve's at the last mean temperature, below $`S`$ whatever the tissue's warming,
+the tangent and the curve there differ by less than $`10^{-10}`$ K of the balance's coupling or 8 passes
+(`HELD_TOL`, `HELD_PASSES`): Newton's iteration on the balance. A dry surface, one with no water to give and
+one whose demand is small or below zero starts on the curve and takes no pass; the rest take a few. The flux is the curve's at the last mean temperature, below $`S`$ whatever the tissue's warming,
 and the surface water ends the step non-negative up to round-off. What the last tangent still differs from
 the curve by stays in the tissue as stored heat, which joins the melt in the tissue's commit, so the tissue,
 the canopy air and the water close exactly. A demand below zero (dew) is not limited; what a full surface
