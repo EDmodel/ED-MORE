@@ -22,11 +22,12 @@
 !      positive, a closed canopy couples the ground less than bare soil, and the wind
 !      falls top to bottom through the drag of the crowns above, of leaf and wood area
 !      alike: leafless crowns of the same wood area meet the same wind, and wood slows it.
-!   6. OPEN CANOPY (canopy_aerodynamics, eq. (7)): the ground conductance is the bare
-!      value at W = 1, the dense-canopy value at W = 0, and rises monotonically between;
-!      W = exp(-(LAI + WAI)); a bare patch couples as CLM5 couples bare soil. A ground colder
-!      than the canopy air lowers the whole blend by 1/(1 + gamma_g stab), the open ground's
-!      share too, over the canopy's height above the pack, so a buried canopy damps less.
+!   6. GROUND CONDUCTANCE (canopy_aerodynamics, eq. (7)): in series, the ground's sublayer and the
+!      air above it under K(z) = K_h u/u_h + a_K u* h + k_K. Bare ground, and a vanishing plant
+!      area, give CLM5's bare-soil conductance at either setting of (a_K, k_K); the air's resistance
+!      is the integral of 1/K; the pack, litter and soil add by their shares over their own
+!      roughness; a colder ground lowers the air's conductance by 1/(1 + gamma_g stab), over the
+!      canopy's height above the pack. phi_m, the slope that sets K_h, has its four closed forms.
 !   7. TIED COHORTS (canopy_aerodynamics, eq. (14)): a crown split into two cohorts of half
 !      the leaf area meets the wind the whole crown does, and so does the cohort below.
 !   8. CALLER ORDER (canopy_aerodynamics): the cohorts in any order meet the same winds, the tall
@@ -56,7 +57,7 @@ program test_canopy_aerodynamics
    use ed_biophysics_params,     only : aero_params_t
    use ed_therm_lib,             only : cas_molar_density
    use ed_canopy_aerodynamics,   only : aero_env_t, aero_args_t, aero_out_t, ensure_aero_out_capacity,          &
-                                        canopy_aerodynamics, mo_surface_layer, open_canopy_fraction,             &
+                                        canopy_aerodynamics, mo_surface_layer, momentum_profile_slope,          &
                                         set_aero_env_atm, set_aero_env_canopy, canopy_flow_geometry,            &
                                         canopy_air_conductances, cas_atm_conductances
    use ed_allometry_lib,         only : crown_exposed_fraction
@@ -71,8 +72,8 @@ program test_canopy_aerodynamics
    call test_boundary_layer()
    call test_mixed_convection()
    call test_two_cohorts()
-   call test_open_canopy()
-   call test_stable_ground()
+   call test_ground_conductance()
+   call test_momentum_slope()
    call test_tied_layer()
    call test_caller_order()
    call test_reference_level()
@@ -185,7 +186,6 @@ contains
       type(aero_params_t) :: cfg
       real(wp) :: ratio(1)
       call flow_geom(cfg, 1_ik, [20.0_wp], [0.5_wp], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
-      geom%opencan_frac = 0.0_wp
       call ensure_aero_out_capacity(out, 1_ik)
       call canopy_aerodynamics(cfg, neutral_env(u_ref), geom, 1_ik, ratio, [293.15_wp], [293.15_wp], [0.05_wp],      &
                                [0.02_wp], out)
@@ -250,7 +250,6 @@ contains
       real(wp) :: nu_v, al_th, re, gr, wind, ratio(1)
       real(wp) :: fl, nl, fw, nw
       call flow_geom(cfg, 1_ik, [20.0_wp], [0.5_wp], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
-      geom%opencan_frac = 0.0_wp
       call ensure_aero_out_capacity(out, 1_ik)
       call canopy_aerodynamics(cfg, neutral_env(0.5_wp), geom, 1_ik, ratio, [T_AIR + DT], [T_AIR + DT], [WIDTH],    &
                                [DIAM], out)
@@ -293,13 +292,12 @@ contains
       real(wp), parameter :: LW(N) = [0.04_wp, 0.04_wp], BD(N) = [0.02_wp, 0.02_wp]
       real(wp) :: ratio(N), ratio_leafless(N), ratio_wood(N)
       call flow_geom(cfg, N, HEIGHT, LAI, 0.0_wp * LAI, 0.0_wp, cfg%soil_rough, geom, ratio)
-      geom%opencan_frac = 0.0_wp
       call ensure_aero_out_capacity(out, N)
       call canopy_aerodynamics(cfg, env, geom, N, ratio, TL, TW, LW, BD, out)
 
       call check_true('ustar > 0', out%ustar > 0.0_wp, out%ustar)
       call check_true('ggnet > 0', out%ggnet > 0.0_wp, out%ggnet)
-      call check_true('ggnet <= ggbare (closed canopy)', out%ggnet <= out%ggbare + 1.0e-12_wp, out%ggbare - out%ggnet)
+      call check_true('ggnet <= ggsub (closed canopy)', out%ggnet <= out%ggsub + 1.0e-12_wp, out%ggsub - out%ggnet)
       call check_true('wind decreases top->bottom', out%wind(2) > out%wind(1), out%wind(2) - out%wind(1))
       call check('each cohort''s wind is its crown''s share of the canopy top''s', out%wind(2),            &
                  max(cfg%ugbmin, out%uh * ratio(2)), 1.0e-14_wp)
@@ -307,7 +305,6 @@ contains
                       ratio(2) < 1.0_wp .and. ratio(1) < ratio(2), ratio(1))
       !--- The wind meets the wood as it meets the leaves: leafless crowns of the same plant area.
       call flow_geom(cfg, N, HEIGHT, 0.0_wp * LAI, LAI, 0.0_wp, cfg%soil_rough, geom, ratio_leafless)
-      geom%opencan_frac = 0.0_wp
       call ensure_aero_out_capacity(leafless, N)
       call canopy_aerodynamics(cfg, env, geom, N, ratio_leafless, TL, TW, LW, BD, leafless)
       call check('leafless crowns of the same wood area: the top cohort''s wind', leafless%wind(2),    &
@@ -321,116 +318,164 @@ contains
                       geom_wood%displace - geom%displace)
    end subroutine test_two_cohorts
 
-   !--- 6. The open-canopy blend of the ground conductance (eq. (7)).
-   subroutine test_open_canopy()
-      type(aero_params_t) :: cfg
+   !---~---
+   !   The thin layer's conductance over a ground of roughness z0, CLM5's soil coefficient
+   ! kappa u* / (0.13 (z0 u*/nu)^0.45) (Zeng & Dickinson 1998), with the air's viscosity linear in
+   ! its temperature about 0 C, written out for the checks.
+   !---~---
+   real(wp) function clm_sublayer(cfg, ustar, temp, z0) result(g)
+      type(aero_params_t), intent(in) :: cfg
+      real(wp),            intent(in) :: ustar, temp, z0   ! [m/s], [K], [m]
+      real(wp) :: nu
+      nu = cfg%kin_visc0 * (1.0_wp + cfg%dkin_visc * (temp - cfg%t_ref_air))
+      g  = von_karman * ustar / (0.13_wp * (z0 * ustar / nu) ** 0.45_wp)
+   end function clm_sublayer
+
+   !---~---
+   !   The resistance of the air above the ground by Simpson's rule on a uniform canopy of one
+   ! cohort (drag d_tot spread over [base, top]), for the wind of eq. (14) and the diffusivity
+   ! K_h u/u_h + k_floor over [z_lo, z_hi]: the check on the closed forms of the library.
+   !---~---
+   real(wp) function simpson_resistance(d_tot, base, top, beta, k_top, k_floor, z_lo, z_hi) result(r)
+      real(wp), intent(in) :: d_tot, base, top, beta, k_top, k_floor, z_lo, z_hi
+      integer(ik), parameter :: NSEG = 20000_ik
+      real(wp) :: dz, z, zeta_z, w, weight
+      integer(ik) :: i
+      dz = (z_hi - z_lo) / real(NSEG, wp)
+      r  = 0.0_wp
+      do i = 0_ik, NSEG
+         z      = z_lo + dz * real(i, wp)
+         zeta_z = d_tot * min(max((z - base) / (top - base), 0.0_wp), 1.0_wp)
+         w      = exp(-(d_tot - zeta_z) / (2.0_wp * beta * beta))
+         weight = merge(1.0_wp, merge(4.0_wp, 2.0_wp, mod(i, 2_ik) == 1_ik), i == 0_ik .or. i == NSEG)
+         r      = r + weight / (k_top * w + k_floor)
+      end do
+      r = r * dz / 3.0_wp
+   end function simpson_resistance
+
+   !---~---
+   !   6. The ground conductance (docs/science/canopy_aerodynamics.md eq. (7)): in series, the
+   ! ground's sublayer then the air above it under K(z) = K_h u/u_h + a_K u* h + k_K. A patch
+   ! with no plants, or with a vanishing area of them, has the bare ground's CLM5 conductance
+   ! at either setting of (a_K, k_K); a canopy's air resistance is the integral of 1/K, found by
+   ! quadrature of the wind of eq. (14); the pack, the litter and the soil add by their shares, each
+   ! over its own roughness; and a cold ground lowers the air's resistance alone.
+   !---~---
+   subroutine test_ground_conductance()
+      type(aero_params_t) :: cfg, cfg_a, cfg_k
       type(aero_env_t)    :: env
       type(aero_args_t)   :: geom
-      type(aero_out_t)    :: out
-      integer(ik), parameter :: N = 2_ik, NW = 11_ik
-      real(wp), parameter :: HEIGHT(N) = [8.0_wp, 18.0_wp], LAI(N) = [1.5_wp, 2.0_wp]
-      real(wp), parameter :: TL(N) = [299.0_wp, 300.0_wp], TW(N) = [298.5_wp, 299.0_wp]
-      real(wp), parameter :: LW(N) = [0.04_wp, 0.04_wp], BD(N) = [0.02_wp, 0.02_wp]
-      real(wp) :: gg(NW), r_edmore, r_clm, nu, ratio(N), none(1)
-      integer(ik) :: k
-      call flow_geom(cfg, N, HEIGHT, LAI, 0.0_wp * LAI, 0.0_wp, cfg%soil_rough, geom, ratio)
-      env%t_ground = env%can_temp + 2.0_wp           ! a warm ground: the dense term's stability is 0
-      call ensure_aero_out_capacity(out, N)
+      type(aero_out_t)    :: out, out_a, out_k
+      real(wp), parameter :: H = 20.0_wp, TL(1) = 293.15_wp, LW(1) = 0.04_wp, BD(1) = 0.02_wp
+      real(wp) :: g_bare, ratio(1), none(1), zldis, k_top, k_floor, z_lo, z_hi, r_quad, gap
+      integer(ik) :: setting
+      cfg_a = cfg
+      cfg_a%ground_eddy_scale = 0.004_wp
+      cfg_a%ground_eddy_floor = 0.0_wp
+      cfg_k = cfg
+      cfg_k%ground_eddy_scale = 0.0_wp
+      cfg_k%ground_eddy_floor = 0.001_wp
+      env = neutral_env(3.0_wp)
+      env%t_ground = env%can_temp + 2.0_wp           ! a warm ground: the stability factor is 1
 
-      !--- The open fraction: 1 on bare ground, exp(-PAI) under plants.
-      call check('a patch with no leaf or wood area is fully open', open_canopy_fraction(0.0_wp, 0.0_wp), &
-                 1.0_wp, 0.0_wp)
-      call check('W = exp(-(LAI + WAI))', open_canopy_fraction(5.0_wp, 1.0_wp), exp(-6.0_wp), 1.0e-15_wp)
-
-      !--- The two limits, exactly, and a monotone rise between them.
-      do k = 1_ik, NW
-         geom%opencan_frac = real(k - 1_ik, wp) / real(NW - 1_ik, wp)
-         call canopy_aerodynamics(cfg, env, geom, N, ratio, TL, TW, LW, BD, out)
-         gg(k) = out%ggnet
-         if (k == 1_ik) call check('W = 0: the dense-canopy conductance', out%ggnet, out%ggveg, 0.0_wp)
-         if (k == NW)   call check('W = 1: the bare-ground conductance', out%ggnet, out%ggbare, 0.0_wp)
+      !--- Bare ground, at either setting: the sublayer alone, CLM5's bare-soil coefficient.
+      call ensure_aero_out_capacity(out, 1_ik)
+      call ensure_aero_out_capacity(out_a, 1_ik)
+      call ensure_aero_out_capacity(out_k, 1_ik)
+      do setting = 1_ik, 2_ik
+         cfg = merge(cfg_a, cfg_k, setting == 1_ik)
+         call flow_geom(cfg, 0_ik, none(1:0), none(1:0), none(1:0), 0.0_wp, cfg%soil_rough, geom, none(1:0))
+         call canopy_aerodynamics(cfg, env, geom, 0_ik, none(1:0), TL, TL, LW, BD, out)
+         g_bare = clm_sublayer(cfg, out%ustar, env%can_temp, cfg%soil_rough)
+         call check('bare ground: no air resistance above the sublayer', out%rturb, 0.0_wp, 1.0e-12_wp)
+         call check('bare ground: the CLM5 bare-soil conductance (a_K setting then k_K setting)', out%ggnet, g_bare,    &
+                    1.0e-12_wp * g_bare)
+         !--- A vanishing plant area gives the same: the ground conductance is continuous in the plants.
+         call flow_geom(cfg, 1_ik, [H], [1.0e-8_wp], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
+         call canopy_aerodynamics(cfg, env, geom, 1_ik, ratio, TL, TL, LW, BD, out)
+         g_bare = clm_sublayer(cfg, out%ustar, env%can_temp, cfg%soil_rough)
+         call check('a vanishing plant area reaches the bare-ground value', out%ggnet, g_bare, 1.0e-5_wp * g_bare)
       end do
-      call check_true('the bare-ground conductance exceeds the dense one', out%ggbare > out%ggveg,  &
-                      out%ggbare - out%ggveg)
-      call check_true('the ground conductance rises monotonically with W', all(gg(2:) > gg(:NW - 1)), &
-                      minval(gg(2:) - gg(:NW - 1)))
-      !---~---
-      !   At LAI 6 (W = 0.0025) the blend is the linear weighting of the two terms, and the
-      ! ground stays far closer to the dense value than to the bare one.
-      !---~---
-      geom%opencan_frac = open_canopy_fraction(6.0_wp, 0.0_wp)
-      call canopy_aerodynamics(cfg, env, geom, N, ratio, TL, TW, LW, BD, out)
-      call check('LAI 6: W ggbare + (1 - W) ggveg', out%ggnet,                                       &
-                 geom%opencan_frac * out%ggbare + (1.0_wp - geom%opencan_frac) * out%ggveg, 1.0e-15_wp)
-      call check_true('LAI 6: the ground couples nearly as under the dense form alone',                &
-                      out%ggnet - out%ggveg < 0.01_wp * (out%ggbare - out%ggveg), out%ggnet / out%ggveg)
-      !---~---
-      !   A bare patch at 1.21 of the soil's roughness, neutral: 1/(u* temp1) + 1/ggbare is CLM5's
-      ! (ln(zldis/z0m) + 0.13 (z0g u*/nu)^0.45) / (kappa u*), the resistance from the soil to zref.
-      !---~---
+
+      !--- A canopy of 4 m2/m2: the air's resistance is the integral of 1/K, by quadrature.
+      cfg = cfg_a
+      call flow_geom(cfg, 1_ik, [H], [4.0_wp], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
+      call canopy_aerodynamics(cfg, env, geom, 1_ik, ratio, TL, TL, LW, BD, out_a)
+      zldis   = max(env%zref_wind - geom%displace, 2.0_wp * geom%rough)
+      k_top   = von_karman * out_a%ustar * (H - geom%displace) / (cfg%prandtl_turbulent * 1.0_wp)   ! neutral, phi_m = 1
+      k_floor = cfg%ground_eddy_scale * out_a%ustar * H
+      z_lo    = cfg%soil_rough
+      z_hi    = geom%displace + geom%rough * exp(-cfg%roughness_sublayer)
+      r_quad  = simpson_resistance(CD * 4.0_wp, 0.5_wp * H, H, geom%beta, k_top, k_floor, z_lo, z_hi)
+      call check('a canopy: the air''s resistance is the integral of 1/K (a_K setting)', out_a%rturb, r_quad,    &
+                 1.0e-6_wp * r_quad)
+      call check('... in series with the sublayer', out_a%ggnet, 1.0_wp / (1.0_wp / out_a%ggsub + r_quad),       &
+                 1.0e-6_wp * out_a%ggnet)
+      cfg = cfg_k
+      call flow_geom(cfg, 1_ik, [H], [4.0_wp], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
+      call canopy_aerodynamics(cfg, env, geom, 1_ik, ratio, TL, TL, LW, BD, out_k)
+      k_top  = von_karman * out_k%ustar * (H - geom%displace) / cfg%prandtl_turbulent
+      r_quad = simpson_resistance(CD * 4.0_wp, 0.5_wp * H, H, geom%beta, k_top, cfg%ground_eddy_floor, z_lo, z_hi)
+      call check('a canopy: the same for the k_K setting', out_k%rturb, r_quad, 1.0e-6_wp * r_quad)
+      call check_true('a dense canopy shuts the ground off more under the diffusivity floor setting than the scale setting', &
+                      out_k%rturb > out_a%rturb, out_k%rturb - out_a%rturb)
+
+      !--- The pack, the litter and the soil add by their exposed shares, each over its roughness.
+      cfg = cfg_a
+      cfg%litter_roughness = 0.03_wp
+      env%share_pack   = 0.3_wp
+      env%share_litter = 0.2_wp
       call flow_geom(cfg, 0_ik, none(1:0), none(1:0), none(1:0), 0.0_wp, cfg%soil_rough, geom, none(1:0))
-      geom%opencan_frac = 1.0_wp
-      env%can_temp  = 298.15_wp
-      env%theta_atm = 298.15_wp
-      env%t_ground  = 298.15_wp
-      env%can_shv   = env%shv_atm
-      call canopy_aerodynamics(cfg, env, geom, 0_ik, none(1:0), TL, TW, LW, BD, out)
-      r_edmore = 1.0_wp / (out%ustar * out%heat_transfer_factor) + 1.0_wp / out%ggnet
-      nu     = cfg%kin_visc0 * (1.0_wp + cfg%dkin_visc * (298.15_wp - cfg%t_ref_air))
-      r_clm  = (log((env%zref_wind - out%displace) / out%rough)                                        &
-                + 0.13_wp * (cfg%soil_rough * out%ustar / nu) ** 0.45_wp) / (von_karman * out%ustar)
-      call check('a bare patch is coupled as CLM5 couples bare soil, over its roughness 1.21 z0g', r_edmore, r_clm,    &
-                 1.0e-10_wp * r_clm)
-   end subroutine test_open_canopy
+      call canopy_aerodynamics(cfg, env, geom, 0_ik, none(1:0), TL, TL, LW, BD, out)
+      call check('the sublayer: the shares of pack, litter and soil, each by its own roughness', out%ggsub,          &
+                 0.3_wp * clm_sublayer(cfg, out%ustar, env%can_temp, cfg%snow_rough)                                  &
+                 + 0.2_wp * clm_sublayer(cfg, out%ustar, env%can_temp, 0.03_wp)                                       &
+                 + 0.5_wp * clm_sublayer(cfg, out%ustar, env%can_temp, cfg%soil_rough), 1.0e-12_wp * out%ggsub)
+      call check_true('a smoother pack raises the sublayer''s conductance over the soil''s',                          &
+                      clm_sublayer(cfg, out%ustar, env%can_temp, cfg%snow_rough)                                      &
+                      > clm_sublayer(cfg, out%ustar, env%can_temp, cfg%soil_rough), out%ggsub)
+      env%share_pack   = 0.0_wp
+      env%share_litter = 0.0_wp
 
-   !---~---
-   !   6b. A ground colder than the canopy air (eq. (7)): the stability of the air between the
-   ! ground and the canopy top lowers the whole leg, the ground the wood leaves open as well as
-   ! the ground under the leaves; a pack that buries most of the canopy leaves a thinner layer.
-   !---~---
-   subroutine test_stable_ground()
-      type(aero_params_t) :: cfg
-      type(aero_env_t)    :: env
-      type(aero_args_t)   :: geom, geom_buried
-      type(aero_out_t)    :: warm, cold, buried
-      integer(ik), parameter :: N = 2_ik
-      real(wp), parameter :: HEIGHT(N) = [8.0_wp, 18.0_wp], WAI(N) = [0.3_wp, 0.6_wp]   ! a leafless stand's wood
-      real(wp), parameter :: TL(N) = [270.0_wp, 270.0_wp], TW(N) = [270.0_wp, 270.0_wp]
-      real(wp), parameter :: LW(N) = [0.04_wp, 0.04_wp], BD(N) = [0.02_wp, 0.02_wp]
-      real(wp), parameter :: BED = 16.2_wp   ! [m] a pack that buries 0.9 of the 18 m canopy
-      real(wp) :: stab, blend, ratio(N), ratio_buried(N)
-      call flow_geom(cfg, N, HEIGHT, 0.0_wp * WAI, WAI, 0.0_wp, cfg%soil_rough, geom, ratio)
-      geom%opencan_frac = 0.5_wp        ! a leafless stand: its wood leaves half the ground open
-      call flow_geom(cfg, N, HEIGHT, 0.0_wp * WAI, WAI, BED, cfg%soil_rough, geom_buried, ratio_buried)
-      geom_buried%opencan_frac = 0.5_wp
-      call ensure_aero_out_capacity(warm, N)
-      call ensure_aero_out_capacity(cold, N)
-      call ensure_aero_out_capacity(buried, N)
-
-      env%t_ground = env%can_temp + 2.0_wp
-      call canopy_aerodynamics(cfg, env, geom, N, ratio, TL, TW, LW, BD, warm)
-      call check('a warm ground: the blend itself', warm%ggnet,                                    &
-                 0.5_wp * warm%ggbare + 0.5_wp * warm%ggveg, 1.0e-15_wp)
-
+      !--- A ground colder than the canopy air lowers the air's resistance's conductance, not the sublayer's.
+      cfg = cfg_a
+      call flow_geom(cfg, 1_ik, [H], [4.0_wp], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
       env%t_ground = env%can_temp - 0.2_wp
-      call canopy_aerodynamics(cfg, env, geom, N, ratio, TL, TW, LW, BD, cold)
-      stab  = 2.0_wp * grav * geom%veg_height * (env%can_temp - env%t_ground)                      &
-              / ((env%can_temp + env%t_ground) * cold%ustar ** 2)
-      blend = 0.5_wp * cold%ggbare + 0.5_wp * cold%ggveg
-      call check_true('the stability is below its cap here', stab < 10.0_wp, stab)
-      call check('a cold ground: the blend over 1 + gamma_g stab', cold%ggnet,                     &
-                 blend / (1.0_wp + cfg%gamma_g * stab), 1.0e-14_wp * blend)
-      call check_true('the open ground is damped too', cold%ggnet < 0.5_wp * cold%ggbare, cold%ggnet)
+      call canopy_aerodynamics(cfg, env, geom, 1_ik, ratio, TL, TL, LW, BD, out)
+      gap = 2.0_wp * grav * H * (env%can_temp - env%t_ground) / ((env%can_temp + env%t_ground) * out%ustar ** 2)
+      call check_true('the stability is below its cap here', gap > 0.0_wp .and. gap < 10.0_wp, gap)
+      call check('a cold ground: the factor 1 + gamma_g stab on the air''s resistance alone', out%ggnet,             &
+                 1.0_wp / (1.0_wp / out%ggsub + (1.0_wp + cfg%gamma_g * gap) * out%rturb), 1.0e-12_wp * out%ggnet)
+      call check('... and the resistance itself is the warm ground''s', out%rturb, out_a%rturb, 1.0e-12_wp * out_a%rturb)
 
-      call canopy_aerodynamics(cfg, env, geom_buried, N, ratio_buried, TL, TW, LW, BD, buried)
-      stab  = 2.0_wp * grav * (geom_buried%veg_height - BED) * (env%can_temp - env%t_ground)       &
-              / ((env%can_temp + env%t_ground) * buried%ustar ** 2)
-      blend = 0.5_wp * buried%ggbare + 0.5_wp * buried%ggveg
-      call check('a buried canopy: the layer above the pack, the canopy''s top less the pack''s', buried%ggnet,  &
-                 blend / (1.0_wp + cfg%gamma_g * stab), 1.0e-14_wp * blend)
-      call check_true('a buried canopy damps less than a standing one', buried%ggnet / blend        &
-                      > cold%ggnet / (0.5_wp * cold%ggbare + 0.5_wp * cold%ggveg), buried%ggnet / blend)
-   end subroutine test_stable_ground
+      !--- A canopy the pack buries leaves no air above the pack to resist: the sublayer alone.
+      env%t_ground = env%can_temp + 2.0_wp
+      call flow_geom(cfg, 1_ik, [H], [0.0_wp], [0.0_wp], H + 1.0_wp, cfg%soil_rough, geom, ratio)
+      call canopy_aerodynamics(cfg, env, geom, 1_ik, ratio, TL, TL, LW, BD, out)
+      call check('a buried canopy: the sublayer alone', out%ggnet, clm_sublayer(cfg, out%ustar, env%can_temp,       &
+                 cfg%soil_rough), 1.0e-12_wp * out%ggnet)
+   end subroutine test_ground_conductance
+
+   !---~---
+   !   6b. phi_m (momentum_profile_slope), the slope of the momentum denominator D_m in the logarithm
+   ! of the height at a fixed Obukhov length: 1 at neutral, the closed forms in each of the four
+   ! ranges, and continuous across their transitions at -zeta_m and 1.
+   !---~---
+   subroutine test_momentum_slope()
+      type(aero_params_t) :: cfg
+      real(wp), parameter :: EPS = 1.0e-9_wp
+      call check('phi_m is 1 at neutral', momentum_profile_slope(0.0_wp, cfg), 1.0_wp, 0.0_wp)
+      call check('stable: 1 + 5 zeta', momentum_profile_slope(0.4_wp, cfg), 3.0_wp, 1.0e-14_wp)
+      call check('very stable: 5 + zeta', momentum_profile_slope(3.0_wp, cfg), 8.0_wp, 1.0e-14_wp)
+      call check('unstable: (1 - 16 zeta)^(-1/4)', momentum_profile_slope(-0.5_wp, cfg), 9.0_wp ** (-0.25_wp), 1.0e-14_wp)
+      call check('very stable meets stable at 1', momentum_profile_slope(1.0_wp + EPS, cfg),                         &
+                 momentum_profile_slope(1.0_wp, cfg), 1.0e-8_wp)
+      call check('very unstable meets unstable at -zeta_m, within the constants'' rounding',                         &
+                 momentum_profile_slope(-cfg%zeta_m - EPS, cfg), momentum_profile_slope(-cfg%zeta_m + EPS, cfg), 2.0e-3_wp)
+      call check_true('unstable conditions give a smaller slope than neutral, stable a larger',                      &
+                      momentum_profile_slope(-1.0_wp, cfg) < 1.0_wp .and. momentum_profile_slope(1.0_wp, cfg) > 1.0_wp, &
+                      momentum_profile_slope(-1.0_wp, cfg))
+   end subroutine test_momentum_slope
 
    !---~---
    !   7. Tied cohorts share one wind (docs/science/canopy_aerodynamics.md eq. (14)), as they share
@@ -451,8 +496,6 @@ contains
       real(wp) :: ratio2(2), ratio3(3)
       call flow_geom(cfg, 2_ik, H2, LAI2, 0.0_wp * LAI2, 0.0_wp, cfg%soil_rough, geom, ratio2)
       call flow_geom(cfg, 3_ik, H3, LAI3, 0.0_wp * LAI3, 0.0_wp, cfg%soil_rough, geom_split, ratio3)
-      geom%opencan_frac = 0.0_wp
-      geom_split%opencan_frac = 0.0_wp
       call check('tied: the same displacement', geom_split%displace, geom%displace, 1.0e-13_wp)
       call check('tied: the same roughness', geom_split%rough, geom%rough, 1.0e-13_wp)
       call ensure_aero_out_capacity(one, 2_ik)
@@ -484,7 +527,6 @@ contains
       real(wp)    :: t_air(N), t_warm(N), ratio(N), ratio_up(N)
       env%u_ref = 3.0_wp
       call flow_geom(cfg, N, HEIGHT, LAI, 0.0_wp * LAI, 0.0_wp, cfg%soil_rough, geom, ratio)
-      geom%opencan_frac = 0.0_wp
       call ensure_aero_out_capacity(out, N)
       call canopy_aerodynamics(cfg, env, geom, N, ratio, [300.0_wp, 300.0_wp], [300.0_wp, 300.0_wp], LW, BD, out)
       call check_true('caller order: the tall cohort (index 1) meets more wind', out%wind(1) > out%wind(2),        &
@@ -493,7 +535,6 @@ contains
                       out%leaf_gbw(1) > out%leaf_gbw(2), out%leaf_gbw(1) - out%leaf_gbw(2))
       !--- The same stand shortest first.
       call flow_geom(cfg, N, HEIGHT(N:1:-1), LAI(N:1:-1), 0.0_wp * LAI, 0.0_wp, cfg%soil_rough, geom_up, ratio_up)
-      geom_up%opencan_frac = 0.0_wp
       call ensure_aero_out_capacity(out_up, N)
       call canopy_aerodynamics(cfg, env, geom_up, N, ratio_up, [300.0_wp, 300.0_wp], [300.0_wp, 300.0_wp], LW, BD, out_up)
       call check('caller order: the same wind for the tall cohort in either order', out_up%wind(2), out%wind(1), 1.0e-12_wp)
@@ -528,7 +569,6 @@ contains
       type(aero_out_t)    :: out
       real(wp) :: ratio(1)
       call flow_geom(cfg, 1_ik, [38.0_wp], [5.0_wp], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
-      geom%opencan_frac = 0.0_wp
       call set_aero_env_atm(env, 3.0_wp, 43.0_wp, 43.0_wp, 300.0_wp, 0.015_wp)
       call set_aero_env_canopy(env, 300.0_wp, 0.015_wp, 300.0_wp)
       call ensure_aero_out_capacity(out, 1_ik)
@@ -687,7 +727,6 @@ contains
       !---~---
       env%can_temp = env%theta_atm + 3.0_wp
       env%can_shv  = 0.012_wp
-      geom%opencan_frac = 0.0_wp
       call ensure_aero_out_capacity(out, 1_ik)
       call canopy_aerodynamics(cfg, env, geom, 1_ik, ratio, [env%can_temp], [env%can_temp], [0.05_wp], [0.02_wp], out)
       call cas_atm_conductances(RHO, cas_molar_density(RHO, env%can_shv), out%ustar, out%heat_transfer_factor,  &

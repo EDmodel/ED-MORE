@@ -245,11 +245,11 @@ emissivity   = 0.96       # [-]     thermal emissivity (CLM5's soil's)
 [aerodynamics]
 # Canopy aerodynamics (docs/science/canopy_aerodynamics.md, whose equations are cited). Every key
 # optional, at the value shown.
-stress_ratio_dense  = 0.320   # [-]   u*/u_h in a dense canopy, c1 of Massman (1997), as ED2's c1_m97; eq. (12)
-stress_ratio_rate   = 15.1    # [-]   the drag's rate of closing u*/u_h onto it, c3 of Massman (1997), as ED2's c3_m97; eq. (12)
-roughness_sublayer  = 0.193   # [-]   the roughness sublayer's lift of the wind over the canopy top, psi_h (ED2's infunc); eq. (13)
+stress_ratio_dense  = 0.320   # [-]   u*/u_h in a dense canopy, c1 of Massman (1997), as ED2's c1_m97; eq. (13)
+stress_ratio_rate   = 15.1    # [-]   the drag's rate of closing u*/u_h onto it, c3 of Massman (1997), as ED2's c3_m97; eq. (13)
+roughness_sublayer  = 0.193   # [-]   the roughness sublayer's lift of the wind over the canopy top, psi_h (ED2's infunc); eq. (15)
 snow_rough       = 0.001      # [m]   snow-surface roughness: the roughness of the ground a pack covers
-soil_rough       = 0.01       # [m]   bare soil's roughness length: the ground the canopy stands on, the ground's coupling, the snow-cover scale
+soil_rough       = 0.01       # [m]   bare soil's roughness length: the soil's sublayer, the snow-cover scale
 zeta_m           = 1.574      # [-]   Monin-Obukhov momentum-range transition (CLM5)
 zeta_t           = 0.465      # [-]   Monin-Obukhov scalar-range transition (CLM5)
 zeta_max_stable  = 0.5        # [-]   cap on the stable zeta of the guess and each sweep (CLM5)
@@ -262,7 +262,10 @@ ugbmin           = 0.25       # [m/s] canopy-top and in-canopy wind floor
 gbhmos_min       = 1.0e-9     # [m/s] boundary-layer conductance floor, eq. (10)
 min_canopy_depth = 5.0        # [m]   canopy-air-space depth floor
 canopy_freeboard = 5.0        # [m]   canopy-air space above the tallest cohort
-cs_dense         = 0.004      # [-]   dense-canopy ground-conductance scale, eq. (6)
+litter_roughness = 0.01       # [m]   the litter's roughness length: the sublayer of the ground it covers (default: soil_rough)
+ground_eddy_scale = 0.004     # [-]   a_K, the share of u* h in the diffusivity above the ground, eq. (16); CLM4's value
+ground_eddy_floor = 0.0       # [m2/s] k_K, the diffusivity that ignores the wind (ED2's kvwake: 0.001); a_K or k_K > 0
+prandtl_turbulent = 0.74      # [-]   the turbulent Prandtl number of that diffusivity (ED2's tprandtl)
 gamma_g          = 0.5        # [-]   dense-canopy stability factor, eq. (6)
 gbh_2_gbw        = 1.075      # [-]   boundary-layer heat:vapour conductance ratio
 kin_visc0        = 1.33e-5    # [m2/s] kinematic viscosity at t_ref_air

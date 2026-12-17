@@ -56,7 +56,7 @@ f_{exp} = \min\!\left(1,\ \max\!\left(0,\ \frac{h' - z_{snow}}{h' - c\,h'}\right
 with $`c`$ the crown base fraction and $`b`$ the bending (`crown_exposed_fraction`), 1 with no pack or a
 pack below the crown. The exposed share is the drag the crown carries (§5), over the pack's top. The leaves and wood under the pack leave the canopy for the window: the
 cohort's LAI and WAI become their exposed shares, so the two-stream, the gas exchange, the
-transpiration, the open fraction $W$, the interception and the tissues' exchange all see only what
+transpiration, the interception and the tissues' exchange all see only what
 stands above the snow, and the buried part's ground is the pack's. Its gross photosynthesis is that
 of its exposed leaves, and its leaves' transpiration is reported per area of those leaves, as their
 photosynthesis is. Its respiration is the whole crown's: its leaves' and its stem's, the stem's surface
@@ -192,28 +192,45 @@ heights.
 
 ## 3. Ground ↔ CAS conductance
 
-The ground-to-CAS scalar conductance blends CLM5's bare-soil term with CLM4's dense-canopy form
-(`ggbare`/`ggveg`/`ggnet`), weighted by the patch's open fraction $W$ as CLM weighs them
-(Zeng et al. 2005), and lowers the blend by the stability of the air between the ground and the
-canopy top (Sakaguchi and Zeng 2009's factor):
+The ground exchanges with the canopy air through two layers in series: a thin sublayer between the
+ground and its roughness height, then the air above it, up to the canopy air's level, where the
+eddies are the canopy's. One equation holds for any canopy, bare ground to closed, with no weight for
+the open ground:
 
 ```math
-g_{g,bare} = \frac{\kappa\,u_*}{a\,(z_{0g}\,u_*/\nu)^{b}}, \qquad
-g_{g,veg} = c_s\,u_*, \qquad
-g_{g,net} = \frac{W\,g_{g,bare} + (1-W)\,g_{g,veg}}{1+\gamma_g\,\mathrm{stab}}, \qquad
-W = e^{-(\mathrm{LAI}+\mathrm{WAI})} \qquad(7)
+\frac{1}{g_g} = \frac{1}{g_{sub}} + (1+\gamma_g\,\mathrm{stab})\int_{z_{bed}+z_{0g}}^{\,d+z_{0m}e^{-\psi_h}}\frac{dz}{K(z)},
+\qquad K(z) = K_h\,\frac{u(z)}{u_h} + a_K\,u_*\,h_a + k_K \qquad(7)
 ```
 
-The bare term is CLM5's soil coefficient (`soil_conductance`; Zeng & Dickinson 1998, $a = 0.13$,
-$b = 0.45$), with $`z_{0g}=`$ `soil_rough` (0.01 m) and $\nu$ the air's kinematic viscosity at the
-canopy air's temperature. It spans only the thin layer between the soil and its roughness height. The
-turbulent layer above it is the canopy air's own exchange with the atmosphere, eq. (6), so on bare
-ground the two in series are CLM5's bare-soil resistance from the soil to $`z_{ref}`$. A patch with no
-cohorts has the roughness $`z_{0m}=z_{0g}\,e^{\psi_h}`$ of §1. ED2 uses $`u_*\,\mathrm{temp1}`$
-here, the canopy air's own factor, which counts the surface layer twice
+The sublayer is CLM5's soil coefficient (`soil_conductance`; Zeng & Dickinson 1998, $a = 0.13$, $b = 0.45$),
+$`g_{sub}=\kappa\,u_*/[a\,(z_{0}\,u_*/\nu)^{b}]`$, with $\nu$ the air's kinematic viscosity at the canopy air's
+temperature. The ground the canopy air meets is the pack, the litter and the bare soil side by side, so the
+sublayer is the sum of their conductances by their exposed shares of the ground
+([ground_surface_layers](ground_surface_layers.md) §3, eq. (18)), each over its own roughness: `snow_rough`,
+`litter_roughness` (default `soil_rough`) and `soil_rough`. Their logarithmic mean, by the shares at the window's
+start, is the roughness $`z_{0g}`$ of the ground the canopy stands on (§1). Under snow the sublayer conductance
+is higher, because snow is smoother than the soil.
+
+The air above it has the wind's eddy diffusivity at the canopy top, $`K_h=\kappa\,u_*\,(h-d)/(\mathrm{Pr}\,\phi_m(\zeta_h))`$,
+following the wind of eq. (14) down into the canopy, plus a floor that does not follow it
+(`ground_air_resistance`, `ground_eddy_resistance`: the integral is exact over the drag profile, eq. (16)).
+$`\mathrm{Pr}`$ is the turbulent Prandtl number (`prandtl_turbulent`, 0.74, ED2's `tprandtl`), $`\zeta_h=\zeta\,(h-d)/z_{ldis}`$
+and $`\phi_m`$ the slope of the momentum profile's denominator $D_m$ of eq. (3) in the logarithm of the height
+(`momentum_profile_slope`): $`(1-16\zeta)^{-1/4}`$ unstable, $0.38\,(-\zeta)^{1/3}$ very unstable, $1+5\zeta$
+stable and $5+\zeta$ very stable, so $\phi_m=1$ neutral. The upper limit of the integral is the canopy air's level
+$`d+z_{0m}`$ without the roughness sublayer's lift, so that a patch without plants has no air to resist and its
+ground conductance is the sublayer's, CLM5's bare-soil value; it is also the limit of a vanishing plant area.
+
+The floor has two terms, each a key: $`a_K=`$ `ground_eddy_scale` (0.004) stands for the canopy-scale eddies a local
+diffusivity misses, a share of $`u_*\,h_a`$ ($`h_a=h-z_{bed}`$); at that setting and $`k_K=0`$ the dense-canopy limit is
+CLM4's $`g=0.004\,u_*`$. $`k_K=`$ `ground_eddy_floor` (default 0, in m² s⁻¹; ED2's `kvwake` is 0.001, the eddies of
+the wakes of the plants) is the other: with $`a_K=0`$ and $`k_K=0.001`$ the air's resistance is the diffusivity
+integral alone, and a closed canopy shuts the ground off far more (the diffusivity there is small, and does not
+rise with $u_*$). The run stops unless one of them is positive. ED2 uses $`u_*\,\mathrm{temp1}`$ for the
+ground's conductance, the canopy air's own factor, which counts the surface layer twice
 ([ED2 comparison](../ed2_comparison.md) §4.9).
 
-The stability is a bulk Richardson number of that layer,
+The stability is a bulk Richardson number of the layer between the ground and the canopy top,
 
 ```math
 \mathrm{stab} = \min\!\left(10,\ \max\!\left(0,\ \frac{2\,g\,h_a\,(T_{CAS}-T_g)}{(T_{CAS}+T_g)\,u_*^2}\right)\right),
@@ -224,23 +241,11 @@ with $`T_g`$ the temperature of the surface the canopy air meets: the water laye
 layer covers the ground and the ground's top beneath it elsewhere, mixed by the layer's cover
 ([ground_surface_layers](ground_surface_layers.md) eq. (11)), so a pack's own cold surface sets the
 stability, not the soil the pack keeps near freezing. It is zero when that surface is warmer than the
-canopy air. $`c_s=`$ `cs_dense`, $`\gamma_g=`$ `gamma_g`, and LAI and
-WAI are the patch's leaf and wood area indices (`open_canopy_fraction`; the kernel takes $W$ as
-`opencan_frac`). CLM damps only the dense term. Here the factor lowers the whole leg: under a leafless
-canopy, where the wood leaves much of the ground open ($W \approx 0.5$ at a WAI of 0.7), a cold pack
-lies under the same stable layer as the ground beneath the leaves; undamped, the open share would let
-the pack sublimate through a stable winter night as through a neutral one. The layer is the canopy's height
-above the pack, $`h_a`$: a canopy the pack buries leaves
-no layer between, and its exchange is damped once, by the surface layer of eq. (6). A patch with no
-cohorts has a canopy of 3.5 $`z_{0g}`$, 3.5 cm, a layer thin enough that the factor is 0.97 at
-$`u_*`$ = 0.3 m s⁻¹ and a ground 2 K colder; only on a calm night, at the $`u_*`$ floor and 3 K, does
-it fall to about 0.7. A patch with no
-cohorts ($W=1$) couples its ground as bare soil; under a closed canopy the dense form sets the
-conductance ($W=0.0025$ at LAI + WAI = 6). CLM blends the transfer coefficients that multiply one
-velocity scale; with both terms on $`u_*`$, that is this linear blend of the conductances. A pack that
-buries part of a crown raises $W$ through the exposed leaf and wood area, as CLM's burial does (§1,
-"Snow on the canopy"). The **soil-evaporation aerodynamic resistance** is $`r_{aero}=1/g_{g,net}`$, and
-$`g_{g,net}`$ is the ground sensible and latent conductance in the surface energy balance.
+canopy air. $`\gamma_g=`$ `gamma_g` (0.5; Sakaguchi and Zeng 2009) multiplies the air's resistance alone, since the
+sublayer is the thin layer at the ground. A canopy the pack buries leaves no air above the pack between the
+pack and the canopy air, so its ground conductance is the sublayer's and its exchange is damped once, by the
+surface layer of eq. (6). The **soil-evaporation aerodynamic resistance** is $`r_{aero}=1/g_g`$, and $`g_g`$ is the
+ground sensible and latent conductance in the surface energy balance.
 
 ## 4. In-canopy wind and the leaf/wood boundary layers
 
@@ -371,7 +376,11 @@ The `[aerodynamics]` block, held in `aero_params_t`; every key is optional.
 | $`u_{*,min}`$ | `ustmin` | friction-velocity floor (0.10 m s⁻¹) |
 | $`u_{b,min}`$ | `ubmin` | reference-wind floor in eq. (2) (0.65 m s⁻¹) |
 | none | `ugbmin` | floor on the canopy-top and in-canopy wind (0.25 m s⁻¹) |
-| $`c_s,\gamma_g`$ | `cs_dense`, `gamma_g` | CLM4's dense-canopy ground conductance (0.004) and the ground leg's stability factor (0.5), eqs. (7), (7b); the stability parameter is capped at 10 |
+| $`a_K`$ | `ground_eddy_scale` | the canopy-scale share of $`u_*\,h_a`$ in the diffusivity of the air above the ground (0.004, CLM4's dense-canopy value), eq. (7) |
+| $`k_K`$ | `ground_eddy_floor` | the diffusivity that does not follow the wind (0 m² s⁻¹; ED2's `kvwake` is 0.001), eq. (7); $`a_K`$ or $`k_K`$ must be positive |
+| $`\mathrm{Pr}`$ | `prandtl_turbulent` | the turbulent Prandtl number of that diffusivity (0.74, ED2's `tprandtl`) |
+| $`z_{0,litter}`$ | `litter_roughness` | the litter's roughness length, its sublayer (default `soil_rough`) |
+| $`\gamma_g`$ | `gamma_g` | the stability factor on the air's resistance (0.5), eq. (7b); the stability parameter is capped at 10 |
 | none | `gbh_2_gbw` | boundary-layer heat-to-vapour conductance ratio (1.075) |
 | $`g_{bh,min}`$ | `gbhmos_min` | boundary-layer conductance floor (10⁻⁹ m s⁻¹) |
 | none | `kin_visc0`, `dkin_visc`, `th_diff0`, `dth_diff`, `t_ref_air` | the air's kinematic viscosity and thermal diffusivity, linear in temperature about `t_ref_air` (273.15 K) |
@@ -394,7 +403,7 @@ The leaf width and branch diameter that set $\ell$, and the drag coefficient, ar
 | stability functions $`\Psi_m,\Psi_h`$, eq. (5) | `stabfunc1`, `stabfunc2` |
 | atmosphere↔CAS conductances, eq. (6) | `cas_atm_conductances` |
 | per-stage re-solve of eq. (6) | `canopy_air_conductances`, called by `refresh_cas_conductances` in `ed_fast_integ_derivs` |
-| ground conductance and open fraction $W$, eq. (7) | `soil_conductance`, `open_canopy_fraction`; blended inside `canopy_aerodynamics` |
+| ground conductance, eq. (7) | `canopy_aerodynamics`: `ground_sublayer_conductance`, `soil_conductance`, `ground_air_resistance`; $`\phi_m`$: `momentum_profile_slope` |
 | canopy-top wind $u_*/\beta$ and the cohorts' winds, eq. (8) | `canopy_aerodynamics` |
 | leaf and wood Nusselt boundary layer, eqs. (10)–(11) | `boundary_layer_conductance` |
 | types | `ed_biophysics_params`: `aero_params_t`; `aero_env_t`, `aero_args_t`, `aero_out_t` |

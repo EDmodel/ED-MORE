@@ -299,6 +299,7 @@ contains
       call check_sites(cfg)
       call check_run(cfg)
       call check_fast(cfg)
+      call check_aerodynamics(cfg)
       call check_soil(cfg)
       call check_ground_surface_layer(cfg)
       call check_demography(cfg)
@@ -362,6 +363,28 @@ contains
           .or. cfg%surf_snow_reflect_nir + cfg%surf_snow_transmit_nir >= 1.0_wp)                &
          error stop TAG//'fast.surf_snow_reflect_* and surf_snow_transmit_* must be >= 0 and sum below 1 per band'
    end subroutine check_fast
+
+   !---~---
+   !   [aerodynamics]: the canopy's flow constants and the ground's air resistance. The diffusivity
+   ! of that air needs a term that does not follow the wind or its resistance is infinite where the
+   ! canopy's wind dies away (docs/science/canopy_aerodynamics.md eq. (16)); the canopy-top term
+   ! need not be positive for the roughness and displacement.
+   !---~---
+   subroutine check_aerodynamics(cfg)
+      type(ed_config_t), intent(in) :: cfg
+      character(len=*), parameter :: TAG = 'ed_config: '
+      if (.not. (cfg%aero%stress_ratio_dense > 0.0_wp .and. cfg%aero%stress_ratio_rate > 0.0_wp))              &
+         error stop TAG//'aerodynamics.stress_ratio_dense and stress_ratio_rate must be > 0'
+      if (cfg%aero%roughness_sublayer < 0.0_wp) error stop TAG//'aerodynamics.roughness_sublayer must be >= 0'
+      if (.not. (cfg%aero%snow_rough > 0.0_wp .and. cfg%aero%soil_rough > 0.0_wp                               &
+                 .and. cfg%aero%litter_roughness > 0.0_wp))                                                    &
+         error stop TAG//'aerodynamics.snow_rough, soil_rough and litter_roughness must be > 0 [m]'
+      if (.not. (cfg%aero%prandtl_turbulent > 0.0_wp)) error stop TAG//'aerodynamics.prandtl_turbulent must be > 0'
+      if (cfg%aero%ground_eddy_scale < 0.0_wp .or. cfg%aero%ground_eddy_floor < 0.0_wp)                        &
+         error stop TAG//'aerodynamics.ground_eddy_scale and ground_eddy_floor must be >= 0'
+      if (.not. (cfg%aero%ground_eddy_scale > 0.0_wp .or. cfg%aero%ground_eddy_floor > 0.0_wp))                &
+         error stop TAG//'aerodynamics.ground_eddy_scale or ground_eddy_floor must be > 0'
+   end subroutine check_aerodynamics
 
    !---~---
    !   [soil]: the ground's optics, its column and its thermal bottom. Each column fault

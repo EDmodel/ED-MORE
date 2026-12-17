@@ -47,7 +47,8 @@ module ed_fast_integ_frozen
                                    ground_surface_state_t, surface_layer_t, surface_layer_of, put_surface_layer,  &
                                    surface_layer_curve, set_surface_layer_temps, spill_surface_layer_water,       &
                                    surface_layer_top_temp, surface_layer_totals
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, LITTER_LAYER
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, N_SURFACE,       &
+                                        WATER_LAYER, LITTER_LAYER
    use ed_biogeochem_params, only : N_SOIL_POOL
    use ed_canopy_aerodynamics, only : canopy_aerodynamics, cas_atm_conductances
    use ed_plant_energy,   only : plant_energy_env_t, sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff, &
@@ -58,7 +59,7 @@ module ed_fast_integ_frozen
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
                                 decomposition_env_scalar, decomposition_transfer_matrix, heterotrophic_respiration
    use ed_surface, only : surface_env_t, porous_node_env_t, water_layer_stage, water_layer_cover_of, water_layer_exposed, &
-                          pack_of
+                          pack_of, ground_exposed_shares
    use ed_soil_water, only : porous_cover_path, slot_evaporation_setup
    use ed_therm_lib,          only : internal_energy_liquid, precip_enthalpy, surface_water_energy,              &
                                      cas_enthalpy_to_temp, cas_heat_capacity, air_vpd, air_density, kelvin_humidity,             &
@@ -104,6 +105,7 @@ contains
       real(wp)    :: gpp, ra_leaf, ra_stem, ra_root, rh, soil_temp_root, theta_mean
       real(wp)    :: t_surface        ! [K] the ground's top beneath the water layer (surface_layer_top_temp)
       real(wp)    :: t_soil_top       ! [K] the top soil node's
+      real(wp)    :: shares(N_SURFACE), share_soil   ! [-] each ground surface's exposed share, the soil's
       integer(ik) :: n, nsl
 
       n   = static%n
@@ -126,6 +128,10 @@ contains
       !---~---
       t_soil_top = dynamic%soil%temp(1)
       t_surface  = surface_layer_top_temp(dynamic%ground_surface, t_soil_top, frozen%ground%porous_cover)
+      call ground_exposed_shares(frozen%ground%snowfac, dynamic%ground_surface%dry_mass(1:N_POROUS) > 0.0_wp,      &
+                                 frozen%ground%porous_cover, shares, share_soil)
+      frozen%cas%env%share_pack   = shares(WATER_LAYER)
+      frozen%cas%env%share_litter = shares(LITTER_LAYER)
       call refresh_canopy_aerodynamics(cfg%aero, frozen%cas%env, static, forcing, dynamic%cas,               &
                                        t_surface, frozen%ground%snowfac, frozen%ground%exposed%temp,          &
                                        dynamic%leaf_temp, dynamic%wood_temp,                                  &

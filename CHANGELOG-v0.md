@@ -22,6 +22,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - `[pft].drag_coefficient` is a new optional key, the drag coefficient of a PFT's leaves and wood (default
   0.2 each, ED2's `cdrag0`). `[aerodynamics].stress_ratio_dense` (0.320), `stress_ratio_rate` (15.1) and
   `roughness_sublayer` (0.193) are new optional keys, Massman (1997)'s constants as ED2 holds them. (#NNN)
+- `[aerodynamics].cs_dense` is renamed `ground_eddy_scale` (0.004, the same value), and `ground_eddy_floor`
+  (0, in m2/s; ED2's `kvwake` is 0.001), `prandtl_turbulent` (0.74) and `litter_roughness` (default
+  `soil_rough`) are new optional keys. A configuration that sets `cs_dense` stops the run: rename the key.
+  The run also stops if `ground_eddy_scale` and `ground_eddy_floor` are both 0. (#NNN)
 - `[aerodynamics].snow_rough` and `soil_rough` mean the roughness of the ground the canopy stands on: the pack's
   and the soil's, by the pack's cover of the ground. A deep pack no longer buries the canopy's roughness by a
   burial fraction; the canopy stands on the pack's top. (#NNN)
@@ -170,6 +174,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   report has a tenth phase, growth water. (#115)
 
 ### Answer changes
+
+- The ground's conductance to the canopy air is one equation for any canopy, in series: the ground's sublayer
+  (CLM5's soil coefficient, summed over the pack, litter and soil by their exposed shares, each over its own
+  roughness), then the air above it, under an eddy diffusivity that follows the canopy's wind and has a floor.
+  It replaces the blend of the bare-soil and dense-canopy values by the open fraction exp(-(LAI + WAI)), which
+  is removed; the stability factor acts on the air's resistance alone. Bare ground, and a vanishing plant
+  area, keep CLM5's bare-soil conductance. In the harness run (one cohort, three June days) the ground
+  conductance doubles (0.0106 to 0.0228 m/s), the ground's evaporation rises 44 %, LE +5.9 %, H -18 %, the
+  ground's sensible heat goes from +1.4 to -3.7 W m-2 and the ground's top is 0.19 K cooler. (#NNN)
 
 - A canopy's roughness length, displacement height and in-canopy winds come from its drag, as ED2's
   `icanturb = 2` takes them (Massman 1997): each cohort's drag coefficient times its leaf and wood area,

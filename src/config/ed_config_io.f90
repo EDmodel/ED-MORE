@@ -597,6 +597,7 @@ contains
       a%roughness_sublayer = toml_real(tm, 'aerodynamics.roughness_sublayer', a%roughness_sublayer)
       a%snow_rough       = toml_real(tm, 'aerodynamics.snow_rough',       a%snow_rough)
       a%soil_rough       = toml_real(tm, 'aerodynamics.soil_rough',       a%soil_rough)
+      a%litter_roughness = toml_real(tm, 'aerodynamics.litter_roughness', a%soil_rough)   ! the soil's unless set
       a%zeta_m           = toml_real(tm, 'aerodynamics.zeta_m',           a%zeta_m)
       a%zeta_t           = toml_real(tm, 'aerodynamics.zeta_t',           a%zeta_t)
       a%zeta_max_stable  = toml_real(tm, 'aerodynamics.zeta_max_stable',  a%zeta_max_stable)
@@ -608,7 +609,9 @@ contains
       a%gbhmos_min       = toml_real(tm, 'aerodynamics.gbhmos_min',       a%gbhmos_min)
       a%min_canopy_depth = toml_real(tm, 'aerodynamics.min_canopy_depth', a%min_canopy_depth)
       a%canopy_freeboard = toml_real(tm, 'aerodynamics.canopy_freeboard', a%canopy_freeboard)
-      a%cs_dense         = toml_real(tm, 'aerodynamics.cs_dense',         a%cs_dense)
+      a%ground_eddy_scale = toml_real(tm, 'aerodynamics.ground_eddy_scale', a%ground_eddy_scale)
+      a%ground_eddy_floor = toml_real(tm, 'aerodynamics.ground_eddy_floor', a%ground_eddy_floor)
+      a%prandtl_turbulent = toml_real(tm, 'aerodynamics.prandtl_turbulent', a%prandtl_turbulent)
       a%gamma_g          = toml_real(tm, 'aerodynamics.gamma_g',          a%gamma_g)
       a%gbh_2_gbw        = toml_real(tm, 'aerodynamics.gbh_2_gbw',        a%gbh_2_gbw)
       a%kin_visc0        = toml_real(tm, 'aerodynamics.kin_visc0',        a%kin_visc0)

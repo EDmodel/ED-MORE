@@ -30,12 +30,14 @@ module ed_fast_state
    use ed_met_types,             only : met_forcing_t
    use ed_patch_state_vars,      only : pack_matrix_depth, pack_total_depth, ground_surface_state_t, ground_store_t,   &
                                         surface_layer_t
-   use ed_ground_surface_params, only : ground_surface_layer_params_t, N_WATER_MAX
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, N_WATER_MAX, N_POROUS, N_SURFACE, WATER_LAYER, &
+                                        LITTER_LAYER
+   use ed_ground_surface_lib,    only : porous_layer_cover
    use ed_biophysics_params,     only : aero_params_t
-   use ed_surface,               only : pack_of, water_layer_cover_of
+   use ed_surface,               only : pack_of, water_layer_cover_of, ground_exposed_shares
    use ed_polygon_state_vars,    only : polygon_t
    use ed_state_defaults,        only : DMAX_PSI_LEAF_ACCUM_RESET
-   use ed_canopy_aerodynamics,   only : canopy_flow_geometry, open_canopy_fraction
+   use ed_canopy_aerodynamics,   only : canopy_flow_geometry
    use ed_fast_integ_types,          only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,  &
                                         ensure_static_capacity
    implicit none
@@ -89,7 +91,7 @@ contains
       integer(ik),                intent(in)    :: ip
       type(fast_static_state_t),  intent(inout) :: static    ! sized to the largest patch (ensure_static_capacity)
       type(fast_dynamic_state_t), intent(inout) :: dynamic   ! sized to the largest patch (ensure_dynamic_capacity)
-      real(wp)    :: sum_lai, sum_wai, t_leaf_e, t_wood_e
+      real(wp)    :: t_leaf_e, t_wood_e
       real(wp)    :: pack_depth   ! [m] the pack's matrix depth
       integer(ik) :: i0, ncoh, i, j
 
@@ -113,19 +115,11 @@ contains
       call derive_cohort_terms(static, cfg%pft%hydraulics, poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
 
       !---~---
-      !   Canopy geometry. The open fraction exp(-(LAI + WAI)) weighs bare ground in the ground
-      ! conductance (docs/science/canopy_aerodynamics.md eq. (7)), so a patch without cohorts
-      ! couples as bare soil. The canopy's flow, fixed for the window, comes from its drag over the
-      ! pack's top (set_canopy_flow, §1): the pack at the window's start is the surface the plants
-      ! stand on, over the ground's roughness the pack and the soil share.
+      !   Canopy geometry. The canopy's flow, fixed for the window, comes from its drag over the pack's
+      ! top (set_canopy_flow, docs/science/canopy_aerodynamics.md §1): the pack at the window's start
+      ! is the surface the plants stand on, over the ground's roughness the pack, the litter and the
+      ! soil share.
       !---~---
-      sum_lai = 0.0_wp
-      sum_wai = 0.0_wp
-      do j = 1_ik, ncoh
-         sum_lai = sum_lai + static%lai(j)
-         sum_wai = sum_wai + static%wai(j)
-      end do
-      static%geom%opencan_frac = open_canopy_fraction(sum_lai, sum_wai)
       call set_canopy_flow(static, poly%cohort%pft_table, cfg%aero, pack_depth,                                   &
                            window_ground_roughness(poly%patch%ground_surface(ip), cfg%aero, cfg%ground_surface))
       !---~---
@@ -532,22 +526,26 @@ contains
    end subroutine set_canopy_flow
 
    !---~---
-   !   The roughness length of the ground the canopy stands on [m]: the soil's and the pack's by the
-   ! pack's cover of the ground at the window's start, in their logarithms (a surface of patches of
-   ! two roughnesses has a roughness length that is their geometric mean, as a log profile averages
-   ! them; Mason 1988).
+   !   The roughness length of the ground the canopy stands on [m]: the pack's, the litter's and the
+   ! soil's by their exposed shares of the ground at the window's start, in their logarithms (a
+   ! surface of patches of several roughnesses has a roughness length that is their geometric
+   ! mean, as a log profile averages them; Mason 1988).
    !---~---
    function window_ground_roughness(gs, aero_cfg, ground_cfg) result(z0g)
       type(ground_surface_state_t),       intent(in) :: gs
       type(aero_params_t),                intent(in) :: aero_cfg
       type(ground_surface_layer_params_t), intent(in) :: ground_cfg
-      real(wp) :: z0g, cover
+      real(wp) :: z0g, cover, share(N_SURFACE), share_soil, porous_cover(N_POROUS)
       type(surface_layer_t) :: pack(N_WATER_MAX)
       integer(ik)           :: n
       call pack_of(gs, pack, n)
       cover = water_layer_cover_of(pack, n, ground_store_t(), pack_total_depth(gs) >= ground_cfg%min_depth,       &
                                    ground_cfg%water, aero_cfg%soil_rough)
-      z0g = exp(cover * log(aero_cfg%snow_rough) + (1.0_wp - cover) * log(aero_cfg%soil_rough))
+      porous_cover = porous_layer_cover(gs%dry_mass(1:N_POROUS), ground_cfg%porous%area_per_mass,                  &
+                                        ground_cfg%porous%clumping)
+      call ground_exposed_shares(cover, gs%dry_mass(1:N_POROUS) > 0.0_wp, porous_cover, share, share_soil)
+      z0g = exp(share(WATER_LAYER) * log(aero_cfg%snow_rough) + share(LITTER_LAYER) * log(aero_cfg%litter_roughness) &
+                + share_soil * log(aero_cfg%soil_rough))
    end function window_ground_roughness
 
 end module ed_fast_state

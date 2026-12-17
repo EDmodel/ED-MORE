@@ -27,6 +27,7 @@ module ed_biophysics_params
       real(wp) :: roughness_sublayer = 0.193_wp     ! [-]   the roughness sublayer's influence function
       real(wp) :: snow_rough = 0.001_wp             ! [m] snow-surface roughness
       real(wp) :: soil_rough = 0.01_wp              ! [m] bare soil's roughness length (CLM's zlnd)
+      real(wp) :: litter_roughness = 0.01_wp        ! [m] the litter's roughness length: the soil's unless set
       !--- Monin-Obukhov (CLM5).
       real(wp)    :: zeta_m = 1.574_wp, zeta_t = 0.465_wp   ! momentum / scalar range transitions
       real(wp)    :: zeta_max_stable = 0.5_wp       ! cap on the stable zeta, the first guess's and each sweep's
@@ -37,8 +38,18 @@ module ed_biophysics_params
       real(wp) :: gbhmos_min = 1.0e-9_wp            ! [m/s] min boundary-layer conductance
       real(wp) :: min_canopy_depth = 5.0_wp         ! [m] CAS depth floor
       real(wp) :: canopy_freeboard  = 5.0_wp        ! [m] CAS depth above the tallest cohort
-      !--- Ground conductance (CLM4 dense canopy).
-      real(wp) :: cs_dense = 0.004_wp, gamma_g = 0.5_wp
+      !---~---
+      !   The air between the ground and the canopy air (docs/science/canopy_aerodynamics.md eq. (16)):
+      ! its eddy diffusivity K(z) = K_h u(z)/u_h + a_K u* h + k_K. a_K, ground_eddy_scale, stands for
+      ! the canopy-scale eddies a local diffusivity misses (CLM4's dense-canopy 0.004 of u*, so a
+      ! dense canopy's conductance is CLM4's); k_K, ground_eddy_floor [m2/s], for ED2's `kvwake`,
+      ! 0.001, the eddies of the wakes of the plants. The Prandtl number is ED2's `tprandtl`.
+      ! gamma_g is the stability factor of that air (Sakaguchi & Zeng 2009).
+      !---~---
+      real(wp) :: ground_eddy_scale = 0.004_wp      ! [-]    a_K, the share of u* h
+      real(wp) :: ground_eddy_floor = 0.0_wp        ! [m2/s] k_K, the diffusivity that does not follow the wind
+      real(wp) :: prandtl_turbulent = 0.74_wp       ! [-]    the turbulent Prandtl number
+      real(wp) :: gamma_g = 0.5_wp
       !--- Boundary-layer heat:vapour ratio + air properties (linear-in-T).
       real(wp) :: gbh_2_gbw = 1.075_wp
       real(wp) :: kin_visc0 = 1.33e-5_wp, dkin_visc = 0.007_wp   ! kinematic viscosity [m2/s] @ t_ref_air
