@@ -67,7 +67,7 @@ module ed_output_extract
              SRC_PY_WORK_AERO_USTAR_FLOOR, SRC_PY_WORK_AERO_ZETA_HELD, SRC_PY_WORK_AERO_WIND_FLOOR, &
              SRC_PY_WORK_AERO_GROUND_STAB_CAP, SRC_PY_WORK_AERO_COHORT_WIND_FLOOR, SRC_PY_WORK_AERO_GBH_FLOOR, &
              SRC_PY_WORK_LEAF_AT_G0, SRC_PY_WORK_LEAF_VPD_FLOOR,  &
-             SRC_PY_WORK_WATER_NEG_READ, SRC_PY_WORK_LEAF_UNCONVERGED
+             SRC_PY_WORK_WATER_NEG_READ, SRC_PY_WORK_LEAF_UNCONVERGED, SRC_PY_WORK_TISSUE_OVERFULL
    !--- FAST-tier sources (5000-5999): read from the fast loop's staging.
    public :: SRC_F_SOIL_TEMP, SRC_F_SOIL_WATER, SRC_F_SOIL_LAYER
    public :: SRC_F_COH_GPP, SRC_F_COH_HEIGHT, SRC_F_COH_NPP, SRC_F_CO0
@@ -222,6 +222,7 @@ module ed_output_extract
    integer(ik), parameter :: SRC_PY_WORK_LEAF_VPD_FLOOR = 4059_ik
    integer(ik), parameter :: SRC_PY_WORK_WATER_NEG_READ = 4060_ik
    integer(ik), parameter :: SRC_PY_WORK_LEAF_UNCONVERGED = 4061_ik
+   integer(ik), parameter :: SRC_PY_WORK_TISSUE_OVERFULL = 4062_ik
 
    !---~---
    !   FAST-tier staged sources (SRCK_FAST): read from the fast loop's staging, never from the
@@ -794,6 +795,8 @@ contains
          val = poly%work_water_neg_read
       case (SRC_PY_WORK_LEAF_UNCONVERGED)
          val = poly%work_leaf_unconverged
+      case (SRC_PY_WORK_TISSUE_OVERFULL)
+         val = poly%work_tissue_overfull
       case default
          if (source_id > FLD_PY_DIAG0 .and. source_id <= FLD_PY_DIAG0 + N_PY_ROWS) then
             val = MISSING_VALUE
