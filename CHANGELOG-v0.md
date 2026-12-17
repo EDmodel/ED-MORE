@@ -769,6 +769,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- The negative-water-read counter (`mean_work_water_neg_read_py`) counts a surface whose water is below zero by
+  more than round-off. A cohort whose leaf has no area hands all its surface water to its wood, and the leaf's
+  water after that pass is zero to round-off (about 5e-20 kg/m2 against 5e-4 held), which the counter had read
+  as negative: every count at the temperate, savanna and tundra sites was of this kind, and no store was read
+  negative by more than round-off. (#NNN)
+
 - The slow conservation ledger reported "every phase closes" for a NaN residual, because its test was
   "residual above tolerance". It now fails on any residual that is not a number; the end-of-step check
   stops the run on a non-finite slow-ledger sum or soil-carbon seam check (the fast ledgers were already

@@ -59,7 +59,7 @@ module ed_fast_integ_frozen
    use ed_plant_energy,   only : plant_energy_env_t, sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff, &
                                  tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_EVAP
    use ed_canopy_water,   only : canopy_water_out_t, canopy_interception,             &
-                                 precip_stream_t, canopy_water_law_t
+                                 precip_stream_t, canopy_water_law_t, surface_water_below_floor
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
                                 decomposition_env_scalar, decomposition_transfer_matrix, heterotrophic_respiration
@@ -862,9 +862,12 @@ contains
          tissue%wood_surf_u0(i) = surface_water_energy(tissue%t_wood0(i), dynamic%wood_surf_fliq(i))
          w_leaf = max(dynamic%leaf_surf_water(i) + veg_surface%intercept_leaf(i) * dt_fast, 0.0_wp)
          w_wood = max(dynamic%wood_surf_water(i) + veg_surface%intercept_wood(i) * dt_fast, 0.0_wp)
+         !--- A surface that hands all its water to the other's nets zero to round-off: that is not a negative read.
          if (dynamic%leaf_water_mass(i) < 0.0_wp .or. dynamic%wood_water_mass(i) < 0.0_wp                         &
-             .or. dynamic%leaf_surf_water(i) + veg_surface%intercept_leaf(i) * dt_fast < 0.0_wp               &
-             .or. dynamic%wood_surf_water(i) + veg_surface%intercept_wood(i) * dt_fast < 0.0_wp)              &
+             .or. surface_water_below_floor(dynamic%leaf_surf_water(i) + veg_surface%intercept_leaf(i) * dt_fast, &
+                                            dynamic%leaf_surf_water(i), veg_surface%intercept_leaf(i) * dt_fast)  &
+             .or. surface_water_below_floor(dynamic%wood_surf_water(i) + veg_surface%intercept_wood(i) * dt_fast, &
+                                            dynamic%wood_surf_water(i), veg_surface%intercept_wood(i) * dt_fast)) &
             n_negative = n_negative + 1_ik
          tissue%leaf_melt_room(i)   = latent_heat_fusion * (1.0_wp - dynamic%leaf_surf_fliq(i)) * w_leaf / dt_fast
          tissue%leaf_freeze_room(i) = latent_heat_fusion * dynamic%leaf_surf_fliq(i) * w_leaf / dt_fast
