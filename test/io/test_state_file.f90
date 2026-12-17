@@ -42,7 +42,7 @@ program test_state_file
    use ed_time,                 only : ed_time_t
    use ed_netcdf_c,             only : NC_NOERR, NC_NOWRITE, nc_open_f, nc_close, nc_inq_varid_f, nc_inq_dimlen,  &
                                        nc_get_vara_double, NC_DOUBLE, nc_def_dim_f, nc_def_var_f, nc_enddef,         &
-                                       nc_put_vara_double, nc_inq_dimid, cstr
+                                       nc_put_vara_double, nc_inq_dimid, cstr, NC_GLOBAL
    use ed_netcdf_write,         only : put_global_text
    use ed_test_support,         only : build_test_config
    use ed_test_assert,          only : check, check_true, check_close, test_report
@@ -65,6 +65,11 @@ program test_state_file
          integer(c_int), value,  intent(in)  :: ncid, varid, attnum
          character(kind=c_char), intent(out) :: name(*)
       end function nc_inq_attname
+      integer(c_int) function nc_del_att(ncid, varid, name) bind(c, name='nc_del_att')
+         import :: c_int, c_char
+         integer(c_int), value,  intent(in) :: ncid, varid
+         character(kind=c_char), intent(in) :: name(*)
+      end function nc_del_att
       integer(c_int) function nc_redef(ncid) bind(c, name='nc_redef')
          import :: c_int
          integer(c_int), value, intent(in) :: ncid
@@ -295,6 +300,10 @@ contains
       !--- The renames first, on their own: a netCDF-4 file takes them in data mode.
       call nc_ok(nc_open_f(path, NC_WRITE, ncid), 'open '//path)
       call read_every_attribute(ncid)
+      !--- A file of that release records no state_format.
+      call nc_ok(nc_redef(ncid), 'redef')
+      call nc_ok(nc_del_att(ncid, NC_GLOBAL, 'state_format'//c_null_char), 'delete state_format')
+      call nc_ok(nc_enddef(ncid), 'enddef')
       do k = 1, size(FIELD)
          call rename_var(ncid, 'surface_layer_'//trim(FIELD(k))//'_pa', 'unread_surface_layer_'//trim(FIELD(k))//'_pa')
       end do
