@@ -611,6 +611,7 @@ module ed_fast_integ_types
       integer(ik) :: stack_newton   = 0_ik    ! the ground surface stack's Newton iterations (surface_stack_balance)
       integer(ik) :: stack_fallback = 0_ik    ! 1 if it fell back to Gauss-Seidel sweeps
       integer(ik) :: stack_sweep_cap = 0_ik   ! 1 if those sweeps reached their cap
+      integer(ik) :: stack_vapour_held = 0_ik   ! 1 if a node's vapour was held at the water it holds
       real(wp), allocatable :: leaf_temp(:)   ! [K]        diagnosed per-cohort leaf temperature
       real(wp), allocatable :: wood_temp(:)   ! [K]        diagnosed per-cohort wood temperature
       !---~---
@@ -901,6 +902,7 @@ module ed_fast_integ_types
       type(store_exchange_t) :: stores                           ! [W/m2], [kg/m2/s] each surface store's exchange
       integer(ik) :: stack_newton = 0_ik, stack_fallback = 0_ik   ! the stage's surface stack's work (surface_tend_t's)
       integer(ik) :: stack_sweep_cap = 0_ik                       ! 1 if the stack's sweeps reached their cap
+      integer(ik) :: stack_vapour_held = 0_ik                     ! 1 if the stack held a node's vapour at its water
       integer(ik) :: stage_unconverged = 0_ik     ! 1 if the stage's canopy-air Newton did not converge
       integer(ik) :: stage_singular    = 0_ik     ! 1 if it took the singular-Jacobian damped-diagonal step
       integer(ik) :: soil_heat_unconverged = 0_ik ! 1 if the stage's soil-heat Newton did not converge
@@ -942,6 +944,7 @@ module ed_fast_integ_types
       type(store_exchange_t) :: stores
       integer(ik) :: stack_newton = 0_ik, stack_fallback = 0_ik   ! the stages' surface stack's work, summed
       integer(ik) :: stack_sweep_cap = 0_ik, stage_unconverged = 0_ik, stage_singular = 0_ik   ! the stages' counts, summed
+      integer(ik) :: stack_vapour_held = 0_ik                                                  ! the stages' held vapours, summed
       integer(ik) :: soil_heat_unconverged = 0_ik
       real(wp) :: veg_surface_evap    = 0.0_wp    ! [kg/m2] leaf and wood surface water evaporated (dew < 0)
       real(wp) :: h_canopy     = 0.0_wp    ! [J/m2]  the leaves' and wood's sensible heat to the CAS
@@ -1371,6 +1374,7 @@ contains
       acc%stack_newton      = s2%stack_newton + s3%stack_newton
       acc%stack_fallback    = s2%stack_fallback + s3%stack_fallback
       acc%stack_sweep_cap   = s2%stack_sweep_cap + s3%stack_sweep_cap
+      acc%stack_vapour_held = s2%stack_vapour_held + s3%stack_vapour_held
       acc%stage_unconverged = s2%stage_unconverged + s3%stage_unconverged
       acc%stage_singular    = s2%stage_singular + s3%stage_singular
       acc%soil_heat_unconverged = s2%soil_heat_unconverged + s3%soil_heat_unconverged
@@ -1422,6 +1426,7 @@ contains
       acc%stack_newton      = acc%stack_newton + s%stack_newton
       acc%stack_fallback    = acc%stack_fallback + s%stack_fallback
       acc%stack_sweep_cap   = acc%stack_sweep_cap + s%stack_sweep_cap
+      acc%stack_vapour_held = acc%stack_vapour_held + s%stack_vapour_held
       acc%stage_unconverged = acc%stage_unconverged + s%stage_unconverged
       acc%stage_singular    = acc%stage_singular + s%stage_singular
       acc%soil_heat_unconverged = acc%soil_heat_unconverged + s%soil_heat_unconverged

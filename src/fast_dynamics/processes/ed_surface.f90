@@ -31,7 +31,7 @@ module ed_surface
                                         N_SURFACE, N_SURFACE_LAYER_MAX, BAND_VIS, BAND_NIR
    use ed_linear_algebra,       only : thomas_solve
    use ed_snow_physics,         only : fresh_snow_density, pack_compact, pack_grain_growth, snow_albedo
-   use ed_numerics,             only : root_bracket_t, regula_falsi_point, illinois_narrow, within_roundoff
+   use ed_numerics,             only : root_bracket_t, regula_falsi_point, illinois_narrow, within_roundoff, supply_limit
    use ed_soil_hydr_lib,        only : soil_layer_curve_t
    use ed_ground_surface_lib,   only : water_layer_cover, water_layer_albedo, surface_layer_total_depth,      &
                                        water_layer_free_water, water_layer_resistance, water_layer_bulk_density, &
@@ -285,7 +285,7 @@ contains
    ! so le_soil is added whole; the soil top pays for it.
    !---~---
    pure subroutine ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, iterations, fallback,   &
-                                          sweeps_capped)
+                                          sweeps_capped, vapour_held)
       type(surface_env_t),    intent(in)  :: env          !        the ground surface's surroundings
       real(wp),               intent(out) :: h_ground     ! [W/m2] sensible heat to the canopy air
       real(wp),               intent(out) :: le_ground    ! [W/m2] latent heat to the canopy air
@@ -295,6 +295,7 @@ contains
       integer(ik),            intent(out) :: iterations   !        the stack's Newton iterations
       integer(ik),            intent(out) :: fallback     !        1 if the stack fell back to Gauss-Seidel sweeps
       integer(ik), optional,  intent(out) :: sweeps_capped   !     1 if those sweeps reached their cap
+      integer(ik), optional,  intent(out) :: vapour_held     !     1 if the stack held a node's vapour at the water it holds
       type(surface_node_t) :: node(STACK_NODES_MAX)
       type(node_flux_t)    :: flux(STACK_NODES_MAX)
       real(wp)    :: resistance(STACK_NODES_MAX), contact(STACK_NODES_MAX), cover, h_bare, le_soil
@@ -374,7 +375,7 @@ contains
          if (i > 1_ik) node(i)%g_above = node(i - 1_ik)%g_below
       end do
       call advect_through(env, n_snow, top_porous, n, node)
-      call surface_stack_balance(node, n, env, flux, iterations, fallback, sweeps_capped=sweeps_capped)
+      call surface_stack_balance(node, n, env, flux, iterations, fallback, sweeps_capped=sweeps_capped, vapour_held=vapour_held)
       call ground_surface_fluxes(env%t_soil_top, env%can_temp, env%ggnet, env%rho_air, env%cp_cas, env%soil_evap,    &
                                  h_bare, le_soil)
       h_ground   = 0.0_wp
@@ -698,7 +699,7 @@ contains
                fl_new = 1.0_wp
             end if
          end if
-         if (lin%w_n + lin%dw_dt * (t_new - node%temp) <= w_cap) exit
+         if (.not. past_water(lin%w_n + lin%dw_dt * (t_new - node%temp), w_cap)) exit
          lin%w_n   = w_cap                                      ! held, and solved again
          lin%dw_dt = 0.0_wp
       end do
@@ -723,7 +724,7 @@ contains
    ! gives the next takes. Returns the Newton iterations, whether it fell back (fallback = 1) and, if asked,
    ! whether the sweeps reached their cap with a node still moving (sweeps_capped = 1).
    !---~---
-   pure subroutine surface_stack_balance(node, n, env, flux, iterations, fallback, newton_max, sweeps_capped)
+   pure subroutine surface_stack_balance(node, n, env, flux, iterations, fallback, newton_max, sweeps_capped, vapour_held)
       type(surface_node_t), intent(inout) :: node(:)       ! held vapour may be set
       integer(ik),          intent(in)    :: n
       type(surface_env_t),  intent(in)    :: env
@@ -732,6 +733,7 @@ contains
       integer(ik),          intent(out)   :: fallback
       integer(ik), optional, intent(in)   :: newton_max    ! Newton's most iterations (STACK_NEWTON_MAX)
       integer(ik), optional, intent(out)  :: sweeps_capped ! 1 if the sweeps reached STACK_SWEEP_MAX unsettled
+      integer(ik), optional, intent(out)  :: vapour_held   ! 1 if a node's live vapour was held at the water it holds
       type(node_lin_t)  :: lin(n)
       type(node_flux_t) :: one
       real(wp)    :: e(n), e0(n), cd(n), t(n), fl(n), dtde(n), res(n), cap(n), slope(n)
@@ -743,6 +745,7 @@ contains
       iterations = 0_ik
       fallback   = 0_ik
       if (present(sweeps_capped)) sweeps_capped = 0_ik
+      if (present(vapour_held))   vapour_held   = 0_ik
       if (n == 0_ik) return
       it_max = STACK_NEWTON_MAX
       if (present(newton_max)) it_max = newton_max
@@ -806,10 +809,11 @@ contains
          capped = .false.
          do i = 1_ik, n
             if (node(i)%vapour_held .or. .not. (node(i)%area > 0.0_wp)) cycle
-            if (lin(i)%w_n + lin(i)%dw_dt * (t(i) - node(i)%temp) > node(i)%water / (env%dt * node(i)%area)) then
+            if (past_water(lin(i)%w_n + lin(i)%dw_dt * (t(i) - node(i)%temp), node(i)%water / (env%dt * node(i)%area))) then
                node(i)%vapour_held = .true.
                node(i)%vapour_rate = node(i)%water / env%dt
                capped = .true.
+               if (present(vapour_held)) vapour_held = 1_ik
             end if
          end do
          if (.not. capped) exit
@@ -907,13 +911,24 @@ contains
    end function node_exchange
 
    !---~---
+   !   Whether a vapour flux is past the water its node holds (cap, the flux that empties it over the
+   ! step), by more than round-off: the supply-limited flux ends at the cap to the last digits.
+   !---~---
+   elemental logical function past_water(flux, cap) result(past)
+      real(wp), intent(in) :: flux, cap   ! [kg/m2/s]
+      past = flux > cap .and. .not. within_roundoff(flux - cap, cap)
+   end function past_water
+
+   !---~---
    !   A node's linearization about its temperature at the step's start (node_lin_t): its
    ! sensible heat through the canopy air's conductance, its vapour live from its own saturation
    ! or held, the vapour's latent heat less the water's own energy (from the datum, so a trace of
    ! water stays exact), and its emission's slope. The water layer holds the water of its vapour
    ! over the step: the balance takes the vapour's latent heat and the water leaves with its own
-   ! energy at the node's end state (water_specific_energy), held vapour too (a live vapour past
-   ! what the layer holds is held at what empties it). A porous layer's held vapour is the water
+   ! energy at the node's end state (water_specific_energy), held vapour too. A live vapour is the
+   ! saturating flux of the water the node holds over the step (supply_limit), so it goes smoothly to
+   ! zero as the node empties; what the tangent of that flux still carries past the water is held at
+   ! what empties the node, and counted. A porous layer's held vapour is the water
    ! network's, its water apart from what the layer keeps over the step (node%water): the vapour
    ! takes its whole enthalpy at the layer's temperature from the layer's energy, and the layer's
    ! phase law reads what is left. So the vapour reaches the canopy air with its own enthalpy, and
@@ -925,6 +940,7 @@ contains
       type(surface_node_t), intent(in)  :: node
       type(surface_env_t),  intent(in)  :: env
       type(node_lin_t),     intent(out) :: lin
+      real(wp) :: ratio, dratio
       lin%dh_dt = sensible_heat_slope(env%ggnet, env%rho_air, env%cp_cas)
       lin%h_n   = lin%dh_dt * (node%temp - env%can_temp)
       if (node%vapour_held) then
@@ -932,6 +948,12 @@ contains
       else
          lin%w_n   = env%ggnet * env%rho_air * (sat_specific_humidity(node%temp, env%press, node%fliq) - env%can_shv)
          lin%dw_dt = env%ggnet * env%rho_air * sat_specific_humidity_temp_deriv(node%temp, env%press, node%fliq)
+         !--- The live vapour a node gives passes as the saturating flux of the water it holds (supply_limit).
+         if (node%area > 0.0_wp) then
+            call supply_limit(lin%w_n, node%water / (env%dt * node%area), ratio, dratio)
+            lin%w_n   = ratio * lin%w_n
+            lin%dw_dt = dratio * lin%dw_dt
+         end if
       end if
       lin%demit_dt = emission_slope(node%emiss, node%temp)
       lin%l_vap    = enthalpy_vapor(node%temp) - water_specific_energy(node%temp, node%fliq)

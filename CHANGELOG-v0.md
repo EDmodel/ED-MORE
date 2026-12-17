@@ -175,6 +175,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- A node of the ground surface stack gives its live vapour as the saturating flux of the water it holds
+  over the step, $E = S(1 - e^{-d/S})$ (`supply_limit`), instead of the full saturation flux cut at the
+  water that empties it, so the vapour goes to zero smoothly as the node empties and its slope enters the stack's
+  Jacobian. What the flux's tangent still carries past the water is held at what empties the node, as
+  before, and counted in `mean_work_stack_vapour_held_py`. The closed-form test of a cold pack's root
+  asserts the limited linearisation. (#NNN)
+
 - ESDIRK2's third stage is evaluated at the canopy air extrapolated in the logarithm of the humidity and of
   the temperature instead of a straight line clamped to a physical range, so the extrapolation is
   positive by construction. It equals the straight line to second order in the stage's relative change, so

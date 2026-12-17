@@ -325,6 +325,7 @@ contains
             bf%stack_newton   = surf_tend%stack_newton
             bf%stack_fallback = surf_tend%stack_fallback
             bf%stack_sweep_cap = surf_tend%stack_sweep_cap
+            bf%stack_vapour_held = surf_tend%stack_vapour_held
             bf%stage_unconverged = 0_ik
             if (.not. converged) bf%stage_unconverged = 1_ik
             bf%stage_singular = 0_ik
@@ -356,7 +357,7 @@ contains
    ! line search and an evaluation cap; it never stops the run. Returns surf_tend at the solution,
    ! from which backward_euler_stage commits the box, the solution itself, the steps taken and
    ! whether it converged. The balance's stores start from y; its first iterate is y's canopy air,
-   ! or first_enthalpy, first_shv when given (a base outside the physical range, clamped).
+   ! or first_enthalpy, first_shv when given (the extrapolated base's, in the logarithm).
    !---~---
    subroutine newton_surface_solve(y, cas, frozen, t_ground, n, dt, cas_mass_capacity, g_atm_heat, g_atm_vapour, &
                                    slopes, surf_tend, cas_enthalpy, cas_shv, steps, ok, first_enthalpy, first_shv,   &
