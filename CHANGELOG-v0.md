@@ -191,6 +191,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- Stem and fine-root maintenance respiration follow `[leaf_physiology].temp_response_form`, as leaf
+  respiration does: with `"arrhenius"` they now use the Arrhenius response where they used the peaked one.
+  Under the default `"peaked"` nothing changes. (#NNN)
 - The line search of the canopy air's stage Newton judges a step by the two residuals each over its
   tolerance, not in their own units. The enthalpy residual (W/m2) outweighed the humidity's (kg/m2/s) by about six
   orders, so a step that moved the humidity toward its balance was refused for the enthalpy's round-off and the
@@ -679,6 +682,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Changed
 
+- Dead code is removed with no change to a result: six procedures nothing called (`freq_tier_index`,
+  `liquid_energy_to_temp` and the diagnostics' `free_cohort_diag`, `free_patch_diag`, `copy_patch_diag`,
+  `clear_patch_diag`), four fields nothing read (`water_drive_t%t_soil`, `march_tend_t%uptake_rate`,
+  `integ_buffer_t%var_id`, `pending_record_t%used`), the stem kernel's `is_woody` gate (a stemless plant has
+  no sapwood, so it already gave zero), two clamps that cannot bind (the water layer's cover and the
+  diffuse-fraction fit's), and the unused locals and imports the compiler reports. `snowfac` is renamed
+  `water_cover`. A new test, `cohort_lockstep`, fails when a per-cohort array is missing from one of
+  the routines that allocate, free, expand, move, reorder or copy cohorts. (#NNN)
 - The large modules are split along their seams, with no change to a result: the surface water layers
   (`ed_water_layer`) and the ground's optics (`ed_ground_optics`) leave `ed_surface`; the integrator's stage
   (`ed_fast_integ_stage`), water derivatives (`ed_fast_integ_water_derivs`), march types (`ed_fast_integ_march`)
