@@ -20,7 +20,7 @@ module ed_output_params
    public :: SYNC_NEVER, SYNC_FLUSH
    public :: STATE_DAYS, STATE_MONTHS, STATE_YEARS
    public :: MAX_DIAMETER_EDGE
-   public :: freq_tier_index, freq_letter
+   public :: freq_letter
 
    !---~---
    !   Temporal tiers, as bits of a per-variable membership mask (ior/iand); a FAST
@@ -116,23 +116,6 @@ module ed_output_params
       [0.0_wp, 10.0_wp, 20.0_wp, 30.0_wp, 50.0_wp, 70.0_wp, 100.0_wp]
 
 contains
-
-   !--- Tier index (1..N_FREQ) of a single FREQ_* bit; 0 if not a single tier bit.
-   pure integer(ik) function freq_tier_index(freq_bit) result(idx)
-      integer(ik), intent(in) :: freq_bit
-      select case (freq_bit)
-      case (FREQ_FAST)
-         idx = 1_ik
-      case (FREQ_DAILY)
-         idx = 2_ik
-      case (FREQ_MONTHLY)
-         idx = 3_ik
-      case (FREQ_ANNUAL)
-         idx = 4_ik
-      case default
-         idx = 0_ik
-      end select
-   end function freq_tier_index
 
    !--- Single-letter stream tag F/D/M/Y for a FREQ_* bit (file naming).
    pure character(len=1) function freq_letter(freq_bit) result(c)

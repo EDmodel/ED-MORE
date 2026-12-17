@@ -26,7 +26,7 @@ module ed_therm_lib
 
    !--- Energy datum: specific energies and the phase-change inverter.
    public :: internal_energy_to_temp, temp_to_internal_energy
-   public :: latent_heat_vap, enthalpy_vapor, internal_energy_liquid, internal_energy_ice, liquid_energy_to_temp
+   public :: latent_heat_vap, enthalpy_vapor, internal_energy_liquid, internal_energy_ice
    public :: precip_enthalpy, precip_phase, wet_bulb_temperature
    !--- Moist air.
    public :: sat_vapor_pressure, sat_specific_humidity, sat_vapor_pressure_temp_deriv, kelvin_humidity
@@ -146,16 +146,6 @@ contains
       real(wp)             :: u
       u = cp_liq * (t_k - tsupercool_liq)
    end function internal_energy_liquid
-
-   !---~---
-   !   The inverse of internal_energy_liquid, which turns a (mass, energy) transfer
-   ! into the temperature a consumer takes (docs/science/soil_plant_water.md §5).
-   !---~---
-   elemental function liquid_energy_to_temp(u) result(t_k)
-      real(wp), intent(in) :: u
-      real(wp)             :: t_k
-      t_k = tsupercool_liq + u / cp_liq
-   end function liquid_energy_to_temp
 
    !---~---
    !   Specific internal energy of ice [J/kg], zero at 0 K: the datum of the inverter's
