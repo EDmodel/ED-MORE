@@ -190,10 +190,10 @@ These are the PFT file's `[hydraulics]` keys (record `plant_hydraulics_t`). Each
 | Kirchhoff potential and mean | `ed_plant_hydraulics`: `kirchhoff_potential` (closed forms, or the PFT's table); the Kirchhoff mean conductance inside `xylem_sapflow`, from `kirchhoff_difference` |
 | Kirchhoff table | `kirchhoff_table_t` (`ed_pft_params`), built at load by `build_kirchhoff_table` (`ed_pft_derive`: one 7-point Gauss–Legendre panel per interval, written out in `kirchhoff_panel`); `kirchhoff_tail` past the table (`ed_plant_hydraulics`) |
 | wood-to-leaf and root conductances | `ed_plant_hydr_lib`: `plant_max_conductance` (`xylem_max_conductance` and `leaf_max_conductance` in series), `rhizosphere_conductance`, `root_fraction_profile`; per cohort in `derive_cohort_terms` (`ed_fast_state`) |
-| a moss's water | its cells' uptake of the water on its leaves, `absorb_surface_water` (`ed_canopy_water`), called by `fast_step`; its empty wood store in `unknowns_from_water` (`ed_fast_integ_derivs`) and `water_commit_substep` (`ed_fast_integ_backward_euler`) |
+| a moss's water | its cells' uptake of the water on its leaves, `absorb_surface_water` (`ed_canopy_water`), called by `fast_step`; its empty wood store in `unknowns_from_water` (`ed_fast_integ_derivs`) and `water_commit_substep` (`ed_fast_integ_water`) |
 | xylem and root flows | `ed_plant_hydraulics`: `xylem_sapflow`, `root_water_uptake`, `root_water_uptake_profile`, and the leaves' supply limit `supply_limited_transpiration` |
 | rooting depth and profile | `ed_plant_hydraulics`: `cohort_root_depth`, `cohort_root_profile`; `crown_gravity_head`, `leaf_node_psi` |
-| the solve | `ed_fast_integ_backward_euler`: `water_step` ([soil_plant_water](soil_plant_water.md)) |
+| the solve | `ed_fast_integ_water`: `water_step` ([soil_plant_water](soil_plant_water.md)) |
 | the per-PFT table (`cfg%pft%hydraulics`) | `ed_pft_derive`: `derive_pft_tables` |
 
 ## References

@@ -27,7 +27,7 @@ module ed_fast_integ_stepper
                                      bflux_zero, bflux_add
    use ed_fast_integ_control,       only : build_error_control, state_wrms_grouped, step_control_factor
    use ed_fast_integ_frozen,        only : build_frozen, record_water_flows
-   use ed_fast_integ_backward_euler,    only : water_step
+   use ed_fast_integ_water,    only : water_step
    use ed_fast_integ_esdirk2,         only : esdirk2_step
    use ed_fast_integ_rk45,          only : rk45_step, rk45_state_railed, RK45_P_ORDER, RK45_WORK_CAP
    use ed_fast_integ_update,        only : commit_amounts_t, update_dynamic_state, close_ledgers

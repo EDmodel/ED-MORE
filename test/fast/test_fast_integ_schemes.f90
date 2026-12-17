@@ -58,7 +58,7 @@ contains
    !    and the second order shows. The soil-top temperature is coupled to the canopy air
    !    through the backward-Euler stage, which holds the ground temperature, and the
    !    canopy-air conductances, at their values at the stage's start while its surface
-   !    Newton solves the canopy air (ed_fast_integ_backward_euler): the surface sees the
+   !    Newton solves the canopy air (ed_fast_integ_water): the surface sees the
    !    soil a stage late, and the observed order there is about one.
    !---~---
    subroutine test_esdirk2()

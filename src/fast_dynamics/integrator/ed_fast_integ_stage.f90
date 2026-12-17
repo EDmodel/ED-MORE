@@ -7,7 +7,7 @@
 ! newton_surface_solve its inner solve, surface_source_slopes and surface_jacobian the Jacobian's
 ! two parts, cas_box_commit the box commit; advance_plant_water and advance_surf_water_full move
 ! plant and surface water once per step. The soil-plant water network's step is
-! ed_fast_integ_backward_euler's.
+! ed_fast_integ_water's.
 !---~---
 module ed_fast_integ_stage
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite

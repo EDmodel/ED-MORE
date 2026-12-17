@@ -8,7 +8,7 @@ mostly-stateless flux calculators: netCDF-free (forcing arrives as passed-in val
 | Folder | What it is |
 |---|---|
 | `processes/` | the process modules, one per process, named after its science page: canopy radiation, canopy aerodynamics, the canopy air space; leaf gas exchange, plant respiration, the plant's energy, the canopy's water, plant hydraulics; soil water, soil heat, the surface (snow and bare ground). See [`processes/README.md`](processes/README.md) |
-| `integrator/` | the integrator, by stage: the records and the march state (`ed_fast_integ_types`), error control (`_control`), the right-hand sides (`_derivs`), the backward-Euler solves (`_backward_euler`), the two schemes (`_esdirk2`, `_rk45`), the frozen record (`_frozen`), the update and ledgers (`_update`) and the step itself (`_stepper`) |
+| `integrator/` | the integrator, by stage: the records and the march state (`ed_fast_integ_types`), error control (`_control`), the right-hand sides (`_derivs`), the ESDIRK2 stage's canopy-air Newton (`_stage`), the water network's step (`_water`), the two schemes (`_esdirk2`, `_rk45`), the frozen record (`_frozen`), the update and ledgers (`_update`) and the step itself (`_stepper`) |
 | `driver/` | the loop that walks one slow step in `dt_fast` sub-steps over the patch axis (`ed_fast_dynamics`): the gather and scatter of each patch's state and the sums the slow step reads (`ed_fast_state`), the forcing (`ed_fast_forcing`) and what the output reads (`ed_fast_diag`) |
 
 Only `driver/` may see `polygon_t`. `processes/` may not, and `integrator/` sees one patch and its site
@@ -71,7 +71,7 @@ One test per process module, named after it, in `test/fast/`: `test_canopy_aerod
 `test_canopy_air_space`, `test_canopy_radiation`, `test_canopy_water`, `test_leaf_gas_exchange`,
 `test_plant_energy`, `test_plant_hydraulics`, `test_respiration`, `test_soil_heat`, `test_soil_water`
 and `test_surface`; the laws in `src/share/functions/` are in `test/share/`. The water network and the soil
-column alone are in `test_fast_integ_derivs` and `test_fast_integ_backward_euler`. The integrator has one test per concern on the shared
+column alone are in `test_fast_integ_derivs` and `test_fast_integ_water`. The integrator has one test per concern on the shared
 fixture `ed_test_fast_fixture`: `test_fast_integ_kernels` (the right-hand sides, the backward-Euler
 stage, the state vector and the error control), `test_fast_integ_schemes` (ESDIRK2, RK45 and the
 adaptive march) and `test_fast_integ_step` (one fast step end to end). The driver's test is

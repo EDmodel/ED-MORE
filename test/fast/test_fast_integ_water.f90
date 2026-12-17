@@ -1,6 +1,6 @@
 ! SPDX-License-Identifier: Apache-2.0
 !---~---
-!   test_fast_integ_backward_euler -- the soil-plant water network's step (water_step), its
+!   test_fast_integ_water -- the soil-plant water network's step (water_step), its
 ! Jacobian, node solves and node classes (docs/science/soil_plant_water.md). Its state and flows
 ! (set_water_state, water_derivs, node_balance, kirchhoff_face) are tested in test_fast_integ_derivs.
 !
@@ -113,7 +113,7 @@
 !  44. FROZEN POND RUN : rain on a frozen litter over a frozen top layer, one block under an empty
 !                        pond: no sweeps, the frozen ground takes less than half the rain.
 !---~---
-program test_fast_integ_backward_euler
+program test_fast_integ_water
    use ed_test_assert, only : check_true, check_close, check_int, test_report
    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan, ieee_is_finite
    use ed_kinds, only : wp, ik
@@ -126,7 +126,7 @@ program test_fast_integ_backward_euler
                                    WORK_WATER_NODE_UNSOLVED, WORK_WATER_HELD_OUT, WORK_WATER_FORCED_HELD
    use ed_fast_state, only : derive_cohort_terms
    use ed_fast_integ_derivs, only : set_water_state, water_derivs, node_balance, wood_potentials
-   use ed_fast_integ_backward_euler, only : water_jacobian_error, substep_in_bounds, &
+   use ed_fast_integ_water, only : water_jacobian_error, substep_in_bounds, &
                                             classify_fast_leaves, solve_node, inert_groups
    use ed_fast_integ_control, only : water_scales
    use ed_plant_hydr_lib, only : tissue_water_relations
@@ -178,7 +178,7 @@ program test_fast_integ_backward_euler
    call test_held_out_isolates()
    call test_steep_clay_shower()
    call test_frozen_pond_run()
-   call test_report('test_fast_integ_backward_euler')
+   call test_report('test_fast_integ_water')
 
 contains
 
@@ -2049,4 +2049,4 @@ contains
       call check_int('frozen pond run: no sub-step forced through', nfail, 0_ik)
       call check_true('frozen pond run: every step closes to round-off', worst < 1.0e-13_wp, worst)
    end subroutine test_frozen_pond_run
-end program test_fast_integ_backward_euler
+end program test_fast_integ_water

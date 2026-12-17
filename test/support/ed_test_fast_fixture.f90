@@ -42,7 +42,7 @@ module ed_test_fast_fixture
    use ed_canopy_water,       only : alloc_canopy_water_out
    use ed_fast_integ_control, only : build_error_control
    use ed_fast_integ_frozen, only : build_frozen, record_water_flows
-   use ed_fast_integ_backward_euler, only : water_step
+   use ed_fast_integ_water, only : water_step
    use ed_fast_integ_stepper, only : fast_step
    use ed_test_soil_grid,      only : geometric_layer_bottoms
    use ed_test_support,        only : build_test_config

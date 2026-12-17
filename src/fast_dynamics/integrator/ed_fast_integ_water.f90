@@ -1,11 +1,11 @@
 ! SPDX-License-Identifier: Apache-2.0
 !---~---
-!   ed_fast_integ_backward_euler -- the soil-plant water network's step, implicit Euler on
+!   ed_fast_integ_water -- the soil-plant water network's step, implicit Euler on
 ! adaptive sub-steps (docs/science/soil_plant_water.md §3): water_step, its Newton sub-step,
 ! the Newton matrix and the sub-step's commit. The ESDIRK2 stage's canopy-air Newton is
 ! ed_fast_integ_stage's; the two share only the line search and the step bound of ed_numerics.
 !---~---
-module ed_fast_integ_backward_euler
+module ed_fast_integ_water
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_value, ieee_quiet_nan
    use ed_kinds, only : wp, ik
    use ed_constants,   only : tiny_num
@@ -1629,4 +1629,4 @@ contains
       end if
    end function water_jacobian_error
 
-end module ed_fast_integ_backward_euler
+end module ed_fast_integ_water

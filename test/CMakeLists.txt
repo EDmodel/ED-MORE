@@ -150,7 +150,7 @@ endforeach()
 add_library(ed_testwaternetwork STATIC support/ed_test_water_network.f90)
 target_link_libraries(ed_testwaternetwork PUBLIC ed_fast ed_testassert)
 ed_fortran_flags(ed_testwaternetwork)
-foreach(t fast_integ_derivs fast_integ_backward_euler)
+foreach(t fast_integ_derivs fast_integ_water)
    ed_add_test(${t} SOURCES fast/test_${t}.f90 LINK ed_fast ed_testwaternetwork ed_testassert LABELS unit)
 endforeach()
 #----- The fast loop's driver (driver/) and the stepper that runs it, on a forcing file the test   #
