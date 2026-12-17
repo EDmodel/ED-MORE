@@ -520,14 +520,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   hours) falls from 7544 to 1114 hours at Tonzi. Mean LE moves by 0.17, 0.05, 0.16 and 0.00 %, GPP by -0.37, -0.01,
   +0.52 and +0.01 % (Tonzi, Harvard, Toolik, BCI), the ledgers close as before (worst whole-energy residual
   under 8e-6 J/m2 per check, no failure), and the water network's Newton iterations per fast step change by 0 %
-  (Harvard, BCI) to 4 % (Toolik). (#NNN)
+  (Harvard, BCI) to 4 % (Toolik). (#126)
 
 ### Added
 
 - `mean_work_tissue_overfull_py`, a count per fast step in the `numerics` group of the daily tier of the cohorts whose
   leaf or wood store ends the step above saturation (beyond `water_atol`), and two fast-tier outputs in the
   `water` group, `mean_stomatal_uptake_py` and `mean_leaf_dew_py` [kg/m2/s], the vapour the leaves take up
-  through their stomata and the dew that forms on them, wetted and dry share together. They change no result. (#NNN)
+  through their stomata and the dew that forms on them, wetted and dry share together. They change no result. (#126)
 
 - Nine counters in the `numerics` group of the daily tier, for the guards that no output observed:
 - The start-up log lists the keys a run reads and the options it chose leave without effect, one line per
