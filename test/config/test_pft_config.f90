@@ -44,7 +44,7 @@ program test_pft_config
    use ed_polygon_state_vars, only : polygon_t
    use ed_patch_state_vars, only : patch_physical_state, surface_layer_of
    use ed_ground_surface_params, only : WATER_LAYER, N_POROUS, BAND_VIS, BAND_NIR
-   use ed_surface,          only : snow_albedos
+   use ed_ground_optics,    only : snow_albedos
    use ed_soil_params,    only : soil_profile_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_slow_state, only : shed_excess_tissue_water

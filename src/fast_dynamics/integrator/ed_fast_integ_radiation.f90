@@ -12,7 +12,8 @@ module ed_fast_integ_radiation
    use ed_pft_params,        only : N_RAD_BAND_DEFAULT, RAD_VIS, RAD_NIR, RAD_LW
    use ed_canopy_radiation,  only : rad_env_t, rad_out_t, alloc_rad_env, ground_optics_env_t, canopy_radiation,  &
                                     ground_optics
-   use ed_surface,           only : ground_exposed_shares, ground_optics_mix, surface_shortwave, snow_albedos
+   use ed_ground_optics,     only : ground_exposed_shares, ground_optics_mix, surface_shortwave, &
+                                    snow_albedos
    use ed_patch_state_vars,  only : surface_layer_t
    use ed_ground_surface_params, only : N_POROUS, WATER_LAYER, N_SURFACE, BAND_VIS, BAND_NIR
    use ed_ground_surface_lib, only : soil_surface_albedo

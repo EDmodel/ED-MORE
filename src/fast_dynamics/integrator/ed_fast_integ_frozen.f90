@@ -63,7 +63,8 @@ module ed_fast_integ_frozen
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
                                 decomposition_env_scalar, decomposition_transfer_matrix, heterotrophic_respiration
-   use ed_surface, only : surface_env_t, porous_node_env_t, ground_exposed_shares
+   use ed_surface, only : surface_env_t, porous_node_env_t
+   use ed_ground_optics, only : ground_exposed_shares
    use ed_water_layer, only : water_layer_stage, water_layer_cover_of, water_layer_exposed, pack_of
    use ed_soil_water, only : porous_cover_path, slot_evaporation_setup
    use ed_therm_lib,          only : internal_energy_liquid, precip_enthalpy, surface_water_energy,              &

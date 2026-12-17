@@ -34,7 +34,7 @@ module ed_fast_state
                                         LITTER_LAYER
    use ed_ground_surface_lib,    only : porous_layer_cover
    use ed_biophysics_params,     only : aero_params_t
-   use ed_surface,               only : ground_exposed_shares
+   use ed_ground_optics,         only : ground_exposed_shares
    use ed_water_layer,           only : pack_of, water_layer_cover_of
    use ed_polygon_state_vars,    only : polygon_t
    use ed_state_defaults,        only : DMAX_PSI_LEAF_ACCUM_RESET

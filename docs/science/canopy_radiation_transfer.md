@@ -459,7 +459,7 @@ vegetation indices are built on. A snow-covered ground raises both.
 | cohorts of one height are one layer (as in the wind and the overtopping LAI) | `ed_numerics`: `equal_height_layers` |
 | types | `ed_pft_params`: `rad_pft_optics_t` and the bands `RAD_VIS`, `RAD_NIR`, `RAD_LW`; `ed_canopy_radiation`: `rad_env_t`, `rad_out_t`, `ground_optics_env_t` |
 | fast-loop join (PAR conversion, cohorts bottom to top, top-of-canopy fluxes) | `ed_fast_forcing`: `apply_rt_forcing` |
-| the ground's surfaces' exposed shares, their mixed optics, and each one's radiation | `ed_surface`: `ground_exposed_shares`, `ground_optics_mix`, `surface_shortwave`; `ed_ground_surface_lib`: `exposed_shares` |
+| the ground's surfaces' exposed shares, their mixed optics, and each one's radiation | `ed_ground_optics`: `ground_exposed_shares`, `ground_optics_mix`, `surface_shortwave`; `ed_ground_surface_lib`: `exposed_shares` |
 
 ## References
 

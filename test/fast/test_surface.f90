@@ -104,9 +104,10 @@ program test_surface
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, soil_head_to_theta
    use ed_surface,            only : surface_env_t, porous_node_env_t, surface_node_t, node_flux_t, &
                                      surface_node_balance, surface_stack_balance, ground_surface_exchange, &
-                                     store_exchange_t, N_SURFACE_STORE, ground_exposed_shares, &
-                                     ground_optics_mix, surface_shortwave, snow_albedos, &
-                                     ground_surface_fluxes, conductance_in_series
+                                     store_exchange_t, N_SURFACE_STORE, ground_surface_fluxes, &
+                                     conductance_in_series
+   use ed_ground_optics,      only : ground_exposed_shares, ground_optics_mix, surface_shortwave, &
+                                     snow_albedos
    use ed_water_layer,        only : water_stage_out_t, water_layer_stage, water_layer_commit, &
                                      commit_surface_layer_exchange, water_layer_cover_of, &
                                      water_layer_exposed
