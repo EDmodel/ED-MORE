@@ -30,7 +30,6 @@ COUNTERS = ["mean_work_stage_unconverged_py", "mean_work_stage_singular_py", "me
             "mean_work_stack_fallback_py", "mean_work_stack_sweep_cap_py", "mean_work_water_forced_newton_py",
             "mean_work_water_forced_held_py", "mean_work_water_held_out_py",
             "mean_work_aero_ustar_floor_py", "mean_work_aero_zeta_held_py", "mean_work_aero_wind_floor_py", "mean_work_aero_stab_cap_py", "mean_work_aero_coh_wind_floor_py", "mean_work_aero_gbh_floor_py", "mean_work_leaf_at_g0_py", "mean_work_leaf_vpd_floor_py",
-            "mean_work_stack_vapour_held_py",
             "mean_work_water_neg_read_py", "mean_work_leaf_unconverged_py"]
 BUDGETS = [("water", WATER_IN, WATER_OUT, "mean_resid_water_py"),
            ("energy", ENERGY_IN, ENERGY_OUT, "mean_resid_energy_py")]

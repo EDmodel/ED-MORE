@@ -230,7 +230,6 @@ contains
             bf%stack_newton   = surf_tend%stack_newton
             bf%stack_fallback = surf_tend%stack_fallback
             bf%stack_sweep_cap = surf_tend%stack_sweep_cap
-            bf%stack_vapour_held = surf_tend%stack_vapour_held
             bf%stage_unconverged = 0_ik
             if (.not. converged) bf%stage_unconverged = 1_ik
             bf%stage_singular = 0_ik

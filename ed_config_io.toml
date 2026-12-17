@@ -460,7 +460,6 @@
 # mean_work_aero_gbh_floor_py = "D M Y"               # D M Y     [polygon] leaf and wood boundary-layer conductances at their floor (gbhmos_min), per fast step (1)
 # mean_work_leaf_at_g0_py = "D M Y"                   # D M Y     [polygon] leaf solves whose stomata sat at the cuticular conductance g0, per fast step (1)
 # mean_work_leaf_vpd_floor_py = "D M Y"               # D M Y     [polygon] leaf solves whose vapour deficit was raised to its floor (vpd_min), per fast step (1)
-# mean_work_stack_vapour_held_py = "D M Y"            # D M Y     [polygon] ground surface stack solves that held the vapour of a node at the water it holds, per fast step (1)
 # mean_work_water_neg_read_py = "D M Y"               # D M Y     [polygon] cohorts whose tissue or surface water read negative where the step reads it, per fast step (1)
 # mean_work_leaf_unconverged_py = "D M Y"             # D M Y     [polygon] leaf solves whose Ci solve ended without meeting its tolerance, per fast step (1)
 # mean_resid_energy_py = "D M Y"                      # F D M Y   [polygon] signed whole-column energy-budget residual (+ = appearing) (W/m2)

@@ -194,6 +194,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - The daily, monthly and yearly files carry `mean_growth_water_py` by default, the soil water the
   slow step gives new tissue (below, Fixed); switch it off in `[output].io_config`. The slow ledger's
   report has a tenth phase, growth water. (#115)
+- `mean_work_stack_vapour_held_py` is removed, and an IO configuration that names it stops the run: drop the name. (#NNN)
 
 ### Answer changes
 
@@ -228,9 +229,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - A node of the ground surface stack gives its live vapour as the saturating flux of the water it holds
   over the step, $E = S(1 - e^{-d/S})$ (`supply_limit`), instead of the full saturation flux cut at the
   water that empties it, so the vapour goes to zero smoothly as the node empties and its slope enters the stack's
-  Jacobian. What the flux's tangent still carries past the water is held at what empties the node, as
-  before, and counted in `mean_work_stack_vapour_held_py`. The closed-form test of a cold pack's root
-  asserts the limited linearisation. (#123)
+  Jacobian. The closed-form test of a cold pack's root asserts the limited linearisation. (#123)
 
 - ESDIRK2's third stage is evaluated at the canopy air extrapolated in the logarithm of the humidity and of
   the temperature instead of a straight line clamped to a physical range, so the extrapolation is
@@ -494,16 +493,22 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   by 0.18 % and LE by 0.01 W/m2. BCI's root uptake falls to its transpiration (1.8751 to 1.8725
   mm/d), its new tissue taking 0.98 kg/m2 a year from the soil; its fluxes, Harvard's and Tonzi's
   move by under 0.01 %. (#115)
+- The ground stack's live vapour is solved on its supply curve, not on its tangent at the start temperature: where
+  Newton ends, each tangent is compared with the curve and retaken there until they agree, so the vapour never
+  passes the water a node holds and the hold that cut it there (`mean_work_stack_vapour_held_py`, removed) is
+  gone. A stack Newton that does not converge still falls to the sweeps, counted in `_stack_fallback_py`. Four tower
+  sites, 5 to 10 years: the hold fired 170 to 490 times a year and the fallbacks stay at 0; mean LE moves by under
+  0.1 % (Toolik, -0.07 %), GPP not at all; the stack's Newton iterations rise by 0 to 50 %, the wall time by under
+  2 %. (#NNN)
 
 ### Added
 
-- Ten counters in the `numerics` group of the daily tier, for the guards that no output observed:
+- Nine counters in the `numerics` group of the daily tier, for the guards that no output observed:
   `mean_work_aero_ustar_floor_py`, `_aero_zeta_held_py`, `_aero_wind_floor_py`, `_aero_stab_cap_py`,
   `_aero_coh_wind_floor_py` and `_aero_gbh_floor_py` (the surface layer's friction-velocity, stability and
   wind floors and caps, and the boundary-layer conductance floor), `_leaf_at_g0_py` and `_leaf_vpd_floor_py`
-  (the leaf solve's cuticular conductance and vapour-deficit floor), `_water_neg_read_py` (tissue or surface
-  water read negative and taken as zero) and `_stack_vapour_held_py` (the ground stack's vapour held at the water
-  a node holds). Each is a count per fast step, listed in the reference IO configuration and in
+  (the leaf solve's cuticular conductance and vapour-deficit floor) and `_water_neg_read_py` (tissue or surface
+  water read negative and taken as zero). Each is a count per fast step, listed in the reference IO configuration and in
   `docs/science/diagnostics.md`; the counters change no result. (#123)
 
 - The rain/snow split is one equation with three `[forcing]` keys: `precip_all_snow_temp` and

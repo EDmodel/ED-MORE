@@ -96,7 +96,6 @@ contains
       bf%stack_newton   = surf_tend%stack_newton
       bf%stack_fallback = surf_tend%stack_fallback
       bf%stack_sweep_cap = surf_tend%stack_sweep_cap
-      bf%stack_vapour_held = surf_tend%stack_vapour_held
       bf%veg_surface_evap     = sum(surf_tend%leaf_surface_evap) + sum(surf_tend%wood_surface_evap)
       bf%h_canopy      = surf_tend%h_canopy
       bf%h_ground      = surf_tend%h_ground
@@ -295,7 +294,6 @@ contains
       acc%stack_newton   = sum(s%stack_newton)
       acc%stack_fallback = sum(s%stack_fallback)
       acc%stack_sweep_cap = sum(s%stack_sweep_cap)
-      acc%stack_vapour_held = sum(s%stack_vapour_held)
       acc%veg_surface_evap = (B1*s(1)%veg_surface_evap + B3*s(3)%veg_surface_evap + B4*s(4)%veg_surface_evap     &
                               + B6*s(6)%veg_surface_evap) * dt
       acc%h_canopy       = (B1*s(1)%h_canopy       + B3*s(3)%h_canopy       + B4*s(4)%h_canopy                 &

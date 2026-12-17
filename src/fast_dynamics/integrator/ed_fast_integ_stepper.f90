@@ -23,7 +23,7 @@ module ed_fast_integ_stepper
                                          WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, &
                                          WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE, &
                                          WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, &
-                                         WORK_STACK_SWEEP_CAP, WORK_STACK_VAPOUR_HELD
+                                         WORK_STACK_SWEEP_CAP
    use ed_fast_integ_march,       only : march_state_t, boundary_flux_t, error_control_t, state_init, &
                                          state_sub, zero_like, bflux_zero, bflux_add
    use ed_fast_integ_control,       only : build_error_control, state_wrms_grouped, step_control_factor
@@ -156,7 +156,6 @@ contains
       out%report%work(WORK_STACK_NEWTON)   = acc%stack_newton
       out%report%work(WORK_STACK_FALLBACK) = acc%stack_fallback
       out%report%work(WORK_STACK_SWEEP_CAP) = acc%stack_sweep_cap
-      out%report%work(WORK_STACK_VAPOUR_HELD) = acc%stack_vapour_held
       out%report%work(WORK_STAGE_UNCONVERGED) = acc%stage_unconverged
       out%report%work(WORK_STAGE_SINGULAR) = acc%stage_singular
       out%report%work(WORK_SOIL_HEAT_UNCONVERGED) = acc%soil_heat_unconverged
