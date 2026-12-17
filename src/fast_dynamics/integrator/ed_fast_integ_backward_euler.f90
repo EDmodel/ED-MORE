@@ -262,8 +262,11 @@ contains
       !   [fast].debug_error stops the run when the soil heat's own budget misses by more than
       ! soil_energy_budget_atol [K] of the column's heat capacity.
       !---~---
-      if (ec%debug_error .and. abs(eflux%energy_resid) > ec%soil_energy_budget_atol * eflux%heat_capacity)    &
-         error stop 'soil heat step: energy budget did not close'
+      if (ec%debug_error) then
+         if (.not. ieee_is_finite(eflux%energy_resid)) error stop 'soil heat step: energy budget residual is not a number'
+         if (abs(eflux%energy_resid) > ec%soil_energy_budget_atol * eflux%heat_capacity)                       &
+            error stop 'soil heat step: energy budget did not close'
+      end if
       y_out%soil_energy(1:nsl) = se%energy(1:nsl)
 
       !---~---

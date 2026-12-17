@@ -18,6 +18,7 @@
 ! march against the same record, so they see the same GPP.
 !---~---
 module ed_fast_integ_frozen
+   use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : tiny_num, rho_h2o, pi, r_gas, cp_organic,                            &
                                      kgcday_2_umols, latent_heat_fusion
@@ -1128,7 +1129,8 @@ contains
             ledger%worst   = max(ledger%worst, face_resid)
             ledger%abs_sum = ledger%abs_sum + face_resid
             ledger%n_check = ledger%n_check + 1_ik
-            if (out%report%work(WORK_WATER_NFAIL) > 0_ik) ledger%n_fail = ledger%n_fail + 1_ik
+            if (out%report%work(WORK_WATER_NFAIL) > 0_ik .or. .not. ieee_is_finite(face_resid))              &
+               ledger%n_fail = ledger%n_fail + 1_ik
          end associate
 
          !---~---

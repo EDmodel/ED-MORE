@@ -30,7 +30,7 @@ module ed_polygon
                                              WORK_WATER_FORCED_HELD, WORK_WATER_LINE_SEARCH, WORK_WATER_BLOCK_SWEEP, &
                                              WORK_WATER_HELD_OUT
    use ed_slow_update,                only : max_cohort_count
-   use ed_slow_ledger,                only : slow_ledger_report
+   use ed_slow_ledger,                only : slow_ledger_report, slow_ledger_finite
    use ed_soil_carbon,                only : soil_carbon_bad_pool
    use ed_biogeochem_params,          only : SOIL_POOL_NAME
    use ed_met_types,                  only : met_source_t, met_cursor_t
@@ -182,12 +182,20 @@ contains
       !--- One NaN flux or store turns a ledger's running residual NaN for good.
       if (cfg%fast_biophysics_on) then
          if (.not. (ieee_is_finite(run%ledgers%energy%resid_sum) .and.                             &
-                    ieee_is_finite(run%ledgers%water%resid_sum))) then
+                    ieee_is_finite(run%ledgers%water%resid_sum) .and.                              &
+                    ieee_is_finite(run%ledgers%face%abs_sum))) then
             call report_failure(run, 'a NaN reached the energy/water ledger.', '',                   &
                                 'in the step ending '//time_to_string(now))
             status = RUN_ERR_NAN
             return
          end if
+      end if
+      !--- The slow ledger's sums and the soil-carbon seam's checks, which the fast test above does not see.
+      if (.not. slow_ledger_finite(run%ledgers%slow)) then
+         call report_failure(run, 'a NaN reached the slow-loop conservation ledger.', '',             &
+                             'in the step ending '//time_to_string(now))
+         status = RUN_ERR_NAN
+         return
       end if
       do i = 1_ik, poly%cohort%n
          k = cohort_bad_field(poly%cohort, i)

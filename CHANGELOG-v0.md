@@ -707,6 +707,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- The slow conservation ledger reported "every phase closes" for a NaN residual, because its test was
+  "residual above tolerance". It now fails on any residual that is not a number; the end-of-step check
+  stops the run on a non-finite slow-ledger sum or soil-carbon seam check (the fast ledgers were already
+  checked); a run of many polygons prints each polygon's slow-ledger failures; and the soil-heat debug
+  check and the per-layer face check read a NaN as a failure. Bit-for-bit for every run whose residuals are
+  finite. (#NNN)
+
 - A restart is exact with thermal acclimation on: the thermal acclimation runs after the fast loop
   of its step, and the state file's growth temperature rebuilds each site's leaf table when the
   file is read. `test_restart_exact` has a case with acclimation on. (#118)
