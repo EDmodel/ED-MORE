@@ -10,7 +10,7 @@
 # Not read here, because they are not what edmore takes as its config, or cannot be read without data:
 #   example 02's phenology.toml, the calibration.toml files, the *_site.toml and *_census.toml files
 #       are settings of Python scripts; the output_variables / io_config / pft files are read by the
-#       configs below that name them (example 06's io_config_region.toml is read only through a region
+#       configs below that name them (example 06's ed_config_io_region.toml is read only through a region
 #       config its run script writes from example 05's ed_config_regrowth.toml and the ED_ERA5land archive)
 #
 # Usage: cmake -DLOADER=<load_example_config> -DSOURCE_DIR=<repo> -P check_example_configs.cmake
@@ -44,12 +44,28 @@ foreach(entry IN LISTS configs)
    if(NOT status EQUAL 0)
       string(APPEND refused "\n  ${dir}/${config}: refused:\n${out}${err}")
    endif()
+   # The output-selection file the config names is there, relative to the config's directory.
+   file(STRINGS ${SOURCE_DIR}/${dir}/${config} io_line REGEX "^io_config *= *\"[^\"]+\"")
+   if(io_line MATCHES "^io_config *= *\"([^\"]+)\"")
+      get_filename_component(config_dir ${SOURCE_DIR}/${dir}/${config} DIRECTORY)
+      if(NOT EXISTS "${config_dir}/${CMAKE_MATCH_1}" AND NOT EXISTS "${SOURCE_DIR}/${dir}/${CMAKE_MATCH_1}")
+         string(APPEND refused "\n  ${dir}/${config}: its io_config file ${CMAKE_MATCH_1} is not there")
+      endif()
+   endif()
 endforeach()
+
+# Example 06 names its output-selection file from its run script, not from a config on disk.
+if(NOT EXISTS "${SOURCE_DIR}/examples/example06_regional_run/ed_config_io_region.toml")
+   string(APPEND refused "\n  examples/example06_regional_run/ed_config_io_region.toml: the file is not there")
+endif()
 
 # Every example config on disk is in the list or deliberately not one.
 file(GLOB_RECURSE found RELATIVE ${SOURCE_DIR} ${SOURCE_DIR}/examples/*/ed_config_*.toml
      ${SOURCE_DIR}/examples/*/example_config_main.toml)
 foreach(file IN LISTS found)
+   if(file MATCHES "/ed_config_io_[^/]*\\.toml$")
+      continue()   # an output-selection file, read through the config that names it
+   endif()
    set(listed FALSE)
    foreach(entry IN LISTS configs)
       string(REPLACE "|" ";" parts "${entry}")

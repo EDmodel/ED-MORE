@@ -19,6 +19,7 @@ module ed_config
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : yr_day, yr_sec, n_soil_layer_max
    use ed_time,                 only : ed_time_t
+   use ed_config_inert,         only : INERT_NOTE_LEN
    use ed_pft_params,           only : pft_table_t, HYD_UNSET, leaf_photo_pft_t
    use ed_leaf_params,          only : leaf_physiology_params_t
    use ed_pft_derive,           only : derive_leaf_params, derive_pft_tables
@@ -131,6 +132,9 @@ module ed_config
 
       !--- The PFT file.
       type(pft_table_t) :: pft
+
+      !--- The keys the run reads and gives nothing to do, one line per switch (ed_config_inert).
+      character(len=INERT_NOTE_LEN), allocatable :: inert_note(:)
    end type ed_config_t
 
 contains

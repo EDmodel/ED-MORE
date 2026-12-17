@@ -43,6 +43,7 @@ module ed_config_io
                                toml_logical, toml_string, toml_real_array, toml_real_list, toml_real_list_var, &
                                toml_record_reset,                                                             &
                                toml_is_array, toml_string_array
+   use ed_config_inert,   only : inert_key_notes
    use ed_config_check,   only : key_report_t, check_config_keys, check_key_use, validate_config,     &
                                  MAIN_KEYS, PFT_KEYS, SITE_GROUND_KEYS
    implicit none
@@ -1575,6 +1576,9 @@ contains
       end if
       if (miss%n > 0_ik .or. unknown%n > 0_ik)                                                     &
          error stop 'ed_config: the configuration has missing, unknown or inapplicable keys (see above)'
+
+      !--- The keys the chosen options leave unused, for the start-up log.
+      call inert_key_notes(tm, cfg%inert_note)
 
       !--- Install allometry + compute every derived quantity (one consolidation point).
       call derive_parameters(cfg)

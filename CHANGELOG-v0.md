@@ -16,7 +16,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 - The reference output-selection file `ed_io_config.toml` is renamed `ed_config_io.toml`, to sit with
   `ed_config_main.toml` and `ed_config_pft.toml`, and `edmore --dump-io-config` writes the new name. Rename
-  your own copy or point `[output].io_config` at it by its path; the keys are unchanged. (#124)
+  your own copy or point `[output].io_config` at it by its path; the keys are unchanged. The examples'
+  output-selection files follow the same pattern: `io_config_regeneration.toml`, `io_config_inventory.toml`,
+  `io_config_regrowth.toml` and `io_config_region.toml` are now `ed_config_io_<name>.toml`. (#124)
 - The Python floor is 3.11 (`requires-python` was `>=3.9`, which the code never ran on), and `tomli` is no
   longer a dependency. `edmore.forcing.write_forcing_file` raises `ValueError`, not `SystemExit`, for a
   missing value or a wrong humidity set; the command-line tools still exit with the message. Calibrated files
@@ -528,6 +530,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   through their stomata and the dew that forms on them, wetted and dry share together. They change no result. (#NNN)
 
 - Nine counters in the `numerics` group of the daily tier, for the guards that no output observed:
+- The start-up log lists the keys a run reads and the options it chose leave without effect, one line per
+  switch (`leaf_physiology.temp_response_form = arrhenius` with its `hd_*` and `ds_*` keys, the stomatal law
+  with the other laws' keys, `colimitation = min`, the demography switches with their settings). Every key
+  stays required; the list is `INERT_KEYS` in `src/config/ed_config_inert.f90`, and a test holds it to keys
+  the references list. Results are unchanged. (#124)
+- Ten counters in the `numerics` group of the daily tier, for the guards that no output observed:
   `mean_work_aero_ustar_floor_py`, `_aero_zeta_held_py`, `_aero_wind_floor_py`, `_aero_stab_cap_py`,
   `_aero_coh_wind_floor_py` and `_aero_gbh_floor_py` (the surface layer's friction-velocity, stability and
   wind floors and caps, and the boundary-layer conductance floor), `_leaf_at_g0_py` and `_leaf_vpd_floor_py`
@@ -852,6 +860,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Fixed
 
+- A water layer a sublimating pack left with round-off water, and so a meaningless temperature, no longer has that
+  temperature read: the stage fuses it into its neighbour, or lets a lone one skip the compaction and grain growth
+  that read it (a Debug build stopped on the overflow). Water and energy are conserved exactly; only runs that
+  leave such a layer differ, at round-off. (#125)
 - The negative-water-read counter (`mean_work_water_neg_read_py`) counts a surface whose water is below zero by
   more than round-off. A cohort whose leaf has no area hands all its surface water to its wood, and the leaf's
   water after that pass is zero to round-off (about 5e-20 kg/m2 against 5e-4 held), which the counter had read

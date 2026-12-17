@@ -158,6 +158,7 @@ contains
       ok = .false.
       call load_ed_config(trim(path), reg%cfg)
       if (reg%verbose) write(*,'(2a)') ' config: ', trim(path)
+      if (reg%verbose .and. allocated(reg%cfg%inert_note)) call print_inert_keys(reg%cfg%inert_note)
       associate (cfg => reg%cfg)
       !---~---
       !   A region steps each polygon on an OpenMP worker thread, whose stack is OMP_STACKSIZE
@@ -209,6 +210,20 @@ contains
       end associate
       ok = .true.
    end subroutine open_run
+
+   !---~---
+   !   The keys the run reads and the chosen options leave unused, one line per switch
+   ! (ed_config_inert): nothing is printed when every key has a use.
+   !---~---
+   subroutine print_inert_keys(notes)
+      character(len=*), intent(in) :: notes(:)
+      integer :: i
+      if (size(notes) == 0) return
+      write(*,'(a)') ' config: read, and without effect under the options chosen:'
+      do i = 1, size(notes)
+         write(*,'(2a)') '   ', trim(notes(i))
+      end do
+   end subroutine print_inert_keys
 
    !---~---
    !   The polygons, and the archive cells they read. A region's are its box's cells, each
