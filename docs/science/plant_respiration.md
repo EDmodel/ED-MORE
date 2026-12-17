@@ -204,7 +204,7 @@ Per-PFT traits the respiration consumes (PFT file, `[pft]`).
 
 | Symbol | Config key | Meaning |
 |---|---|---|
-| — | `growth_form` | woody gate; `"grass"` ⇒ stem respiration is identically 0 |
+| — | `growth_form` | `"grass"` has no diameter, wood area or sapwood, so its stem respiration is identically 0 |
 | $`r^{\mathrm{stem}}_{25}`$ | `stem_resp_factor25` | stem rate per surface $`[\mathrm{\mu mol\,CO_2\,m^{-2}\,stem\,s^{-1}}]`$ at 25 °C (shipped 0.06) |
 | $`r^{\mathrm{sap}}_{25}`$ | `stem_resp_sapwood25` | stem rate per sapwood volume $`[\mathrm{\mu mol\,CO_2\,m^{-3}\,sapwood\,s^{-1}}]`$ at 25 °C (optional, default 0) |
 | $`r^{\mathrm{root}}_{25}`$ | `root_resp_factor25` | fine-root baseline $`[\mathrm{\mu mol\,CO_2\,kgC^{-1}\,s^{-1}}]`$ at 25 °C (shipped 0.30) |

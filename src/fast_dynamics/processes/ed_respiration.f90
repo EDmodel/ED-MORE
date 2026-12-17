@@ -34,10 +34,10 @@ contains
    !---~---
    !   Stem maintenance respiration [umol CO2/plant/s] (docs/science/plant_respiration.md
    ! eq. (3)). Elemental: a scalar call does one cohort, an array call a patch, with the
-   ! parameters broadcast. A grass (is_woody = .false.) respires nothing here.
+   ! parameters broadcast. A stemless cohort has no diameter, wood area or sapwood, so it respires nothing here.
    !---~---
    elemental pure subroutine stem_maintenance_respiration(wood_temp, diameter, height, wai, nplant,          &
-                                                         aboveground_frac, is_woody, resp_factor25,     &
+                                                         aboveground_frac, resp_factor25,               &
                                                          sap_volume, resp_sapwood25, ea, hd, ds, stem_resp)
       real(wp),            intent(in)  :: wood_temp   ! [K]  woody-tissue temperature
       real(wp),            intent(in)  :: diameter         ! [cm] stem diameter
@@ -45,7 +45,6 @@ contains
       real(wp),            intent(in)  :: wai         ! [m2/m2 ground] wood area index
       real(wp),            intent(in)  :: nplant      ! [plant/m2] stem density
       real(wp),            intent(in)  :: aboveground_frac  ! [-] cohort PFT's aboveground fraction
-      logical,             intent(in)  :: is_woody          ! cohort PFT is woody (grass => 0)
       real(wp),            intent(in)  :: resp_factor25     ! [umol CO2/m2 stem/s @25C] cohort PFT's surface rate
       !--- Sapwood term: the living wood respires by volume, coarse roots included (§2).
       real(wp),            intent(in)  :: sap_volume        ! [m3/plant] sapwood volume
@@ -56,11 +55,6 @@ contains
       real(wp),            intent(in)  :: ds          ! [J/mol/K] entropy term
       real(wp),            intent(out) :: stem_resp   ! [umol CO2/plant/s]
       real(wp) :: tscale, stem_area
-
-      if (.not. is_woody) then
-         stem_resp = 0.0_wp
-         return
-      end if
 
       !--- Peaked temperature response (= 1 at 25 degC) on leaf Rd's parameters.
       tscale = peaked_arrhenius_scale(1.0_wp, ea, hd, ds, wood_temp)

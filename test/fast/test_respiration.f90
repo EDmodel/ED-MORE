@@ -11,7 +11,7 @@
 !      the same mean, the response being convex below its optimum.
 !   3. SAPWOOD (stem_maintenance_respiration, eq. (3)): the sapwood term adds to the
 !      surface term.
-!   4. GRASS (stem_maintenance_respiration): a cohort that is not woody respires no stem.
+!   4. GRASS (stem_maintenance_respiration): a cohort with no wood respires no stem.
 !   5. ABOVEGROUND FRACTION (stem_maintenance_respiration): the stem area is the plant's
 !      above ground over its aboveground fraction, so halving the fraction doubles it.
 !   6. SCHEME TOPOLOGY (decomposition_transfer_matrix, soil_carbon.md §3): the default
@@ -52,7 +52,6 @@ program test_respiration
    real(wp), parameter :: RRF  = 0.30_wp   ! [umol/kgC root/s @25C] the PFT root baseline
    real(wp), parameter :: RSAP = 40.0_wp   ! [umol/m3 sapwood/s @25C] the PFT sapwood rate
    real(wp), parameter :: VSAP = 0.05_wp   ! [m3/plant] a cohort's sapwood volume
-   logical,  parameter :: WOODY = .true.
 
    call test_reference_temperature()
    call test_root_layers()
@@ -78,7 +77,7 @@ contains
       call fine_root_maintenance_respiration(root_zone_temp_scale([t_ref_photo], [1.0_wp], 1_ik, EA_RD, HD_RD, DS_RD), &
                                              2.0_wp, RRF, r_root)
       call check_close('root @25C = factor25 * broot', r_root, RRF * 2.0_wp)
-      call stem_maintenance_respiration(t_ref_photo, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF, WOODY,   &
+      call stem_maintenance_respiration(t_ref_photo, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF,           &
                                         0.0_wp, VSAP, RSAP, EA_RD, HD_RD, DS_RD, r_sap)
       call check_close('sapwood @25C = rate x volume', r_sap, RSAP * VSAP)
    end subroutine test_reference_temperature
@@ -108,20 +107,20 @@ contains
    !--- 3. The surface and sapwood terms share the temperature response and add.
    subroutine test_sapwood_adds()
       real(wp) :: r_sap, r_surf, r_both
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF, WOODY,      &
+      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF,              &
                                         0.0_wp, VSAP, RSAP, EA_RD, HD_RD, DS_RD, r_sap)
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF, WOODY,      &
+      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF,              &
                                         SRF, 0.0_wp, 0.0_wp, EA_RD, HD_RD, DS_RD, r_surf)
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF, WOODY,      &
+      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF,              &
                                         SRF, VSAP, RSAP, EA_RD, HD_RD, DS_RD, r_both)
       call check_close('surface and sapwood terms add', r_both, r_surf + r_sap)
    end subroutine test_sapwood_adds
 
-   !--- 4. is_woody is a per-PFT trait: a grass cohort respires no stem, surface or sapwood.
+   !--- 4. A grass cohort has no diameter, wood area or sapwood, so it respires no stem, surface or sapwood.
    subroutine test_grass()
       real(wp) :: r_grass
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF, .false.,    &
-                                        SRF, VSAP, RSAP, EA_RD, HD_RD, DS_RD, r_grass)
+      call stem_maintenance_respiration(305.0_wp, 0.0_wp, 1.0_wp, 0.0_wp, 0.1_wp, AGF,               &
+                                        SRF, 0.0_wp, RSAP, EA_RD, HD_RD, DS_RD, r_grass)
       call check_true('a grass cohort respires no stem', r_grass == 0.0_wp, r_grass)
    end subroutine test_grass
 
@@ -133,9 +132,9 @@ contains
    !---~---
    subroutine test_aboveground_frac()
       real(wp) :: r_high, r_low
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, 0.7_wp,  WOODY, SRF, 0.0_wp,      &
+      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, 0.7_wp,  SRF, 0.0_wp,      &
                                         0.0_wp, EA_RD, HD_RD, DS_RD, r_high)
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, 0.35_wp, WOODY, SRF, 0.0_wp,      &
+      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, 0.35_wp, SRF, 0.0_wp,      &
                                         0.0_wp, EA_RD, HD_RD, DS_RD, r_low)
       call check_close('aboveground_frac scales stem respiration inversely', r_low, 2.0_wp * r_high)
    end subroutine test_aboveground_frac
