@@ -69,7 +69,7 @@ module ed_fast_integ_types
    public :: state_to_array, state_entry_rules
    public :: state_init, state_accum, state_extrap, state_sub, state_err_diff, zero_like
    public :: bflux_zero, bflux_add, bflux_bweight
-   public :: clamp_cas, clamp_cas_point, diagnose_soil_temps, at_temp_bound, STATE_TEMP_MIN, STATE_TEMP_MAX
+   public :: clamp_cas, clamp_cas_point, cas_extrapolate, diagnose_soil_temps, at_temp_bound, STATE_TEMP_MIN, STATE_TEMP_MAX
 
    !---~---
    !   The temperature bounds of a march state [K]: clamp_cas holds a stage's canopy air inside
@@ -1490,6 +1490,36 @@ contains
       enthalpy = cas_temp_to_enthalpy(t, shv_c)
       if (present(nfire)) nfire = nfire + 1_ik
    end subroutine clamp_cas_point
+
+   !---~---
+   !   The canopy air a stage is evaluated at when its base is the extrapolation (1 - b) y + b Y2 of
+   ! two states: the humidity and the temperature each extrapolated in their logarithm, shv = shv_y
+   ! (shv_2 / shv_y)^b and T = T_y (T_2 / T_y)^b, so both stay positive for any b and the
+   ! extrapolation cannot reach a humidity below dry or a temperature below zero, as a straight
+   ! line through the two can. The enthalpy follows from the two. It equals the straight line to
+   ! the second order in the stage's relative change. Where a logarithm is undefined (a state that
+   ! is not positive in humidity or temperature) there is no extrapolation to form, and the stage
+   ! is evaluated at Y2 itself; nfall counts those calls.
+   !---~---
+   pure subroutine cas_extrapolate(y, y2, b, enthalpy, shv, nfall)
+      type(march_state_t),   intent(in)    :: y, y2
+      real(wp),              intent(in)    :: b           ! [-] the extrapolation weight
+      real(wp),              intent(out)   :: enthalpy    ! [J/kg]
+      real(wp),              intent(out)   :: shv         ! [kg/kg]
+      integer(ik), optional, intent(inout) :: nfall
+      real(wp) :: t_y, t_2, t_e
+      t_y = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_shv)
+      t_2 = cas_enthalpy_to_temp(y2%cas_enthalpy, y2%cas_shv)
+      if (y%cas_shv > 0.0_wp .and. y2%cas_shv > 0.0_wp .and. t_y > 0.0_wp .and. t_2 > 0.0_wp) then
+         shv      = y%cas_shv * (y2%cas_shv / y%cas_shv) ** b
+         t_e      = t_y * (t_2 / t_y) ** b
+         enthalpy = cas_temp_to_enthalpy(t_e, shv)
+      else
+         shv      = y2%cas_shv
+         enthalpy = y2%cas_enthalpy
+         if (present(nfall)) nfall = nfall + 1_ik
+      end if
+   end subroutine cas_extrapolate
 
    !---~---
    !   Is a temperature at or beyond a state bound? Within a microkelvin counts as at it, since a

@@ -175,6 +175,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- ESDIRK2's third stage is evaluated at the canopy air extrapolated in the logarithm of the humidity and of
+  the temperature instead of a straight line clamped to a physical range, so the extrapolation is
+  positive by construction. It equals the straight line to second order in the stage's relative change, so
+  results move at round-off; `mean_work_clamp_stage_py` counts, for ESDIRK2, the evaluations with no
+  logarithm to form. RK45's stage clamp is unchanged. (#NNN)
+
 - The evaporation of the leaves' and wood's surface water is held to the water the surface holds by a
   smooth law, $E = S(1 - e^{-d/S})$ for a demand $d$ and a supply $S$ (`supply_limit`), applied to the wet
   latent pathway inside the energy balance, so the tissue's temperature and the canopy air's Newton

@@ -164,8 +164,8 @@ contains
    ! atmospheric exchange through the coupled 2x2 Newton, and soil heat (implicit,
    ! Thomas). Soil water moves at the water network's steady rate; plant water is passed
    ! through and advanced once (advance_plant_water). The base y is where the stage's stores
-   ! start; a base outside the physical range (ESDIRK2's extrapolated one) is evaluated at the
-   ! canopy air eval_enthalpy, eval_shv instead (clamp_cas_point): the conductances to the
+   ! start; ESDIRK2's extrapolated base is evaluated at the canopy air eval_enthalpy, eval_shv
+   ! instead (cas_extrapolate): the conductances to the
    ! atmosphere and the Newton's first iterate, while the stores still start from y, so the
    ! stage's fluxes account for all of its change.
    !---~---

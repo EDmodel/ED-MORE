@@ -564,7 +564,7 @@ solved; each is a count per fast step, summed over the polygon's patches.
 | Variable | Counts |
 |---|---|
 | `mean_work_rk45_rescue_py` | `dt_fast` steps RK45 abandoned and marched again on ESDIRK2 |
-| `mean_work_clamp_stage_py` | stage inputs the canopy-air clamp bounded |
+| `mean_work_clamp_stage_py` | stage inputs the canopy-air clamp bounded (RK45's stages), and ESDIRK2 stage evaluations that had no logarithmic extrapolation to form |
 | `mean_work_stage_unconverged_py` | ESDIRK2 stages whose canopy-air Newton did not converge |
 | `mean_work_stage_singular_py` | stages that took the Newton's singular-Jacobian damped-diagonal step |
 | `mean_work_march_floor_error_py` | sub-steps accepted at the floor length with an error above 1 |
