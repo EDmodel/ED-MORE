@@ -27,6 +27,10 @@
 !      area, the same for a thin cohort as a thick one, none for a leafless one.
 !  11. A LEAF WITHOUT STOMATA (§3.4), a moss's: its conductance is g0 under every stomatal
 !      model, by day and at night, and its CO2 lies on the diffusion line through g0.
+!  12. THE LEAF-SURFACE DEFICIT (§3, eq. (5a)): with the boundary layer on, every stomatal law reads
+!      D_s = D gb / (gs + gb): a very thin layer recovers the air's deficit, D_s < D for a transpiring
+!      leaf, the stomatal and boundary-layer water fluxes agree, and the explicit laws' gs is the
+!      law's value at D_s; with it off D_s = D.
 ! The temperature responses are test_therm_lib's.
 !---~---
 program test_leaf_gas_exchange
@@ -39,7 +43,8 @@ program test_leaf_gas_exchange
    use ed_leaf_params,          only : SM_LEUNING, SM_MEDLYN, SM_KATUL, COLIM_MIN, COLIM_QUADRATIC
    use ed_leaf_gas_exchange,    only : assimilation_demand_c3, rubisco_kinetics, stomata_gs_medlyn,          &
                                        solve_leaf_gas_exchange, leaf_env_t, leaf_out_t, LIM_NONE,         &
-                                       LIM_RUBISCO, LIM_RUBP, LIM_C4_PEP, cohort_leaf_par
+                                       LIM_RUBISCO, LIM_RUBP, LIM_C4_PEP, cohort_leaf_par,       &
+                                       leaf_surface_deficit, stomata_gs_leuning
    use ed_therm_lib,            only : arrhenius_scale, dry_air_pressure, vpd_to_vapor_pressure
    use ed_test_support,         only : banner, build_test_config, check, check_close
    implicit none
@@ -595,6 +600,61 @@ program test_leaf_gas_exchange
       call check_close(dark%ci, dark%cs - 1.6_wp * dark%A_net / G0_MOSS, 1.0e-9_wp,                          &
                        'at night its CO2 lies on the same diffusion line')
    end block
+
+   !---~---
+   !   12. The leaf-surface deficit (eq. (5a)), for each stomatal law. The helper's limits first:
+   ! no boundary layer or no conductance leaves D alone, and equal conductances halve it.
+   !---~---
+   call check_close(leaf_surface_deficit(1500.0_wp, 0.3_wp, 0.0_wp), 1500.0_wp, 0.0_wp, 'no boundary layer: D_s = D')
+   call check_close(leaf_surface_deficit(1500.0_wp, 0.3_wp, 0.3_wp),  750.0_wp, 1.0e-12_wp, 'equal conductances: D_s = D/2')
+   call check_close(leaf_surface_deficit(1500.0_wp, 0.0_wp, 0.3_wp), 1500.0_wp, 1.0e-12_wp, 'closed stomata: D_s = D')
+   do i = 1_ik, 3_ik
+      block
+         real(wp)               :: e_stom, e_bl, gs_law, p_dry, kc, ko, gstar, o2
+         type(leaf_photo_pft_t) :: lp
+         cfg%leaf_physiology%stomatal_model = sms(i)
+         cfg%leaf_physiology%use_boundary_layer = .false.
+         call derive_parameters(cfg)
+         env = std_env()
+         call leaf_solve(env, 1_ik, flux2)                    ! the air's deficit, no boundary layer
+         call check_close(flux2%vpd_surface, env%vpd, 0.0_wp, 'without a boundary layer the stomata see D')
+         cfg%leaf_physiology%use_boundary_layer = .true.
+         call derive_parameters(cfg)
+         env%gb = 1.0e8_wp                                    ! a boundary layer that offers no resistance
+         call leaf_solve(env, 1_ik, flux)
+         call check_close(flux%gs, flux2%gs, 1.0e-4_wp, 'gb -> infinity recovers the air-deficit conductance')
+         call check_close(flux%vpd_surface, env%vpd, 1.0e-6_wp, 'gb -> infinity: D_s -> D')
+         env%gb = 0.4_wp
+         call leaf_solve(env, 1_ik, flux)
+         call check(flux%converged .and. flux%A_net > 0.0_wp, 'the surface-deficit solve converges')
+         call check(flux%vpd_surface < env%vpd .and. flux%vpd_surface > 0.0_wp, 'D_s < D for a transpiring leaf')
+         call check_close(flux%vpd_surface, env%vpd * env%gb / (flux%gs + env%gb), 1.0e-12_wp, 'D_s = D gb/(gs + gb)')
+         !--- Flux continuity: the stomatal flux gs D_s and the boundary layer's gb (e_s - e_a) are the one flux.
+         e_stom = flux%gs * flux%vpd_surface
+         e_bl   = flux%transpiration * env%pressure
+         call check_close(e_stom, e_bl, 1.0e-9_wp, 'stomatal and boundary-layer water fluxes agree')
+         e_bl   = env%gb * (env%vpd - flux%vpd_surface)       ! gb (e_s - e_a) with e_s - e_a = D - D_s
+         call check_close(e_stom, e_bl, 1.0e-9_wp, 'the boundary layer carries the stomatal flux')
+         !--- The explicit laws' conductance is the law's value at D_s, at the solution's A and Cs.
+         lp = cfg%pft%leaf_photo%pft(1)
+         p_dry = dry_air_pressure(env%pressure, env%vapor_pressure)
+         call rubisco_kinetics(lp, env%leaf_temp, p_dry, kc, ko, gstar, o2)
+         if (sms(i) == SM_MEDLYN) then
+            gs_law = stomata_gs_medlyn(flux%A_net, flux%cs, flux%vpd_surface, lp%g0, lp%g1, lp%vpd_min)
+            call check_close(flux%gs, gs_law, 1.0e-4_wp, 'Medlyn gs is the law at D_s')
+         else if (sms(i) == SM_LEUNING) then
+            gs_law = stomata_gs_leuning(flux%A_net, flux%cs, gstar, flux%vpd_surface, lp%g0, lp%g1, lp%d0)
+            call check_close(flux%gs, gs_law, 1.0e-4_wp, 'Leuning gs is the law at D_s')
+         else
+            call check_close(flux%gs * (flux%cs - flux%ci) / 1.6_wp, flux%A_net, 1.0e-6_wp,        &
+                             'Katul on the CO2 diffusion line at D_s')
+         end if
+         cfg%leaf_physiology%use_boundary_layer = .false.
+         call derive_parameters(cfg)
+      end block
+   end do
+   cfg%leaf_physiology%stomatal_model = SM_MEDLYN
+   call derive_parameters(cfg)
 
    write(*,'(a)') '   PASS'
 

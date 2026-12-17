@@ -22,7 +22,7 @@ module ed_config_io
    use ed_leaf_params,     only : leaf_physiology_params_t, SM_LEUNING, SM_MEDLYN, SM_KATUL, COLIM_MIN,        &
                                   COLIM_QUADRATIC
    use ed_therm_lib,       only : TEMP_RESPONSE_ARRHENIUS, TEMP_RESPONSE_PEAKED
-   use ed_radiation_lib,    only : LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO, SWPART_PASSTHROUGH, SWPART_CLEARIDX,        &
+   use ed_radiation_lib,    only : LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO, SWPART_PASSTHROUGH, SWPART_CLEARIDX, SWPART_LOGISTIC, &
                                    SWPART_WEISS_NORMAN
    use ed_forcing_params,   only : CO2_SOURCE_CONST, CO2_SOURCE_FILE, HEIGHT_ABOVE_ZERO_PLANE,                    &
                                    HEIGHT_ABOVE_GROUND, WIND_EXPOSURE_OPEN_TERRAIN, WIND_EXPOSURE_LOCAL,          &
@@ -878,14 +878,31 @@ contains
       call req_choice(t, 'forcing.avg_convention', [character(len=NAME_LEN) :: 'end', 'begin'],                &
                       [METAVG_END, METAVG_BEGIN], cfg%forcing%avg_convention, m)
       call req_choice(t, 'forcing.sw_partition',                                                     &
-                      [character(len=NAME_LEN) :: 'passthrough', 'clearidx', 'weiss_norman'],         &
-                      [SWPART_PASSTHROUGH, SWPART_CLEARIDX, SWPART_WEISS_NORMAN], cfg%forcing%sw_partition, m)
+                      [character(len=NAME_LEN) :: 'passthrough', 'clearidx', 'weiss_norman', 'logistic'],   &
+                      [SWPART_PASSTHROUGH, SWPART_CLEARIDX, SWPART_WEISS_NORMAN, SWPART_LOGISTIC],        &
+                      cfg%forcing%sw_partition, m)
       call req_choice(t, 'forcing.lwdown_source', [character(len=NAME_LEN) :: 'file', 'synthesize'],           &
                       [LW_FILE, LW_SYNTHESIZE], cfg%forcing%lwdown_source, m)
       !--- Longwave-synthesis parameters (docs/science/forcing.md §11), optional.
       call opt_choice(t, 'forcing.lw_clear_form', [character(len=NAME_LEN) :: 'brutsaert', 'idso'],            &
                       [LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO], cfg%forcing%lw_clear_form, m)
       cfg%forcing%lw_cloud_a = toml_real(t, 'forcing.lw_cloud_a', cfg%forcing%lw_cloud_a)
+      cfg%forcing%precip_all_snow_temp   = toml_real(t, 'forcing.precip_all_snow_temp', cfg%forcing%precip_all_snow_temp)
+      cfg%forcing%precip_all_rain_temp   = toml_real(t, 'forcing.precip_all_rain_temp', cfg%forcing%precip_all_rain_temp)
+      cfg%forcing%precip_wet_bulb_weight = toml_real(t, 'forcing.precip_wet_bulb_weight', cfg%forcing%precip_wet_bulb_weight)
+      cfg%forcing%fpar_beam    = toml_real(t, 'forcing.fpar_beam',    cfg%forcing%fpar_beam)
+      cfg%forcing%fpar_diffuse = toml_real(t, 'forcing.fpar_diffuse', cfg%forcing%fpar_diffuse)
+      if ((toml_has(t, 'forcing.fpar_beam') .or. toml_has(t, 'forcing.fpar_diffuse'))                         &
+          .and. cfg%forcing%sw_partition /= SWPART_CLEARIDX                                                  &
+          .and. cfg%forcing%sw_partition /= SWPART_LOGISTIC)                                                 &
+         error stop 'load_ed_config: forcing.fpar_beam and forcing.fpar_diffuse apply only to '//            &
+                    'sw_partition = "clearidx" or "logistic" (the other schemes split by band)'
+      cfg%forcing%kd_midpoint = toml_real(t, 'forcing.kd_midpoint', cfg%forcing%kd_midpoint)
+      cfg%forcing%kd_slope    = toml_real(t, 'forcing.kd_slope',    cfg%forcing%kd_slope)
+      if ((toml_has(t, 'forcing.kd_midpoint') .or. toml_has(t, 'forcing.kd_slope'))                           &
+          .and. cfg%forcing%sw_partition /= SWPART_LOGISTIC)                                                 &
+         error stop 'load_ed_config: forcing.kd_midpoint and forcing.kd_slope apply only to '//              &
+                    'sw_partition = "logistic"'
       call req_choice(t, 'forcing.start_clamp', [character(len=NAME_LEN) :: 'error', 'hold'],                  &
                       [CLAMP_ERROR, CLAMP_HOLD], cfg%forcing%start_clamp, m)
       call req_l(t, 'forcing.recycle', cfg%forcing%recycle, m)
@@ -1459,6 +1476,7 @@ contains
       call opt_pa(tp, 'pft.wood_surf_snow_max',  cfg%pft%wood_surf_snow_max,  npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp',       cfg%pft%capacity_low_temp,       npft, miss)
       call opt_pa(tp, 'pft.capacity_low_temp_slope', cfg%pft%capacity_low_temp_slope, npft, miss)
+      call opt_pa(tp, 'pft.leaf_stomata_sides',            cfg%pft%leaf_stomata_sides,            npft, miss)
 
       !--- Carbon-allocation per-PFT traits (ed_plant_carbon_allocation).
       call req_pa(tp, 'pft.sla',                    cfg%pft%sla,                    npft, miss)
@@ -1580,7 +1598,7 @@ contains
            //'min_recruit_height,min_repro_height,'                                         &
            //'photosynthetic_pathway,vcmax25,jmax25,tpu25,rd25,kp25,'                                  &
            //'stomatal_g0,stomatal_g1,stomatal_d0,quantum_yield_c4,theta_j,theta_cj_c3,theta_ip_c3,'   &
-           //'theta_cj_c4,theta_ic_c4,capacity_low_temp,capacity_low_temp_slope,'                     &
+           //'theta_cj_c4,theta_ic_c4,capacity_low_temp,capacity_low_temp_slope,leaf_stomata_sides,'    &
            //'katul_lambda25,wstress_psi_open,wstress_psi_close,wstress_lambda_exp,wstress_sref_stomata,' &
            //'stomata_psi_onset,leaf_surf_water_max,wood_surf_water_max,leaf_surf_snow_max,wood_surf_snow_max,' &
            //'leaf_intercept_k,wood_intercept_k,'                                                     &
@@ -1599,11 +1617,11 @@ contains
       associate (p => cfg%pft)
          do pf = 1_ik, p%n
             !---~---
-            !   97 items: 2 i0 + 9 + i0 + 2 + i0 + 49 + i0 + 32. Keep the format in step with
+            !   98 items: 2 i0 + 9 + i0 + 2 + i0 + 50 + i0 + 32. Keep the format in step with
             ! the header and the list: a shorter format reuses its last group, printing a
             ! real into an integer slot and dropping the trailing columns.
             !---~---
-            write(u,'(i0,",",i0,9(",",es15.8),",",i0,2(",",es15.8),",",i0,51(",",es15.8),",",i0,32(",",es15.8))') &
+            write(u,'(i0,",",i0,9(",",es15.8),",",i0,2(",",es15.8),",",i0,52(",",es15.8),",",i0,32(",",es15.8))') &
                  pf, p%allom(pf)%growth_form, p%wood_density(pf), p%allom(pf)%hgt_max, p%allom(pf)%diameter_height,             &
                  p%reproduction_investment_fraction(pf), p%recruit_carbon_efficiency(pf),                &
                  p%mort_gamma(pf), p%mort_alpha(pf), p%mort_beta(pf), p%seed_rain_recruits(pf),         &
@@ -1612,6 +1630,7 @@ contains
                  p%rd25(pf), p%kp25(pf), p%stomatal_g0(pf), p%stomatal_g1(pf), p%stomatal_d0(pf),       &
                  p%quantum_yield_c4(pf), p%theta_j(pf), p%theta_cj_c3(pf), p%theta_ip_c3(pf),           &
                  p%theta_cj_c4(pf), p%theta_ic_c4(pf), p%capacity_low_temp(pf), p%capacity_low_temp_slope(pf), &
+                 p%leaf_stomata_sides(pf),                                                                    &
                  p%katul_lambda25(pf), pft_wstress_psi_open(p, pf), pft_wstress_psi_close(p, pf),       &
                  p%wstress_lambda_exp(pf), p%wstress_sref_stomata(pf), pft_stomata_psi_onset(p, pf),     &
                  p%leaf_surf_water_max(pf), p%wood_surf_water_max(pf),                                &

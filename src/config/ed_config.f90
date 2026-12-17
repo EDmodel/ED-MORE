@@ -286,7 +286,8 @@ contains
                pft%wstress_lambda_exp(n), pft%wstress_sref_stomata(n), pft%stomata_psi_onset(n))
       allocate(pft%leaf_surf_water_max(n), pft%wood_surf_water_max(n))
       allocate(pft%leaf_surf_snow_max(n), pft%wood_surf_snow_max(n))
-      allocate(pft%capacity_low_temp(n), pft%capacity_low_temp_slope(n))
+      allocate(pft%capacity_low_temp(n), pft%capacity_low_temp_slope(n), pft%leaf_stomata_sides(n))
+      pft%leaf_stomata_sides = 1.0_wp                   ! optional key: stomata on one side (hypostomatous leaves)
       pft%capacity_low_temp       = 277.8637_wp   ! optional keys: ED2's Vm_low_temp (4.7137 degC) and
       pft%capacity_low_temp_slope = 0.4_wp        !   Vm_decay_elow, its temperate and conifer PFTs'
       allocate(pft%jmax25(n), pft%tpu25(n), pft%rd25(n))

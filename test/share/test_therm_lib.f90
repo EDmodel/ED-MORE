@@ -49,12 +49,24 @@
 !      cas_enthalpy_to_temp; docs/science/canopy_air_space_biophysics.md): it is the slope of
 !      the canopy air's enthalpy in temperature at fixed humidity, the dry air's at q = 0 and
 !      1.4 % above it at 17 g/kg; the enthalpy inverts to the temperature it came from.
+!  12. THE RAIN/SNOW RAMP (precip_phase; forcing.md eq. (12)): at the shipped temperatures and w = 0
+!      it is the linear ramp of 1 K either side of the triple point (to the bit under gfortran); rain + snow is the
+!      total for any ramp and any weight; the ramp's own ends move the split; and w = 1 in dry air
+!      snows where w = 0 rains.
+!  13. THE WET BULB (wet_bulb_temperature; forcing.md eq. (12a)): the air's temperature at saturation,
+!      below it otherwise and rising with humidity, a solution of its energy balance, and the
+!      psychrometric chart's values and Stull (2011)'s fit to them.
+!  11. KELVIN'S HUMIDITY (kelvin_humidity; docs/science/leaf_gas_exchange.md eq. (8a)): it is exactly
+!      1 at zero potential, equals exp(psi / (rho_w R_v T)) with the potential in pascals (0.9856 at
+!      -2 MPa and 25 C), falls as the potential does, and is a function of the potential and the
+!      temperature only.
 !---~---
 program test_therm_lib
    use ed_test_assert,   only : check, check_true, test_report
    use ed_kinds,         only : wp, ik
    use ed_constants,     only : t_kelvin, t_3ple, r_wv, es_3ple, cp_ice, latent_heat_fusion, k_water, k_ice,   &
-                                h2o_dry_ratio, latent_heat_vap_3ple, grav, r_dry, cp_air, virtual_temp_factor
+                                h2o_dry_ratio, latent_heat_vap_3ple, grav, r_dry, cp_air, virtual_temp_factor,    &
+                                rho_h2o, grav_head, safe_exp
    use ed_therm_lib,     only : arrhenius_scale, peaked_arrhenius_scale, low_temperature_limit,                   &
                                 kattge_knorr_entropy,                                                              &
                                 temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,            &
@@ -66,7 +78,8 @@ program test_therm_lib
                                 internal_energy_liquid, latent_heat_vap, enthalpy_vapor, air_vpd,                 &
                                 vpd_to_vapor_pressure, dry_air_pressure, air_density,                             &
                                 specific_humidity_to_vapor_pressure, cas_heat_capacity, cas_temp_to_enthalpy,    &
-                                cas_enthalpy_to_temp, moist_gas_constant, dry_adiabat_pressure
+                                cas_enthalpy_to_temp, moist_gas_constant, dry_adiabat_pressure, kelvin_humidity,         &
+                                wet_bulb_temperature
    implicit none
    real(wp), parameter :: SCAN_LO = 5.0_wp, SCAN_HI = 55.0_wp   ! [C] the optimum scan's range
 
@@ -83,6 +96,9 @@ program test_therm_lib
    call test_tissue_energy()
    call test_tissue_surface_water()
    call test_cas_heat_capacity()
+   call test_kelvin_humidity()
+   call test_precip_phase()
+   call test_wet_bulb()
 
    call test_report('test_therm_lib')
 
@@ -338,6 +354,7 @@ contains
    subroutine test_moist_air()
       real(wp), parameter :: TD = 285.0_wp, P = 98000.0_wp, TOT = 1.0e-4_wp
       real(wp), parameter :: T_AIR = 293.0_wp, Q_AIR = 0.006_wp, P_LOW = 0.7_wp * 101325.0_wp
+      real(wp), parameter :: SNOW_T = t_3ple - 1.0_wp, RAIN_T = t_3ple + 1.0_wp   ! the shipped ramp
       real(wp) :: q, e, rain, snow, es, vpd_std, vpd_low
       print '(a)', '-- 7. moist air --'
       q = sat_specific_humidity(TD, P)
@@ -362,12 +379,12 @@ contains
       e = specific_humidity_to_vapor_pressure(Q_AIR, P_LOW)
       call check('the dry air''s pressure P - e is rho (1 - q) R_d T (Dalton)', dry_air_pressure(P_LOW, e),       &
                  air_density(T_AIR, P_LOW, Q_AIR) * (1.0_wp - Q_AIR) * r_dry * T_AIR, 1.0e-9_wp * P_LOW)
-      call precip_phase(TOT, t_3ple + 5.0_wp, rain, snow)
+      call precip_phase(TOT, t_3ple + 5.0_wp, Q_AIR, P, SNOW_T, RAIN_T, 0.0_wp, rain, snow)
       call check('warm -> all rain', rain, TOT, 1.0e-16_wp)
       call check('warm -> no snow',  snow, 0.0_wp, 1.0e-16_wp)
-      call precip_phase(TOT, t_3ple - 5.0_wp, rain, snow)
+      call precip_phase(TOT, t_3ple - 5.0_wp, Q_AIR, P, SNOW_T, RAIN_T, 0.0_wp, rain, snow)
       call check('cold -> all snow', snow, TOT, 1.0e-16_wp)
-      call precip_phase(TOT, t_3ple, rain, snow)
+      call precip_phase(TOT, t_3ple, Q_AIR, P, SNOW_T, RAIN_T, 0.0_wp, rain, snow)
       call check('at t_3ple mass conserved', rain + snow, TOT, 1.0e-16_wp)
       call check_true('partial snow at t_3ple', snow > 0.0_wp .and. snow < TOT, snow)
    end subroutine test_moist_air
@@ -562,5 +579,114 @@ contains
       call check_true('at 17 g/kg the canopy air''s specific heat is 1.4 % above the dry air''s',                  &
                       abs(cas_heat_capacity(0.017_wp) / cp_air - 1.0145_wp) < 5.0e-4_wp, cas_heat_capacity(0.017_wp))
    end subroutine test_cas_heat_capacity
+
+   !---~---
+   !   11. Kelvin's humidity: 1 at zero potential, the closed form at -2 MPa and 25 C, monotone in
+   ! the potential, and the expression the moss path computed inline, bit for bit.
+   !---~---
+   subroutine test_kelvin_humidity()
+      real(wp), parameter :: T25 = t_kelvin + 25.0_wp
+      real(wp) :: psi, prev, inline_h
+      integer  :: i
+      print '(a)', 'test_kelvin_humidity:'
+      call check('no potential, saturation', kelvin_humidity(0.0_wp, T25), 1.0_wp, 0.0_wp)
+      call check('-2 MPa at 25 C is exp(psi / (rho_w R_v T))', kelvin_humidity(-2.0_wp, T25),                &
+                 exp(-2.0e6_wp / (rho_h2o * r_wv * T25)), 1.0e-12_wp)
+      call check('-2 MPa at 25 C, the value the documentation quotes', kelvin_humidity(-2.0_wp, T25), 0.9856_wp, 1.0e-4_wp)
+      prev = 1.0_wp
+      do i = 1, 6
+         psi = -0.5_wp * real(i, wp)
+         call check_true('the humidity falls as the potential does', kelvin_humidity(psi, T25) < prev)
+         prev = kelvin_humidity(psi, T25)
+      end do
+      call check_true('a colder leaf holds the same water drier',                                               &
+                      kelvin_humidity(-2.0_wp, T25 - 20.0_wp) < kelvin_humidity(-2.0_wp, T25))
+      inline_h = safe_exp(-37.5_wp / grav_head * grav / (r_wv * 281.7_wp))
+      call check('the helper is the inline expression bit for bit', kelvin_humidity(-37.5_wp, 281.7_wp), inline_h, 0.0_wp)
+   end subroutine test_kelvin_humidity
+
+   !---~---
+   !   12. The rain/snow ramp.
+   !---~---
+   subroutine test_precip_phase()
+      real(wp), parameter :: TOT = 2.5e-4_wp, P = 101325.0_wp, Q = 0.003_wp
+      real(wp), parameter :: SNOW_T = t_3ple - 1.0_wp, RAIN_T = t_3ple + 1.0_wp
+      real(wp) :: rain, snow, t, old_rain, worst, tsum, r0, s0, r1, s1
+      integer  :: i
+      print '(a)', 'test_precip_phase:'
+      worst = 0.0_wp
+      tsum  = 0.0_wp
+      do i = -80, 80
+         t = t_3ple + 0.173_wp * real(i, wp)
+         call precip_phase(TOT, t, Q, P, SNOW_T, RAIN_T, 0.0_wp, rain, snow)
+         old_rain = min(1.0_wp, max(0.0_wp, (t - (t_3ple - 1.0_wp)) / (2.0_wp * 1.0_wp))) * TOT
+         worst = max(worst, abs(rain - old_rain), abs(snow - (TOT - old_rain)))
+         tsum  = max(tsum, abs(rain + snow - TOT))
+      end do
+      !--- Bit for bit under gfortran (the harness); ifx may contract the two spellings of the same arithmetic differently.
+      call check('the shipped keys give the 1 K ramp about the triple point', worst, 0.0_wp, 1.0e-15_wp * TOT)
+      call check('rain + snow is the total on every step of the sweep', tsum, 0.0_wp, 1.0e-18_wp)
+      !--- Another published ramp is another pair of temperatures: 0 and 3 degC, half snow at 1.5.
+      call precip_phase(TOT, t_kelvin + 1.5_wp, Q, P, t_kelvin, t_kelvin + 3.0_wp, 0.0_wp, rain, snow)
+      call check('a 0 to 3 degC ramp is half snow at 1.5 degC', snow, 0.5_wp * TOT, 1.0e-15_wp)
+      call precip_phase(TOT, t_kelvin + 1.0_wp, Q, P, t_kelvin, t_kelvin + 3.0_wp, 0.0_wp, rain, snow)
+      call check('and a third rain at 1 degC', rain, TOT / 3.0_wp, 1.0e-15_wp)
+      !--- w = 1 follows the wet bulb: dry air at +2 degC (a wet bulb near -2) snows, where w = 0 is all rain.
+      call precip_phase(TOT, t_kelvin + 2.0_wp, 0.5e-3_wp, P, SNOW_T, RAIN_T, 0.0_wp, r0, s0)
+      call precip_phase(TOT, t_kelvin + 2.0_wp, 0.5e-3_wp, P, SNOW_T, RAIN_T, 1.0_wp, r1, s1)
+      call check('w = 0: air at +2 degC rains', s0, 0.0_wp, 0.0_wp)
+      call check_true('w = 1: the same dry air snows', s1 > 0.0_wp, s1)
+      call check('and the total is kept', r1 + s1, TOT, 1.0e-18_wp)
+      call precip_phase(TOT, t_kelvin + 2.0_wp, 0.5e-3_wp, P, SNOW_T, RAIN_T, 0.5_wp, rain, snow)
+      call check_true('half the weight snows between the two', snow > s0 .and. snow < s1, snow)
+      !--- Saturated air has the wet bulb of the air: the weight moves nothing.
+      call precip_phase(TOT, t_3ple + 0.3_wp, sat_specific_humidity(t_3ple + 0.3_wp, P), P, SNOW_T, RAIN_T, 0.0_wp, r0, s0)
+      call precip_phase(TOT, t_3ple + 0.3_wp, sat_specific_humidity(t_3ple + 0.3_wp, P), P, SNOW_T, RAIN_T, 1.0_wp, r1, s1)
+      call check('saturated air: the wet bulb is the air, so the weight moves nothing', s1, s0, 1.0e-18_wp)
+   end subroutine test_precip_phase
+
+   !---~---
+   !   13. The wet bulb: against the psychrometric chart (20 degC at half saturation is 13.8 degC, 30 degC
+   ! 22.0 degC), Stull (2011)'s fit to the chart (from 0 degC up: below it the fit is of the ice bulb, and
+   ! the solve's is the supercooled liquid's), the energy balance it solves, and its limits.
+   !---~---
+   subroutine test_wet_bulb()
+      real(wp), parameter :: P = 101325.0_wp
+      real(wp) :: t, q, tw, rh, tc, stull, worst, resid, prev
+      integer  :: i, j
+      print '(a)', 'test_wet_bulb:'
+      call check('saturated air has the air''s wet bulb', wet_bulb_temperature(280.0_wp, sat_specific_humidity(280.0_wp, P), P), &
+                 280.0_wp, 0.0_wp)
+      q = rh_to_specific_humidity(0.5_wp, t_kelvin + 20.0_wp, P)
+      call check('chart: 20 degC at 50 % is 13.8 degC', wet_bulb_temperature(t_kelvin + 20.0_wp, q, P), t_kelvin + 13.8_wp, 0.3_wp)
+      q = rh_to_specific_humidity(0.5_wp, t_kelvin + 30.0_wp, P)
+      call check('chart: 30 degC at 50 % is 22.0 degC', wet_bulb_temperature(t_kelvin + 30.0_wp, q, P), t_kelvin + 22.0_wp, 0.3_wp)
+      !--- Stull's fit, good to 1 K at 5-99 % and -20 to 50 degC: the solve must lie within it.
+      worst = 0.0_wp
+      do i = 0, 4
+         do j = 3, 9
+            tc = 7.0_wp * real(i, wp)
+            rh = 0.1_wp * real(j, wp)
+            stull = tc * atan(0.151977_wp * sqrt(rh * 100.0_wp + 8.313659_wp)) + atan(tc + rh * 100.0_wp)                 &
+                    - atan(rh * 100.0_wp - 1.676331_wp) + 0.00391838_wp * (rh * 100.0_wp) ** 1.5_wp                        &
+                    * atan(0.023101_wp * rh * 100.0_wp) - 4.686035_wp
+            tw = wet_bulb_temperature(t_kelvin + tc, rh_to_specific_humidity(rh, t_kelvin + tc, P), P) - t_kelvin
+            worst = max(worst, abs(tw - stull))
+         end do
+      end do
+      call check_true('against Stull (2011) over 0 to 28 degC and 30-90 %, within his 1 K', worst < 1.0_wp, worst)
+      !--- The root: its energy balance closes, it lies below the air's temperature and rises with humidity.
+      t = t_kelvin + 1.0_wp
+      prev = -huge(1.0_wp)
+      do j = 1, 9
+         q  = rh_to_specific_humidity(0.1_wp * real(j, wp), t, P)
+         tw = wet_bulb_temperature(t, q, P)
+         resid = cas_heat_capacity(q) * (t - tw) - latent_heat_vap(tw, 1.0_wp) * (sat_specific_humidity(tw, P) - q)
+         call check('the wet bulb closes cp (T - Tw) = L (qs(Tw) - q)', resid, 0.0_wp, 5.0_wp)
+         call check_true('it lies below the air''s temperature and above the last, drier air''s',                   &
+                         tw < t .and. tw > prev, tw)
+         prev = tw
+      end do
+   end subroutine test_wet_bulb
 
 end program test_therm_lib

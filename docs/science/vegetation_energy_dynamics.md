@@ -51,10 +51,19 @@ latent pathway with conductance $g$ linearizes the saturation deficit at $`T_{ca
 with $`h_v`$ the specific enthalpy of the vapour at $`T_{cas}`$, so the tissue pays what the canopy air
 receives. The terms in eq. (1) sum the pathways, each weighted by its share of the surface: a leaf's
 dry share $`1-f_{wet}`$ transpires through boundary layer and stomata in series; its wetted share
-$`f_{wet}`$ evaporates the intercepted surface water through the boundary layer alone. The leaf solve
+$`f_{wet}`$ evaporates the intercepted surface water through the boundary layer alone. The conductance of the dry share is
+$`\mathrm{LAI}\,n_s g_b\,g_s/(n_s g_b+g_s)`$ with $`n_s`$ the sides of the leaf that carry stomata, the PFT's
+`[pft].leaf_stomata_sides` (1 where the stomata are on one side, 2 where they are on both). $`g_s`$ is the whole
+leaf's, per leaf area, so stomata on both sides share it, each side behind its own boundary layer: the layers
+act in parallel, $`n_s g_b`$, and the leaf solve takes the same conductance for CO₂ and for the leaf-surface
+deficit. Heat leaves a leaf from both sides whatever its
+stomata, the 2 of `effarea_heat`. The leaf solve
 gives $`g_s`$ and takes $`g_b`$ in mol m⁻² s⁻¹ ([leaf_gas_exchange](leaf_gas_exchange.md)); both turn into
 the velocities of eq. (2) over one molar density, the canopy air's, $`\rho_{mol}=P/(R\,T_{cas})`$, the
-same air whose $\rho$ multiplies them there. $\rho/\rho_{mol}$ is then the molar mass of the moist air,
+same air whose $\rho$ multiplies them there. The dry share's pathway replaces $`q_{sat}`$ by $`h_L\,q_{sat}`$ in both terms
+of eq. (2), the humidity at the evaporating sites inside the leaf, Kelvin's $`h_L`$ held over the step
+([leaf_gas_exchange](leaf_gas_exchange.md) eq. (8a), §4.4); the surface-water pathway keeps $`q_{sat}`$, free
+water being saturated. $\rho/\rho_{mol}$ is then the molar mass of the moist air,
 so the transpiration $`\rho\,g\,\Delta q`$ is $`M_w\,g_{mol}\,\Delta e/P`$ to first order in the deficit,
 whatever the leaf's temperature. The surface
 water is part of its tissue, so this pathway pays $`h_v`$ less the liquid enthalpy the tissue's

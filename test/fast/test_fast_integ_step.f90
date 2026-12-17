@@ -51,14 +51,15 @@ program test_fast_integ_step
    use ed_time,                 only : solar_cosz
    use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid, sat_specific_humidity,     &
                                        tissue_temp_to_energy, tissue_dry_heat_capacity, air_density,              &
-                                       cas_enthalpy_to_temp, cas_heat_capacity
+                                       cas_enthalpy_to_temp, cas_heat_capacity, kelvin_humidity
    use ed_soil_hydr_lib,        only : SOIL_RETENTION_CAMPBELL, SOIL_SPECIFIC_STORAGE, soil_theta_to_head
    use ed_soil_params,          only : soil_params_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER
    use ed_site_state_vars,      only : make_site_surface
    use ed_diag_vars,            only : CO_PSI_PREDAWN, CO_TRANSP, CO_GSW, CO_GB_MOL
-   use ed_plant_energy,         only : EFFAREA_HEAT, EFFAREA_TRANSP
+   use ed_plant_energy,         only : EFFAREA_HEAT
    use ed_fast_integ_derivs,    only : surface_derivs
    use ed_plant_hydr_lib,       only : tissue_water_to_psi
+   use ed_plant_hydraulics,     only : leaf_node_psi
    use ed_fast_state,           only : derive_cohort_terms
    use ed_patch_state_vars,     only : cas_set_depth, set_surface_layer_temps, set_surface_layer_depth,      &
                                        surface_layer_of, ground_store_present, surface_layer_energy_at
@@ -342,6 +343,23 @@ contains
       col%cfg%pft%leaf_emissivity = eps_leaf0
       col%cfg%pft%wood_emissivity = eps_wood0
       call gather_column(col)
+      !---~---
+      !   A leaf with stomata takes Kelvin's humidity at the potential of its water, as a moss does: it is
+      ! below 1 at a potential below zero, and is the helper's value at the leaf's temperature.
+      !---~---
+      call reset_column(col)
+      call set_noon_forcing(col)
+      col%dynamic%leaf_water_mass(1) = 0.8_wp * col%dynamic%leaf_water_mass(1)
+      call frozen_record(col, fz, ys)
+      call check_true('build_frozen: a leaf with stomata holds Kelvin''s humidity, below saturation',            &
+                      fz%tissue%leaf_humidity(1) < 1.0_wp .and. fz%tissue%leaf_humidity(1) > 0.0_wp,            &
+                      fz%tissue%leaf_humidity(1))
+      call check('build_frozen: its humidity is kelvin_humidity at its potential and temperature',               &
+                 fz%tissue%leaf_humidity(1),                                                                     &
+                 kelvin_humidity(leaf_node_psi(col%dynamic%leaf_water_mass(1), col%static%bleaf(1),             &
+                                               col%dynamic%wood_water_mass(1), col%static%bwood_water(1),       &
+                                               col%static%height(1), col%cfg%pft%hydraulics%pft(col%static%pft(1))), &
+                                 col%dynamic%leaf_temp(1)), 0.0_wp)
    end subroutine test_the_column
 
    !--- 2. A DIURNAL DAY with a morning rain pulse (03:00-07:00), on ESDIRK2.
@@ -1564,7 +1582,7 @@ contains
       type(march_state_t)   :: ys
       type(surface_state_t) :: y_surf
       type(surface_tend_t)  :: f
-      real(wp)    :: tcas, qcas, cp_cas, m_air, gs, gb
+      real(wp)    :: tcas, qcas, cp_cas, m_air, gs, gb, g_one, h_one
       integer(ik) :: k
       print '(a)', 'test_canopy_air_properties:'
       call use_scheme(INTEG_ESDIRK2)
@@ -1582,7 +1600,7 @@ contains
          gb = col%out%cdiag(CO_GB_MOL, 1)
          call check('canopy air: transpiration conductance x rho over the molar one is M_air, any leaf temperature', &
                     fz%tissue%g_transp_leaf(1) * fz%cas%rho                                                        &
-                    / (EFFAREA_TRANSP * col%static%lai(1) * gs * gb / (gs + gb)), m_air, 1.0e-4_wp * m_air)
+                    / (col%static%lai(1) * gs * gb / (gs + gb)), m_air, 1.0e-4_wp * m_air)
          call check('canopy air: the molar boundary-layer conductance is g_bw P/(R T_cas)', gb,                      &
                     col%out%aero%leaf_gbw(1) * fz%cas%press / (r_gas * tcas), 1.0e-12_wp * gb)
       end do
@@ -1600,6 +1618,30 @@ contains
       call surface_derivs(y_surf, fz%cas, fz%tissue, fz%veg_surface, fz%ground, tcas + 2.0_wp, col%static%n, f)
       call check('canopy air: the bare ground''s sensible flux over (g rho dT) is c_p,cas',                         &
                  f%h_ground / (fz%ground%ggnet * fz%cas%rho * 2.0_wp), cp_cas, 1.0e-9_wp * cp_cas)
+      !---~---
+      !   The leaf sides that carry stomata are the PFT's trait: a leaf with stomata on both sides
+      ! (leaf_stomata_sides = 2) passes its water through two boundary layers in parallel, so its
+      ! conductance rises, by less than twice as the stomata are the whole leaf's either way; the
+      ! heat coefficient (both sides either way) is unchanged.
+      !---~---
+      col%static%leaf_stomata_sides(1) = 1.0_wp
+      call frozen_record(col, fz, ys)
+      g_one = fz%tissue%g_transp_leaf(1)
+      h_one = fz%tissue%h_coeff_leaf(1)
+      col%static%leaf_stomata_sides(1) = 2.0_wp
+      call frozen_record(col, fz, ys)
+      gs = col%out%cdiag(CO_GSW, 1)
+      gb = col%out%cdiag(CO_GB_MOL, 1)
+      call check('leaf_stomata_sides = 2: the leaf solve takes both sides'' boundary layers', gb,                          &
+                 2.0_wp * col%out%aero%leaf_gbw(1) * fz%cas%press / (r_gas * tcas), 1.0e-12_wp * gb)
+      call check('leaf_stomata_sides = 2: the stomata in series with the two layers',                                     &
+                 fz%tissue%g_transp_leaf(1) * fz%cas%rho / (col%static%lai(1) * gs * gb / (gs + gb)), m_air,         &
+                 1.0e-4_wp * m_air)
+      call check_true('leaf_stomata_sides = 2 raises the transpiring conductance', fz%tissue%g_transp_leaf(1) > g_one,     &
+                      fz%tissue%g_transp_leaf(1))
+      call check_true('by less than twice', fz%tissue%g_transp_leaf(1) < 2.0_wp * g_one, fz%tissue%g_transp_leaf(1))
+      call check('and leaves the sensible coefficient alone', fz%tissue%h_coeff_leaf(1), h_one, 0.0_wp)
+      col%static%leaf_stomata_sides(1) = 1.0_wp
       call ensure_output_capacity(col%out, col%static%n, .false.)
       call reset_column(col)
    end subroutine test_canopy_air_properties

@@ -20,7 +20,7 @@
 module ed_fast_integ_frozen
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : tiny_num, rho_h2o, pi, r_gas, cp_organic,                            &
-                                     kgcday_2_umols, grav, grav_head, r_wv, safe_exp, latent_heat_fusion
+                                     kgcday_2_umols, latent_heat_fusion
    use ed_diag_vars,          only : CO_ANET, CO_AGROSS, CO_GSW, CO_GBW, CO_CI, CO_CS, CO_RD, CO_BETA_STOM,     &
                                      CO_BETA_NONSTOM, CO_LEAF_TEMP, CO_WOOD_TEMP, CO_LEAF_VPD, CO_PSI_LEAF,      &
                                      CO_ABS_PAR, CO_ABS_SW, CO_ABS_LW, CO_WIND, CO_LEAF_WATER, CO_WOOD_WATER,    &
@@ -51,7 +51,7 @@ module ed_fast_integ_frozen
    use ed_biogeochem_params, only : N_SOIL_POOL
    use ed_canopy_aerodynamics, only : canopy_aerodynamics, cas_atm_conductances
    use ed_plant_energy,   only : plant_energy_env_t, sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff, &
-                                 tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_TRANSP, EFFAREA_EVAP
+                                 tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_EVAP
    use ed_canopy_water,   only : canopy_water_out_t, canopy_interception, limit_surface_evaporation,             &
                                  precip_stream_t, canopy_water_law_t
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
@@ -61,7 +61,7 @@ module ed_fast_integ_frozen
                           pack_of
    use ed_soil_water, only : porous_cover_path, slot_evaporation_setup
    use ed_therm_lib,          only : internal_energy_liquid, precip_enthalpy, surface_water_energy,              &
-                                     cas_enthalpy_to_temp, cas_heat_capacity, air_vpd, air_density,             &
+                                     cas_enthalpy_to_temp, cas_heat_capacity, air_vpd, air_density, kelvin_humidity,             &
                                      soil_thermal_conductivity, specific_humidity_to_vapor_pressure
    use ed_numerics,           only : weighted_mean
    use ed_ground_surface_lib, only : porous_layer_fill, porous_layer_capacity, porous_layer_resistance,    &
@@ -546,7 +546,7 @@ contains
       do i = 1_ik, n
          par_arr(i)      = cohort_leaf_par(forcing%abs_par(i), static%lai(i), forcing%par_per_w)
          vpd_arr(i)      = air_vpd(dynamic%leaf_temp(i), e_air)
-         gb_arr(i)       = aero%leaf_gbw(i) * rho_mol
+         gb_arr(i)       = static%leaf_stomata_sides(i) * aero%leaf_gbw(i) * rho_mol   ! the stomatal sides' layers, in parallel
          psi_leaf_arr(i) = leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),                 &
                dynamic%wood_water_mass(i), static%bwood_water(i), static%height(i),              &
                hyd_table%pft(static%pft(i)))
@@ -608,7 +608,7 @@ contains
          ra_leaf = ra_leaf + rd_arr(i)      * static%leaf_area(i) * static%nplant(i)
          leaf_resp_coh(i) = rd_arr(i) * static%leaf_area(i)
          h_coeff_leaf(i) = sensible_heat_coeff(EFFAREA_HEAT * static%lai(i), aero%leaf_gbh(i), rho, cp_cas)
-         g_transp_leaf(i)    = leaf_transp_coeff(EFFAREA_TRANSP, static%lai(i), aero%leaf_gbw(i), gsw_ms)
+         g_transp_leaf(i)    = leaf_transp_coeff(static%leaf_stomata_sides(i), static%lai(i), aero%leaf_gbw(i), gsw_ms)
       end do
    end subroutine canopy_leaf_gas_exchange
 
@@ -803,17 +803,16 @@ contains
                                       * tissue_hcap_per_dt(tissue%wood_dry_hcap(i), tissue%wood_wmass(i), dt_fast)
          tissue%t_leaf0(i) = dynamic%leaf_temp(i)
          !---~---
-         !   The humidity at the leaf's evaporating sites: saturation behind stomata; a leaf without
-         ! them, a moss's, holds the air in equilibrium with its water at the step's start, as the soil
-         ! holds its pores' (Philip's humidity, ed_soil_water), so it stops drying at the air's humidity.
+         !   The humidity at the leaf's evaporating sites: that of the air in equilibrium with the
+         ! leaf's water at the step's start, Kelvin's, as the soil holds its pores' (Philip's humidity,
+         ! ed_soil_water). A leaf drier than the air stops losing water at the potential where the two
+         ! meet. It is read once per step, as the stomatal control reads the potential.
          !---~---
-         tissue%leaf_humidity(i) = 1.0_wp
-         if (.not. static%leaf_photo%pft(static%pft(i))%stomata)                                                &
-            tissue%leaf_humidity(i) = safe_exp(leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),        &
-                                                             dynamic%wood_water_mass(i), static%bwood_water(i),   &
-                                                             static%height(i),                                   &
-                                                             cfg%pft%hydraulics%pft(static%pft(i)))              &
-                                               / grav_head * grav / (r_wv * dynamic%leaf_temp(i)))
+         tissue%leaf_humidity(i) = kelvin_humidity(leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),    &
+                                                                  dynamic%wood_water_mass(i), static%bwood_water(i), &
+                                                                  static%height(i),                               &
+                                                                  cfg%pft%hydraulics%pft(static%pft(i))),         &
+                                                    dynamic%leaf_temp(i))
          tissue%t_wood0(i) = dynamic%wood_temp(i)
          !---~---
          !   Each tissue's surface water at the step's start, at its temperature and phase

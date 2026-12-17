@@ -39,7 +39,7 @@ module ed_leaf_gas_exchange
    public :: assimilation_demand_c3, assimilation_demand_c4, electron_transport_j
 
    !--- Stomatal conductance.
-   public :: stomata_gs_leuning, stomata_gs_medlyn
+   public :: stomata_gs_leuning, stomata_gs_medlyn, leaf_surface_deficit
 
    real(wp), parameter :: BETA_FLOOR   = 1.0e-4_wp   ! [-] least beta katul_lambda takes: lambda stays finite
 
@@ -50,6 +50,7 @@ module ed_leaf_gas_exchange
    real(wp),    parameter :: CI_TOL_PPM = 1.0e-3_wp    ! [umol/mol] Ci convergence tolerance (~1e-4 Pa)
    real(wp),    parameter :: LO_EPS_PPM = 1.0e-3_wp    ! [umol/mol] offset of the lower bracket above Gamma*
    integer(ik), parameter :: MAX_ITER   = 100_ik       ! [-] most iterations of the Ci root search
+   real(wp),    parameter :: GS_TOL     = 1.0e-10_wp   ! [mol H2O/m2 leaf/s] tolerance of the surface-deficit gs solve
 
    !--- Which stomatal conductance a pass of the Ci solve uses (solve_leaf_gas_exchange).
    integer(ik), parameter :: GS_FROM_MODEL = 1_ik      ! the configured stomatal model
@@ -96,6 +97,7 @@ module ed_leaf_gas_exchange
       real(wp)    :: gs           ! [mol H2O/m2 leaf/s]  stomatal conductance to water vapour
       real(wp)    :: ci           ! [umol/mol]      intercellular CO2 mole fraction
       real(wp)    :: cs           ! [umol/mol]      leaf-surface CO2 mole fraction (= ca if no BL)
+      real(wp)    :: vpd_surface  ! [Pa]            the vapour deficit at the leaf surface the stomatal law read (= vpd if no BL)
       real(wp)    :: transpiration! [mol H2O/m2 leaf/s]  E = g VPD / pressure: g = gs, or gs and gb in series
       real(wp)    :: rd           ! [umol CO2/m2 leaf/s] leaf dark respiration at leaf temperature
       integer(ik) :: limitation   ! [-] LIM_* of the binding rate
@@ -123,6 +125,7 @@ module ed_leaf_gas_exchange
       real(wp)    :: gb                                       ! [mol H2O/m2 leaf/s] boundary-layer conductance
       logical     :: boundary_layer                           ! draw leaf-surface CO2 down through gb
       real(wp)    :: vpd, ddef                                ! [Pa], [mol/mol] leaf-to-air vapour deficit, two ways
+      real(wp)    :: pressure                                 ! [Pa] air pressure, the mole-fraction basis of the deficit
       !---~---
       !   The stomatal models' g0, g1 (Leuning [-], Medlyn [kPa^0.5]) and d0, and the Katul
       ! lambda, with g1 and lambda after the slow water-stress control.
@@ -256,6 +259,25 @@ contains
       vpd_kpa = max(vpd * 1.0e-3_wp, vpd_min)
       gs = g0 + gsw_2_gsc * (1.0_wp + g1 / sqrt(vpd_kpa)) * a_net / max(cs, tiny_num)
    end function stomata_gs_medlyn
+
+   !---~---
+   !   The vapour deficit at the leaf surface, the one the stomatal laws are defined on
+   ! (docs/science/leaf_gas_exchange.md eq. (5a)). The water leaving the stomata crosses the
+   ! boundary layer in series, so gs (e_i - e_s) = gb (e_s - e_a): the leaf-to-air deficit D is shared
+   ! between the two conductances, and the stomata see the part e_i - e_s = D gb / (gs + gb).
+   ! Without a boundary layer (gb <= 0), or with no conductance at all, the surface is the air.
+   !---~---
+   elemental pure function leaf_surface_deficit(vpd, gs, gb) result(vpd_s)
+      real(wp), intent(in) :: vpd   ! [Pa] leaf-to-air vapour deficit, e_sat(T_leaf) - e_air
+      real(wp), intent(in) :: gs    ! [mol H2O/m2 leaf/s] stomatal conductance
+      real(wp), intent(in) :: gb    ! [mol H2O/m2 leaf/s] boundary-layer conductance (<= 0: none)
+      real(wp)             :: vpd_s ! [Pa] the deficit at the leaf surface
+      if (gb > 0.0_wp .and. gs + gb > tiny_num) then
+         vpd_s = vpd * gb / (max(gs, 0.0_wp) + gb)
+      else
+         vpd_s = vpd
+      end if
+   end function leaf_surface_deficit
 
    !---~---
    !   Katul marginal water-use efficiency lambda = lambda25 * beta^(-exp)
@@ -406,7 +428,8 @@ contains
                           theta_cj_c3 = p%theta_cj_c3, theta_ip_c3 = p%theta_ip_c3,                   &
                           theta_cj_c4 = p%theta_cj_c4, theta_ic_c4 = p%theta_ic_c4,                   &
                           ca = ca_ppm, gb = env%gb, boundary_layer = do_boundary_layer,               &
-                          vpd = env%vpd, ddef = ddef, g0 = p%g0, g1 = g1_eff, d0 = p%d0,              &
+                          vpd = env%vpd, ddef = ddef, pressure = pressure,                            &
+                          g0 = p%g0, g1 = g1_eff, d0 = p%d0,                                          &
                           vpd_min = p%vpd_min,                                                        &
                           lambda = lambda_eff)
 
@@ -514,6 +537,7 @@ contains
          flux%gs      = gs
          flux%ci      = ci
          flux%cs      = cs
+         flux%vpd_surface = merge(leaf_surface_deficit(env%vpd, gs, env%gb), env%vpd, do_boundary_layer)
          !---~---
          !   Transpiration on the total leaf-to-air conductance, gs in series with gb, as the
          ! CO2 solve does.
@@ -573,6 +597,57 @@ contains
    end function ci_residual
 
    !---~---
+   !   The explicit stomatal law (Leuning or Medlyn) at the deficit it is given.
+   !---~---
+   pure real(wp) function explicit_gs_law(prob, an, cs, vpd) result(gs)
+      type(ci_problem_t), intent(in) :: prob
+      real(wp),           intent(in) :: an    ! [umol CO2/m2 leaf/s] net assimilation
+      real(wp),           intent(in) :: cs    ! [umol/mol] leaf-surface CO2
+      real(wp),           intent(in) :: vpd   ! [Pa] the vapour deficit the law reads
+      if (prob%stomatal_model == SM_LEUNING) then
+         gs = stomata_gs_leuning(an, cs, prob%gstar, vpd, prob%g0, prob%g1, prob%d0)
+      else
+         gs = stomata_gs_medlyn(an, cs, vpd, prob%g0, prob%g1, prob%vpd_min)
+      end if
+   end function explicit_gs_law
+
+   !---~---
+   !   The conductance of an explicit stomatal law given the leaf's A and Cs
+   ! (docs/science/leaf_gas_exchange.md eq. (5a)). Without a boundary layer the law reads the
+   ! leaf-to-air deficit. With one it reads the leaf-surface deficit, which depends on the
+   ! conductance it sets, so gs is the root of gs - law(D_s(gs)) on [g0, law(D_s = 0)]: the law
+   ! never falls below g0 and never exceeds its value at no deficit, and it falls as gs rises, so
+   ! the root exists and is unique. It is found by the Illinois method to GS_TOL.
+   !---~---
+   pure real(wp) function explicit_gs_at_surface(prob, an, cs) result(gs)
+      type(ci_problem_t), intent(in) :: prob
+      real(wp),           intent(in) :: an    ! [umol CO2/m2 leaf/s] net assimilation
+      real(wp),           intent(in) :: cs    ! [umol/mol] leaf-surface CO2
+      type(root_bracket_t) :: br
+      real(wp)    :: gc
+      integer(ik) :: it
+      if (.not. prob%boundary_layer .or. an <= 0.0_wp) then
+         gs = explicit_gs_law(prob, an, cs, prob%vpd)         ! no boundary layer; or at g0, whatever the deficit
+         return
+      end if
+      br%a  = prob%g0
+      br%fa = br%a - explicit_gs_law(prob, an, cs, leaf_surface_deficit(prob%vpd, br%a, prob%gb))
+      gs    = br%a
+      if (br%fa >= 0.0_wp) return                              ! the law sits at g0
+      br%b  = explicit_gs_law(prob, an, cs, 0.0_wp)
+      br%fb = br%b - explicit_gs_law(prob, an, cs, leaf_surface_deficit(prob%vpd, br%b, prob%gb))
+      gs    = br%b
+      if (br%fb <= 0.0_wp) return                              ! the law reaches its ceiling: no deficit to spare
+      do it = 1_ik, MAX_ITER
+         gs = regula_falsi_point(br)
+         gc = gs - explicit_gs_law(prob, an, cs, leaf_surface_deficit(prob%vpd, gs, prob%gb))
+         if (gc == 0.0_wp) exit
+         call illinois_narrow(br, gs, gc)
+         if (br%b - br%a < GS_TOL) exit
+      end do
+   end function explicit_gs_at_surface
+
+   !---~---
    !   Explicit-conductance residual for Leuning, Medlyn and the cuticular fallback: the trial
    ! Ci must satisfy the CO2 diffusion identity Ci = Cs - A / gs_co2 (eq. (1)), where the
    ! current conductance rule supplies gs. Returns Ci - Ci_predicted [umol/mol].
@@ -593,11 +668,7 @@ contains
       case (GS_CUTICULAR)
          gs = prob%g0                                    ! closed-stomata fallback: gs pinned to g0
       case default
-         if (prob%stomatal_model == SM_LEUNING) then
-            gs = stomata_gs_leuning(An_loc, cs_surf, prob%gstar, prob%vpd, prob%g0, prob%g1, prob%d0)
-         else
-            gs = stomata_gs_medlyn(An_loc, cs_surf, prob%vpd, prob%g0, prob%g1, prob%vpd_min)
-         end if
+         gs = explicit_gs_at_surface(prob, An_loc, cs_surf)
       end select
       !---~---
       !   Ci predicted by CO2 diffusion through the stomata (gs is a water conductance, so the
@@ -615,7 +686,7 @@ contains
    pure real(wp) function residual_optimality(prob, ci) result(r)
       type(ci_problem_t), intent(in) :: prob
       real(wp),           intent(in) :: ci   ! [umol/mol]
-      real(wp) :: An_loc, cs_surf, dAn_dci, dci
+      real(wp) :: An_loc, cs_surf, dAn_dci, dci, ddef
       An_loc  = ci_net_assimilation(prob, ci)            ! net assimilation A at this trial Ci
       !--- Leaf-surface CO2 (ambient less boundary-layer drawdown), as for the gs models.
       cs_surf = prob%ca
@@ -628,9 +699,23 @@ contains
       dci     = max(KATUL_DCI_REL * abs(ci), KATUL_DCI_MIN)   ! the finite-difference step [umol/mol]
       dAn_dci = (ci_net_assimilation(prob, ci + dci) - ci_net_assimilation(prob, ci - dci))          &
                 / (2.0_wp * dci)
+      !---~---
+      !   The deficit the water costs at: the leaf-to-air one, or with a boundary layer the leaf
+      ! surface's, at the conductance the trial Ci implies, gs = 1.6 A / (Cs - Ci) (eq. (5a)), with
+      ! the same floor as the air's.
+      !---~---
+      ddef = prob%ddef
+      if (prob%boundary_layer) then
+         if (cs_surf - ci > tiny_num) then
+            ddef = leaf_surface_deficit(prob%vpd, gsw_2_gsc * An_loc / (cs_surf - ci), prob%gb)
+         else
+            ddef = 0.0_wp                                 ! gs without limit: the deficit across the leaf surface vanishes
+         end if
+         ddef = max(ddef, 1.0e3_wp * prob%vpd_min) / prob%pressure   ! vpd_min [kPa] -> [Pa]
+      end if
       !--- First-order optimality: A'(Cs-Ci)^2 = gsw_2_gsc * D * lambda * (A'(Cs-Ci) + A).
       r = dAn_dci * (cs_surf - ci)**2                                                              &
-          - gsw_2_gsc * prob%ddef * prob%lambda * (dAn_dci * (cs_surf - ci) + An_loc)
+          - gsw_2_gsc * ddef * prob%lambda * (dAn_dci * (cs_surf - ci) + An_loc)
    end function residual_optimality
 
    !---~---

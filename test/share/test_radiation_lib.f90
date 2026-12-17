@@ -5,6 +5,9 @@
 !   1. the shortwave partition, Erbs (clearness index) and Weiss-Norman (band-specific):
 !      four streams that sum to the total, mostly beam under a clear sky and mostly diffuse
 !      under an overcast one, none at night, and the Weiss-Norman beam's pressure sensitivity;
+!      1b. the PAR shares of the beam and the diffuse are arguments (the [forcing] keys): the shipped
+!      0.43 and 0.52 give the shares the code held as constants, a key moves PAR in proportion
+!      and the total shortwave stays whole, and Weiss-Norman does not read them;
 !   2. the longwave synthesis: Brutsaert and Idso-Jackson emissivities against hand values,
 !      a cloud term that only adds, and the clearness index's night sentinel;
 !   3. the beam on a slope: level ground keeps its beam, no beam stays none, and the beam
@@ -19,11 +22,15 @@ program test_radiation_lib
    use ed_kinds,           only : wp, ik
    use ed_time,            only : earth_sun_distance_factor
    use ed_radiation_lib,   only : LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO, SWPART_CLEARIDX, SWPART_WEISS_NORMAN,  &
+                                  SWPART_LOGISTIC, logistic_diffuse_fraction,                            &
                                   partition_shortwave, clearness_index, clear_sky_emissivity,            &
                                   synthesize_lwdown, slope_beam_factor, lapse_longwave
    implicit none
+   real(wp), parameter :: FPAR_B = 0.43_wp, FPAR_D = 0.52_wp   ! [-] the shipped [forcing] defaults
 
    call test_sw_partition()
+   call test_fpar_keys()
+   call test_logistic_split()
    call test_sw_partition_weissnorman()
    call test_lwdown_synthesis()
    call test_slope_beam()
@@ -40,17 +47,65 @@ contains
       real(wp), parameter :: PS = 98000.0_wp
       print '(a)', '-- test 4: SW partition (Erbs) --'
       cosz = 0.8_wp
-      call partition_shortwave(800.0_wp, cosz, 1.0_wp, PS, SWPART_CLEARIDX, pb, pd, nb, nd)
+      call partition_shortwave(800.0_wp, cosz, 1.0_wp, PS, SWPART_CLEARIDX, FPAR_B, FPAR_D, pb, pd, nb, nd)
       call check('4 streams sum to total SW', pb+pd+nb+nd, 800.0_wp, 1.0e-9_wp)
       call check_true('all streams >= 0', pb>=0 .and. pd>=0 .and. nb>=0 .and. nd>=0, min(pb,pd,nb,nd))
       call check_true('clear sky -> mostly beam', (pb+nb) > (pd+nd), (pb+nb)-(pd+nd))
       !--- overcast (low kt) -> mostly diffuse
-      call partition_shortwave(150.0_wp, cosz, 1.0_wp, PS, SWPART_CLEARIDX, pb, pd, nb, nd)
+      call partition_shortwave(150.0_wp, cosz, 1.0_wp, PS, SWPART_CLEARIDX, FPAR_B, FPAR_D, pb, pd, nb, nd)
       call check_true('overcast -> mostly diffuse', (pd+nd) > (pb+nb), (pd+nd)-(pb+nb))
       !--- night -> all zero
-      call partition_shortwave(0.0_wp, 0.0_wp, 1.0_wp, PS, SWPART_CLEARIDX, pb, pd, nb, nd)
+      call partition_shortwave(0.0_wp, 0.0_wp, 1.0_wp, PS, SWPART_CLEARIDX, FPAR_B, FPAR_D, pb, pd, nb, nd)
       call check('night -> zero SW', pb+pd+nb+nd, 0.0_wp, 1.0e-30_wp)
    end subroutine test_sw_partition
+
+   !---~---
+   !   1b. The PAR shares are the caller's: at the shipped values PAR is exactly those shares of the
+   ! Erbs beam and diffuse; a different share moves PAR in proportion with the total whole; and the
+   ! Weiss-Norman streams do not move with them.
+   !---~---
+   subroutine test_fpar_keys()
+      real(wp) :: pb, pd, nb, nd, pb2, pd2, nb2, nd2, pb3, pd3, nb3, nd3
+      real(wp), parameter :: PS = 98000.0_wp, COSZ = 0.8_wp
+      print '(a)', '-- test 1b: the PAR shares of shortwave --'
+      call partition_shortwave(800.0_wp, COSZ, 1.0_wp, PS, SWPART_CLEARIDX, FPAR_B, FPAR_D, pb, pd, nb, nd)
+      call partition_shortwave(800.0_wp, COSZ, 1.0_wp, PS, SWPART_CLEARIDX, 0.5_wp, 0.6_wp, pb2, pd2, nb2, nd2)
+      call check('the beam PAR follows its share', pb2 / pb, 0.5_wp / FPAR_B, 1.0e-12_wp)
+      call check('the diffuse PAR follows its share', pd2 / pd, 0.6_wp / FPAR_D, 1.0e-12_wp)
+      call check('the shipped shares: the beam streams sum to the beam', (pb + nb) * FPAR_B, pb, 1.0e-12_wp * 800.0_wp)
+      call check('total shortwave is conserved at other shares', pb2 + pd2 + nb2 + nd2, 800.0_wp, 1.0e-9_wp)
+      call check('the beam and diffuse totals do not move', (pb2 + nb2) + (pd2 + nd2), (pb + nb) + (pd + nd), 1.0e-9_wp)
+      call check('the beam total does not move with the shares', pb2 + nb2, pb + nb, 1.0e-9_wp)
+      call partition_shortwave(800.0_wp, COSZ, 1.0_wp, PS, SWPART_WEISS_NORMAN, FPAR_B, FPAR_D, pb, pd, nb, nd)
+      call partition_shortwave(800.0_wp, COSZ, 1.0_wp, PS, SWPART_WEISS_NORMAN, 0.9_wp, 0.1_wp, pb3, pd3, nb3, nd3)
+      call check('Weiss-Norman does not read the shares', pb3 + pd3 * 7.0_wp + nb3 * 13.0_wp + nd3 * 29.0_wp,        &
+                 pb + pd * 7.0_wp + nb * 13.0_wp + nd * 29.0_wp, 0.0_wp)
+   end subroutine test_fpar_keys
+
+   !---~---
+   !   1c. The logistic diffuse fraction: a half at its midpoint, falling as the sky clears, and in
+   ! the split the diffuse streams are that fraction of a conserved total.
+   !---~---
+   subroutine test_logistic_split()
+      real(wp) :: pb, pd, nb, nd, kt
+      real(wp), parameter :: PS = 98000.0_wp, COSZ = 0.8_wp, MID = 0.60_wp, SLOPE = 9.0_wp, SW = 500.0_wp
+      print '(a)', '-- test 1c: the logistic diffuse fraction --'
+      call check('a half at the midpoint', logistic_diffuse_fraction(MID, MID, SLOPE), 0.5_wp, 1.0e-15_wp)
+      call check('its value a tenth of kt below the midpoint', logistic_diffuse_fraction(MID - 0.1_wp, MID, SLOPE),   &
+                 1.0_wp / (1.0_wp + exp(-0.9_wp)), 1.0e-14_wp)
+      call check_true('nearly all diffuse under an overcast sky', logistic_diffuse_fraction(0.0_wp, MID, SLOPE) > 0.99_wp, &
+                      logistic_diffuse_fraction(0.0_wp, MID, SLOPE))
+      call check_true('it falls as the sky clears',                                                                  &
+                      logistic_diffuse_fraction(0.7_wp, MID, SLOPE) < logistic_diffuse_fraction(0.5_wp, MID, SLOPE),   &
+                      logistic_diffuse_fraction(0.7_wp, MID, SLOPE))
+      call partition_shortwave(SW, COSZ, 1.0_wp, PS, SWPART_LOGISTIC, FPAR_B, FPAR_D, pb, pd, nb, nd,                 &
+                               kd_midpoint = MID, kd_slope = SLOPE)
+      kt = SW / (1361.0_wp * COSZ)
+      call check('the split conserves the total', pb + pd + nb + nd, SW, 1.0e-9_wp)
+      call check('the diffuse streams are the logistic''s share', (pd + nd) / SW,                                    &
+                 logistic_diffuse_fraction(kt, MID, SLOPE), 1.0e-12_wp)
+      call check('the diffuse PAR is its share of the diffuse', pd / (pd + nd), FPAR_D, 1.0e-12_wp)
+   end subroutine test_logistic_split
 
    !---~---
    !   Weiss-Norman band-specific partition: exact energy conservation, clear/overcast beam
@@ -60,22 +115,22 @@ contains
       real(wp) :: pb, pd, nb, nd, cosz, beam_hi, beam_lo
       print '(a)', '-- test 4b: SW partition (Weiss-Norman) --'
       cosz = 0.8_wp
-      call partition_shortwave(800.0_wp, cosz, 1.0_wp, 98000.0_wp, SWPART_WEISS_NORMAN, pb, pd, nb, nd)
+      call partition_shortwave(800.0_wp, cosz, 1.0_wp, 98000.0_wp, SWPART_WEISS_NORMAN, FPAR_B, FPAR_D, pb, pd, nb, nd)
       call check('WN: 4 streams sum to total SW', pb+pd+nb+nd, 800.0_wp, 1.0e-8_wp)
       call check_true('WN: all streams >= 0', pb>=0 .and. pd>=0 .and. nb>=0 .and. nd>=0, min(pb,pd,nb,nd))
       call check_true('WN: clear sky -> mostly beam', (pb+nb) > (pd+nd), (pb+nb)-(pd+nd))
       call check_true('WN: PAR beam > NIR-diffuse in clear sky', pb > nd, pb-nd)
       beam_hi = pb + nb
       !--- overcast (low observed vs potential) -> beam collapses, diffuse dominates
-      call partition_shortwave(120.0_wp, cosz, 1.0_wp, 98000.0_wp, SWPART_WEISS_NORMAN, pb, pd, nb, nd)
+      call partition_shortwave(120.0_wp, cosz, 1.0_wp, 98000.0_wp, SWPART_WEISS_NORMAN, FPAR_B, FPAR_D, pb, pd, nb, nd)
       call check('WN overcast: streams sum to total', pb+pd+nb+nd, 120.0_wp, 1.0e-8_wp)
       call check_true('WN overcast -> mostly diffuse', (pd+nd) > (pb+nb), (pd+nd)-(pb+nb))
       !--- grazing sun (cosz below WN_COSZ_MIN) -> all diffuse, still conserving
-      call partition_shortwave(50.0_wp, 0.01_wp, 1.0_wp, 98000.0_wp, SWPART_WEISS_NORMAN, pb, pd, nb, nd)
+      call partition_shortwave(50.0_wp, 0.01_wp, 1.0_wp, 98000.0_wp, SWPART_WEISS_NORMAN, FPAR_B, FPAR_D, pb, pd, nb, nd)
       call check('WN dawn: streams sum to total', pb+pd+nb+nd, 50.0_wp, 1.0e-9_wp)
       call check('WN dawn: no beam', pb+nb, 0.0_wp, 1.0e-30_wp)
       !--- pressure sensitivity: psurf_pa enters the WN optical depth, so the split MUST change with it
-      call partition_shortwave(800.0_wp, cosz, 1.0_wp, 101325.0_wp, SWPART_WEISS_NORMAN, pb, pd, nb, nd)
+      call partition_shortwave(800.0_wp, cosz, 1.0_wp, 101325.0_wp, SWPART_WEISS_NORMAN, FPAR_B, FPAR_D, pb, pd, nb, nd)
       beam_lo = pb + nb
       call check_true('WN: surface pressure changes the beam split', abs(beam_hi-beam_lo) > 1.0e-6_wp, &
                       abs(beam_hi-beam_lo))
@@ -171,11 +226,11 @@ contains
       kt2 = clearness_index(500.0_wp, 0.5_wp, f_jan)
       call check('kt scales by 1/factor', kt2, kt1 / f_jan, 1.0e-12_wp)
 
-      call partition_shortwave(800.0_wp, 0.8_wp, f_jan, 98000.0_wp, SWPART_WEISS_NORMAN, pb, pd, nb, nd)
+      call partition_shortwave(800.0_wp, 0.8_wp, f_jan, 98000.0_wp, SWPART_WEISS_NORMAN, FPAR_B, FPAR_D, pb, pd, nb, nd)
       call check('WN at perihelion: the streams still sum to the shortwave', pb+pd+nb+nd, 800.0_wp, 1.0e-8_wp)
-      call partition_shortwave(800.0_wp, 0.8_wp, 1.0_wp, 98000.0_wp, SWPART_WEISS_NORMAN, pb1, pd1, nb1, nd1)
+      call partition_shortwave(800.0_wp, 0.8_wp, 1.0_wp, 98000.0_wp, SWPART_WEISS_NORMAN, FPAR_B, FPAR_D, pb1, pd1, nb1, nd1)
       call check_true('WN: the factor changes the beam share', abs(pb - pb1) > 1.0e-6_wp, pb - pb1)
-      call partition_shortwave(800.0_wp, 0.8_wp, f_jul, 98000.0_wp, SWPART_CLEARIDX, pb, pd, nb, nd)
+      call partition_shortwave(800.0_wp, 0.8_wp, f_jul, 98000.0_wp, SWPART_CLEARIDX, FPAR_B, FPAR_D, pb, pd, nb, nd)
       call check('Erbs at aphelion: the streams still sum to the shortwave', pb+pd+nb+nd, 800.0_wp, 1.0e-9_wp)
 
       call check('the slope cap is the solar constant of the day',                                   &

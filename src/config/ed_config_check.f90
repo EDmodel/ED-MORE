@@ -715,6 +715,18 @@ contains
       end if
       if (any(cfg%forcing%lapse_rate_tair < 0.0_wp) .or. any(cfg%forcing%lapse_rate_tair > 0.01_wp))     &
          error stop TAG//'site.lapse_rate_tair must lie in [0, 0.01] K/m'
+      if (.not. (cfg%forcing%precip_all_snow_temp < cfg%forcing%precip_all_rain_temp))                  &
+         error stop TAG//'forcing.precip_all_snow_temp must be below precip_all_rain_temp [K]'
+      if (.not. (cfg%forcing%precip_wet_bulb_weight >= 0.0_wp .and. cfg%forcing%precip_wet_bulb_weight <= 1.0_wp)) &
+         error stop TAG//'forcing.precip_wet_bulb_weight must lie in [0, 1]'
+      if (.not. (cfg%forcing%kd_midpoint > 0.0_wp .and. cfg%forcing%kd_midpoint < 1.0_wp))             &
+         error stop TAG//'forcing.kd_midpoint must lie in (0, 1): the clearness index of a half-diffuse sky'
+      if (.not. cfg%forcing%kd_slope > 0.0_wp)                                                         &
+         error stop TAG//'forcing.kd_slope must be > 0: the diffuse fraction falls as the sky clears'
+      if (.not. (cfg%forcing%fpar_beam > 0.0_wp .and. cfg%forcing%fpar_beam < 1.0_wp))                 &
+         error stop TAG//'forcing.fpar_beam must lie in (0, 1): the share of the beam shortwave that is PAR'
+      if (.not. (cfg%forcing%fpar_diffuse > 0.0_wp .and. cfg%forcing%fpar_diffuse < 1.0_wp))           &
+         error stop TAG//'forcing.fpar_diffuse must lie in (0, 1): the share of the diffuse shortwave that is PAR'
       if (cfg%forcing%lwdown_source == LW_SYNTHESIZE .and. cfg%forcing%lw_cloud_a < 0.0_wp)             &
          error stop TAG//'forcing.lw_cloud_a must be >= 0 (a cloudy sky emits MORE, not less)'
       if (cfg%forcing%format == MET_BACKEND_ERA5LAND) then
@@ -879,6 +891,8 @@ contains
                error stop TAG//'pft.capacity_low_temp is a leaf temperature [K] in 200-330'
             if (p%capacity_low_temp_slope(pf) <= 0.0_wp)                                                &
                error stop TAG//'pft.capacity_low_temp_slope must be > 0 [1/K]'
+            if (p%leaf_stomata_sides(pf) < 1.0_wp .or. p%leaf_stomata_sides(pf) > 2.0_wp)                           &
+               error stop TAG//'pft.leaf_stomata_sides is the number of leaf sides with stomata, in [1, 2]'
             if (p%leaf_reflect_vis(pf) + p%leaf_transmit_vis(pf) >= 1.0_wp)                             &
                error stop TAG//'pft.leaf_reflect_vis + leaf_transmit_vis >= 1'
             if (p%leaf_reflect_nir(pf) + p%leaf_transmit_nir(pf) >= 1.0_wp)                             &

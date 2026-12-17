@@ -14,6 +14,16 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
+- `[forcing].precip_all_snow_temp`, `precip_all_rain_temp` and `precip_wet_bulb_weight` are new optional
+  keys for the rain/snow ramp; the defaults (272.16 K, 274.16 K, 0) are the values the code held, so
+  nothing changes unless you set them. (#120)
+- `[forcing].sw_partition = "logistic"` is a new choice, with the optional keys `kd_midpoint` (0.60) and
+  `kd_slope` (9.0); nothing changes unless you choose it. (#9)
+- `[pft].leaf_stomata_sides` is a new optional key, the leaf sides that carry stomata (1 to 2); the default, 1,
+  is the value the code held, so nothing changes unless you set it. (#120)
+- `[forcing].fpar_beam` and `fpar_diffuse` are new optional keys, the PAR shares of the beam and diffuse
+  shortwave for `sw_partition = "clearidx"` or `"logistic"`; the defaults, 0.43 and 0.52, are the values the code held, so
+  nothing changes unless you set them. They stop a run with another `sw_partition`. (#9)
 - A state file written with `[output].enabled` holds the diagnostics' open periods and the records closed
   but not yet written, in groups named `output_<F|D|M|Y>_*`, and the files' time origin
   (`output_time_origin`); the file of a run's last step holds only the origin. A state file without them
@@ -149,6 +159,20 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   report has a tenth phase, growth water. (#115)
 
 ### Answer changes
+
+- With `[leaf_physiology].use_boundary_layer = true`, the stomatal laws read the vapour deficit at the leaf
+  surface, D_s = D g_b / (g_s + g_b), in place of the canopy air's: Leuning's and Medlyn's deficit, and
+  Katul's water cost. Stomatal laws are defined on leaf-surface conditions, as the CO2 they read already
+  was. The explicit laws find g_s from the deficit it sets (a bracketed solve inside each trial of the
+  leaf's Ci solve); with the boundary layer off, every result is bit for bit. No shipped configuration
+  turns it on. What moves is stated in the pull request. (#120)
+- Every leaf's evaporating sites hold Kelvin's humidity, h_L = exp(g psi_L / (R_v T_L)) of saturation, in the
+  energy balance's dry latent pathway (transpiration through the stomata): the leaf's transpiration demand
+  falls as its potential does, by 1.4 % at -2 MPa and 2.8 % at -4 MPa of the saturation vapour pressure,
+  and a leaf drier than the air takes vapour up. Only a leaf without stomata, a moss, held it before.
+  Water on the leaf's surface still evaporates at saturation, and the stomatal laws still read the
+  deficit on e_sat, whose fitted g1 and D0 it would re-tune. A moss's results are bit for bit.
+  There is no switch. (#109)
 
 - `[demography].recruitment_on = false` no longer lets the recruit pool grow. The carbon the parents
   give their recruits leaves the stand as frozen growth carbon, the way a frozen stand's does
@@ -360,6 +384,24 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Added
 
+- The rain/snow split is one equation with three `[forcing]` keys: `precip_all_snow_temp` and
+  `precip_all_rain_temp` [K], the temperatures at and below and at and above which all precipitation is
+  snow or rain, and `precip_wet_bulb_weight` in [0, 1], the weight of the wet-bulb temperature against the
+  air's in the temperature the ramp follows (0 is the air's). The defaults, the triple point minus and plus
+  1 K and 0, are the ramp the model used, bit for bit; another published ramp is another pair of
+  temperatures, and a wet-bulb method is weight 1. The wet bulb comes from `wet_bulb_temperature`
+  (`ed_therm_lib`), solved only when the weight is above 0. (#120)
+- The leaf sides that carry stomata are a PFT trait, `[pft].leaf_stomata_sides` (1 to 2, optional, 1 where it is
+  absent): the leaf's gases cross that many boundary layers in parallel, in the leaf solve and in the energy
+  balance, while the stomatal conductance stays the whole leaf's. It was a constant of 1; the
+  shipped and example PFT files do not set it, so every result is bit for bit. The PFT parameter CSV a run
+  writes gains a `leaf_stomata_sides` column after `capacity_low_temp_slope`. (#120)
+- The diffuse fraction of shortwave can be one logistic of the clearness index, `sw_partition =
+  "logistic"`, its midpoint and slope the keys `kd_midpoint` and `kd_slope` (0.60 and 9.0, a fit to hourly
+  records of seven SURFRAD stations, where the Erbs correlation is 6 % low in diffuse). The Erbs
+  correlation stays the default: bit for bit. (#9)
+- The PAR shares of shortwave, 0.43 of the beam and 0.52 of the diffuse, are the `[forcing]` keys
+  `fpar_beam` and `fpar_diffuse` (each in (0, 1)), with the same defaults: bit for bit. (#9)
 - A run restarted on any slow-step boundary writes the diagnostic files the continuous run writes, bit for
   bit, `time`, `time_bnds` and the calendar companions included. A state file written inside a period
   holds each tier's open period (the sums, weights and counts of every variable, slot and diel bin), the

@@ -16,21 +16,21 @@ module ed_radiation_lib
 
    public :: clearness_index, partition_shortwave, clear_sky_emissivity, synthesize_lwdown
    public :: lapse_longwave, slope_beam_factor
-   public :: SWPART_PASSTHROUGH, SWPART_CLEARIDX, SWPART_WEISS_NORMAN, LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO
+   public :: SWPART_PASSTHROUGH, SWPART_CLEARIDX, SWPART_WEISS_NORMAN, SWPART_LOGISTIC
+   public :: LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO, logistic_diffuse_fraction
    public :: COSZ_MIN
 
    !--- sw_partition: total SW into four streams (docs/science/forcing.md §6).
    integer(ik), parameter :: SWPART_PASSTHROUGH  = 0_ik   ! file already carries the four streams
    integer(ik), parameter :: SWPART_CLEARIDX     = 1_ik   ! clearness-index (Erbs) split, eq. (7)
    integer(ik), parameter :: SWPART_WEISS_NORMAN = 2_ik   ! Weiss-Norman (1985) band-specific split, eqs. (8)-(10)
+   integer(ik), parameter :: SWPART_LOGISTIC     = 3_ik   ! clearness-index split, logistic diffuse fraction, eq. (7a)
    !--- The clear-sky emissivity's forms ([forcing].lw_clear_form).
    integer(ik), parameter :: LW_CLEAR_BRUTSAERT = 0_ik   ! Brutsaert (1975), vapour-pressure power law
    integer(ik), parameter :: LW_CLEAR_IDSO      = 1_ik   ! Idso & Jackson (1969), temperature only
 
    real(wp), parameter :: SOLAR_CONSTANT = 1361.0_wp   ! [W/m2] TOA normal irradiance at the mean Earth-Sun distance
    real(wp), parameter :: COSZ_MIN       = 1.0e-3_wp   ! [-] cosz floor: below this it is night (SW = 0)
-   real(wp), parameter :: FPAR_BEAM      = 0.43_wp     ! [-] PAR fraction of direct-beam SW energy
-   real(wp), parameter :: FPAR_DIFFUSE   = 0.52_wp     ! [-] PAR fraction of diffuse SW energy (diffuse is PAR-enriched)
 
    !---~---
    !   The Weiss & Norman (1985) partition's constants, as WN85 publish them. With them the
@@ -56,17 +56,22 @@ contains
    !   SHORTWAVE PARTITION: total SWdown -> the four (beam/diffuse) x (PAR/NIR) streams
    ! (docs/science/forcing.md §6). SWPART_CLEARIDX (default): the Erbs et al. (1982) diffuse
    ! fraction of the clearness index kt = SW/(S0*cosz) (eq. (7)), then fixed PAR fractions.
+   ! SWPART_LOGISTIC: the same, with the diffuse fraction a logistic of kt whose midpoint and
+   ! slope are the caller's (eq. (7a)).
    ! SWPART_WEISS_NORMAN: the band-specific, pressure-dependent Weiss & Norman (1985) split
    ! (eqs. (8)-(10)). Both conserve energy exactly: the four streams sum to sw. toa_scale is
    ! the Earth-Sun distance factor of the day (ed_time earth_sun_distance_factor): the
    ! irradiance above the atmosphere is its mean times it (docs/science/forcing.md §6).
    !---~---
-   pure subroutine partition_shortwave(swdown_total, cosz, toa_scale, psurf_pa, scheme,        &
-                                       par_beam, par_diffuse, nir_beam, nir_diffuse)
+   pure subroutine partition_shortwave(swdown_total, cosz, toa_scale, psurf_pa, scheme, fpar_beam, fpar_diffuse, &
+                                       par_beam, par_diffuse, nir_beam, nir_diffuse, kd_midpoint, kd_slope)
       real(wp),    intent(in)  :: swdown_total, cosz, psurf_pa
       real(wp),    intent(in)  :: toa_scale   ! [-] (r0/r)^2 of the day
       integer(ik), intent(in)  :: scheme
+      real(wp),    intent(in)  :: fpar_beam, fpar_diffuse   ! [-] PAR's share of the beam and of the diffuse SW (kt splits)
       real(wp),    intent(out) :: par_beam, par_diffuse, nir_beam, nir_diffuse
+      !--- [-] The logistic's midpoint and slope: present whenever scheme is SWPART_LOGISTIC.
+      real(wp),    intent(in), optional :: kd_midpoint, kd_slope
       real(wp) :: sw, i_toa, kt, fdiff, beam, diff
 
       sw = max(swdown_total, 0.0_wp)
@@ -81,15 +86,19 @@ contains
       select case (scheme)
       case (SWPART_WEISS_NORMAN)
          call weiss_norman_partition(sw, cosz, toa_scale, psurf_pa, par_beam, par_diffuse, nir_beam, nir_diffuse)
-      case default   ! SWPART_CLEARIDX (and anything else -- the reader rejects unknown spellings)
+      case default   ! the clearness-index splits (the reader rejects unknown spellings)
          i_toa = SOLAR_CONSTANT * toa_scale * cosz            ! TOA irradiance on a horizontal surface
          kt    = min(1.0_wp, max(0.0_wp, sw / max(i_toa, tiny_num)))
-         fdiff = erbs_diffuse_fraction(kt)
+         if (scheme == SWPART_LOGISTIC) then
+            fdiff = logistic_diffuse_fraction(kt, kd_midpoint, kd_slope)
+         else
+            fdiff = erbs_diffuse_fraction(kt)
+         end if
          diff = fdiff * sw
          beam = sw - diff
-         par_beam    = FPAR_BEAM    * beam
+         par_beam    = fpar_beam    * beam
          nir_beam    = beam - par_beam
-         par_diffuse = FPAR_DIFFUSE * diff
+         par_diffuse = fpar_diffuse * diff
          nir_diffuse = diff - par_diffuse
       end select
    end subroutine partition_shortwave
@@ -241,6 +250,19 @@ contains
       end if
       fd = min(1.0_wp, max(0.0_wp, fd))
    end function erbs_diffuse_fraction
+
+   !---~---
+   !   The diffuse fraction as a logistic of the clearness index (docs/science/forcing.md eq. (7a)),
+   ! the form of Boland et al. (2008): 1/2 at kt = midpoint, falling from 1 under an overcast sky to 0
+   ! under the clearest at a rate set by slope.
+   !---~---
+   elemental pure function logistic_diffuse_fraction(kt, midpoint, slope) result(fd)
+      real(wp), intent(in) :: kt         ! [-] clearness index
+      real(wp), intent(in) :: midpoint   ! [-] the clearness index at which half the shortwave is diffuse
+      real(wp), intent(in) :: slope      ! [-] the steepness of the fall (> 0)
+      real(wp)             :: fd         ! [-] in (0, 1)
+      fd = 1.0_wp / (1.0_wp + exp(slope * (kt - midpoint)))
+   end function logistic_diffuse_fraction
 
    !---~---
    !   File longwave at the site: scaled by the clear-sky emission eps*T^4 at the site over the

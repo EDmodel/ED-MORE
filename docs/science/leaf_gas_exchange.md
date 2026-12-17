@@ -20,7 +20,8 @@ eq. (2)).
 Symbols: $A$ = net CO₂ assimilation, $A_g$ = gross assimilation, $R_d$ = leaf (dark) respiration
 ($A = A_g - R_d$); $C_a, C_s, C_i$ = CO₂ mole fraction of dry air (µmol mol⁻¹) in the ambient air,
 at the leaf surface and in the intercellular space; $g_s$ = stomatal conductance **to water vapour**;
-$g_b$ = leaf boundary-layer conductance to water vapour; $D$ = leaf-to-air vapour deficit; $\psi$ =
+$g_b$ = leaf boundary-layer conductance to water vapour; $D$ = leaf-to-air vapour deficit,
+$e_{sat}(T_L) - e_a$; $D_s$ = the deficit at the leaf surface, $e_{sat}(T_L) - e_s$ (eq. (5a)); $\psi$ =
 water potential. Two fixed diffusion constants appear throughout: the H₂O:CO₂ diffusivity ratios $1.6$
 through the stomata (`gsw_2_gsc`) and $1.4$ through the boundary layer (`gbw_2_gbc`).
 
@@ -41,8 +42,9 @@ A = \frac{g_s}{1.6}\,(C_s - C_i), \qquad C_s = C_a - 1.4\,\frac{A}{g_b} \qquad(1
   (the $C_s$ term applies only when the boundary layer is resolved, `use_boundary_layer`;
   otherwise $C_s = C_a$). This *falls* with $C_i$.
 
-The stomatal models set $g_s$ as a function of $A$, $C_s$ and $D$, so the whole system reduces to
-**one nonlinear equation in $C_i$**, solved on a bracket by the Illinois method (§5).
+The stomatal models set $g_s$ as a function of $A$, $C_s$ and the vapour deficit at the leaf surface
+$D_s$ (eq. (5a)), so the whole system reduces to **one nonlinear equation in $C_i$**, solved on a
+bracket by the Illinois method (§5).
 
 ---
 
@@ -231,6 +233,23 @@ The model is selected by `[leaf_physiology].stomatal_model` (`"leuning"`, `"medl
 `SM_LEUNING`, `SM_MEDLYN`, `SM_KATUL` in the code). The first two give an **explicit** $g_s$ law;
 Katul defines $g_s$ **implicitly** through an optimization.
 
+**The humidity the laws read.** A stomatal law is a statement about the conditions at the leaf surface,
+where the guard cells sit: its $C_s$ is the surface CO₂ (eq. (1)) and its deficit is the surface
+deficit $D_s$. With the leaf boundary layer resolved (`use_boundary_layer`), the water leaving the
+stomata crosses the boundary layer in series, $g_s\,(e_i - e_s) = g_b\,(e_s - e_a)$, so the leaf-to-air
+deficit $D = e_i - e_a$ is shared between the two conductances and the stomata see
+
+```math
+D_s = D\,\frac{g_b}{g_s + g_b} \qquad(5a)
+```
+
+($e_i = e_{sat}(T_L)$, §4.4). $D_s < D$ whenever the leaf transpires, and $D_s \to D$ as $g_b \to \infty$,
+which is also the whole of the case without a boundary layer. Every law below takes $D_s$ in place of
+$D$. For the explicit laws $g_s$ then appears on both sides, and the solve finds it for each trial
+$C_i$ (§5); for Katul's law $g_s = 1.6\,A/(C_s - C_i)$ is already known at each trial $C_i$. The
+water the leaf loses, $E = g_s D_s / P = g_s g_b D/\bigl((g_s + g_b)P\bigr)$, is the same flux whichever side it is
+counted at.
+
 ### 3.1 Leuning (1995)
 
 ```math
@@ -260,15 +279,16 @@ Stomata are assumed to **maximize carbon gain net of a water cost**:
 \max_{g_s}\bigl(A - \lambda E\bigr) \qquad(7)
 ```
 
-where $E = g_s D$ is transpiration and $\lambda$ is the **marginal water-use efficiency**, the
+where $E = g_s D_s$ is the stomatal water loss at the leaf-surface deficit (eq. (5a); $D_s = D$ without
+a boundary layer) and $\lambda$ is the **marginal water-use efficiency**, the
 "price" of water (µmol CO₂ per mol H₂O, the unit `katul_lambda25` is given in). The optimum satisfies
 $\partial A/\partial E = \lambda$.
 Writing both fluxes in $C_i$-space (with $A = \tfrac{g_s}{1.6}(C_s - C_i)$, so
-$`g_s = 1.6\,A/(C_s-C_i)`$ and $`E = 1.6\,D\,A/(C_s-C_i)`$) and setting
+$`g_s = 1.6\,A/(C_s-C_i)`$ and $`E = 1.6\,D_s\,A/(C_s-C_i)`$) and setting
 $`dA/dC_i = \lambda\,dE/dC_i`$ rearranges to the residual root-found on $C_i$:
 
 ```math
-A'\,(C_s - C_i)^2 \;=\; 1.6\,D\,\lambda\,\bigl(A'(C_s - C_i) + A\bigr), \qquad A' \equiv \frac{dA}{dC_i} \qquad(8)
+A'\,(C_s - C_i)^2 \;=\; 1.6\,D_s\,\lambda\,\bigl(A'(C_s - C_i) + A\bigr), \qquad A' \equiv \frac{dA}{dC_i} \qquad(8)
 ```
 
 $A'$ is taken by central difference, because the co-limited $A(C_i)$ has no clean analytic slope. Unlike
@@ -287,7 +307,7 @@ A moss has no stomata (`[pft].growth_form = "moss"`, [plant_carbon_allocation](p
 h_L=\exp\!\left(\frac{g\,\psi_L}{R_v\,T_L}\right) \qquad(8a)
 ```
 
-of saturation (Kelvin's law; the soil's pores hold Philip's humidity by the same law, [soil_biophysics](soil_biophysics.md)), with $\psi_L$ as a head in metres. A moss's leaf transpires $\rho\,g_s\,(h_L\,q_{sat}(T_L)-q_{cas})$, so it stops drying at the potential where $h_L$ equals the air's relative humidity, tens of MPa below zero, and takes vapour up from air more humid than that, as dry mosses do. $h_L$ is read once per step at the step's start, as the stomatal control reads $\psi_L$. A leaf with stomata takes $h_L = 1$: at its potentials, a few MPa, $h_L$ is within a few percent of 1, and the model's vascular leaves neglect it, as land models do. Code: `plant_energy_env_t%leaf_humidity`, set in `tissue_coefficients` and used in `canopy_tissue_energy`'s dry latent pathway.
+of saturation (Kelvin's law; the soil's pores hold Philip's humidity by the same law, [soil_biophysics](soil_biophysics.md)), with $\psi_L$ as a head in metres. A moss's leaf transpires $\rho\,g_s\,(h_L\,q_{sat}(T_L)-q_{cas})$, so it stops drying at the potential where $h_L$ equals the air's relative humidity, tens of MPa below zero, and takes vapour up from air more humid than that, as dry mosses do. $h_L$ is read once per step at the step's start, as the stomatal control reads $\psi_L$. Every leaf holds it, a vascular leaf's too (§4.4): at its potentials, a few MPa, $h_L$ is within a few percent of 1. Code: `kelvin_humidity` in `ed_therm_lib`, `plant_energy_env_t%leaf_humidity`, set in `tissue_coefficients` and used in `canopy_tissue_energy`'s dry latent pathway.
 
 **A water film.** Water on a moss's shoots covers its cells, and CO₂ diffuses through liquid water about ten thousand times more slowly than through air, so a moss wetter than its optimum takes up less CO₂ while its conductance to water vapour holds (Williams & Flanagan 1996). The solve leaves the film out: at equilibrium the film holds the air's CO₂ (Henry's law), so it acts only as a further conductance in series with $g_0$, and a moss is wet mostly in rain and cloud, when light, not CO₂, limits it. Code: the solve's `gs_rule`, from `leaf_photo_pft_t%stomata`.
 
@@ -414,24 +434,23 @@ the shipped PFT file loses 0.35 mmol m⁻² s⁻¹, whereas a measured minimum c
 0.3 mmol m⁻² s⁻¹ loses about 0.01 mmol m⁻² s⁻¹. That is why $`g_0`$ should be set to a measured minimum
 conductance.
 
-**The substomatal air is taken as saturated.** It is in equilibrium with leaf water at $`\psi_{leaf}`$,
-so strictly its relative humidity is the Kelvin value $`\mathrm{RH}=\exp\!\big(\psi/(\rho_w R_v T)\big)`$
-and not 1. Transpiration on $`e_i=\mathrm{RH}\cdot e_{sat}`$ would shrink the vapour gradient
-continuously as the leaf dries and reverse it once $`e_i<e_a`$ (foliar water uptake), which would
-arrest transpiration with no threshold parameter, at $`\psi=\rho_w R_v T\ln(\mathrm{RH}_{air})`$. ED-MORE
-applies this relation to soil evaporation (`ground_evaporation_rate`, `alpha_soil`) but not to leaves.
+**The substomatal air holds Kelvin's humidity.** It is in equilibrium with the leaf's water at
+$`\psi_{leaf}`$, so its relative humidity is $`h_L`$, eq. (8a), and not 1, for every leaf. The leaf's latent
+flux through the stomata is built from $`h_L\,q_{sat}(T_{leaf})`$ and its temperature slope
+$`h_L\,dq_{sat}/dT`$, both linearised about the canopy air with $`h_L`$ held over the step
+(`latent_pathway_t`, [vegetation_energy_dynamics](vegetation_energy_dynamics.md)), so the vapour
+gradient shrinks continuously as the leaf dries and reverses once $`h_L\,q_{sat} < q_{cas}`$, at
+$`\psi = \rho_w R_v T \ln(\mathrm{RH}_{air})`$, where a leaf takes up vapour. At 25 °C, $`e_{sat} - e_i`$ is
+46 Pa at −2 MPa and 91 Pa at −4 MPa (1.4 % and 2.8 % of $`e_{sat}`$). Scaling the already linearised flux
+and its slope by $`h_L`$ would move the base point and the slope inconsistently and give condensation at
+midday on a nearly turgid leaf, so the flux is rebuilt from $`h_L\,q_{sat}`$ before it is linearised.
 
-The leaf humidity cannot simply scale the latent flux. A tissue's latent flux is linearised about the
-canopy-air temperature as $`\mathrm{ref}+\mathrm{slope}\,(T-T_{cas})`$ (`latent_pathway_t`,
-[vegetation_energy_dynamics](vegetation_energy_dynamics.md)), so scaling both terms by RH moves the
-base point and the slope inconsistently, and on a nearly turgid leaf it gives condensation at midday.
-The fault is the linearisation, not the magnitude. Doing it properly means rebuilding the flux and its
-temperature derivative from $`\mathrm{RH}\cdot q_{sat}(T_{leaf})`$ inside the leaf energy balance. Its
-likely value is as a route to foliar water uptake, not as a drought response.
-
-The Kelvin correction is kept out of the stomatal model on purpose: the Medlyn and Leuning $`g_1`$
-were calibrated against a VPD based on $`e_{sat}`$, so feeding them a corrected VPD would silently
-re-tune $`g_1`$.
+Two things stay at saturation on purpose. Water on the leaf's surface is free water, and evaporates at
+$`q_{sat}`$ (its own pathway). And the stomatal laws read $`e_{sat}(T_{leaf}) - e_a`$ for $D$ (and $D_s$,
+eq. (5a)): the Medlyn and Leuning $`g_1`$ and $`D_0`$ were fitted against a deficit on $`e_{sat}`$, so feeding
+them a Kelvin deficit would silently re-tune them. The transpiration the solve returns
+(`leaf_out_t%transpiration`, read by the C API) is on the same saturated deficit, so it is the stomata's
+demand, not the energy balance's flux.
 
 ---
 
@@ -453,6 +472,12 @@ bracket is narrower than the tolerance `CI_TOL_PPM` (10⁻³ µmol mol⁻¹):
 - **Two residual providers**, chosen by `ci_residual` — `residual_explicit_gs` (Leuning/Medlyn
   diffusion identity, eq. (1), and the g0-pinned fallback with $g_s := g_0$) and
   `residual_optimality` (Katul, eq. (8)). Both are `pure`.
+- **The surface deficit** — with the boundary layer resolved, an explicit law's $g_s$ solves
+  $g_s = \mathrm{law}(D_s(g_s))$ at each trial $C_i$ (`explicit_gs_at_surface`). The law never falls
+  below $g_0$ and never exceeds its value at $D_s = 0$, and it falls as $g_s$ rises, so the root is
+  unique and bracketed by those two values; the Illinois method finds it to `GS_TOL` (10⁻¹⁰ mol m⁻² s⁻¹).
+  Katul's residual takes $D_s$ at $g_s = 1.6\,A/(C_s - C_i)$, floored at `vpd_min` like the air's. Without
+  a boundary layer $D_s = D$ and none of this runs.
 - **Cuticular fallback** (`GS_CUTICULAR`) — if the model yields no sign change (for example Katul
   under strong stress wanting $g_s < g_0$), the solver retries with $g_s$ pinned at $g_0$, which
   always brackets when $A(C_a) > 0$.
@@ -480,6 +505,7 @@ selectors are in `[leaf_physiology]`.
 | $\theta_J$ | `[pft]` `theta_j` | curvature of the electron-transport hyperbola only |
 | $T_{\mathrm{low}}$, $s_{\mathrm{low}}$ | `[pft]` `capacity_low_temp`, `capacity_low_temp_slope` | the low-temperature limit, eq. (3b) [K], [K⁻¹] (optional: 277.86 K, 0.4 K⁻¹) |
 | co-limitation curvatures | `[pft]` `theta_cj_c3`, `theta_ip_c3`, `theta_cj_c4`, `theta_ic_c4` | the two transitions of each pathway (§2) |
+| $n_s$ | `[pft]` `leaf_stomata_sides` | the leaf sides that carry stomata (optional: 1; 2 for stomata on both sides): the gases cross $n_s$ boundary layers in parallel, $n_s g_b$, here and in the energy balance ([vegetation_energy_dynamics](vegetation_energy_dynamics.md) eq. (2)); $g_s$ is the whole leaf's |
 | $g_0$ | `[pft]` `stomatal_g0` | cuticular (minimum) conductance; a moss's whole conductance (§3.4) |
 | $g_1$ | `[pft]` `stomatal_g1` | stomatal slope (Leuning dimensionless, Medlyn kPa⁰·⁵) |
 | $D_0$ | `[pft]` `stomatal_d0` | Leuning humidity sensitivity [Pa] |
@@ -510,6 +536,7 @@ selectors are in `[leaf_physiology]`.
 | coupled solve | `solve_leaf_gas_exchange`; over n leaves, `leaf_gas_exchange_batch` |
 | a leaf's table entry with the cohort's capacities | `leaf_params_at_capacity` |
 | a cohort's incident PAR per unit of its own leaf area | `cohort_leaf_par` |
+| the leaf-surface deficit, eq. (5a) | `leaf_surface_deficit`; `explicit_gs_at_surface` |
 | residuals, eqs. (1), (8) | `ci_residual`, then `residual_explicit_gs` or `residual_optimality` |
 | root finder | `root_ci` (private), on `ed_numerics`' `root_bracket_t`, `regula_falsi_point` and `illinois_narrow` |
 
