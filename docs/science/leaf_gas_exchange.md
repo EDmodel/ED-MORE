@@ -311,6 +311,26 @@ of saturation (Kelvin's law; the soil's pores hold Philip's humidity by the same
 
 **A water film.** Water on a moss's shoots covers its cells, and CO₂ diffuses through liquid water about ten thousand times more slowly than through air, so a moss wetter than its optimum takes up less CO₂ while its conductance to water vapour holds (Williams & Flanagan 1996). The solve leaves the film out: at equilibrium the film holds the air's CO₂ (Henry's law), so it acts only as a further conductance in series with $g_0$, and a moss is wet mostly in rain and cloud, when light, not CO₂, limits it. Code: the solve's `gs_rule`, from `leaf_photo_pft_t%stomata`.
 
+### 3.5 Dew on the dry leaf
+
+A leaf's surface cannot hold more vapour than saturation at its own temperature. The stomata and the boundary layer in series carry the flux $`F = \rho\,g_{tr}\,(h_L\,q_{sat}(T_L)-q_{cas})`$ out of the leaf, with $`g_{tr}=g_b g_s/(g_b+g_s)`$ (`leaf_transp_coeff`), and put the surface at $`q_s = q_{cas}+F/(\rho g_b)`$. A cold leaf in humid air has $`q_{cas} > q_{sat}(T_L)`$, so $`F<0`$ (vapour in), and where the series would put $`q_s`$ above $`q_{sat}(T_L)`$ the surface is instead saturated. The rule, for the dry share $`1-f_{wet}`$ of the leaf (the wetted share already evaporates and condenses at saturation through its own pathway, [vegetation_energy_dynamics](vegetation_energy_dynamics.md)):
+
+```math
+F_b=\rho\,g_b\,(q_{sat}(T_L)-q_{cas}),\qquad F_s=\rho\,g_s\,q_{sat}(T_L)\,(h_L-1)\qquad(8b)
+```
+
+The boundary layer carries $`F_b`$ out (negative: dew, the vapour the air gives up), the stomata carry $`F_s`$ from the saturated surface to the evaporating sites, and the rest of the dew, $`F_b-F_s`$, is liquid water on the leaf's surface (it joins the surface water, and with it wets the leaf from the next step on). $`F_s`$ is an uptake while $`\psi_L<0`$ ($`h_L<1`$), zero at $`\psi_L=0`$ and an outflow above it, so the symplast fills toward $`\psi_L=0`$ and no further, with no limiter and no parameter. The dry share is on this branch where
+
+```math
+F > F_b ,\quad\text{i.e. where } \rho\,g_{tr}\,(h_L\,q_{sat}-q_{cas}) > \rho\,g_b\,(q_{sat}-q_{cas}) \qquad(8c)
+```
+
+and on the series otherwise. At the edge, $`F=F_b`$ is the condition that the surface just reaches saturation, $`g_b(q_{cas}-q_{sat}) = g_s(1-h_L)\,q_{sat}`$; there $`F_s=F_b=F`$ (the series' flux and the saturated branch's agree, since $`q_{cas}-h_L q_{sat} = (q_{cas}-q_{sat})+(1-h_L)q_{sat}`$ splits the deficit between the two conductances), and the surface's share of the dew, $`F_b-F_s`$, is zero, so the flux and the stomata's share of it are continuous across the edge. A corner in the flux would reach the canopy-air Newton solve, which differentiates the leaf's balance by differences, so the edge is rounded: with $`e(u)`$ the cubic rounding of $`\max(u,0)`$ over a width $`w`$ (as for the water network's one-way flows, [soil_plant_water](soil_plant_water.md) eq. (1)) and $`u=F-F_b`$, the flux into the air is $`F-e`$, the stomata's share $`F-e'\,(F-F_s)`$ and the surface's the difference. At $`u\le 0`$ the leaf is the series exactly and at $`u\ge w`$ the saturated surface exactly. The width is $`10^{-2}\,\rho g_b q_{sat}`$, the flux the boundary layer carries for a humidity step of one hundredth of saturation, some 0.2 K of dew-point depression, so the rounding changes the flux, within the band alone, by under $`w/4`$.
+
+The leaf pays the vapour's enthalpy for the stomata's share and the surface water's ($`h_{vap}-u_{surf}`$) for the rest, as the wetted share does, with the surface water's energy credited at the step's commit: the tissue, the surface water and the canopy air close. The curve's tangent at the canopy-air temperature is retaken at the step's mean temperature until the two agree, the iteration a held pathway uses ([vegetation_energy_dynamics](vegetation_energy_dynamics.md)); where the series holds, the curve is the stomatal line and the balance is as it was. With the network's transpiration held ([soil_plant_water](soil_plant_water.md) §4), $`F_s`$ is the network's flux and the surface gets $`F_b`$ less that.
+
+The stomatal laws read the saturated deficit $`e_{sat}(T_L)-e_a`$ (§4.4), which is negative under dew; Medlyn's and Katul's laws take it at the floor `vpd_min` (counted in `mean_work_leaf_vpd_floor_py`), so a leaf under dew has its law's conductance at that floor deficit, at night $`g_0`$ (no assimilation to scale it). The stomata's conductance sets only $`F_s`$, an uptake of the order of a percent of the leaf's water per hour at $`\psi_L=-0.5`$ MPa, relaxing toward $`\psi_L=0`$ over hours. Wood has no stomata and its only surface pathway is the wetted share's, which already condenses at saturation, so the rule has no wood counterpart. The leaf's dew is reported as `mean_leaf_dew_py` (the wetted share's and the dry share's together) and the stomata's uptake as `mean_stomatal_uptake_py`. Code: `dew_pathway_t`, built in `canopy_tissue_energy` from the leaf's boundary-layer and stomatal conductances (`g_bl_leaf`, `g_st_leaf`).
+
 ---
 
 ## 4. Water stress — a fast and a slow control
@@ -531,6 +551,7 @@ selectors are in `[leaf_physiology]`.
 | electron transport $J$ | `electron_transport_j` |
 | temperature responses and acclimation, eq. (4) | `ed_therm_lib`: `temp_response`, `kattge_knorr_entropy`, `kattge_knorr_jv_ratio`; `ed_plant_traits`: `acclimate_leaf_photo_table` |
 | Leuning, Medlyn, Katul $\lambda$, eqs. (5)–(7) | `stomata_gs_leuning`, `stomata_gs_medlyn`, `katul_lambda` |
+| dew on the dry leaf, eqs. (8b)-(8c) (§3.5) | `ed_plant_energy`: `dew_pathway_t`, `dew_curve`, `tissue_energy_balance`, `canopy_tissue_energy` |
 | a leaf without stomata (§3.4) | `solve_leaf_gas_exchange` (`gs_rule`); `ed_pft_derive`: `leaf_photo_for_pft` |
 | the two water-stress controls, eqs. (9)–(10) | `capacity_stress_factor` ($`\beta_{ns}`$), `stomatal_stress_factor` ($`\beta_s`$); `ed_pft_derive`: `pft_wstress_psi_open`, `pft_wstress_psi_close`, `pft_stomata_psi_onset` |
 | coupled solve | `solve_leaf_gas_exchange`; over n leaves, `leaf_gas_exchange_batch` |
