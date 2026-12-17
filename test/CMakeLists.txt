@@ -342,6 +342,9 @@ if (Python3_Interpreter_FOUND)
       ed_add_test(${check} COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/lint/run_checks.py
                   --root ${PROJECT_SOURCE_DIR} ${check} LABELS lint)
    endforeach()
+   #----- Every per-cohort array is in each lockstep routine (test/checks/check_cohort_lockstep.py). #
+   ed_add_test(cohort_lockstep COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/checks/check_cohort_lockstep.py
+               ${PROJECT_SOURCE_DIR} LABELS lint)
 else()
    message(STATUS "ED-MORE: the repository checks are not registered as tests (CMake found no Python)")
 endif()
