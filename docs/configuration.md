@@ -70,6 +70,13 @@ starts, the loader checks every key of both files and reports all the problems a
   `[forcing] dt_forcing = 7200` (the key is `timestep`) would otherwise run at the file's own spacing;
 - a required key that is missing.
 
+A key can also be required and read, and have no effect under the options a run chooses: the deactivation
+keys `hd_*` and `ds_*` with `temp_response_form = "arrhenius"`, the Katul keys with the Medlyn law, the
+recruitment settings with recruitment off. Every such key stays required, so one file serves every option.
+The run's start-up log lists them for the configuration in force, one line per switch, under
+`config: read, and without effect under the options chosen`; the list is `INERT_KEYS` in
+`src/config/ed_config_inert.f90`, and it holds only pairs whose code is behind the switch.
+
 A key set twice in one file stops the run, naming the key and the file. Each `[[sites]]` table's keys
 are its own, so two tables may each set the same key. [`CHANGELOG-v0.md`](../CHANGELOG-v0.md) lists the keys
 that were renamed or retired.
