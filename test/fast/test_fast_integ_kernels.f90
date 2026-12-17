@@ -1288,7 +1288,7 @@ contains
          g%sw_surface(WATER_LAYER) = 30.0_wp
          g%lw_down     = stefan_boltzmann * (T_AIR(b) - 8.0_wp) ** 4
          g%r_soil_top  = 0.05_wp / 1.5_wp
-         g%snowfac     = 0.6_wp
+         g%water_cover     = 0.6_wp
          g%dt          = 900.0_wp
          if (b == 3_ik) g%ggnet = 0.05_wp
          g%pack(1)%water        = SWE(b)

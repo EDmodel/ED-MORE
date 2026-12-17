@@ -102,7 +102,7 @@ contains
 
       !---~---
       !   The ground surface at this evaluation's canopy air and soil top, as the tissues' is at
-      ! theirs: the snowfac-weighted pack and the bare soil (ed_surface).
+      ! theirs: the water_cover-weighted pack and the bare soil (ed_surface).
       !---~---
       senv            = ground
       senv%can_temp   = tcas

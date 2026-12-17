@@ -153,7 +153,7 @@ module ed_surface
       integer(ik) :: n_snow = 1_ik
       type(surface_layer_t) :: pack(N_WATER_MAX)
       type(surface_layer_t) :: exposed
-      real(wp) :: snowfac    = 0.0_wp                   ! [-] in [0, 1]: a tanh of the depth (water_layer_cover_of; 0 for a film)
+      real(wp) :: water_cover = 0.0_wp                 ! [-] in [0, 1]: a tanh of the depth (water_layer_cover_of; 0 for a film)
       type(water_material_t) :: params                  ! the water layer's material
       real(wp) :: dt         = 0.0_wp                   ! [s] the step
    end type surface_env_t
@@ -272,7 +272,7 @@ contains
       integer(ik) :: n_snow   ! the pack's nodes, the stack's top ones
       type(surface_layer_t) :: exposed
       stores = store_exchange_t()
-      cover  = env%snowfac
+      cover  = env%water_cover
       call ground_exposed_shares(cover, env%porous%dry_cap > 0.0_wp, env%porous_cover, share, share_soil)
       n = 0_ik
       n_snow = 0_ik

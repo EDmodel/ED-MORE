@@ -323,7 +323,7 @@ contains
       end do
       e%pack(1:n) = pack(1:n)
       e%n_snow  = n
-      e%snowfac = cover
+      e%water_cover = cover
       e%dt      = dt
       call ground_surface_exchange(e, h_ground, le_ground, g_top, ground_rad, ex, it_stack, fb_stack)
       vapour_loss = 0.0_wp
@@ -394,8 +394,8 @@ contains
       f0 = cover_one(cold_pack(0.0_wp, 265.0_wp, p), .true., p, GROUND_ROUGH)
       f1 = cover_one(cold_pack(1.0_wp, 265.0_wp, p), .true., p, GROUND_ROUGH)
       f2 = cover_one(cold_pack(50.0_wp, 265.0_wp, p), .true., p, GROUND_ROUGH)
-      call check('snowfac(0)=0', f0, 0.0_wp, 1.0e-12_wp)
-      call check_true('snowfac monotone 0<f1<f2<=1', f1 > 0.0_wp .and. f1 < f2 .and. f2 <= 1.0_wp, f2)
+      call check('water_cover(0)=0', f0, 0.0_wp, 1.0e-12_wp)
+      call check_true('water_cover monotone 0<f1<f2<=1', f1 > 0.0_wp .and. f1 < f2 .and. f2 <= 1.0_wp, f2)
       call check_true('deep pack fully covered (~1)', f2 > 0.99_wp, f2)
       call check('a film covers nothing', cover_one(cold_pack(1.0_wp, 265.0_wp, p), .false., p,          &
                  GROUND_ROUGH), 0.0_wp, 0.0_wp)
@@ -1274,7 +1274,7 @@ contains
       !--- The ground with the layer: the soil takes its conduction less the soil's own evaporation's heat.
       env%porous(LITTER_LAYER)%vapour = 0.0_wp
       env%soil_evap = 1.0e-6_wp
-      env%snowfac   = 0.0_wp
+      env%water_cover   = 0.0_wp
       call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
       s_in = stores%energy_in(WATER_LAYER)
       o_in = stores%energy_in(LITTER_LAYER)
@@ -1288,7 +1288,7 @@ contains
       !--- A pack on the layer: it conducts into the layer, and what the ground absorbs is what both keep.
       env%params  = p
       env%pack(1) = cold_pack(30.0_wp, 265.0_wp, p)
-      env%snowfac = 0.9_wp
+      env%water_cover = 0.9_wp
       call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
       call check('pack and layer: the ground''s energy closes', ground_rad - h_ground - le_ground - g_top,          &
                  sum(stores%energy_in(1:N_SURFACE_STORE)), 1.0e-9_wp)
@@ -1298,7 +1298,7 @@ contains
       !---~---
       env%porous(LITTER_LAYER)%vapour = 1.0e-5_wp
       do i = 1_ik, size(COVERS, kind=ik)
-         env%snowfac = COVERS(i)
+         env%water_cover = COVERS(i)
          write(tag, '(a,f4.2)') 'held under a pack of cover ', COVERS(i)
          call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
          call check(trim(tag)//': the layer gives the network''s rate',                                           &
@@ -1555,7 +1555,7 @@ contains
       env%pack(1)%water        = 1.05_wp
       env%pack(1)%energy       = temp_to_internal_energy(0.0_wp, 1.05_wp, t_3ple, 0.1_wp)
       env%pack(1)%depth = 3.9e-3_wp
-      env%snowfac   = 0.113_wp
+      env%water_cover   = 0.113_wp
       env%free_temp = t_3ple
       env%free_down = 9.7e-6_wp
       env%porous(LITTER_LAYER) = porous_env(o, LITTER_LAYER, 292.3_wp / cp_organic, 3.314_wp, 273.33_wp)
@@ -1699,7 +1699,7 @@ contains
       env%rnet_soil  = 150.0_wp
       env%sw_surface(LITTER_LAYER) = 200.0_wp
       env%lw_down    = stefan_boltzmann * 285.0_wp ** 4
-      env%snowfac    = 0.0_wp
+      env%water_cover    = 0.0_wp
       bare = env
       call ground_surface_exchange(bare, h_b, le_b, g_b, rad_b, stores, it_stack, fb_stack)
       !--- Half a cover of 200 g/m2 of litter: the ground's energy closes over the two shares.

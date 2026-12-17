@@ -124,7 +124,7 @@ contains
       !---~---
       call ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
       if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground%exposed,           &
-                                                         frozen%ground%snowfac, frozen%ground%porous_cover,         &
+                                                         frozen%ground%water_cover, frozen%ground%porous_cover,         &
                                                          frozen%veg_surface%frozen_cover, forcing)
 
       !---~---
@@ -134,12 +134,12 @@ contains
       !---~---
       t_soil_top = dynamic%soil%temp(1)
       t_surface  = surface_layer_top_temp(dynamic%ground_surface, t_soil_top, frozen%ground%porous_cover)
-      call ground_exposed_shares(frozen%ground%snowfac, dynamic%ground_surface%dry_mass(1:N_POROUS) > 0.0_wp,      &
+      call ground_exposed_shares(frozen%ground%water_cover, dynamic%ground_surface%dry_mass(1:N_POROUS) > 0.0_wp,      &
                                  frozen%ground%porous_cover, shares, share_soil)
       frozen%cas%env%share_pack   = shares(WATER_LAYER)
       frozen%cas%env%share_litter = shares(LITTER_LAYER)
       call refresh_canopy_aerodynamics(cfg%aero, frozen%cas%env, static, forcing, dynamic%cas,               &
-                                       t_surface, frozen%ground%snowfac, frozen%ground%exposed%temp,          &
+                                       t_surface, frozen%ground%water_cover, frozen%ground%exposed%temp,          &
                                        dynamic%leaf_temp, dynamic%wood_temp,                                  &
                                        out%aero, tcas, qcas, press, rho, cp_cas, t_ground)
       out%report%work(WORK_AERO_USTAR_FLOOR)       = out%aero%n_ustar_floor
@@ -282,7 +282,7 @@ contains
       associate (g => frozen%ground)
          g%exposed = g%pack(1)
          if (g%n_snow == 1_ik) g%exposed = water_layer_exposed(g%pack(1), frozen%stage%free)
-         g%snowfac = water_layer_cover_of(g%pack, g%n_snow, frozen%stage%free, frozen%stage%is_layer,             &
+         g%water_cover = water_layer_cover_of(g%pack, g%n_snow, frozen%stage%free, frozen%stage%is_layer,             &
                                           cfg%ground_surface%water, cfg%aero%soil_rough)
       end associate
       !--- Each porous layer's cover of what lies beneath it, by its matter (none without), which the step does not change.
@@ -297,7 +297,7 @@ contains
       frozen%water_drive%rain = frozen%stage%free%water / dt_fast
       frozen%ground%free_temp  = frozen%stage%free_temp
       frozen%ground%free_start = frozen%stage%free
-      out%report%exports%water_layer_cover  = frozen%ground%snowfac
+      out%report%exports%water_layer_cover  = frozen%ground%water_cover
       out%report%exports%porous_layer_cover = frozen%ground%porous_cover
    end subroutine ground_stage
 
@@ -1049,7 +1049,7 @@ contains
                                       + porous_cover_path(gs%depth(k), gs%water(k) / (rho_h2o * gs%depth(k)),     &
                                                           params%porous(k)%theta_sat)
          end do
-         drive%ground%snow_free_frac  = 1.0_wp - frozen%ground%snowfac
+         drive%ground%snow_free_frac  = 1.0_wp - frozen%ground%water_cover
          drive%ground%t_ground        = t_ground
          drive%ground%q_air           = qcas
          drive%ground%rho_air         = rho
