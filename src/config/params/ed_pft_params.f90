@@ -281,6 +281,7 @@ module ed_pft_params
       !--- Leaf and branch sizes (docs/science/canopy_aerodynamics.md §4).
       real(wp),    allocatable :: leaf_width(:)             ! [m]  characteristic leaf width (leaf boundary layer)
       real(wp),    allocatable :: branch_diameter(:)        ! [m]  characteristic branch diameter (wood boundary layer)
+      real(wp),    allocatable :: drag_coefficient(:)       ! [-]  drag coefficient of the leaves and wood (canopy flow)
       !--- Allocation targets (docs/science/plant_carbon_allocation.md §2).
       real(wp),    allocatable :: root_to_leaf_ratio(:)     ! [--]     fine-root:leaf target ratio
       real(wp),    allocatable :: storage_cushion(:)        ! [--]     storage target as a multiple of the leaf + fine-root target

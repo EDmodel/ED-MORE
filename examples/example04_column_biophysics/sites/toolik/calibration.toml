@@ -33,11 +33,11 @@ site = "toolik_site.toml"
 #   takes the excess up, turning H into LE: g1 went 3.1 prior sd above its centre, and with g1 held g0 went
 #   3.2 above. With both held the withheld windows are predicted best (cost 3,300, against 3,700 and 3,900).
 # - the moss's other keys (it has no stomata: g1 does not act on it);
-# - z0m_ratio, fitted to the tower's u* (ed_config_eval.toml), and the water-stress key: the tundra stays wet;
+# - drag_coefficient and the water-stress key: the tundra stays wet;
 # - the cold limit on photosynthetic capacity: July's days, 10-15 C, barely reach it, so in July's windows it
 #   would only scale the GPP beside vcmax25.
 remove          = ["stomatal_g1", "stomatal_g0_pft1", "stomatal_g0_pft2", "stomatal_g0_pft3",
-                   "vcmax25_pft4", "leaf_angle_mean_pft4", "z0m_ratio", "wstress_sref_stomata"]
+                   "vcmax25_pft4", "leaf_angle_mean_pft4", "drag_coefficient", "wstress_sref_stomata"]
 pfts            = [1, 2, 3, 4]
 plant_types     = ["c3_grass", "shrub", "shrub", "moss"]
 groups          = [[1, 2, 3]]

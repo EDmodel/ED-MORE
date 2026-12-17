@@ -31,8 +31,8 @@ program test_met_file
                                      LW_SYNTHESIZE
    use ed_met_types,          only : met_forcing_t, met_source_t, met_cursor_t, FLD_TAIR, FLD_QAIR, FLD_PSURF
    use ed_met,                only : cosz_reconstruct_factor, disaggregate_sw, cas_top_wind_factor, met_to_cas_top, &
-                                     met_open, met_cursor_init, met_advance, met_instant, met_close, met_at_site, &
-                                     tq_height_pressure
+                                     forcing_reference, met_open, met_cursor_init, met_advance, met_instant, met_close,   &
+                                     met_at_site, tq_height_pressure
    use ed_met_grid,           only : great_circle_distance, nearest_grid_index
    use ed_met_share,          only : MET_OK, MET_ERR_WINDOW_NOT_WHOLE_YEARS, MET_ERR_START_NOT_A_RECORD, &
                                      MET_ERR_WINDOW_NOT_COVERED, MET_ERR_DT_MISMATCH, MET_ERR_ATTR_MISMATCH, &
@@ -74,6 +74,7 @@ program test_met_file
    call test_sunrise_interval()
    call test_nearest_grid()
    call test_cas_top()
+   call test_forcing_reference()
    call test_multiyear_cycling()
    call test_recycle_anchor_phase()
    call test_file_config_agreement()
@@ -801,6 +802,61 @@ contains
       call check_true('record: at freezing, the cooler top air turns some rain to snow', snow_top > snow_ref, &
                       snow_top - snow_ref)
    end subroutine test_cas_top
+
+   !---~---
+   !   The surface layer's reference (docs/science/forcing.md §8, "The reference heights"): a wind
+   ! over open terrain is returned to its blending height and the gridded scalars taken there; a
+   ! sensor above the canopy-air top stays at its own height whatever the patch; a sensor below the
+   ! top is moved up to the top along the patch's neutral log profile. Heights above the zero plane
+   ! are its displacement higher above the ground. A 25 m canopy: d = 15.75 m, z0 = 3.25 m, top 30 m.
+   !---~---
+   subroutine test_forcing_reference()
+      real(wp), parameter :: ZC = 30.0_wp, D = 15.75_wp, Z0 = 3.25_wp
+      type(forcing_params_t) :: f
+      real(wp) :: fac, zw, zs, fac2, zw2, zs2
+      print '(a)', '-- test: the surface layer''s reference heights --'
+      !--- ERA5-Land: open-terrain 10 m wind, heights above the zero plane, blended at 40 m.
+      f%tq_height = 2.0_wp
+      f%wind_height = 10.0_wp
+      f%height_above = HEIGHT_ABOVE_ZERO_PLANE
+      f%wind_exposure = WIND_EXPOSURE_OPEN_TERRAIN
+      f%wind_exposure_z0 = 0.03_wp
+      f%wind_blending_height = 40.0_wp
+      call forcing_reference(f, ZC, D, Z0, fac, zw, zs)
+      call check('open terrain: the wind is returned to its blending height', fac,                       &
+                 log(40.0_wp / 0.03_wp) / log(10.0_wp / 0.03_wp), 1.0e-12_wp)
+      call check('open terrain: the wind''s height is the blending height above the zero plane', zw, D + 40.0_wp, 1.0e-12_wp)
+      call check('open terrain: the gridded scalars are taken there too', zs, D + 40.0_wp, 1.0e-12_wp)
+      call forcing_reference(f, ZC, 0.5_wp * D, Z0, fac2, zw2, zs2)
+      call check('open terrain: the factor does not depend on the patch', fac2, fac, 1.0e-15_wp)
+      call check('... and the height follows the patch''s displacement', zw2, 0.5_wp * D + 40.0_wp, 1.0e-12_wp)
+      !--- A tower above the canopy, heights above the ground: the sensor's own, the same for any patch.
+      f%height_above = HEIGHT_ABOVE_GROUND
+      f%wind_exposure = WIND_EXPOSURE_LOCAL
+      f%tq_height = 40.0_wp
+      f%wind_height = 41.0_wp
+      call forcing_reference(f, ZC, D, Z0, fac, zw, zs)
+      call check('a tower above the top: the wind is the sensor''s', fac, 1.0_wp, 0.0_wp)
+      call check('... at its own height', zw, 41.0_wp, 0.0_wp)
+      call check('... and the scalars at theirs', zs, 40.0_wp, 0.0_wp)
+      call forcing_reference(f, ZC, 0.3_wp * D, 0.2_wp * Z0, fac2, zw2, zs2)
+      call check_true('... whatever the patch''s roughness and displacement', fac2 == fac .and. zw2 == zw .and. zs2 == zs, fac2)
+      !--- A sensor below the canopy-air top: the wind moved up to it along the patch's log profile.
+      f%wind_height = 20.0_wp
+      f%tq_height = 20.0_wp
+      call forcing_reference(f, ZC, D, Z0, fac, zw, zs)
+      call check('a sensor below the top: its wind moved up the log profile (heights floored at 2 z0)', fac,       &
+                 log((ZC - D) / Z0) / log(2.0_wp), 1.0e-12_wp)
+      call check('... referenced at the top', zw, ZC, 0.0_wp)
+      call check('... as are the scalars', zs, ZC, 0.0_wp)
+      f%height_above = HEIGHT_ABOVE_ZERO_PLANE
+      f%wind_height = 10.0_wp
+      f%tq_height = 2.0_wp
+      call forcing_reference(f, ZC, D, Z0, fac, zw, zs)
+      call check('heights above the zero plane: a 10 m wind is at d + 10 m, below the top here', fac,             &
+                 log((ZC - D) / Z0) / log(10.0_wp / Z0), 1.0e-12_wp)
+      call check('... and referenced at the top', zw, ZC, 0.0_wp)
+   end subroutine test_forcing_reference
 
    !--- Multi-year CALENDAR recycling + Feb-29 reconciliation (whole-year daily file).
    subroutine test_multiyear_cycling()

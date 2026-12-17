@@ -199,6 +199,7 @@ module ed_fast_integ_types
       ! roughness and displacement (docs/science/forcing.md §8).
       !---~---
       type(aero_args_t)        :: geom
+      real(wp),    allocatable :: wind_ratio(:)   ! [-] each cohort's mean wind over the canopy top's (canopy_flow_geometry)
       real(wp)                 :: z_top    = 30.0_wp   ! [m] the canopy-air top, the forcing's reference height
       real(wp)                 :: rough    = 0.0_wp    ! [m] roughness length
       real(wp)                 :: displace = 0.0_wp    ! [m] zero-plane displacement height
@@ -260,7 +261,15 @@ module ed_fast_integ_types
       real(wp)              :: shv_atm       = 0.0_wp   ! [kg/kg]    reference-level specific humidity
       real(wp)              :: co2_atm       = 400.0_wp ! [umol/mol] free-atmosphere CO2
       real(wp)              :: air_temp      = 288.0_wp ! [K]        reference-level air temperature
-      real(wp)              :: wind          = 2.0_wp   ! [m/s]      wind at the reference level
+      real(wp)              :: wind          = 2.0_wp   ! [m/s]      wind at the patch's canopy-air top
+      !---~---
+      !   The surface layer's reference: the wind it takes is `wind` times wind_ref_ratio, at zref_wind,
+      ! and the scalars are at zref_scalar [m above the ground] (forcing_reference). A record built by
+      ! hand has the wind at the canopy-air top, 30 m.
+      !---~---
+      real(wp)              :: wind_ref_ratio = 1.0_wp  ! [-]       the reference wind over `wind`
+      real(wp)              :: zref_wind      = 30.0_wp  ! [m]       height of the reference wind
+      real(wp)              :: zref_scalar    = 30.0_wp  ! [m]       height of the reference temperature and humidity
       real(wp)              :: press         = 101325.0_wp  ! [Pa]   air pressure
       !---~---
       !   The sky: the sun's height and the radiation reaching the canopy's top in each band.
@@ -941,7 +950,7 @@ contains
       integer(ik) :: i
       static%n = n
       allocate(static%pft(n), static%order(n), static%lai(n), static%wai(n), static%height(n), static%exposed(n), &
-               static%wai_whole(n),                                                                           &
+               static%wai_whole(n), static%wind_ratio(n),                                                      &
                static%leaf_width(n), static%branch_diam(n), static%aboveground_frac(n),                   &
                static%is_woody(n), static%is_moss(n), static%stem_resp_factor25(n), static%root_resp_factor25(n), &
                static%stem_resp_sapwood25(n), static%sap_volume(n),                                         &
@@ -958,6 +967,7 @@ contains
       static%height = 0.0_wp
       static%exposed = 1.0_wp
       static%wai_whole = 0.0_wp
+      static%wind_ratio = 1.0_wp
       static%leaf_width = 0.04_wp
       static%branch_diam = 0.02_wp
       static%aboveground_frac = 0.7_wp

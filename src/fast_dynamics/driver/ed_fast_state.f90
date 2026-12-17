@@ -28,10 +28,16 @@ module ed_fast_state
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
                                         set_cohort_tissue_temps, hold_cohort_tissue_temps
    use ed_met_types,             only : met_forcing_t
-   use ed_patch_state_vars,      only : pack_matrix_depth
+   use ed_patch_state_vars,      only : pack_matrix_depth, pack_total_depth, ground_surface_state_t, ground_store_t,   &
+                                        surface_layer_t
+   use ed_ground_surface_params, only : ground_surface_layer_params_t, N_WATER_MAX, N_POROUS, N_SURFACE, WATER_LAYER, &
+                                        LITTER_LAYER
+   use ed_ground_surface_lib,    only : porous_layer_cover
+   use ed_biophysics_params,     only : aero_params_t
+   use ed_surface,               only : pack_of, water_layer_cover_of, ground_exposed_shares
    use ed_polygon_state_vars,    only : polygon_t
    use ed_state_defaults,        only : DMAX_PSI_LEAF_ACCUM_RESET
-   use ed_canopy_aerodynamics,   only : canopy_roughness, open_canopy_fraction, canopy_burial_fraction
+   use ed_canopy_aerodynamics,   only : canopy_flow_geometry
    use ed_fast_integ_types,          only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,  &
                                         ensure_static_capacity
    implicit none
@@ -39,7 +45,7 @@ module ed_fast_state
 
    public :: gather_patch, scatter_patch, accumulate_fast_to_slow, seed_start_canopy_air
    public :: plan_day_closes, close_cohort_day
-   public :: derive_cohort_terms
+   public :: derive_cohort_terms, set_canopy_flow
    public :: static_state_fixture   ! used only by the tests
 
    !--- [K] round-off allowed between a cohort's stored tissue temperatures and those its energy gives.
@@ -85,7 +91,7 @@ contains
       integer(ik),                intent(in)    :: ip
       type(fast_static_state_t),  intent(inout) :: static    ! sized to the largest patch (ensure_static_capacity)
       type(fast_dynamic_state_t), intent(inout) :: dynamic   ! sized to the largest patch (ensure_dynamic_capacity)
-      real(wp)    :: sum_lai, sum_wai, t_leaf_e, t_wood_e, bend
+      real(wp)    :: t_leaf_e, t_wood_e
       real(wp)    :: pack_depth   ! [m] the pack's matrix depth
       integer(ik) :: i0, ncoh, i, j
 
@@ -109,34 +115,18 @@ contains
       call derive_cohort_terms(static, cfg%pft%hydraulics, poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
 
       !---~---
-      !   Canopy geometry. The open fraction exp(-(LAI + WAI)) weighs bare ground in the ground
-      ! conductance (docs/science/canopy_aerodynamics.md eq. (7)), so a patch without cohorts
-      ! couples as bare soil; the pack at the window's start buries the canopy's roughness,
-      ! eq. (1), the canopy standing at its tops bent by the pack (crown_exposed_fraction's
-      ! bend), as its crowns' burial reads them. The canopy is at least the height whose roughness
-      ! is the bare soil's, so a patch without cohorts, or with only shorter ones, has the soil's
-      ! roughness.
+      !   Canopy geometry. The canopy's flow, fixed for the window, comes from its drag over the pack's
+      ! top (set_canopy_flow, docs/science/canopy_aerodynamics.md §1): the pack at the window's start
+      ! is the surface the plants stand on, over the ground's roughness the pack, the litter and the
+      ! soil share.
       !---~---
-      sum_lai = 0.0_wp
-      sum_wai = 0.0_wp
-      do j = 1_ik, ncoh
-         sum_lai = sum_lai + static%lai(j)
-         sum_wai = sum_wai + static%wai(j)
-      end do
-      static%geom%veg_height = cfg%aero%soil_rough / cfg%aero%z0m_ratio
-      do j = 1_ik, ncoh
-         bend = 0.0_wp
-         if (pack_depth > 0.0_wp) bend = poly%cohort%pft_table%allom(static%pft(j))%snow_bending
-         static%geom%veg_height = max(static%geom%veg_height, static%height(j) * (1.0_wp - bend))
-      end do
-      static%geom%opencan_frac = open_canopy_fraction(sum_lai, sum_wai)
-      static%geom%snowfac      = canopy_burial_fraction(pack_depth, static%geom%veg_height)
+      call set_canopy_flow(static, poly%cohort%pft_table, cfg%aero, pack_depth,                                   &
+                           window_ground_roughness(poly%patch%ground_surface(ip), cfg%aero, cfg%ground_surface))
       !---~---
-      !   The canopy-air top and roughness, fixed for the day. Each forcing sample is moved to
-      ! that top along the patch's log profile (docs/science/forcing.md §8).
+      !   The canopy-air top, fixed for the day. Each forcing sample is moved to that top along the
+      ! patch's log profile (docs/science/forcing.md §8).
       !---~---
       static%z_top = poly%patch%cas(ip)%can_depth
-      call canopy_roughness(cfg%aero, static%geom, static%rough, static%displace)
       !---~---
       !   The slow loop's daily inputs, held for the day and never written back: the soil-carbon
       ! pools (soil_carbon_step is their only writer; 0 with soil carbon off), the turnover
@@ -486,6 +476,7 @@ contains
       real(wp),                  intent(in)    :: nplant(:)  ! (n) [plant/m2] density
       type(soil_profile_t),      intent(in)    :: profile
       type(cohort_block) :: block
+      type(aero_params_t) :: aero_default
       integer(ik)        :: j, n
       n = int(size(ipft), ik)
       call alloc_cohort_block(block, n, 1_ik)   ! growth ring buffer irrelevant to a fixture
@@ -501,6 +492,60 @@ contains
       call gather_cohorts(static, block, 1_ik, n)
       call derive_cohort_terms(static, pft%hydraulics, profile)
       static%leaf_photo = pft%leaf_photo
+      call set_canopy_flow(static, pft, aero_default, 0.0_wp, aero_default%soil_rough)
    end subroutine static_state_fixture
+
+   !---~---
+   !   The canopy's flow for the window (docs/science/canopy_aerodynamics.md §1): each cohort's drag
+   ! area, its drag coefficient times its exposed leaf and wood area, spread over its crown from its
+   ! base to its top, the top bent down by the pack while one lies on it (crown_exposed_fraction's
+   ! bend); the stress ratio, displacement, roughness and each cohort's wind from them
+   ! (canopy_flow_geometry), over the pack's top and a ground of roughness ground_rough. The cohorts
+   ! must be gathered, with their exposed leaf and wood area.
+   !---~---
+   subroutine set_canopy_flow(static, pft, aero_cfg, pack_depth, ground_rough)
+      type(fast_static_state_t), intent(inout) :: static
+      type(pft_table_t),         intent(in)    :: pft
+      type(aero_params_t),       intent(in)    :: aero_cfg
+      real(wp),                  intent(in)    :: pack_depth     ! [m] the pack's depth: the bed the canopy stands on
+      real(wp),                  intent(in)    :: ground_rough   ! [m] the ground's roughness length
+      real(wp)    :: base(static%n), top(static%n), drag(static%n), bend
+      integer(ik) :: j, pf
+      do j = 1_ik, static%n
+         pf   = static%pft(j)
+         bend = 0.0_wp
+         if (pack_depth > 0.0_wp) bend = pft%allom(pf)%snow_bending
+         top(j)  = static%height(j) * (1.0_wp - bend)
+         base(j) = pft%allom(pf)%crown_base_fraction * top(j)
+         drag(j) = pft%drag_coefficient(pf) * (static%lai(j) + static%wai(j))
+      end do
+      call canopy_flow_geometry(aero_cfg, static%n, base, top, drag, pack_depth, ground_rough, static%geom,        &
+                                static%wind_ratio(1:static%n))
+      static%rough    = static%geom%rough
+      static%displace = static%geom%displace
+   end subroutine set_canopy_flow
+
+   !---~---
+   !   The roughness length of the ground the canopy stands on [m]: the pack's, the litter's and the
+   ! soil's by their exposed shares of the ground at the window's start, in their logarithms (a
+   ! surface of patches of several roughnesses has a roughness length that is their geometric
+   ! mean, as a log profile averages them; Mason 1988).
+   !---~---
+   function window_ground_roughness(gs, aero_cfg, ground_cfg) result(z0g)
+      type(ground_surface_state_t),       intent(in) :: gs
+      type(aero_params_t),                intent(in) :: aero_cfg
+      type(ground_surface_layer_params_t), intent(in) :: ground_cfg
+      real(wp) :: z0g, cover, share(N_SURFACE), share_soil, porous_cover(N_POROUS)
+      type(surface_layer_t) :: pack(N_WATER_MAX)
+      integer(ik)           :: n
+      call pack_of(gs, pack, n)
+      cover = water_layer_cover_of(pack, n, ground_store_t(), pack_total_depth(gs) >= ground_cfg%min_depth,       &
+                                   ground_cfg%water, aero_cfg%soil_rough)
+      porous_cover = porous_layer_cover(gs%dry_mass(1:N_POROUS), ground_cfg%porous%area_per_mass,                  &
+                                        ground_cfg%porous%clumping)
+      call ground_exposed_shares(cover, gs%dry_mass(1:N_POROUS) > 0.0_wp, porous_cover, share, share_soil)
+      z0g = exp(share(WATER_LAYER) * log(aero_cfg%snow_rough) + share(LITTER_LAYER) * log(aero_cfg%litter_roughness) &
+                + share_soil * log(aero_cfg%soil_rough))
+   end function window_ground_roughness
 
 end module ed_fast_state

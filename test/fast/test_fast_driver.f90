@@ -77,7 +77,6 @@ program test_fast_driver
    use ed_fast_integ_types,      only : fast_static_state_t, fast_dynamic_state_t, ensure_static_capacity,       &
                                         ensure_dynamic_capacity
    use ed_allometry_lib,         only : crown_exposed_fraction, height_to_diameter, GROWTH_MOSS
-   use ed_canopy_aerodynamics,   only : canopy_burial_fraction
    use ed_therm_lib,             only : temp_to_internal_energy
    use ed_stepper,               only : advance_one_step, run_ledgers_t
    use ed_test_support, only : banner, build_test_config, check, check_close
@@ -824,8 +823,9 @@ program test_fast_driver
          call check(static%exposed(1) == expect .and. abs(expect - EXPOSED(icase)) < 1.0e-9_wp,                      &
                     trim(tag)//' the crown''s share above the pack')
          call check_close(static%lai(1), expect * lai_open, 1.0e-12_wp, trim(tag)//' its leaf area with it')
-         call check_close(static%geom%snowfac, canopy_burial_fraction(DEPTHS(icase), static%geom%veg_height),     &
-                          1.0e-12_wp, trim(tag)//' the canopy buried by the pack''s depth over its height')
+         call check_close(static%geom%bed_height, DEPTHS(icase), 1.0e-12_wp, trim(tag)//' the canopy stands on the pack')
+         call check(static%geom%displace >= DEPTHS(icase) - 1.0e-12_wp,                                            &
+                    trim(tag)//' its displacement is above the pack''s top')
          do iwin = 1_ik, size(WINDOWS, kind=ik)
             call site_cursor(cur)
             call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=WINDOWS(iwin), worst_energy=we,    &

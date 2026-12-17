@@ -72,9 +72,9 @@ contains
       write(u,'(a)') 'pond_capacity = 9.0'
       write(u,'(a)') ''
       write(u,'(a)') '[aerodynamics]'
-      write(u,'(a)') 'z0m_ratio = 0.10'
+      write(u,'(a)') 'soil_rough = 0.10'
       write(u,'(a)') 'n_iter_mo = 6'
-      write(u,'(a)') 'z0m_ration = 0.20'             ! a misspelling: the parameter record must not list it
+      write(u,'(a)') 'soil_roughh = 0.20'             ! a misspelling: the parameter record must not list it
       close(u)
 
       call toml_parse_file(TOMLFILE, tm, ok)
@@ -118,9 +118,9 @@ contains
       call check('water.drift_time_scale absent -> default', g%water%drift_time_scale, 172800.0_wp, 0.0_wp)
 
       !--- [aerodynamics]: override (real + int) + default.
-      call check('aero.z0m_ratio overridden',   a%z0m_ratio, 0.10_wp, 1.0e-12_wp)
+      call check('aero.soil_rough overridden',   a%soil_rough, 0.10_wp, 1.0e-12_wp)
       call check('aero.n_iter_mo overridden',   real(a%n_iter_mo, wp), 6.0_wp, 0.0_wp)
-      call check('aero.d_ratio absent -> default', a%d_ratio, 0.63_wp, 1.0e-12_wp)
+      call check('aero.snow_rough absent -> default', a%snow_rough, 0.001_wp, 1.0e-12_wp)
 
       !--- A table with NO [soil] block keeps the compiled default bottom boundary, geothermal.
       block
@@ -189,15 +189,15 @@ contains
          do
             read(u, '(a)', iostat=ios) line
             if (ios /= 0) exit
-            if (index(line, ',aerodynamics.z0m_ratio,') > 0) z0m_line = line
-            if (index(line, ',aerodynamics.z0m_ratio,0,true,') > 0 .and. index(line, '1.0000000000000001E-001') > 0) &
+            if (index(line, ',aerodynamics.soil_rough,') > 0) z0m_line = line
+            if (index(line, ',aerodynamics.soil_rough,0,true,') > 0 .and. index(line, '1.0000000000000001E-001') > 0) &
                set_seen = .true.
-            if (index(line, ',aerodynamics.d_ratio,0,false,') > 0) default_seen = .true.
-            if (index(line, 'z0m_ration') > 0) typo_seen = .true.
+            if (index(line, ',aerodynamics.snow_rough,0,false,') > 0) default_seen = .true.
+            if (index(line, 'soil_roughh') > 0) typo_seen = .true.
          end do
          close(u, status='delete')
          call check_true('record: header', header_ok, 0.0_wp)
-         if (.not. set_seen) write(*,'(2a)') '   z0m_ratio row: ', trim(z0m_line)
+         if (.not. set_seen) write(*,'(2a)') '   soil_rough row: ', trim(z0m_line)
          call check_true('record: a key set in the file, with the value used to the last digit', set_seen, 0.0_wp)
          call check_true('record: a key left to its default is listed as a default', default_seen, 0.0_wp)
          call check_true('record: a misspelt key that nothing reads is absent', .not. typo_seen, 0.0_wp)

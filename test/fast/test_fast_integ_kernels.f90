@@ -1013,9 +1013,8 @@ contains
       two = col
       call static_state_fixture(two%static, two%cfg%pft, PFTS, [20.0_wp, 20.0_wp], [0.0224_wp, 0.0224_wp],          &
                                 two%site%soil_profile)
-      two%static%geom%veg_height   = col%static%geom%veg_height
-      two%static%geom%opencan_frac = col%static%geom%opencan_frac
-      two%static%geom%snowfac      = col%static%geom%snowfac
+      two%static%geom              = col%static%geom
+      two%static%wind_ratio        = col%static%wind_ratio(1)
       two%static%z_top             = col%static%z_top
       call ensure_output_capacity(two%out, N, .false.)
       call ensure_forcing_capacity(two%forcing, N)

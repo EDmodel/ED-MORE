@@ -106,6 +106,7 @@ program test_fast_integ_step
       real(wp) :: th_min = 1.0e9_wp, th_max = -1.0e9_wp, theta_min = 1.0e9_wp
       real(wp) :: surf_water_peak = 0.0_wp, pond_peak = 0.0_wp, theta_peak = 0.0_wp, ood_peak = 0.0_wp
       real(wp) :: intercepted = 0.0_wp   ! [kg/m2] the day's net capture by the canopy's surface water
+      real(wp) :: precip_enth = 0.0_wp   ! [J/m2] the enthalpy the day's rain and snow carried in
       real(wp) :: wood_lag = 0.0_wp, worst_super = -1.0_wp
       real(wp) :: h_first = 0.0_wp, gah_first = 0.0_wp
       logical  :: physical = .true., snow_physical = .true.
@@ -242,6 +243,7 @@ contains
             d%theta_peak = max(d%theta_peak, maxval(dy%soil%theta(1:NSL)))
             d%surf_water_peak  = max(d%surf_water_peak, dy%leaf_surf_water(1) + dy%wood_surf_water(1))
             d%intercepted      = d%intercepted + col%out%report%exports%intercept_export
+            d%precip_enth      = d%precip_enth + col%out%report%exports%precip_enth_export
             d%pond_peak  = max(d%pond_peak, col%out%report%exports%free_water)
             d%ood_peak   = max(d%ood_peak, col%out%report%theta_ood_max)
             d%wood_lag   = max(d%wood_lag, abs(dy%wood_temp(1) - dy%cas%can_temp))
@@ -1057,19 +1059,22 @@ contains
    ! at the canopy air's, the column would get the snow's fusion enthalpy from nowhere:
    ! consistent with its ledger (the boundary term uses the same number), and wrong. The same
    ! cold day twice, the mass as light snow and as rain: the soil and the water layer end the
-   ! snow day poorer by about L_f per kilogram; liquid valuation gives about 0. On this column
-   ! the ratio is ~0.5: the colder, wetter surface loses less to the air and recovers part of
-   ! the melt's cost.
+   ! snow carries in less enthalpy than the rain by L_f per kilogram, whatever the ground's coupling
+   ! to the air, and the soil and the water layer end the snow day poorer by a part of it; liquid
+   ! valuation gives 0 for both. On this column that part is ~0.25: the colder, wetter surface
+   ! loses less to the air and recovers the rest of the melt's cost, the more the better the
+   ! ground is coupled to the canopy air.
    !---~---
    subroutine test_light_snowfall()
       real(wp), parameter :: SNOWFALL = 5.0e-6_wp   ! 7.5e-4 kg/m2 per 150 s step: 3 um of snow, a film
       type(day_t) :: d
-      real(wp)    :: e_snow, e_rain, fusion
+      real(wp)    :: e_snow, e_rain, fusion, h_snow, h_rain
       print '(a)', 'test_light_snowfall:'
       call use_scheme(INTEG_ESDIRK2)
       d = day_t(snowfall = SNOWFALL)
       call march_day(d)
       e_snow = ground_energy()
+      h_snow = d%precip_enth
       call check_true('light snowfall: on warm ground it melts and drains, the last step''s frost all it keeps',  &
                       sum(col%dynamic%ground_surface%water(WATER_LAYER:)) < col%out%report%exports%cond_export + 1.0e-3_wp,       &
                       sum(col%dynamic%ground_surface%water(WATER_LAYER:)))
@@ -1078,11 +1083,15 @@ contains
       d = day_t(cold_air = .true., rain_all_day = SNOWFALL)
       call march_day(d)
       e_rain = ground_energy()
+      h_rain = d%precip_enth
       fusion = latent_heat_fusion * SNOWFALL * real(STEPS_PER_DAY, wp) * DT_FAST
       print '(a,es10.3,a,es10.3,a)', '   soil and pond energy, rain day - snow day = ', e_rain - e_snow,              &
             ' J/m2; L_f * snow = ', fusion, ' J/m2'
-      call check_true('light snowfall: the snow day leaves the ground poorer than the rain day by ~L_f per kg',     &
-                      e_rain - e_snow > 0.3_wp * fusion .and. e_rain - e_snow < 1.5_wp * fusion,                    &
+      !--- Ice and liquid at the same sub-freezing temperature differ by L_f less the heat capacities' few percent.
+      call check('light snowfall: the snow carries in less enthalpy than the rain by L_f per kg',                  &
+                 (h_rain - h_snow) / fusion, 1.0_wp, 0.05_wp)
+      call check_true('light snowfall: the snow day leaves the ground poorer than the rain day by a part of it',    &
+                      e_rain - e_snow > 0.1_wp * fusion .and. e_rain - e_snow < 1.5_wp * fusion,                    &
                       (e_rain - e_snow) / fusion)
    end subroutine test_light_snowfall
 

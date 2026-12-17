@@ -11,7 +11,7 @@
 #   - stomata: g1 falling with wood density as Lin et al. (2015)'s line does, scaled to example 04's
 #     calibrated 2.82 at 0.60 (-2.70 per g/cm3, where Lin's slope is -3.97); a stomatal stress slope of
 #     0.4 per MPa (Sabot et al. 2022's fits for tropical trees) that starts below field capacity; g0 is
-#     this set's own, from example 04's fit on a 1.4 m soil column (as are leaf_angle_mean and z0m_ratio);
+#     this set's own, from example 04's fit on a 1.4 m soil column (as is leaf_angle_mean);
 #   - height: Chave et al. (2014) with the stress index of the Palo Verde forcing cell;
 #   - leaf turnover 2, 2, 1.25 and 0.67 per yr (lifespans of 0.5, 0.5, 0.8 and 1.5 yr), and fine-root
 #     turnover 1.5 per yr for every PFT, on the leaves' turnover gate.

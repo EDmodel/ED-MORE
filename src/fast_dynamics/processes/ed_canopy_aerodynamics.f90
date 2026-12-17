@@ -2,11 +2,12 @@
 !---~---
 !   ed_canopy_aerodynamics -- the canopy's turbulent exchange
 ! (docs/science/canopy_aerodynamics.md), a function of the canopy-air and vegetation state
-! with no state of its own: the CLM5 Monin-Obukhov surface layer and the canopy-air <->
-! atmosphere conductances for the canopy air's enthalpy, humidity and CO2 (§2), the ground
+! with no state of its own: the canopy's roughness, displacement and wind profile from its
+! drag (§1, with ed_canopy_flow_lib), the CLM5 Monin-Obukhov surface layer and the canopy-air
+! <-> atmosphere conductances for the canopy air's enthalpy, humidity and CO2 (§2), the ground
 ! <-> canopy-air conductance (§3), and the in-canopy wind and the Nusselt leaf and wood
-! boundary layers (§4). Main routines: canopy_aerodynamics, mo_surface_layer,
-! cas_atm_conductances, canopy_air_conductances, canopy_roughness. All pure; per-cohort
+! boundary layers (§4). Main routines: canopy_aerodynamics, canopy_flow_geometry,
+! mo_surface_layer, cas_atm_conductances, canopy_air_conductances. All pure; per-cohort
 ! outputs go into caller-owned arrays (docs/building.md, "Compilers").
 !---~---
 module ed_canopy_aerodynamics
@@ -14,7 +15,8 @@ module ed_canopy_aerodynamics
    use ed_constants,          only : grav, pi, tiny_num, von_karman, safe_exp, virtual_temp_factor
    use ed_biophysics_params, only : aero_params_t
    use ed_therm_lib,          only : cas_molar_density
-   use ed_numerics,           only : equal_height_layers, cbrt
+   use ed_numerics,           only : cbrt
+   use ed_canopy_flow_lib,    only : drag_profile, flow_roughness, crown_wind_ratio, canopy_height_floor, ground_eddy_resistance
    implicit none
    private
 
@@ -45,23 +47,6 @@ module ed_canopy_aerodynamics
    !---~---
    real(wp), parameter :: GROUND_STAB_MAX = 10.0_wp               ! [-]
    !---~---
-   !   The in-canopy wind's extinction per unit plant area (leaf and wood) of a layer of closed
-   ! crowns, through the whole layer and to its mid-depth (ED2's canopy_struct_dynamics, crown
-   ! area 1; its leaf and wood drag together as in ED2's Massman scheme).
-   !---~---
-   real(wp), parameter :: WIND_EXTINCTION_LAYER = 0.50_wp   ! [-]
-   real(wp), parameter :: WIND_EXTINCTION_MID   = 0.25_wp   ! [-]
-   !---~---
-   !   The least ratio of the height above the displacement to the roughness length in the wind
-   ! profile, so its logarithm stays positive.
-   !---~---
-   real(wp), parameter :: WIND_HEIGHT_ROUGH_MIN = 1.001_wp  ! [-]
-   !---~---
-   !   ED2's cap on the canopy's snow burial fraction (canopy_struct_dynamics), so a buried
-   ! canopy keeps a trace of its own roughness.
-   !---~---
-   real(wp), parameter :: BURIAL_MAX = 0.99_wp              ! [-]
-   !---~---
    !   The bare soil's transfer coefficient from the ground to its roughness height, a (z0 u*/nu)^b
    ! (Zeng & Dickinson 1998, J. Climate 11, 2628-2644; CLM5's soil coefficient).
    !---~---
@@ -69,32 +54,46 @@ module ed_canopy_aerodynamics
    real(wp), parameter :: SOIL_TRANSFER_EXP = 0.45_wp       ! [-]
 
    public :: canopy_aerodynamics             ! the per-patch entry point: winds, conductances, boundary layers
-   public :: canopy_roughness                ! roughness length + displacement height of a patch
+   public :: canopy_flow_geometry            ! roughness, displacement, stress ratio and cohort winds from the drag
    public :: mo_surface_layer                ! the Monin-Obukhov surface-layer solve (CLM5)
    public :: cas_atm_conductances            ! CAS<->atmosphere bulk conductances from ustar + profile factors
    public :: canopy_air_conductances         ! the same, the surface layer re-solved at a canopy-air state
-   public :: open_canopy_fraction            ! a patch's open fraction W from its leaf and wood area
-   public :: canopy_burial_fraction          ! the share of a patch's canopy height a snow pack buries
+   public :: momentum_profile_slope          ! phi_m, the momentum profile's slope in stability (eddy diffusivity at the canopy top)
    public :: aero_env_t, aero_args_t, aero_out_t, ensure_aero_out_capacity
    public :: set_aero_env_atm, set_aero_env_canopy
    public :: alloc_aero_out                  ! used only by the tests
 
    !--- One patch's reference-level forcing and its canopy-air and ground state.
    type :: aero_env_t
-      real(wp) :: u_ref     = 2.0_wp                ! [m/s]      wind at reference height
-      real(wp) :: zref      = 30.0_wp               ! [m]        reference height: the canopy-air top, where the forcing is sampled
-      real(wp) :: theta_atm = 298.15_wp             ! [K]        potential temp, referenced to zref (= the air temperature there)
-      real(wp) :: shv_atm   = 0.010_wp              ! [kg/kg]    specific humidity at zref
-      real(wp) :: can_temp  = 298.15_wp             ! [K]        CAS temperature, which at zref is also its potential temperature
-      real(wp) :: can_shv   = 0.010_wp              ! [kg/kg]    CAS specific humidity
-      real(wp) :: t_ground  = 298.15_wp             ! [K]        the ground surface the canopy air meets (its stability)
+      real(wp) :: u_ref       = 2.0_wp              ! [m/s]   wind at zref_wind
+      real(wp) :: zref_wind   = 30.0_wp             ! [m]     height of the wind: the canopy-air top, where the forcing is sampled
+      real(wp) :: zref_scalar = 30.0_wp             ! [m]     height of the temperature and humidity: the same top
+      real(wp) :: theta_atm   = 298.15_wp           ! [K]     potential temp, at zref_scalar (= the air temperature there)
+      real(wp) :: shv_atm     = 0.010_wp            ! [kg/kg] specific humidity at zref_scalar
+      real(wp) :: can_temp    = 298.15_wp           ! [K]     CAS temperature, at zref_scalar also its potential temperature
+      real(wp) :: can_shv     = 0.010_wp            ! [kg/kg] CAS specific humidity
+      real(wp) :: t_ground    = 298.15_wp           ! [K]     the ground surface the canopy air meets (its stability)
+      !--- The ground's exposed shares for the step (ground_exposed_shares): the bare soil has what they leave.
+      real(wp) :: share_pack   = 0.0_wp             ! [-]     the pack's
+      real(wp) :: share_litter = 0.0_wp             ! [-]     the litter's
    end type aero_env_t
 
-   !--- Per-patch canopy geometry.
+   !---~---
+   !   Per-patch canopy geometry (canopy_flow_geometry), fixed for the window: the canopy's top and
+   ! the surface it stands on, and the flow they and the drag fix (docs/science/canopy_aerodynamics.md
+   ! §1).
+   !---~---
    type :: aero_args_t
-      real(wp) :: veg_height   = 20.0_wp            ! [m]  canopy top height
-      real(wp) :: opencan_frac = 0.0_wp             ! [-]  open fraction W = exp(-(LAI+WAI)): 1 bare, 0 dense
-      real(wp) :: snowfac      = 0.0_wp             ! [-]  snow burial fraction of the canopy
+      real(wp) :: veg_height   = 20.0_wp            ! [m]  canopy top height above the ground
+      real(wp) :: bed_height   = 0.0_wp             ! [m]  the surface the canopy stands on: the pack's top, 0 with none
+      real(wp) :: beta         = 0.32_wp            ! [-]  u*/u_h, the stress ratio of the canopy top
+      real(wp) :: displace     = 0.0_wp             ! [m]  zero-plane displacement height
+      real(wp) :: rough        = 0.1_wp             ! [m]  roughness length
+      real(wp) :: ground_rough = 0.01_wp            ! [m]  the roughness length of the ground the canopy stands on
+      !--- The cumulative drag profile (drag_profile), for the ground's eddy resistance.
+      integer(ik) :: n_prof = 0_ik                  ! [-]  points of the profile
+      real(wp), allocatable :: prof_z(:)            ! [m]  their heights
+      real(wp), allocatable :: prof_zeta(:)         ! [-]  the drag below each
    end type aero_args_t
 
    !--- Outputs: per-patch scalars + per-cohort arrays (caller-owned; written in place).
@@ -104,7 +103,7 @@ module ed_canopy_aerodynamics
       real(wp) :: heat_transfer_factor   = 0.0_wp   ! [-] scalar profile factor for heat (CLM's temp1): g_atm_heat = rho ustar this
       real(wp) :: vapour_transfer_factor = 0.0_wp   ! [-] the same for vapour and CO2 (CLM's temp2)
       real(wp) :: zeta = 0.0_wp, rib = 0.0_wp, obu = 0.0_wp   ! [-],[-],[m] stability, bulk Richardson number, Obukhov length
-      real(wp) :: ggbare = 0.0_wp, ggveg = 0.0_wp   ! [m/s] the bare and dense ground conductances, before the stability
+      real(wp) :: ggsub = 0.0_wp, rturb = 0.0_wp    ! [m/s],[s/m] the ground's sublayer conductance, the air's resistance above it
       real(wp) :: ggnet = 0.0_wp                    ! [m/s] the ground conductance (r_aero = 1/ggnet), eq. (7)
       real(wp) :: rough = 0.0_wp, displace = 0.0_wp   ! [m]
       real(wp) :: uh = 0.0_wp                        ! [m/s] canopy-top wind (diagnostic)
@@ -132,167 +131,103 @@ contains
    end subroutine cas_atm_conductances
 
    !---~---
-   !   A patch's open fraction W = exp(-(LAI + WAI)) [-], the weight of bare ground in the
-   ! ground conductance (docs/science/canopy_aerodynamics.md eq. (7)).
+   !   The canopy's flow geometry from its drag (docs/science/canopy_aerodynamics.md §1,
+   ! eqs. (12)-(15)): cohort i spreads its drag area drag(i) over its crown from base(i) to top(i),
+   ! above the bed (the pack's top, or 0), over a ground of roughness length ground_rough. Fills
+   ! the stress ratio, the displacement height and the roughness length, and each cohort's mean
+   ! wind over the canopy top's (wind_ratio). The canopy's height is its tallest drag-bearing
+   ! crown's top, at least the height at which the ground's own log law sets the stress ratio
+   ! (canopy_height_floor), so a patch with no plants has the ground's roughness, 1.21 of it. The
+   ! drag profile is kept for the ground's eddy resistance.
    !---~---
-   elemental real(wp) function open_canopy_fraction(lai, wai) result(w)
-      real(wp), intent(in) :: lai, wai   ! [m2/m2] the patch's total leaf and wood area indices
-      w = safe_exp(-(lai + wai))
-   end function open_canopy_fraction
+   pure subroutine canopy_flow_geometry(cfg, n, base, top, drag, bed, ground_rough, geom, wind_ratio)
+      type(aero_params_t), intent(in)    :: cfg            ! aerodynamic parameters
+      integer(ik),         intent(in)    :: n              ! number of cohorts
+      real(wp),            intent(in)    :: base(n)        ! [m]     each crown's base
+      real(wp),            intent(in)    :: top(n)         ! [m]     each crown's top
+      real(wp),            intent(in)    :: drag(n)        ! [m2/m2] drag coefficient x exposed leaf and wood area
+      real(wp),            intent(in)    :: bed            ! [m]     the surface the canopy stands on
+      real(wp),            intent(in)    :: ground_rough   ! [m]     the ground's roughness length
+      type(aero_args_t),   intent(inout) :: geom           ! the canopy geometry: its top, stress ratio, displacement, roughness
+      real(wp),            intent(out)   :: wind_ratio(n)  ! [-]     each cohort's mean wind over the canopy top's
+      real(wp)    :: z(2 * n + 1), zeta(2 * n + 1), h
+      integer(ik) :: nb, i
+      call drag_profile(n, base, top, drag, bed, z, zeta, nb)
+      h = max(z(nb), bed + canopy_height_floor(ground_rough, cfg%stress_ratio_dense))
+      call flow_roughness(z, zeta, nb, h, ground_rough, cfg%stress_ratio_dense, cfg%stress_ratio_rate,      &
+                          cfg%roughness_sublayer, geom%beta, geom%displace, geom%rough)
+      geom%veg_height = h
+      geom%bed_height = bed
+      geom%ground_rough = ground_rough
+      geom%n_prof    = nb
+      geom%prof_z    = z(1:nb)
+      geom%prof_zeta = zeta(1:nb)
+      do i = 1_ik, n
+         wind_ratio(i) = crown_wind_ratio(z, zeta, nb, geom%beta, max(base(i), bed), max(top(i), bed))
+      end do
+   end subroutine canopy_flow_geometry
 
    !---~---
-   !   The canopy's snow burial fraction: the pack's depth over the canopy height, capped at
-   ! BURIAL_MAX (ED2's snowfac_can; docs/science/canopy_aerodynamics.md eq. (1)).
+   !   Fill an aero_out_t for one patch (docs/science/canopy_aerodynamics.md): the surface layer
+   ! over the canopy's roughness and displacement, the ground conductance, the canopy top's wind
+   ! u_h = u*/beta, each cohort's wind as its share of it (wind_ratio, from canopy_flow_geometry) and
+   ! the leaf and wood boundary layers. The cohorts are in any order.
    !---~---
-   elemental real(wp) function canopy_burial_fraction(snow_depth, veg_height) result(f)
-      real(wp), intent(in) :: snow_depth   ! [m] the pack's depth
-      real(wp), intent(in) :: veg_height   ! [m] the canopy height, positive
-      f = min(BURIAL_MAX, snow_depth / veg_height)
-   end function canopy_burial_fraction
-
-   !---~---
-   !   Roughness length and displacement height of a patch from its canopy height
-   ! (docs/science/canopy_aerodynamics.md eq. (1)).
-   !---~---
-   pure subroutine canopy_roughness(cfg, geom, rough, displace)
-      type(aero_params_t), intent(in)  :: cfg        ! aerodynamic parameters
-      type(aero_args_t),   intent(in)  :: geom       ! canopy height and snow burial
-      real(wp),            intent(out) :: rough      ! [m] roughness length (z0m)
-      real(wp),            intent(out) :: displace   ! [m] zero-plane displacement height
-      rough    = (1.0_wp - geom%snowfac) * cfg%z0m_ratio * geom%veg_height                     &
-                 + geom%snowfac * cfg%snow_rough
-      rough    = max(rough, cfg%snow_rough)
-      displace = cfg%d_ratio * geom%veg_height * (1.0_wp - geom%snowfac)
-   end subroutine canopy_roughness
-
-   !---~---
-   !   Fill an aero_out_t for one patch (docs/science/canopy_aerodynamics.md). The cohort
-   ! arrays are in any order; order(k) is the k-th cohort from the ground up. Only the
-   ! wind cascade and the boundary layers depend on the order, so the cohorts are put
-   ! bottom to top, solved, and their outputs put back. The reordering is an identity for
-   ! n <= 1.
-   !---~---
-   pure subroutine canopy_aerodynamics(cfg, env, geom, n, order, height, lai, wai, leaf_temp, wood_temp, &
-                                       leaf_width, branch_diam, out)
+   pure subroutine canopy_aerodynamics(cfg, env, geom, n, wind_ratio, leaf_temp, wood_temp, leaf_width, branch_diam, out)
       type(aero_params_t), intent(in)    :: cfg               ! aerodynamic parameters
       type(aero_env_t),    intent(in)    :: env               ! reference-level forcing, canopy-air and ground state
-      type(aero_args_t),   intent(in)    :: geom              ! canopy height, open fraction, snow burial
+      type(aero_args_t),   intent(in)    :: geom              ! the canopy's geometry and flow
       integer(ik),         intent(in)    :: n                 ! number of cohorts
-      integer(ik),         intent(in)    :: order(:)          ! the cohorts from the ground up
-      real(wp),            intent(in)    :: height(:)         ! [m]  cohort height
-      real(wp),            intent(in)    :: lai(:)            ! [m2/m2] leaf area index
-      real(wp),            intent(in)    :: wai(:)            ! [m2/m2] wood area index
+      real(wp),            intent(in)    :: wind_ratio(:)     ! [-]  each cohort's mean wind over the canopy top's
       real(wp),            intent(in)    :: leaf_temp(:)      ! [K]  leaf temperature
       !--- Wood has its own temperature, which lags the leaves', for its free convection.
       real(wp),            intent(in)    :: wood_temp(:)      ! [K]  wood temperature
       real(wp),            intent(in)    :: leaf_width(:)     ! [m]  leaf width (boundary layer)
       real(wp),            intent(in)    :: branch_diam(:)    ! [m]  branch diameter (wood boundary layer)
       type(aero_out_t),    intent(inout) :: out               ! the patch's winds, conductances and boundary layers
-      integer(ik) :: k, i
-      real(wp)    :: h_bt(n), pai_bt(n), lt_bt(n), wt_bt(n), lw_bt(n), bd_bt(n)
-      real(wp)    :: wind_bt(n), lgbh_bt(n), lgbw_bt(n), wgbh_bt(n), wgbw_bt(n)
+      real(wp)    :: stab, denom
+      integer(ik) :: ico
 
-      do k = 1_ik, n
-         i = order(k)
-         h_bt(k)   = height(i)
-         pai_bt(k) = lai(i) + wai(i)
-         lt_bt(k)  = leaf_temp(i)
-         wt_bt(k)  = wood_temp(i)
-         lw_bt(k)  = leaf_width(i)
-         bd_bt(k)  = branch_diam(i)
-      end do
-
-      call aerodynamics_bottom_to_top(cfg, env, geom, n, h_bt, pai_bt, lt_bt, wt_bt, lw_bt, bd_bt, out)
-
-      !--- out%*(k) runs bottom to top; copy out, then put back in the callers' order.
-      do k = 1_ik, n
-         wind_bt(k) = out%wind(k)
-         lgbh_bt(k) = out%leaf_gbh(k)
-         lgbw_bt(k) = out%leaf_gbw(k)
-         wgbh_bt(k) = out%wood_gbh(k)
-         wgbw_bt(k) = out%wood_gbw(k)
-      end do
-      do k = 1_ik, n
-         out%wind(order(k))     = wind_bt(k)
-         out%leaf_gbh(order(k)) = lgbh_bt(k)
-         out%leaf_gbw(order(k)) = lgbw_bt(k)
-         out%wood_gbh(order(k)) = wgbh_bt(k)
-         out%wood_gbw(order(k)) = wgbw_bt(k)
-      end do
-   end subroutine canopy_aerodynamics
-
-   !---~---
-   !   The patch's aerodynamics with its cohorts ordered bottom (1) to top (n), in the order
-   ! of docs/science/canopy_aerodynamics.md §1-§4: roughness, the surface layer, the
-   ! ground conductance, the in-canopy wind and the leaf and wood boundary layers.
-   !---~---
-   pure subroutine aerodynamics_bottom_to_top(cfg, env, geom, n, height, pai, leaf_temp, wood_temp,  &
-                                              leaf_width, branch_diam, out)
-      type(aero_params_t), intent(in)    :: cfg     ! aerodynamic parameters
-      type(aero_env_t),    intent(in)    :: env     ! reference-level forcing, canopy-air and ground state
-      type(aero_args_t),   intent(in)    :: geom    ! canopy height, open fraction, snow burial
-      integer(ik),         intent(in)    :: n       ! number of cohorts
-      real(wp),            intent(in)    :: height(n), pai(n)   ! [m], [m2/m2] height, plant (leaf and wood) area
-      real(wp),            intent(in)    :: leaf_temp(n), wood_temp(n), leaf_width(n), branch_diam(n)   ! [K], [K], [m], [m]
-      type(aero_out_t),    intent(inout) :: out     ! the patch's winds, conductances and boundary layers
-
-      real(wp)    :: rough, displace, zldis, uh, stab, denom, pai_layer
-      integer(ik) :: ico, ico0, il, n_layer, layer(n)
-
-      !--- 1. Roughness + displacement from canopy height (snow blend).
-      call canopy_roughness(cfg, geom, rough, displace)
-      zldis    = max(env%zref - displace, 2.0_wp * rough)
-      out%rough = rough
-      out%displace = displace
-      out%n_coh = n
+      !--- 1. Roughness and displacement: the canopy's, fixed for the window.
+      out%rough    = geom%rough
+      out%displace = geom%displace
+      out%n_coh    = n
 
       !--- 2. CLM Monin-Obukhov surface layer (canopy z0h = z0m).
-      call mo_surface_layer(cfg, env%u_ref, env%zref, displace, rough, env%theta_atm,          &
-                            env%shv_atm, env%can_temp, env%can_shv, out%ustar, out%heat_transfer_factor,          &
-                            out%zeta, out%rib, out%obu)
+      call mo_surface_layer(cfg, env%u_ref, env%zref_wind, env%zref_scalar, geom%displace, geom%rough,        &
+                            env%theta_atm, env%shv_atm, env%can_temp, env%can_shv, out%ustar,                 &
+                            out%heat_transfer_factor, out%zeta, out%rib, out%obu)
       out%vapour_transfer_factor = out%heat_transfer_factor   ! z0q = z0h => scalar factors equal
       out%tstar = out%heat_transfer_factor * (env%theta_atm - env%can_temp)
 
       !---~---
-      !   3. Ground <-> canopy-air conductance: the bare-ground value and CLM4's dense-canopy
-      ! one, blended by the open fraction W, then lowered by the stability of the air between
-      ! the ground and the canopy top, stab = g h_a (T_cas - T_ground) / (T_mean ustar^2), kept
-      ! in [0, GROUND_STAB_MAX], when the ground is colder than the canopy air. The layer h_a is
-      ! the canopy's height above the snow pack, h (1 - snowfac): a cold layer under a leafless
-      ! canopy damps the exchange with the ground the wood leaves open as much as with the
-      ! ground under the leaves, and a canopy the pack buries leaves no layer between, its
-      ! stability being the surface layer's (canopy_air_conductances).
+      !   3. Ground <-> canopy-air conductance, in series (docs/science/canopy_aerodynamics.md eq. (7)):
+      ! the sublayer between the ground and its roughness height, the sum of the pack's, the litter's
+      ! and the soil's, each over its exposed share and by its own roughness, then the air above it,
+      ! from the ground's roughness to the canopy air's level d + z0, under an eddy diffusivity that
+      ! follows the canopy's wind and has a floor, K(z) = K_h u(z)/u_h + a_K u* h + k_K. It is lowered
+      ! by the stability of the air between the ground and the canopy top, stab = g h_a (T_cas -
+      ! T_ground) / (T_mean ustar^2), kept in [0, GROUND_STAB_MAX], when the ground is colder than the
+      ! canopy air: a factor on that air's resistance. The layer h_a is the canopy's height above
+      ! the bed it stands on, the pack's top: a canopy the pack buries leaves no layer between.
       !---~---
-      out%ggbare = soil_conductance(cfg, out%ustar, env%can_temp)                 ! [m/s] bare-ground scalar conductance
-      out%ggveg  = cfg%cs_dense * out%ustar                                        ! [m/s] dense-canopy scalar conductance
-      denom      = (env%can_temp + env%t_ground) * out%ustar ** 2
-      stab       = 0.0_wp
+      out%ggsub = ground_sublayer_conductance(cfg, env, out%ustar)
+      denom     = (env%can_temp + env%t_ground) * out%ustar ** 2
+      stab      = 0.0_wp
       if (denom > tiny_num) then
-         stab = max(0.0_wp, min(GROUND_STAB_MAX, 2.0_wp * grav * geom%veg_height * (1.0_wp - geom%snowfac) &
+         stab = max(0.0_wp, min(GROUND_STAB_MAX, 2.0_wp * grav * (geom%veg_height - geom%bed_height)           &
                     * (env%can_temp - env%t_ground) / denom))
       end if
-      out%ggnet = (geom%opencan_frac * out%ggbare + (1.0_wp - geom%opencan_frac) * out%ggveg)        &
-                  / (1.0_wp + cfg%gamma_g * stab)
+      out%rturb = ground_air_resistance(cfg, env, geom, out)
+      out%ggnet = 1.0_wp / (1.0_wp / max(out%ggsub, tiny_num) + (1.0_wp + cfg%gamma_g * stab) * out%rturb)
 
       !---~---
-      !   4. In-canopy wind, top -> bottom through each layer's closed crowns, a layer being
-      ! the cohorts of one height (equal_height_layers), by the leaf and wood area the wind meets.
+      !   4. The wind: u_h = u*/beta at the canopy top, and each cohort's share of it, the mean over
+      ! its crown of the profile the drag fixes (docs/science/canopy_aerodynamics.md eq. (14)).
       !---~---
-      uh     = reduced_wind(cfg, out%ustar, out%zeta, geom%veg_height, displace, rough, zldis)
-      out%uh = uh
-      call equal_height_layers(height, n, layer, n_layer)
-      ico = n
-      do il = n_layer, 1_ik, -1_ik
-         ico0 = ico
-         pai_layer = pai(ico)
-         do while (ico0 > 1_ik)
-            if (layer(ico0 - 1_ik) /= il) exit
-            ico0 = ico0 - 1_ik
-            pai_layer = pai_layer + pai(ico0)
-         end do
-         out%wind(ico0:ico) = max(cfg%ugbmin, uh * safe_exp(-WIND_EXTINCTION_MID * pai_layer))   ! wind at crown mid-depth
-         uh                 = uh * safe_exp(-WIND_EXTINCTION_LAYER * pai_layer)                    ! attenuate for the layer below
-         ico = ico0 - 1_ik
+      out%uh = out%ustar / geom%beta
+      do ico = 1_ik, n
+         out%wind(ico) = max(cfg%ugbmin, out%uh * wind_ratio(ico))
       end do
 
       !--- 5. Per-cohort leaf (flat plate) + wood (cylinder) boundary layers [m/s].
@@ -304,7 +239,7 @@ contains
                                               branch_diam(ico), .false.)
          out%wood_gbw(ico) = cfg%gbh_2_gbw * out%wood_gbh(ico)
       end do
-   end subroutine aerodynamics_bottom_to_top
+   end subroutine canopy_aerodynamics
 
    !---~---
    !   CLM5 Monin-Obukhov surface layer (docs/science/canopy_aerodynamics.md eqs. (2)-(5)):
@@ -315,18 +250,22 @@ contains
    ! [-100, zeta_max_stable], as CLM5 holds it. zeta divides only in the very-unstable
    ! and very-stable branches, so the solve is safe under -fpe0.
    !---~---
-   pure subroutine mo_surface_layer(cfg, u_ref, zref, displace, rough, theta_atm, shv_atm,     &
+   pure subroutine mo_surface_layer(cfg, u_ref, zref_wind, zref_scalar, displace, rough, theta_atm, shv_atm,     &
                                     can_theta, can_shv, ustar, heat_transfer_factor, zeta, rib, obu)
       type(aero_params_t), intent(in)  :: cfg   ! aerodynamic parameters
-      real(wp),            intent(in)  :: u_ref, zref, displace, rough, theta_atm, shv_atm   ! [m/s],[m],[m],[m],[K],[kg/kg]
+      real(wp),            intent(in)  :: u_ref                    ! [m/s] the wind at zref_wind
+      real(wp),            intent(in)  :: zref_wind, zref_scalar   ! [m] the heights of the wind and of the scalars
+      real(wp),            intent(in)  :: displace, rough, theta_atm, shv_atm   ! [m],[m],[K],[kg/kg]
       real(wp),            intent(in)  :: can_theta, can_shv   ! [K], [kg/kg] canopy-air temperature and humidity
       real(wp),            intent(out) :: ustar, heat_transfer_factor, zeta, rib, obu   ! [m/s], [-], [-], [-], [m]
-      real(wp)    :: uref, zldis, z0m, thv_atm, thv_can, dthv, dth, dqh, um, thvstar, wc, coupling_prev
+      real(wp)    :: uref, zldis, zldis_t, height_ratio, z0m, thv_atm, thv_can, dthv, dth, dqh, um, thvstar, wc, coupling_prev
       integer(ik) :: it
 
       uref    = max(u_ref, cfg%ubmin)
       z0m     = rough
-      zldis   = max(zref - displace, 2.0_wp * z0m)
+      zldis   = max(zref_wind - displace, 2.0_wp * z0m)
+      zldis_t = max(zref_scalar - displace, 2.0_wp * z0m)
+      height_ratio = zldis_t / zldis   ! [-] the scalars' height over the wind's, above the displacement: zeta scales with it
       thv_atm = theta_atm * (1.0_wp + virtual_temp_factor * shv_atm)
       thv_can = can_theta * (1.0_wp + virtual_temp_factor * can_shv)
       dthv    = thv_atm - thv_can
@@ -357,11 +296,11 @@ contains
       ! the root, and a few of them can miss it by a fifth; near neutral two suffice.
       !---~---
       ustar = cfg%ustmin
-      heat_transfer_factor = von_karman / log(zldis / z0m)
+      heat_transfer_factor = von_karman / log(zldis_t / z0m)
       coupling_prev = -1.0_wp
       do it = 1_ik, cfg%n_iter_mo
          ustar   = max(cfg%ustmin, von_karman * um / d_mom(zeta, zldis, z0m, cfg))
-         heat_transfer_factor   = von_karman / d_heat(zeta, zldis, z0m, cfg)
+         heat_transfer_factor   = von_karman / d_heat(zeta * height_ratio, zldis_t, z0m, cfg)
          if (abs(ustar * heat_transfer_factor - coupling_prev) <= MO_TOL * ustar * heat_transfer_factor) exit
          coupling_prev = ustar * heat_transfer_factor
          thvstar = (heat_transfer_factor * dth) * (1.0_wp + virtual_temp_factor * shv_atm)                         &
@@ -387,7 +326,7 @@ contains
       end do
       !--- ustar and heat_transfer_factor at the last sweep's zeta.
       ustar = max(cfg%ustmin, von_karman * um / d_mom(zeta, zldis, z0m, cfg))
-      heat_transfer_factor = von_karman / d_heat(zeta, zldis, z0m, cfg)
+      heat_transfer_factor = von_karman / d_heat(zeta * height_ratio, zldis_t, z0m, cfg)
       obu   = zldis / sign(max(abs(zeta), 1.0e-6_wp), zeta)   ! clamp-ok: a finite Obukhov length near neutral
    end subroutine mo_surface_layer
 
@@ -445,22 +384,6 @@ contains
    end function stabfunc2
 
    !---~---
-   !   The log-profile wind at `height`, floored at ugbmin: the canopy-top wind
-   ! (docs/science/canopy_aerodynamics.md eq. (8)). It is u*/kappa times the momentum
-   ! denominator d_mom from the roughness up to height - displace, at the surface layer's
-   ! Obukhov length, so the profile and u* share CLM5's four ranges. height - displace is
-   ! held just above the roughness length, so the log stays positive.
-   !---~---
-   pure function reduced_wind(cfg, ustar, zeta, height, displace, rough, zldis) result(u)
-      type(aero_params_t), intent(in) :: cfg   ! aerodynamic parameters
-      real(wp),            intent(in) :: ustar, zeta, height, displace, rough, zldis   ! [m/s], [-], [m], [m], [m], [m]
-      real(wp) :: u, hd                        ! [m/s] the wind (the result); [m] height - displace
-      hd = max(height - displace, rough * WIND_HEIGHT_ROUGH_MIN)
-      u  = (ustar / von_karman) * d_mom(zeta * hd / zldis, hd, rough, cfg)
-      u  = max(u, cfg%ugbmin)
-   end function reduced_wind
-
-   !---~---
    !   Leaf (flat-plate) or wood (cylinder) boundary-layer heat conductance gbh_mos [m/s],
    ! from the forced (Reynolds) and free (Grashof) convection Nusselt numbers, combined as the
    ! cube root of the sum of their cubes (Churchill 1977, AIChE J. 23, 10-16;
@@ -495,20 +418,79 @@ contains
    end function air_kinematic_viscosity
 
    !---~---
-   !   The bare soil's conductance to the canopy air [m/s] (docs/science/canopy_aerodynamics.md
-   ! eq. (7)): u* times CLM5's soil coefficient, the thin layer between the soil and its
-   ! roughness height only, kappa / (a (z0 u*/nu)^b). The turbulent layer above it is the
-   ! canopy air's own exchange with the atmosphere, so the two in series are CLM5's bare-soil
-   ! resistance from the soil to zref.
+   !   The conductance of the thin layer between a ground surface and its roughness height [m/s]
+   ! (docs/science/canopy_aerodynamics.md eq. (7)): u* times CLM5's soil coefficient,
+   ! kappa / (a (z0 u*/nu)^b), for a surface of roughness length rough.
    !---~---
-   pure real(wp) function soil_conductance(cfg, ustar, air_temp) result(g)
+   pure real(wp) function soil_conductance(cfg, ustar, air_temp, rough) result(g)
       type(aero_params_t), intent(in) :: cfg        ! aerodynamic parameters
       real(wp),            intent(in) :: ustar      ! [m/s] friction velocity
       real(wp),            intent(in) :: air_temp   ! [K] canopy-air temperature, for the viscosity
-      real(wp) :: roughness_re   ! [-] the soil's roughness Reynolds number
-      roughness_re = cfg%soil_rough * ustar / air_kinematic_viscosity(cfg, air_temp)
+      real(wp),            intent(in) :: rough      ! [m] the surface's roughness length
+      real(wp) :: roughness_re   ! [-] the surface's roughness Reynolds number
+      roughness_re = rough * ustar / air_kinematic_viscosity(cfg, air_temp)
       g = von_karman * ustar / (SOIL_TRANSFER_A * roughness_re ** SOIL_TRANSFER_EXP)
    end function soil_conductance
+
+   !---~---
+   !   The ground's sublayer conductance [m/s]: the pack's, the litter's and the soil's, side by
+   ! side, so their conductances add by the share of the ground each exposes (env), each by its own
+   ! roughness (snow_rough, litter_roughness, soil_rough).
+   !---~---
+   pure real(wp) function ground_sublayer_conductance(cfg, env, ustar) result(g)
+      type(aero_params_t), intent(in) :: cfg
+      type(aero_env_t),    intent(in) :: env
+      real(wp),            intent(in) :: ustar   ! [m/s]
+      real(wp) :: share_soil
+      share_soil = 1.0_wp - env%share_pack - env%share_litter
+      g = env%share_pack   * soil_conductance(cfg, ustar, env%can_temp, cfg%snow_rough)      &
+        + env%share_litter * soil_conductance(cfg, ustar, env%can_temp, cfg%litter_roughness) &
+        + share_soil       * soil_conductance(cfg, ustar, env%can_temp, cfg%soil_rough)
+   end function ground_sublayer_conductance
+
+   !---~---
+   !   The resistance [s/m] of the air from the ground's roughness height up to the canopy air's
+   ! level, d + z0 without the roughness sublayer's lift (so that bare ground has none): the
+   ! integral of 1/K, K(z) = K_h u(z)/u_h + a_K u* h_a + k_K, with the wind of eq. (14) and
+   ! K_h = kappa u* (h - d) / (Pr phi_m(zeta_h)), the diffusivity of the surface layer at the
+   ! canopy top (Pr, the turbulent Prandtl number; ED2's and Sellers et al. 1986's form).
+   !---~---
+   pure real(wp) function ground_air_resistance(cfg, env, geom, out) result(r)
+      type(aero_params_t), intent(in) :: cfg
+      type(aero_env_t),    intent(in) :: env
+      type(aero_args_t),   intent(in) :: geom
+      type(aero_out_t),    intent(in) :: out
+      real(wp) :: zldis, zeta_h, k_top, k_floor, z_lo, z_hi, h_above
+      zldis   = max(env%zref_wind - geom%displace, 2.0_wp * geom%rough)
+      zeta_h  = out%zeta * (geom%veg_height - geom%displace) / zldis
+      k_top   = von_karman * out%ustar * (geom%veg_height - geom%displace)                                  &
+                / (cfg%prandtl_turbulent * momentum_profile_slope(zeta_h, cfg))
+      h_above = geom%veg_height - geom%bed_height
+      k_floor = cfg%ground_eddy_scale * out%ustar * h_above + cfg%ground_eddy_floor
+      z_lo    = geom%bed_height + geom%ground_rough
+      z_hi    = geom%displace + geom%rough * exp(-cfg%roughness_sublayer)
+      r = ground_eddy_resistance(geom%prof_z, geom%prof_zeta, geom%n_prof, geom%beta, z_lo, z_hi, k_top, k_floor)
+   end function ground_air_resistance
+
+   !---~---
+   !   phi_m, the slope of the momentum profile's denominator D_m in the logarithm of the height
+   ! at a fixed Obukhov length, over the four ranges of d_mom: (1 - 16 zeta)^(-1/4) unstable, 0.38
+   ! (-zeta)^(1/3) very unstable, 1 + 5 zeta stable and 5 + zeta very stable. It is 1 at neutral,
+   ! and the diffusivity kappa u* z / phi_m rises or falls with it.
+   !---~---
+   pure real(wp) function momentum_profile_slope(zeta, cfg) result(phi)
+      real(wp),            intent(in) :: zeta   ! [-] stability at the height
+      type(aero_params_t), intent(in) :: cfg
+      if (zeta < -cfg%zeta_m) then
+         phi = 1.14_wp * 0.333_wp * (-zeta) ** 0.333_wp
+      else if (zeta < 0.0_wp) then
+         phi = (1.0_wp - 16.0_wp * zeta) ** (-0.25_wp)
+      else if (zeta <= 1.0_wp) then
+         phi = 1.0_wp + 5.0_wp * zeta
+      else
+         phi = 5.0_wp + zeta
+      end if
+   end function momentum_profile_slope
 
    !--- Allocate the per-cohort output arrays of an aero_out_t (the kernel writes in place).
    subroutine alloc_aero_out(out, n_coh)
@@ -544,14 +526,16 @@ contains
    ! here: a theta_atm left at its 298.15 K default gives the Monin-Obukhov solve a false
    ! stratification.
    !---~---
-   pure subroutine set_aero_env_atm(aenv, u_ref, zref, air_temp, shv_atm)
+   pure subroutine set_aero_env_atm(aenv, u_ref, zref_wind, zref_scalar, air_temp, shv_atm)
       type(aero_env_t), intent(inout) :: aenv       ! the environment to fill
-      real(wp),         intent(in)    :: u_ref      ! [m/s]   wind at zref
-      real(wp),         intent(in)    :: zref       ! [m]     the reference height, the canopy-air top
-      real(wp),         intent(in)    :: air_temp   ! [K]     actual air temperature at zref
-      real(wp),         intent(in)    :: shv_atm    ! [kg/kg] specific humidity at zref
-      aenv%u_ref     = u_ref
-      aenv%zref      = zref
+      real(wp),         intent(in)    :: u_ref        ! [m/s]   wind at zref_wind
+      real(wp),         intent(in)    :: zref_wind    ! [m]     the wind's height, the canopy-air top
+      real(wp),         intent(in)    :: zref_scalar  ! [m]     the temperature's and humidity's height, the same top
+      real(wp),         intent(in)    :: air_temp     ! [K]     actual air temperature at zref_scalar
+      real(wp),         intent(in)    :: shv_atm      ! [kg/kg] specific humidity at zref_scalar
+      aenv%u_ref       = u_ref
+      aenv%zref_wind   = zref_wind
+      aenv%zref_scalar = zref_scalar
       aenv%theta_atm = air_temp
       aenv%shv_atm   = shv_atm
    end subroutine set_aero_env_atm
@@ -579,15 +563,14 @@ contains
                                            g_atm_vapour, g_atm_co2)
       type(aero_params_t), intent(in)  :: cfg        ! aerodynamic parameters
       type(aero_env_t),    intent(in)  :: env        ! the reference level (its canopy-air fields are not read)
-      type(aero_args_t),   intent(in)  :: geom       ! canopy height and snow burial
+      type(aero_args_t),   intent(in)  :: geom       ! the canopy's geometry and flow
       real(wp),            intent(in)  :: rho        ! [kg/m3]  canopy-air density
       real(wp),            intent(in)  :: can_temp   ! [K]      canopy-air temperature
       real(wp),            intent(in)  :: can_shv    ! [kg/kg]  canopy-air specific humidity
       real(wp),            intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2   ! [kg/m2/s], [kg/m2/s], [mol/m2/s]
-      real(wp) :: rough, displace, ustar, heat_factor, zeta, rib, obu, can_dmol
-      call canopy_roughness(cfg, geom, rough, displace)
-      call mo_surface_layer(cfg, env%u_ref, env%zref, displace, rough, env%theta_atm, env%shv_atm,      &
-                            can_temp, can_shv, ustar, heat_factor, zeta, rib, obu)
+      real(wp) :: ustar, heat_factor, zeta, rib, obu, can_dmol
+      call mo_surface_layer(cfg, env%u_ref, env%zref_wind, env%zref_scalar, geom%displace, geom%rough,        &
+                            env%theta_atm, env%shv_atm, can_temp, can_shv, ustar, heat_factor, zeta, rib, obu)
       can_dmol = cas_molar_density(rho, can_shv)
       call cas_atm_conductances(rho, can_dmol, ustar, heat_factor, heat_factor, g_atm_heat, g_atm_vapour,  &
                                 g_atm_co2)

@@ -215,25 +215,16 @@ transform = "log"
 state = "fit"
 source = "residual stomatal conductance [mol m-2 s-1]; plan §4.2"
 
-[z0m_ratio]
-file = "main"
-key = "aerodynamics.z0m_ratio"
-prior = { sd = 0.04, source = "the base value (ED2 0.13), +-0.04: closed canopies give z0/h of about 0.06-0.15 (Raupach 1994). Effective: it carries the canopy-air scheme's errors" }
+[drag_coefficient]
+file = "pft"
+key = "pft.drag_coefficient"
+prior = { centre = 0.2, log_sd = 0.5, source = "ED2's cdrag0, 0.2 (Massman 1997): the drag of leaves in turbulent flow, a factor e either way. Effective: it carries the canopy-air scheme's errors" }
 scope = "site"
 kind = "effective"
-range = [0.02, 0.30]
+range = [0.02, 0.7]
+transform = "log"
 state = "fit"
-source = "roughness length / canopy height; plan §4.3"
-
-[d_ratio]
-file = "main"
-key = "aerodynamics.d_ratio"
-scope = "site"
-kind = "effective"
-range = [0.50, 0.80]
-state = "optional"
-reason = "it moves the fluxes as z0m_ratio does: fit one of the two"
-source = "displacement height / canopy height; plan §4.3"
+source = "drag coefficient of leaves and wood: sets the canopy's stress ratio, roughness length and displacement (canopy_aerodynamics.md, section 5)"
 
 [leaf_width]
 file = "pft"

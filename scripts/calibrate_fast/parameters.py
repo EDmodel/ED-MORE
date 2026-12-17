@@ -65,7 +65,7 @@ ENTRY_KEYS = {"file", "key", "pft", "range", "transform", "state", "reason", "pr
 class Param:
     name: str                  # the registry's name for the key
     file: str                  # "pft" (the PFT TOML), "main" or "obs"
-    key: str                   # dotted TOML key, e.g. "pft.stomatal_g1" or "aerodynamics.z0m_ratio"
+    key: str                   # dotted TOML key, e.g. "pft.stomatal_g1" or "aerodynamics.soil_rough"
     lo: float
     hi: float
     transform: str = "linear"

@@ -375,9 +375,10 @@ from ED2 and the models ED2 builds on is listed here.
 
 - **Snow** (`[ground_surface_layer.water]`). `[ground_surface_layer].min_depth`, the depth from which water is a layer, stands in for ED2's `tiny_sfcwater_mass`. The liquid-holding fraction 0.10 is LEAF-3's 1:9 ratio
   of liquid to ice.
-- **Canopy aerodynamics** (`[aerodynamics]`). The roughness and displacement ratios are ED2's `vh2vr` and
-  `vh2dh`; the Monin–Obukhov constants and the convective velocity scale `wc` are CLM5's, and the
-  dense-canopy ground conductance (`cs_dense`, `gamma_g`) CLM4's
+- **Canopy aerodynamics** (`[aerodynamics]`). The roughness and displacement come from the canopy's drag as in
+  ED2's `icanturb = 2` (Massman 1997), with ED2's constants (`stress_ratio_dense`, `stress_ratio_rate`,
+  `roughness_sublayer`, `[pft].drag_coefficient`); the Monin–Obukhov constants and the convective velocity scale `wc` are CLM5's, and the
+  ground conductance's stability factor (`gamma_g`) and its dense-canopy scale (`ground_eddy_scale`) CLM4's
   ([canopy_aerodynamics](science/canopy_aerodynamics.md)). The flat-plate (leaf) and cylinder (wood) Nusselt
   coefficients keep ED2's and CLM's values in `aero_params_t`, with no key.
 - **Soil carbon** (`[soil_carbon]`). Every default is ED2's (`decomp_coms.f90`, `ed_params.f90`), from its
@@ -421,8 +422,10 @@ integrators of §3.1–3.2 and the biophysics of §2.3, is listed here.
   surface layer twice. ED-MORE takes CLM5's soil coefficient,
   $`\kappa u_*/(0.13\,(z_{0g}u_*/\nu)^{0.45})`$, which spans only the layer between the soil and its
   roughness height, so bare ground's resistance to the reference height is CLM5's. A patch without cohorts
-  has ED2's bare roughness, `soil_rough` 0.01 m. Sakaguchi and Zeng's stability factor, which CLM puts on
-  the dense-canopy term alone, lowers the whole blend, over the canopy's height above the snow pack
+  has ED2's bare roughness, `soil_rough` 0.01 m, times $`e^{\psi_h}`$. The ground's air is in series with the
+  sublayer, under ED2's eddy diffusivity of the canopy (`kvwake` and the wind-following term, with ED2's
+  `tprandtl`), plus CLM4's dense-canopy scale; Sakaguchi and Zeng's stability factor, which CLM puts on the
+  dense-canopy term alone, lowers that air's resistance, over the canopy's height above the snow pack
   ([canopy_aerodynamics](science/canopy_aerodynamics.md) eq. (7b)).
 - **Tissue and soil energy** (`ed_fast_integ_derivs`, `ed_fast_integ_frozen`, `ed_soil_heat`). The leaf
   pays the full vapour enthalpy of what it transpires and the soil the liquid internal energy of what the

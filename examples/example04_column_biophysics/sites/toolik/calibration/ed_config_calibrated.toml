@@ -156,14 +156,10 @@ recycle        = false             # the six tower years cover the run; the spin
 start_clamp    = "error"
 
 [aerodynamics]
-# The canopy's roughness over its height. The stand is three land-cover patches (make_toolik_census.py), each
-# rough by its own plants' height, the deciduous shrubs' 20 cm, the tussocks' 14.6 and the evergreens' 8, so
-# the site's roughness at the tower is their blend (Mason 1988). The plants are sparse and the moss shows
-# between them: the tower's near-neutral roughness in June-August, 0.0076 m (u* over the log law at 8.9 m,
-# |z/L| < 0.05, 2019-2024), is the blend's when the roughness is 0.076 of the height, against a dense
-# canopy's 0.13 (the model's default, which makes the blend 0.013 m). The moss's own roughness is below the
-# evergreens', so the plants set it; no measurement of the moss's was found. Over snow the tower reads 0.0019 m.
-z0m_ratio  = 0.076
+# The canopy's roughness comes from its drag. The stand is three land-cover patches (make_toolik_census.py),
+# each rough by its own plants, so the site's roughness at the tower is their blend (Mason 1988). The plants
+# are sparse and the moss shows between them: the tower's near-neutral roughness in June-August is 0.0076 m
+# (u* over the log law at 8.9 m, |z/L| < 0.05, 2019-2024), and over snow 0.0019 m.
 soil_rough = 0.005                   # [m]
 
 [soil_carbon]

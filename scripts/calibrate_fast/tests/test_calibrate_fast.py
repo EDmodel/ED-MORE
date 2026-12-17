@@ -88,8 +88,8 @@ def test_registry_loads_and_refuses_unknown_fields(tmp_path):
 
 def test_defaults_come_from_the_base_then_the_record():
     ps = [Param("g1", "pft", "pft.stomatal_g1", 1.5, 6.0, "log", pft=1),
-          Param("z0", "main", "aerodynamics.z0m_ratio", 0.05, 0.2)]
-    found = {("pft", "pft.stomatal_g1", 1): 3.0, ("main", "aerodynamics.z0m_ratio", None): 0.13}
+          Param("z0", "main", "aerodynamics.soil_rough", 0.05, 0.2)]
+    found = {("pft", "pft.stomatal_g1", 1): 3.0, ("main", "aerodynamics.soil_rough", None): 0.13}
     set_defaults(ps, lambda key, file, pft: found.get((file, key, pft)))
     assert ps[0].default == 3.0 and ps[1].default == 0.13
     with pytest.raises(KeyError):
@@ -117,13 +117,13 @@ def test_build_trial_sets_keys(tmp_path):
     pft = {"pft": {"stomatal_g1": [3.0, 4.0], "vcmax25": [45.0, 50.0], "wood_density": [0.6, 0.7]}}
     base = RunConfig(main, pft)
     ps = [Param("g1", "pft", "pft.stomatal_g1", 1.5, 6.0, "log", pft=2),
-          Param("z0", "main", "aerodynamics.z0m_ratio", 0.05, 0.2)]
+          Param("z0", "main", "aerodynamics.soil_rough", 0.05, 0.2)]
     w = trials.Window("w1", dt.datetime(2016, 3, 5), 10, "cal")
     tdir = trials.build_trial(base, ps, [5.0, 0.1], w, "/x/state.nc", tmp_path)
     m = load_toml(tdir / "main.toml")
     q = load_toml(tdir / "pft.toml")
     assert q["pft"]["stomatal_g1"] == [3.0, 5.0]
-    assert m["aerodynamics"]["z0m_ratio"] == 0.1
+    assert m["aerodynamics"]["soil_rough"] == 0.1
     assert m["run"]["start_time"] == "2016-03-05 00:00:00" and m["run"]["end_time"] == "2016-03-15 00:00:00"
     assert m["init"]["init_mode"] == 2 and m["init"]["restart_file"] == "/x/state.nc"
     assert m["init"]["reacclimate_traits"] is True and m["run"]["slow_on"] is False
@@ -835,9 +835,9 @@ def test_set_toml_text_keeps_comments():
     assert "stomatal_g1 = [4.25]   # Medlyn" in t
     t = calibrated_files.set_toml_text(t, "pft.leaf_pi0", -1.8, index=0)
     assert tomllib.loads(t)["pft"]["leaf_pi0"] == [-1.8]
-    t = calibrated_files.set_toml_text(t, "aerodynamics.z0m_ratio", 0.1)
+    t = calibrated_files.set_toml_text(t, "aerodynamics.soil_rough", 0.1)
     d = tomllib.loads(t)
-    assert d["aerodynamics"]["z0m_ratio"] == 0.1 and d["camac"]["x"] == 1 and d["pft"]["vcmax25"] == [45.0]
+    assert d["aerodynamics"]["soil_rough"] == 0.1 and d["camac"]["x"] == 1 and d["pft"]["vcmax25"] == [45.0]
 
 
 # ----- the fit on a synthetic linear model -----------------------------------------------------
@@ -1165,14 +1165,14 @@ def test_the_registry():
     ps = {p.name: p for p in load(REGISTRY)}
     assert ps["theta_j"].state == "fixed" and ps["phi_psii"].state == "fixed" and ps["ea_vcmax"].state == "optional"
     assert ps["leaf_clumping"].state == "fixed" and ps["ds_jmax"].state == "fixed"
-    assert all(ps[k].state == "optional" for k in ("leaf_width", "dsl_dmax", "d_ratio", "leaf_transmit_nir",
+    assert all(ps[k].state == "optional" for k in ("leaf_width", "dsl_dmax", "leaf_transmit_nir",
                                                    "leaf_reflect_vis", "leaf_transmit_vis", "litter_area_per_mass"))
     assert ps["kappa"].state == "fit" and ps["kappa"].file == "obs"
     assert {n for n, p in ps.items() if p.shape} == {"theta_j", "jmax_vcmax_ratio", "phi_psii", "ds_vcmax", "ds_jmax",
                                                       "ea_vcmax", "ea_jmax"}
     assert ps["rd_vcmax_ratio"].state == "fixed" and ps["stomatal_g1"].prior["centre"] == "eeo"
     assert ps["stomatal_g1"].meta["tropical_evergreen_broadleaf"]["centre"] == 3.77
-    assert {p.kind for p in ps.values()} <= {"trait", "effective", "observation"} and ps["z0m_ratio"].kind == "effective"
+    assert {p.kind for p in ps.values()} <= {"trait", "effective", "observation"} and ps["drag_coefficient"].kind == "effective"
     assert {n for n, p in ps.items() if p.fixed_at} == {"jmax_vcmax_ratio", "ds_vcmax", "ds_jmax"}
     assert all(p.prior.get("sd") or p.prior.get("log_sd") for p in ps.values() if p.state == "fit")   # bounds apart
     assert all(p.reason for p in ps.values() if p.state in ("fixed", "optional") and p.name not in ("ea_vcmax", "ea_jmax", "root_beta"))
