@@ -685,6 +685,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   and humidity (both the canopy-air top for now). Results are bit for bit. (#121)
 - `canopy_flow_geometry` sets a window's stress ratio, displacement, roughness and each cohort's wind share
   from the cohorts' drag over the pack's top (`set_canopy_flow` in `ed_fast_state`). (#121)
+- `mean_work_leaf_unconverged_py` counts the leaf solves whose Ci solve ended without meeting its tolerance,
+  after the retry at the cuticular conductance. The batch kernel had dropped that flag; the counter is a count per
+  fast step, listed in the reference IO configuration and in `docs/science/diagnostics.md`, and changes no
+  result. (#NNN)
 
 ### Changed
 

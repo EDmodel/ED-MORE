@@ -40,7 +40,7 @@ module ed_fast_integ_frozen
                                          fast_output_t, frozen_t, step_exports_t, WORK_WATER_NFAIL, &
                                          WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
                                          WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, &
-                                         WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, &
+                                         WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, &
                                          WORK_WATER_NEG_READ
    use ed_fast_integ_march,       only : march_state_t, surface_state_t, surface_tend_t, cas_boundary_t
    use ed_fast_integ_water_types, only : plant_water_t, water_work_t, POND, WOOD
@@ -154,7 +154,8 @@ contains
                                     out%aero, dynamic, tcas, qcas, press, rho, cp_cas, gpp, ra_leaf,             &
                                     frozen%tissue%h_coeff_leaf, frozen%tissue%g_transp_leaf, out%gpp_coh,        &
                                     out%leaf_resp_coh, out%capture, out%cdiag,                                   &
-                                    out%report%work(WORK_LEAF_AT_G0), out%report%work(WORK_LEAF_VPD_FLOOR))
+                                    out%report%work(WORK_LEAF_AT_G0), out%report%work(WORK_LEAF_VPD_FLOOR),     &
+                                    out%report%work(WORK_LEAF_UNCONVERGED))
       call canopy_maintenance_respiration(cfg%leaf_physiology%temp_response_form, cfg%leaf_physiology%ea_rd,    &
                                           cfg%leaf_physiology%hd_rd, cfg%leaf_physiology%ds_rd,                  &
                                           site%soil_profile, static%root_frac_patch(1:nsl), static,              &
@@ -535,7 +536,8 @@ contains
    !---~---
    subroutine canopy_leaf_gas_exchange(leaf_photo, hyd_table, soil, static, forcing, aero, dynamic,      &
                                        tcas, qcas, press, rho, cp_cas, gpp, ra_leaf, h_coeff_leaf,       &
-                                       g_transp_leaf, gpp_coh, leaf_resp_coh, capture, cdiag, n_at_g0, n_vpd_floored)
+                                       g_transp_leaf, gpp_coh, leaf_resp_coh, capture, cdiag, n_at_g0, n_vpd_floored,    &
+                                       n_unconverged)
       type(leaf_photo_table_t),   intent(in)    :: leaf_photo   ! the site's per-PFT leaf parameters
       type(hydraulics_table_t),   intent(in)    :: hyd_table    ! per-PFT leaf PV curve
       type(soil_profile_t),       intent(in)    :: soil         ! surface-layer retention (dmax_psi seed)
@@ -554,8 +556,9 @@ contains
       !---~---
       logical,                    intent(in)    :: capture
       real(wp),                   intent(inout) :: cdiag(:,:)   ! (N_CO_FAST_ROWS, ncoh) instantaneous values
-      !--- The leaves whose stomata sat at the cuticular conductance, and whose vapour deficit was raised to its floor.
-      integer(ik),                intent(out)   :: n_at_g0, n_vpd_floored
+      !--- The leaves whose stomata sat at the cuticular conductance, whose vapour deficit was raised to its floor,
+      ! and whose Ci solve did not converge.
+      integer(ik),                intent(out)   :: n_at_g0, n_vpd_floored, n_unconverged
 
       !--- Bare-array batch I/O for the per-cohort physiology kernel.
       real(wp) :: par_arr(static%n), vpd_arr(static%n), gb_arr(static%n), psi_leaf_arr(static%n)
@@ -594,6 +597,7 @@ contains
                                       psi_leaf_arr, gb_arr, leaf_photo, static%pft(1:n),                  &
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
                                       psi=dmax_psi_arr(1:n), n_at_g0=n_at_g0, n_vpd_floored=n_vpd_floored, &
+                                      n_unconverged=n_unconverged, &
                                       a_net=a_net_arr, ci=ci_arr, cs=cs_arr,                            &
                                       beta_stom=bstom_arr, beta_nonstom=bnstom_arr)
          do i = 1_ik, n
@@ -624,7 +628,8 @@ contains
          call leaf_gas_exchange_batch(n, par_arr, dynamic%leaf_temp(1:n), vpd_arr, dynamic%cas%can_co2, press, e_air, &
                                       psi_leaf_arr, gb_arr, leaf_photo, static%pft(1:n),                  &
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
-                                      psi=dmax_psi_arr(1:n), n_at_g0=n_at_g0, n_vpd_floored=n_vpd_floored)
+                                      psi=dmax_psi_arr(1:n), n_at_g0=n_at_g0, n_vpd_floored=n_vpd_floored,  &
+                                      n_unconverged=n_unconverged)
       end if
       do i = 1_ik, n
          gsw_ms  = gs_arr(i) / rho_mol
