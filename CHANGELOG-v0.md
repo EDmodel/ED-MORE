@@ -499,6 +499,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Added
 
+- The start-up log lists the keys a run reads and the options it chose leave without effect, one line per
+  switch (`leaf_physiology.temp_response_form = arrhenius` with its `hd_*` and `ds_*` keys, the stomatal law
+  with the other laws' keys, `colimitation = min`, the demography switches with their settings). Every key
+  stays required; the list is `INERT_KEYS` in `src/config/ed_config_inert.f90`, and a test holds it to keys
+  the references list. Results are unchanged. (#124)
 - Ten counters in the `numerics` group of the daily tier, for the guards that no output observed:
   `mean_work_aero_ustar_floor_py`, `_aero_zeta_held_py`, `_aero_wind_floor_py`, `_aero_stab_cap_py`,
   `_aero_coh_wind_floor_py` and `_aero_gbh_floor_py` (the surface layer's friction-velocity, stability and
