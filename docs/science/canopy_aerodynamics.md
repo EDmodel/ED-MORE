@@ -154,10 +154,15 @@ temperature and humidity at another, $`z_{ref,scalar}`$ (`aero_env_t`), each abo
 of eqs. (2)–(3) is the wind's and the scalars' is $`z_{ldis,T}=\max(z_{ref,scalar}-d,\,2z_{0m})`$. The
 stability parameter is the wind height's, and the scalar profile's is $`\zeta\,z_{ldis,T}/z_{ldis}`$ over
 $`z_{ldis,T}`$, so neutral the scalar factor is $`\kappa/\ln(z_{ldis,T}/z_{0m})`$ while $`u_*`$ keeps the
-log law at the wind's height. The model sets both to the canopy-air top.
+log law at the wind's height. Each patch solves from its own displacement to the forcing's heights
+(the sensor's, or the blending height for an open-terrain wind: [forcing](forcing.md) §8, "The
+reference heights"), so the height above the displacement is $`z_m-d`$ for the wind and $`z_T-d`$ for
+the scalars, whatever the patch's canopy. A sensor below the patch's canopy-air top is moved up to it
+and referenced there.
 
-**The reference level.** $`z_{ref}`$ (both heights) is the canopy-air top, where the forcing is moved to
-([forcing](forcing.md) §8), and both potential temperatures are referenced to it: $`\theta_{atm}`$ is
+**The reference level.** The potential temperatures are referenced to the canopy-air top $`z_c`$, where the
+forcing's temperature is moved to ([forcing](forcing.md) §8): the canopy air's capacity and the temperature
+reference are the only things $`z_c`$ sets, and both potential temperatures are referenced to it: $`\theta_{atm}`$ is
 the air temperature there and $`\theta_{CAS}`$ the canopy-air temperature, so
 $`\Delta\theta = T_{atm} - T_{CAS}`$. That is the difference the canopy air's energy budget
 exchanges, $`g_{ah}\,(h_{CAS}-h_{atm})`$ on actual temperatures, so the reported sensible heat

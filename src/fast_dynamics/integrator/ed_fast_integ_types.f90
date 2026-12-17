@@ -261,7 +261,15 @@ module ed_fast_integ_types
       real(wp)              :: shv_atm       = 0.0_wp   ! [kg/kg]    reference-level specific humidity
       real(wp)              :: co2_atm       = 400.0_wp ! [umol/mol] free-atmosphere CO2
       real(wp)              :: air_temp      = 288.0_wp ! [K]        reference-level air temperature
-      real(wp)              :: wind          = 2.0_wp   ! [m/s]      wind at the reference level
+      real(wp)              :: wind          = 2.0_wp   ! [m/s]      wind at the patch's canopy-air top
+      !---~---
+      !   The surface layer's reference: the wind it takes is `wind` times wind_ref_ratio, at zref_wind,
+      ! and the scalars are at zref_scalar [m above the ground] (forcing_reference). A record built by
+      ! hand has the wind at the canopy-air top, 30 m.
+      !---~---
+      real(wp)              :: wind_ref_ratio = 1.0_wp  ! [-]       the reference wind over `wind`
+      real(wp)              :: zref_wind      = 30.0_wp  ! [m]       height of the reference wind
+      real(wp)              :: zref_scalar    = 30.0_wp  ! [m]       height of the reference temperature and humidity
       real(wp)              :: press         = 101325.0_wp  ! [Pa]   air pressure
       !---~---
       !   The sky: the sun's height and the radiation reaching the canopy's top in each band.

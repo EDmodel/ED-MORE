@@ -41,7 +41,7 @@ module ed_met
 
    public :: met_open, met_open_co2, met_co2, met_cursor_init, met_advance, met_instant, met_close, met_prefetch
    public :: met_read_ahead
-   public :: met_at_site, met_to_cas_top, cas_top_wind_factor, tq_height_pressure
+   public :: met_at_site, met_to_cas_top, cas_top_wind_factor, tq_height_pressure, forcing_reference
    public :: cosz_reconstruct_factor, disaggregate_sw
 
    integer(ik), parameter :: N_COSZ_SUB   = 10_ik      ! sub-samples per forcing interval for <cosz>_win
@@ -527,6 +527,48 @@ contains
       h_top  = max(z_top - displace, 2.0_wp * rough)
       factor = factor * log(h_top / rough) / log(h_b / rough)
    end function cas_top_wind_factor
+
+   !---~---
+   !   Where the surface layer takes the forcing (docs/science/forcing.md §8, "The reference
+   ! heights"): the heights, above the ground, the wind and the scalars are referenced to, and the
+   ! factor that takes the forcing's wind to the wind's. An open-terrain wind is returned to its
+   ! blending height z_b by the log law over wind_exposure_z0, and the gridded temperature and humidity
+   ! are taken there, potential temperature and specific humidity conserved (the air's temperature is
+   ! already the one at the canopy-air top, on its dry adiabat, so only the reference height moves);
+   ! a local wind and a sensor's scalars stay at their own heights. Heights above the zero plane are
+   ! its d higher above the ground. A height below the canopy-air top z_top becomes z_top: the wind
+   ! is moved up to it along the patch's neutral log profile (the wind factor) and the air is
+   ! the canopy-air top's already.
+   !---~---
+   pure subroutine forcing_reference(f, z_top, displace, rough, wind_factor, zref_wind, zref_scalar)
+      type(forcing_params_t), intent(in)  :: f
+      real(wp),               intent(in)  :: z_top         ! [m] canopy-air top, above the ground
+      real(wp),               intent(in)  :: displace      ! [m] zero-plane displacement
+      real(wp),               intent(in)  :: rough         ! [m] roughness length (> 0)
+      real(wp),               intent(out) :: wind_factor   ! [-] the wind at zref_wind over the forcing's
+      real(wp),               intent(out) :: zref_wind     ! [m] above the ground
+      real(wp),               intent(out) :: zref_scalar   ! [m] above the ground
+      real(wp) :: z_w, z_s
+      wind_factor = 1.0_wp
+      z_w = f%wind_height
+      z_s = f%tq_height
+      if (f%wind_exposure == WIND_EXPOSURE_OPEN_TERRAIN) then
+         wind_factor = log(f%wind_blending_height / f%wind_exposure_z0) / log(f%wind_height / f%wind_exposure_z0)
+         z_w = f%wind_blending_height
+         z_s = f%wind_blending_height
+      end if
+      if (f%height_above == HEIGHT_ABOVE_ZERO_PLANE) then
+         z_w = z_w + displace
+         z_s = z_s + displace
+      end if
+      zref_scalar = max(z_s, z_top)
+      zref_wind   = z_w
+      if (z_w < z_top) then
+         wind_factor = wind_factor * log(max(z_top - displace, 2.0_wp * rough) / rough)                &
+                       / log(max(z_w - displace, 2.0_wp * rough) / rough)
+         zref_wind   = z_top
+      end if
+   end subroutine forcing_reference
 
    !---~---
    !   The pressure of the air the forcing's temperature and humidity describe. A tower's sensor

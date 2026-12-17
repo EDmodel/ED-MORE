@@ -175,6 +175,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- The surface layer solves each patch from its own displacement to the forcing's heights, $z_m - d$ for the
+  wind and $z_T - d$ for the temperature and humidity, instead of from the patch's canopy-air top: an
+  open-terrain wind is taken at its blending height with the gridded temperature and humidity (potential
+  temperature and humidity conserved), a tower's sensor stays at its own height for every patch, and a
+  sensor below a patch's canopy-air top is moved up to it along the neutral log profile. The canopy-air top
+  stays the capacity and the temperature reference, and the wind the snow laws read is still the one at it.
+  (#NNN)
+
 - The ground's conductance to the canopy air is one equation for any canopy, in series: the ground's sublayer
   (CLM5's soil coefficient, summed over the pack, litter and soil by their exposed shares, each over its own
   roughness), then the air above it, under an eddy diffusivity that follows the canopy's wind and has a floor.

@@ -661,8 +661,23 @@ unchanged, and $`\rho_{air}`$ is re-derived, so the record
 at $`z_c`$ is one parcel of air. Its pressure is the one the patch uses: the canopy air's, the leaves'
 and the ground's. The rain/snow split, eq. (12), is made at $`T(z_c)`$: precipitation enters the
 canopy there, and its enthalpy is valued there too (rain as liquid and snow as ice at that
-temperature, `precip_enthalpy`), so phase and enthalpy come from the same air. The aerodynamics then
-runs from $`z_c`$: there is no fixed reference height, and nothing has to clear the canopy.
+temperature, `precip_enthalpy`), so phase and enthalpy come from the same air. The canopy-air
+top is the air's temperature and pressure reference and its capacity; the surface layer's heights are the
+forcing's own (below).
+
+**The reference heights.** The aerodynamics solves each patch's surface layer from its own displacement
+$d$ and roughness $`z_0`$ up to the forcing's heights: $`z_m-d`$ for the wind and $`z_T-d`$ for the
+temperature and humidity (heights above the zero plane are $d$ higher above the ground). An open-terrain
+wind is returned to its blending height $`z_b`$ by the first factor of eq. (15), and the gridded
+temperature and humidity are taken to $`z_b`$ too, potential temperature and specific humidity conserved.
+This neglects the stratification and the condensation of a real lift, as the move to $`z_c`$ does: the
+air's temperature stays on its dry adiabat at constant specific humidity. A tower's sensor stays at its own
+height, so every patch under it sees the same measured air and its own roughness and displacement, which
+sets the profile between: patches of different heights are tiles under one tower. A sensor below the
+patch's canopy-air top $`z_c`$ cannot be the surface layer's upper level: that patch takes the measured
+air at $`z_c`$, the wind moved up along the patch's neutral log profile, the last factor of eq. (15), and
+solves up to $`z_c`$. The patch's wind at $`z_c`$ (eq. (15)) is still the one the pack's laws and the
+crown's snow unloading read.
 
 For a 25 m canopy ($`z_c`$ = 30 m, $d$ = 15.75 m, $`z_0`$ = 3.25 m), ERA5-Land's 10 m wind becomes 0.73
 of its value and its temperature 0.12 K cooler; over a 1 m regrowth patch the wind is 0.80 of it. A flux
