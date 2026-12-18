@@ -89,3 +89,29 @@ def test_shares_set_the_cost_apart_from_the_threads():
     by_threads = run_regions.split(lat, lon, cost, np.arange(lat.size), [40, 64])
     assert abs(cost[by_share[0]].sum() / cost.sum() - 0.5) < 0.03
     assert cost[by_threads[1]].sum() > cost[by_share[1]].sum()
+
+
+def test_a_region_takes_as_long_as_its_busiest_thread():
+    assert run_regions.region_time([1.0] * 40, 40) == 1.0
+    assert run_regions.region_time([1.0] * 43, 40) == 2.0          # three cells wait for a free thread
+    assert run_regions.region_time([5.0, 1.0, 1.0, 1.0], 2) == 5.0  # never under the costliest cell
+    assert run_regions.region_time([1.0] * 3, 8) == 1.0             # more threads than cells
+
+
+def test_the_last_cut_balances_the_time_not_only_the_cost():
+    rng = np.random.default_rng(5)
+    lat, lon = np.meshgrid(np.arange(9.0), np.arange(9.0))
+    lat, lon = lat.ravel(), lon.ravel()
+    cost = rng.uniform(1.0, 20.0, lat.size)                          # 81 cells on two regions of 40 threads
+    slower = lambda groups: max(run_regions.region_time(cost[g], 40) for g in groups)
+    by_cost = run_regions.split(lat, lon, cost, np.arange(lat.size), [40, 40])
+    by_time = run_regions.split(lat, lon, cost, np.arange(lat.size), [40, 40], [40, 40])
+    assert sorted(np.concatenate(by_time).tolist()) == list(range(lat.size))
+    assert slower(by_time) <= slower(by_cost)
+
+
+def test_a_wet_cell_costs_more_and_the_cost_saturates():
+    c = run_regions.rain_cost([700.0, 1500.0, 3000.0, 6000.0])
+    assert c[0] < c[1] < c[2] < c[3] < 1.0
+    assert abs(c[1] - 0.5) < 1e-12
+    assert 10.0 < c[2] / c[0] < 25.0 and c[3] / c[2] < 1.1

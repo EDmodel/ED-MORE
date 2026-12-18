@@ -31,6 +31,7 @@ preset's build) and the data paths (--era5-archive, --soil-maps, --chave-e-map, 
 and CHAVE_E_MAP).
 """
 import argparse
+import heapq
 import os
 import re
 import shlex
@@ -44,6 +45,10 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 PV = os.path.join(ROOT, "examples", "example05_forest_regeneration", "palo_verde")
 OUT = os.path.join(HERE, "output")
 MASK = os.path.join(OUT, "cell_mask.nc")
+RAIN = os.path.join(HERE, "cell_rain.csv")   # lat, lon, rain_mm: each cell's mean annual rainfall (summarize_regions.py)
+#--- A cell's cost against its rainfall (rain_cost), fitted to cell_hours.csv.
+RAIN_COST_HALF = 1500.0    # [mm/yr] the rainfall of half the wettest cell's cost
+RAIN_COST_POWER = 3.7      # [-] how sharply the cost rises around it
 START_YEAR = 1871
 DIAMETER_EDGES = "[0.0, 1.0, 5.0, 10.0, 20.0, 50.0, 100.0, 1000.0]"     # [cm] the mean_nplant_size_py classes
 #----- Keys the region's cells provide (the archive: location and forcing; the maps: soil, deep temperature and,
@@ -106,11 +111,26 @@ def mask_cells():
     return np.asarray(f["lat"][:])[i], np.asarray(f["lon"][:])[j]
 
 
+def rain_cost(rain_mm):
+    """A cell's relative cost from its mean annual rainfall [mm]: a wetter cell grows a taller, denser stand of more
+    cohorts, up to a closed forest's. The curve is fitted to the hours each cell took in an earlier run of this
+    example (cell_hours.csv; r2 = 0.73): half the wettest cell's cost at RAIN_COST_HALF, 17 times as much at
+    3000 mm as at 700 mm."""
+    wet = np.asarray(rain_mm, dtype=float) ** RAIN_COST_POWER
+    return wet / (wet + RAIN_COST_HALF ** RAIN_COST_POWER)
+
+
 def cell_costs(lat, lon, path):
-    """Each cell's cost from a CSV of lat, lon and cost; a cell it lacks costs the median. Without one, 1 each."""
+    """Each cell's cost: "rain" estimates it from the cell's rainfall (cell_rain.csv, rain_cost); a CSV of lat, lon
+    and cost gives it, as a run's own hours do. A cell the file lacks costs the median. Without either, 1 each."""
     if not path:
         return np.ones(lat.size)
-    tab = np.genfromtxt(path, delimiter=",", names=True)
+    if path == "rain":
+        tab = np.genfromtxt(RAIN, delimiter=",", names=True)
+        tab = {"lat": tab["lat"], "lon": tab["lon"], "cost": rain_cost(tab["rain_mm"])}
+        path = RAIN
+    else:
+        tab = np.genfromtxt(path, delimiter=",", names=True)
     known = {(round(a, 2), round(o, 2)): c for a, o, c in zip(tab["lat"], tab["lon"], tab["cost"])}
     cost = np.array([known.get((round(a, 2), round(o, 2)), np.nan) for a, o in zip(lat, lon)])
     print(f"cost: {int(np.isfinite(cost).sum())} of {cost.size} cells in {path}; the rest take the median")
@@ -131,10 +151,23 @@ def region_threads(threads, n_regions):
     return per_region(threads, n_regions, "--threads")
 
 
-def split(lat, lon, cost, idx, weights):
+def region_time(cost, threads):
+    """The time a region's threads need for one pass over its cells. A cell is stepped by one thread, the threads take
+    the cells costliest first, and the pass ends when the last cell does: the longest of the threads' loads. It is
+    never under the costliest cell, and with about as many cells as threads it is well above the summed cost divided
+    by the threads (43 equal cells on 40 threads take two cells' time, not 1.08)."""
+    loads = [0.0] * max(1, min(int(threads), len(cost)))
+    for c in sorted((float(c) for c in cost), reverse=True):
+        heapq.heappush(loads, heapq.heappop(loads) + c)
+    return max(loads)
+
+
+def split(lat, lon, cost, idx, weights, threads=None):
     """Split the cells idx into one group per weight, each with a share of the cost in proportion to its weight (equal
     weights: about equal cost): halve along the longer side, where the cost's running sum reaches the first half's
-    share of the weights, so the groups are disjoint boxes."""
+    share of the weights, so the groups are disjoint boxes. With the regions' threads, the last halving, into two
+    regions, is cut where the slower of the two takes the least time (region_time over each one's speed, its weight
+    per thread), which is what the wall clock sees; among equal cuts, the one nearest the shares."""
     k = len(weights)
     if k == 1:
         return [idx]
@@ -146,8 +179,16 @@ def split(lat, lon, cost, idx, weights):
     #----- Cut between two different coordinates, as near the wanted share as the grid allows. ----------------------!
     cuts = np.nonzero(np.diff(xs) > 1e-6)[0] + 1
     num, den = (k1, k) if len(set(weights)) == 1 else (sum(weights[:k1]), sum(weights))   # the first half's share of the weights
-    cut = int(cuts[np.argmin(abs(running[cuts - 1] - running[-1] * num / den))])
-    return split(lat, lon, cost, idx[:cut], weights[:k1]) + split(lat, lon, cost, idx[cut:], weights[k1:])
+    off = abs(running[cuts - 1] - running[-1] * num / den)
+    if threads is None or k > 2:
+        cut = int(cuts[np.argmin(off)])
+    else:
+        speed = [weights[i] / threads[i] for i in (0, 1)]
+        slower = [max(region_time(cost[idx[:c]], threads[0]) / speed[0], region_time(cost[idx[c:]], threads[1]) / speed[1])
+                  for c in cuts]
+        cut = int(cuts[min(range(len(cuts)), key=lambda i: (slower[i], off[i]))])
+    t1, t2 = (None, None) if threads is None else (threads[:k1], threads[k1:])
+    return split(lat, lon, cost, idx[:cut], weights[:k1], t1) + split(lat, lon, cost, idx[cut:], weights[k1:], t2)
 
 
 def make_regions(threads, years, pft, archive, maps, chave_e, cost_file, shares=None):
@@ -155,7 +196,7 @@ def make_regions(threads, years, pft, archive, maps, chave_e, cost_file, shares=
     follows `shares`, or its threads without them."""
     lat, lon = mask_cells()
     cost = cell_costs(lat, lon, cost_file)
-    groups = split(lat, lon, cost, np.arange(lat.size), list(shares) if shares else threads)
+    groups = split(lat, lon, cost, np.arange(lat.size), list(shares) if shares else threads, threads)
     base = open(os.path.join(PV, "ed_config_regrowth.toml")).read()
     for sec, key in FROM_CELLS:
         base = del_key(base, sec, key)
@@ -190,7 +231,8 @@ def make_regions(threads, years, pft, archive, maps, chave_e, cost_file, shares=
         path = os.path.join(rdir, "config.toml")
         open(path, "w").write(text)
         configs.append((name, rdir, path, threads[r]))
-        print(f"{name}: {len(g)} cells, {threads[r]} threads, cost {cost[g].sum():.0f}, "
+        busy = cost[g].sum() / (min(threads[r], len(g)) * region_time(cost[g], threads[r]))
+        print(f"{name}: {len(g)} cells, {threads[r]} threads, cost {cost[g].sum():.3g}, threads busy {100.0 * busy:.0f} %, "
               f"box N {box[0]:.2f} W {box[1]:.2f} S {box[2]:.2f} E {box[3]:.2f}")
     return configs
 
@@ -202,7 +244,9 @@ def main(argv=None):
     ap.add_argument("--threads", type=int, nargs="+", default=[40],
                     help="threads per region (its polygons share them): one value for every region, or one per region, "
                          "in which case each region's share of the cost follows its threads (nodes of different core counts)")
-    ap.add_argument("--cost", default="", help="CSV of lat, lon, cost to balance the regions by (default: counts)")
+    ap.add_argument("--cost", default="", help='what to balance the regions by: "rain" (each cell\'s cost estimated '
+                                               'from its rainfall, cell_rain.csv) or a CSV of lat, lon, cost, such as '
+                                               'a run\'s hours per cell (default: counts)')
     ap.add_argument("--stack", default="512M", help="OMP_STACKSIZE: each worker thread's stack")
     ap.add_argument("--share", type=float, nargs="+", default=None,
                     help="each region's share of the cost, one value per region, when it does not follow its threads "

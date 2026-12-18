@@ -39,6 +39,34 @@ boxes balance the cells' cost, not their counts: a wet cell grows many more coho
 times a dry one, so a box holds from 62 cells (southern Costa Rica and Panama) to 197 (Mexico north of
 17° N).
 
+### How the cells are split
+
+[`run_regions.py`](run_regions.py) halves the cells along the longer side of their box, again and again,
+until there is one box per region. Three things decide where it cuts.
+
+- **A cell's cost follows its rainfall.** The stand a cell grows sets its cost, and the rain sets the stand:
+  a dry cell holds a sparse, low stand of few cohorts, a wet one a closed forest, and above about 3,000 mm
+  more rain adds little. `--cost rain` estimates each cell's cost from its mean annual rainfall
+  (`cell_rain.csv`, ERA5-Land 2003–2022, as `summarize_regions.py` computes it) with a saturating curve,
+  cost ∝ P^3.7 / (P^3.7 + 1500^3.7) with P in mm a year: half the wettest cell's cost at 1,500 mm, 17 times
+  as much at 3,000 mm as at 700 mm. The curve is fitted to the hours each cell took in an earlier run
+  (r² = 0.73), so it needs no run of its own. Once a run exists, its own hours per cell (`--cost` with a
+  CSV, here `cell_hours.csv`) are the better guide: rain misses what soil depth and the water table do.
+- **Each region's share follows its machine.** A region gets a share of the summed cost in proportion to
+  its threads, or to `--share` where threads are not equal (two to a core).
+- **The last cut balances time, not cost.** One thread steps one cell through a day, the threads take the
+  cells costliest first, and the day ends when the last cell does. A region is therefore never faster than
+  its costliest cell, and with about as many cells as threads the wait is long: 43 equal cells on 40
+  threads take two cells' time, with half the threads idle half the day, where the summed cost promises
+  1.08. The last halving, into two regions, is cut where the slower of the two takes the least time by
+  this count. `run_regions.py` prints each region's cells, cost and the share of its threads that count
+  keeps busy.
+
+What follows for choosing the regions: more, smaller regions do not make the run proportionally faster.
+A region with several cells per thread keeps its threads busy; one with a cell or two per thread waits on
+its costliest cells, and a wet region of 40 to 80 cells on 40 threads is the worst case. Fewer threads than
+cells by a wide margin, or as many threads as cells, both waste less than a few cells more than threads.
+
 **Each cell** runs example 05's Palo Verde configuration, with its own location's inputs:
 
 | | Setting | Source |
@@ -71,7 +99,8 @@ pipeline's code.
    on the production build; without `--submit` they run here, one after another. `--cost`
    balances the regions by each cell's cost, here `cell_hours.csv`: the hours each cell took to run the
    150 years alone on one core in an earlier run (columns `lat, lon, cost`; a cell it lacks costs the
-   median). Without it the regions get equal counts. `--threads` takes one value for every region or one per
+   median). `--cost rain` estimates the cost from each cell's rainfall where no earlier run exists
+   ([How the cells are split](#how-the-cells-are-split)). Without it the regions get equal counts. `--threads` takes one value for every region or one per
    region, for nodes of different core counts: each region's share of the cost then follows its threads. `--submit`
    likewise takes one batch command or one per region (nodes in different partitions, or part of a shared node
    beside whole ones), and `--share` sets each region's share of the cost where it should not follow the threads:
