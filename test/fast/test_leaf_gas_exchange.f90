@@ -31,6 +31,8 @@
 !      D_s = D gb / (gs + gb): a very thin layer recovers the air's deficit, D_s < D for a transpiring
 !      leaf, the stomatal and boundary-layer water fluxes agree, and the explicit laws' gs is the
 !      law's value at D_s; with it off D_s = D.
+!  15. THE BATCH COUNTS THE LEAVES THAT MEET A FLOOR OR LEAVE THE Ci SOLVE UNCONVERGED
+!      (leaf_gas_exchange_batch): of a lit leaf and a dark one, one sits at g0, and both converge.
 ! The temperature responses are test_therm_lib's.
 !---~---
 program test_leaf_gas_exchange
@@ -44,7 +46,7 @@ program test_leaf_gas_exchange
    use ed_leaf_gas_exchange,    only : assimilation_demand_c3, rubisco_kinetics, stomata_gs_medlyn,          &
                                        solve_leaf_gas_exchange, leaf_env_t, leaf_out_t, LIM_NONE,         &
                                        LIM_RUBISCO, LIM_RUBP, LIM_C4_PEP, cohort_leaf_par,       &
-                                       leaf_surface_deficit, stomata_gs_leuning
+                                       leaf_surface_deficit, stomata_gs_leuning, leaf_gas_exchange_batch
    use ed_therm_lib,            only : arrhenius_scale, dry_air_pressure, vpd_to_vapor_pressure
    use ed_test_support,         only : banner, build_test_config, check, check_close
    implicit none
@@ -682,9 +684,35 @@ program test_leaf_gas_exchange
    cfg%leaf_physiology%stomatal_model = SM_MEDLYN
    call derive_parameters(cfg)
 
+   !---~---
+   !   15. THE BATCH'S COUNTS: a lit leaf and a dark one, on the one table. The dark leaf is the one at g0;
+   ! the Ci solve meets its tolerance in both.
+   !---~---
+   env = std_env()
+   call batch_counts()
+
    write(*,'(a)') '   PASS'
 
 contains
+
+   !--- A lit leaf and a dark one through the batch kernel: the counts of leaves at g0 and unconverged.
+   subroutine batch_counts()
+      real(wp)    :: par(2), tleaf(2), vpd(2), psil(2), gb(2), vc(2), rd25(2), ag(2), gs(2), rd(2), e_air
+      integer(ik) :: pft(2), n_g0, n_floor, n_unconv
+      par   = [1500.0_wp, 0.0_wp]
+      tleaf = env%leaf_temp
+      vpd   = env%vpd
+      psil  = 0.0_wp
+      gb    = 0.0_wp
+      pft   = 1_ik
+      vc    = cfg%pft%leaf_photo%pft(1)%vcmax25
+      rd25  = cfg%pft%leaf_photo%pft(1)%rd25
+      e_air = env%vapor_pressure
+      call leaf_gas_exchange_batch(2_ik, par, tleaf, vpd, env%ca, env%pressure, e_air, psil, gb, cfg%pft%leaf_photo, &
+                                   pft, vc, rd25, ag, gs, rd, n_at_g0=n_g0, n_vpd_floored=n_floor, n_unconverged=n_unconv)
+      call check(n_g0 == 1_ik, 'the batch counts the dark leaf, and only it, at the cuticular conductance')
+      call check(n_unconv == 0_ik, 'the batch counts no leaf whose Ci solve missed its tolerance')
+   end subroutine batch_counts
 
    !--- A representative midday tropical leaf environment.
    function std_env() result(e)

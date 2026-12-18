@@ -43,7 +43,7 @@ module ed_fast_integ_types
              WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, &
              WORK_STACK_SWEEP_CAP, WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
              WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, &
-             WORK_LEAF_VPD_FLOOR, WORK_STACK_VAPOUR_HELD, WORK_WATER_NEG_READ
+             WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
    public :: frozen_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
@@ -309,8 +309,8 @@ module ed_fast_integ_types
    ! step's start evaluation, the one every stage's conductances come from: the surface layer's
    ! friction velocity at its floor, a stability sweep held at a bound, the reference wind at its
    ! floor, the ground's stability at its cap; the cohorts whose in-canopy wind or boundary-layer
-   ! conductance sat at its floor; and the leaves whose stomata sat at the cuticular conductance or
-   ! whose vapour deficit was raised to its floor.
+   ! conductance sat at its floor; and the leaves whose stomata sat at the cuticular conductance, whose
+   ! vapour deficit was raised to its floor, or whose Ci solve left its tolerance unmet.
    !---~---
    integer(ik), parameter :: WORK_AERO_USTAR_FLOOR = 33_ik   ! surface-layer solves whose friction velocity sat at its floor
    integer(ik), parameter :: WORK_AERO_ZETA_HELD = 34_ik   ! surface-layer solves in which a sweep held the stability at a bound
@@ -320,8 +320,8 @@ module ed_fast_integ_types
    integer(ik), parameter :: WORK_AERO_GBH_FLOOR = 38_ik   ! leaf and wood boundary-layer conductances at their floor
    integer(ik), parameter :: WORK_LEAF_AT_G0 = 39_ik   ! leaf solves whose stomata sat at the cuticular conductance
    integer(ik), parameter :: WORK_LEAF_VPD_FLOOR = 40_ik   ! leaf solves whose vapour deficit was raised to its floor
-   integer(ik), parameter :: WORK_STACK_VAPOUR_HELD = 41_ik   ! stack solves that held a node's vapour at its water
-   integer(ik), parameter :: WORK_WATER_NEG_READ = 42_ik   ! cohorts whose tissue or surface water read negative
+   integer(ik), parameter :: WORK_WATER_NEG_READ = 41_ik   ! cohorts whose tissue or surface water read negative
+   integer(ik), parameter :: WORK_LEAF_UNCONVERGED = 42_ik   ! leaf solves whose Ci solve did not meet its tolerance
    integer(ik), parameter :: N_WORK                 = 42_ik
 
    !---~---

@@ -1302,7 +1302,8 @@ contains
 
    !---~---
    !   Snow problem k's pack once it takes the step's exchange with canopy air at (h, q): on the
-   ! branch snow_problem set it on.
+   ! branch snow_problem set it on. A pack that sublimates away is left with what its supply curve
+   ! leaves of it, exp(-demand / supply) of its water, so it is gone when that is below a billionth.
    !---~---
    logical function pack_on_branch(k, frozen, h, q, t_ground) result(on)
       integer(ik),    intent(in) :: k
@@ -1313,6 +1314,7 @@ contains
       real(wp) :: h_ground, le_ground, g_top, ground_rad
       type(store_exchange_t) :: stores
       integer(ik) :: it_stack, fb_stack
+      real(wp) :: water0
       env            = frozen%ground
       env%can_temp   = cas_enthalpy_to_temp(h, q)
       env%can_shv    = q
@@ -1322,6 +1324,7 @@ contains
       env%t_soil_top = t_ground
       call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
       pack = env%pack(1)
+      water0 = pack%water
       call water_layer_commit(pack, env%dt * stores%energy_in(WATER_LAYER), env%dt * stores%vapour_out(WATER_LAYER), &
                               ground_store_t(), 0.0_wp, ground_store_t(), water_layer_ice(pack), env%params)
       select case (k - SNOW_FIRST)
@@ -1332,7 +1335,7 @@ contains
       case (2_ik)
          on = pack%temp > t_3ple                                     ! the liquid line
       case default
-         on = pack%water <= 0.0_wp                                   ! sublimated away
+         on = pack%water <= 1.0e-9_wp * water0                       ! sublimated away
       end select
    end function pack_on_branch
 

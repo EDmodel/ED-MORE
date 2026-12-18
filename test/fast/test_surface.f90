@@ -146,6 +146,7 @@ program test_surface
    call test_layer_exchange()
    call test_partial_litter()
    call test_pack_layering()
+   call test_roundoff_layer()
    call test_pack_split_fuse()
 
    call test_report('test_surface')
@@ -1312,7 +1313,9 @@ contains
    !   A cold pack on the ice line is its balance's closed form: its energy over the step is
    ! E^n + dt af (r0 + dr/dT (T - T^n)), each term per unit of the pack's own area, at its root
    ! T = (E^n + dt af (r0 - dr/dT T^n)) / (W c_ice - dt af dr/dT). Its vapour is the saturating flux
-   ! of the water the pack holds (supply_limit), a share of the pack's 30 kg/m2 just under one.
+   ! of the water the pack holds (supply_limit), a share of the pack's 30 kg/m2 just under one, so
+   ! the closed form is taken on the tangent of that flux at the root, found by the iteration that
+   ! starts from the tangent at the start temperature.
    !---~---
    subroutine test_pack_closed_form(env0, p)
       type(surface_env_t),    intent(in) :: env0
@@ -1321,7 +1324,8 @@ contains
       type(surface_node_t) :: node
       type(node_flux_t)    :: flux
       real(wp), parameter :: AF = 0.7_wp, G_BASE = 0.4_wp
-      real(wp) :: dh_dt, w_n, dw_dt, l_vap, r0, drdt, t_root, ratio, dratio
+      real(wp) :: dh_dt, w_n, dw_dt, l_vap, r0, drdt, t_root, ratio, dratio, t_tan
+      integer(ik) :: k
       env = env0
       env%can_temp = 262.0_wp
       env%can_shv  = 1.0e-3_wp
@@ -1335,17 +1339,21 @@ contains
       node%t_below = 271.0_wp
       call surface_node_balance(node, env, flux)
       dh_dt = env%ggnet * env%rho_air * env%cp_cas
-      w_n   = env%ggnet * env%rho_air * (sat_specific_humidity(node%temp, env%press, 0.0_wp) - env%can_shv)
-      dw_dt = env%ggnet * env%rho_air * sat_specific_humidity_temp_deriv(node%temp, env%press, 0.0_wp)
-      call supply_limit(w_n, node%water / (env%dt * AF), ratio, dratio)
-      w_n   = ratio * w_n
-      dw_dt = dratio * dw_dt
       l_vap = enthalpy_vapor(node%temp) - cp_ice * node%temp
-      r0    = node%rad - dh_dt * (node%temp - env%can_temp) - l_vap * w_n - G_BASE * (node%temp - node%t_below)
-      drdt  = -(4.0_wp * p%emissivity * stefan_boltzmann * node%temp ** 3 + dh_dt + l_vap * dw_dt + G_BASE)
-      t_root = (node%energy + env%dt * AF * (r0 - drdt * node%temp)) / (node%water * cp_ice - env%dt * AF * drdt)
+      t_tan = node%temp
+      do k = 1_ik, 30_ik
+         w_n   = env%ggnet * env%rho_air * (sat_specific_humidity(t_tan, env%press, 0.0_wp) - env%can_shv)
+         dw_dt = env%ggnet * env%rho_air * sat_specific_humidity_temp_deriv(t_tan, env%press, 0.0_wp)
+         call supply_limit(w_n, node%water / (env%dt * AF), ratio, dratio)
+         w_n   = ratio * w_n + dratio * dw_dt * (node%temp - t_tan)   ! the tangent at t_tan, about the start temperature
+         dw_dt = dratio * dw_dt
+         r0    = node%rad - dh_dt * (node%temp - env%can_temp) - l_vap * w_n - G_BASE * (node%temp - node%t_below)
+         drdt  = -(4.0_wp * p%emissivity * stefan_boltzmann * node%temp ** 3 + dh_dt + l_vap * dw_dt + G_BASE)
+         t_root = (node%energy + env%dt * AF * (r0 - drdt * node%temp)) / (node%water * cp_ice - env%dt * AF * drdt)
+         t_tan  = t_root
+      end do
       call check_true('a cold pack stays on the ice line', flux%t_surf < t_3ple, flux%t_surf)
-      call check('a pack on the ice line: its root is the closed form''s', flux%t_surf, t_root, 1.0e-9_wp)
+      call check('a pack on the ice line: its root is the closed form''s on the supply curve', flux%t_surf, t_root, 1.0e-6_wp)
    end subroutine test_pack_closed_form
 
    !--- The top porous layer as the ground surface's balance builds its node, at the pack's cover.
@@ -1599,11 +1607,11 @@ contains
 
    !---~---
    !   A node's live vapour is the saturating flux of the water it holds (supply_limit): over the step
-   ! it never takes more than the node holds, it rises with the water and is zero for none, and
-   ! the stack counts the evaluations in which the tangent of that flux still carried a node past its
-   ! water so that the vapour was held at what empties it (vapour_held). A pack with
-   ! ordinary forcing has none; one of a trace of water under 4 kW/m2 of radiation, the tangent
-   ! of whose flux is steep, has some.
+   ! it never takes more than the node holds, it rises with the water and is zero for none. The stack
+   ! solves onto that curve (Newton retakes the tangent at each iterate), so a trace of water under
+   ! 4 kW/m2 of radiation, whose flux the start temperature's tangent would carry far past the water,
+   ! gives what it holds or less, with the flux the curve's at the solution's temperature, and the
+   ! stack converges without the sweeps.
    !---~---
    subroutine test_vapour_supply_limit()
       real(wp), parameter :: DT = 900.0_wp
@@ -1612,7 +1620,8 @@ contains
       type(surface_node_t)   :: node(1)
       type(node_flux_t)      :: flux(1)
       real(wp)    :: water(5), taken(5), rad
-      integer(ik) :: i, irad, it, fb, held, nheld, held_first
+      integer(ik) :: i, irad, it, fb, nfb
+      real(wp)    :: given
       print '(a)', 'test_vapour_supply_limit:'
       call cold_env(env)
       env%dt       = DT
@@ -1629,9 +1638,8 @@ contains
          call internal_energy_to_temp(node(1)%energy, node(1)%water, 0.0_wp, node(1)%temp, node(1)%fliq)
          node(1)%rad    = node(1)%emiss * (env%lw_down - stefan_boltzmann * node(1)%temp ** 4)
          node(1)%g_below = 0.0_wp
-         call surface_stack_balance(node, 1_ik, env, flux, it, fb, vapour_held=held)
+         call surface_stack_balance(node, 1_ik, env, flux, it, fb)
          taken(i) = flux(1)%w_flux * DT
-         if (i == 1_ik) held_first = held
          call check_true('supply limit: a node gives no more vapour than it holds', taken(i) <= water(i) * (1.0_wp + 1.0e-9_wp), &
                          taken(i))
       end do
@@ -1639,8 +1647,7 @@ contains
                       all(taken(1:4) >= taken(2:5)), taken(1))
       call check_true('supply limit: a node with a trace of water gives a trace', taken(5) <= 1.0e-10_wp * (1.0_wp + 1.0e-9_wp), &
                       taken(5))
-      call check_true('supply limit: an ordinary stack holds no vapour', held_first == 0_ik, real(held_first, wp))
-      nheld = 0_ik
+      nfb = 0_ik
       do i = 1_ik, 5_ik
          do irad = 1_ik, 8_ik
             rad = 500.0_wp * real(irad, wp)
@@ -1652,11 +1659,14 @@ contains
             call internal_energy_to_temp(node(1)%energy, node(1)%water, 0.0_wp, node(1)%temp, node(1)%fliq)
             node(1)%rad    = rad
             node(1)%g_below = 0.0_wp
-            call surface_stack_balance(node, 1_ik, env, flux, it, fb, vapour_held=held)
-            nheld = nheld + held
+            call surface_stack_balance(node, 1_ik, env, flux, it, fb)
+            nfb = nfb + fb
+            given = flux(1)%w_flux * DT
+            call check_true('supply limit: a steep tangent still gives no more than the node holds',            &
+                            given <= water(i) * (1.0_wp + 1.0e-9_wp), given)
          end do
       end do
-      call check_true('supply limit: a steep tangent is held at the water and counted', nheld > 0_ik, real(nheld, wp))
+      call check_true('supply limit: the stack solves onto the curve without the sweeps', nfb == 0_ik, real(nfb, wp))
    end subroutine test_vapour_supply_limit
 
    !---~---
@@ -1719,6 +1729,60 @@ contains
       call check('a trace of litter: the bare soil''s sensible heat', h_ground, h_b, 1.0e-2_wp)
       call check('a trace of litter: the bare soil''s heat into the soil', g_top, g_b, 1.0e-2_wp)
    end subroutine test_partial_litter
+
+   !---~---
+   !   18. A layer a sublimating pack left with round-off water (1e-13 kg/m2) and an energy residual
+   ! of either sign has a meaningless temperature, millions of kelvin either way: the stage must not
+   ! read it (a Debug build stops on the overflow it would make), and must keep its water and
+   ! energy. Alone it is a film at the node's temperature, its energy handed to the node
+   ! (film_heat); under a real layer it fuses into the layer.
+   !---~---
+   subroutine test_roundoff_layer()
+      type(water_material_t)  :: p
+      type(water_stage_out_t) :: st
+      type(surface_layer_t)   :: pack(N_WATER_MAX)
+      real(wp), parameter :: DT = 900.0_wp, W_TINY = 1.0e-13_wp
+      real(wp) :: resid(2), w0, e0
+      integer(ik) :: n, c, j
+      print '(a)', 'test_roundoff_layer:'
+      resid = [1.0e-3_wp, -1.0e-3_wp]
+      do c = 1, 2
+         pack = surface_layer_t()
+         pack(1) = cold_pack(W_TINY, 268.0_wp, p)
+         pack(1)%energy = pack(1)%energy + resid(c)
+         pack(1)%grain = 400.0e-6_wp
+         call internal_energy_to_temp(pack(1)%energy, pack(1)%water, 0.0_wp, pack(1)%temp, pack(1)%fliq)
+         call check_true('the residual makes the temperature meaningless', abs(pack(1)%temp - 270.0_wp) > 1.0e5_wp, pack(1)%temp)
+         w0 = pack(1)%water
+         e0 = pack(1)%energy
+         n  = 1_ik
+         call water_layer_stage(0.0_wp, 0.0_wp, 0.0_wp, 0.0_wp, 265.0_wp, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+                                p, tables, MIN_DEPTH, 270.0_wp, 0.0_wp, NODE_DEPTH, pack, n, st)
+         call check_true('alone it is a film, no layer', n == 1_ik .and. .not. st%is_layer, real(n, wp))
+         call check('the film is at the node''s temperature', pack(1)%temp, 270.0_wp, 1.0e-9_wp)
+         call check('its water is kept', pack(1)%water + st%free%water, w0, 0.0_wp)
+         call check('its energy is kept, less the heat the node gave',                                      &
+                    pack(1)%energy + st%free%energy - st%film_heat, e0, 1.0e-12_wp)
+         !--- Under a real layer.
+         pack = surface_layer_t()
+         pack(1) = cold_pack(W_TINY, 268.0_wp, p)
+         pack(1)%energy = pack(1)%energy + resid(c)
+         pack(1)%grain = 400.0e-6_wp
+         pack(2) = cold_pack(20.0_wp, 262.0_wp, p)
+         pack(2)%grain = 400.0e-6_wp
+         call internal_energy_to_temp(pack(1)%energy, pack(1)%water, 0.0_wp, pack(1)%temp, pack(1)%fliq)
+         w0 = sum(pack(1:2)%water)
+         e0 = sum(pack(1:2)%energy)
+         n  = 2_ik
+         call water_layer_stage(0.0_wp, 0.0_wp, 0.0_wp, 0.0_wp, 265.0_wp, 0.0_wp, 0.0_wp, 0.0_wp, DT, &
+                                p, tables, MIN_DEPTH, 270.0_wp, 0.0_wp, NODE_DEPTH, pack, n, st)
+         call check('under a real layer the water is kept', sum(pack(1:n)%water) + st%free%water, w0, 1.0e-12_wp)
+         call check('and the energy', sum(pack(1:n)%energy) + st%free%energy, e0, 1.0e-9_wp)
+         do j = 1_ik, n
+            call check_true('no layer is left with round-off water', pack(j)%water > 1.0e-6_wp, pack(j)%water)
+         end do
+      end do
+   end subroutine test_roundoff_layer
 
    !---~---
    !   17. The layering. A cold pack of 250 kg/m2 at 250 kg/m3, 1 m in one layer as an older file

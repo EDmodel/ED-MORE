@@ -14,7 +14,8 @@ end_time   = "2250-01-01"      # end, exclusive: a 250-year spin-up
 # mode     = "site"            # "site": one location, from [site] | "region": every selected cell of
                                #   [region].box_nwse as its own polygon (docs/configuration.md "Regional runs")
 # n_threads = 1                # host threads: the patches of a site run, the polygons of a region; the
-                               #   output is the same at any count (docs/configuration.md "Threads")
+                               #   output is the same at any count (docs/configuration.md "Threads");
+                               #   threads beyond the number of patches are idle
 # slow_on = true               # false skips the slow step (growth, mortality, phenology, traits,
                                #   demography, soil carbon): the stand stays as it is, the fast loop runs
 # slow_ledger_on = true        # the slow-step conservation ledger: a table at the end of the run of what

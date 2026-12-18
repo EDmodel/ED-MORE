@@ -143,8 +143,8 @@ module ed_polygon_state_vars
       real(wp)           :: work_aero_gbh_floor = 0.0_wp   ! leaf and wood boundary-layer conductances at their floor
       real(wp)           :: work_leaf_at_g0 = 0.0_wp   ! leaf solves whose stomata sat at the cuticular conductance
       real(wp)           :: work_leaf_vpd_floor = 0.0_wp   ! leaf solves whose vapour deficit was raised to its floor
-      real(wp)           :: work_stack_vapour_held = 0.0_wp   ! stack evaluations that held a node's vapour at its water
       real(wp)           :: work_water_neg_read = 0.0_wp   ! cohorts whose tissue or surface water read negative
+      real(wp)           :: work_leaf_unconverged = 0.0_wp   ! leaf solves whose Ci solve did not meet its tolerance
    end type polygon_t
 
 contains

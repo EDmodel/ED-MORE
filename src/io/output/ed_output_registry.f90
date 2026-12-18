@@ -52,8 +52,7 @@ module ed_output_registry
                                      SRC_PY_WORK_AERO_WIND_FLOOR, SRC_PY_WORK_AERO_GROUND_STAB_CAP, &
                                      SRC_PY_WORK_AERO_COHORT_WIND_FLOOR, SRC_PY_WORK_AERO_GBH_FLOOR, &
                                      SRC_PY_WORK_LEAF_AT_G0, SRC_PY_WORK_LEAF_VPD_FLOOR,  &
-                                     SRC_PY_WORK_STACK_VAPOUR_HELD,  &
-                                     SRC_PY_WORK_WATER_NEG_READ,  &
+                                     SRC_PY_WORK_WATER_NEG_READ, SRC_PY_WORK_LEAF_UNCONVERGED,  &
                                      SRC_F_SOIL_WATER, SRC_F_SOIL_LAYER, SRC_F_PY0, SRC_F_PA0, SRC_F_COH_GPP,      &
                                      SRC_F_COH_HEIGHT, SRC_F_COH_NPP, SRC_F_CO0, FLD_C_DIAG0, FLD_P_DIAG0,         &
                                      FLD_PY_DIAG0, FLD_SI_DIAG0, FLD_SI_GROWTH_TEMP
@@ -648,14 +647,13 @@ contains
       call add_variable(reg, 'mean_work_leaf_vpd_floor_py', &
                         'leaf solves whose vapour deficit was raised to its floor (vpd_min), per fast step', '1', DIM_SCALAR, &
                         AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_LEAF_VPD_FLOOR, scale=dt_fast)
-      call add_variable(reg, 'mean_work_stack_vapour_held_py', &
-                        'ground surface stack solves that held the vapour of a node at the water it holds, per fast step', &
-                        '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_STACK_VAPOUR_HELD, scale=dt_fast)
       call add_variable(reg, 'mean_work_water_neg_read_py', &
                         'cohorts whose tissue or surface water read negative where the step reads it, per fast step', &
                         '1', DIM_SCALAR, &
                         AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_NEG_READ, scale=dt_fast)
+      call add_variable(reg, 'mean_work_leaf_unconverged_py', &
+                        'leaf solves whose Ci solve ended without meeting its tolerance, per fast step', '1', DIM_SCALAR, &
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_LEAF_UNCONVERGED, scale=dt_fast)
    end subroutine register_numerics
 
 

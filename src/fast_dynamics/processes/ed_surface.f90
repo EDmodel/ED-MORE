@@ -23,7 +23,7 @@ module ed_surface
    use ed_ground_surface_params, only : water_material_t, N_POROUS, WATER_LAYER, N_WATER_MAX, N_SURFACE, &
                                         N_SURFACE_LAYER_MAX
    use ed_linear_algebra,       only : thomas_solve
-   use ed_numerics,             only : root_bracket_t, regula_falsi_point, illinois_narrow, within_roundoff, supply_limit
+   use ed_numerics,             only : root_bracket_t, regula_falsi_point, illinois_narrow, supply_limit
    use ed_soil_hydr_lib,        only : soil_layer_curve_t
    use ed_ground_surface_lib,   only : surface_layer_total_depth, water_layer_resistance, &
                                        porous_energy_state, snow_matrix_conductivity
@@ -253,7 +253,7 @@ contains
    ! so le_soil is added whole; the soil top pays for it.
    !---~---
    pure subroutine ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, iterations, fallback,   &
-                                          sweeps_capped, vapour_held)
+                                          sweeps_capped)
       type(surface_env_t),    intent(in)  :: env          !        the ground surface's surroundings
       real(wp),               intent(out) :: h_ground     ! [W/m2] sensible heat to the canopy air
       real(wp),               intent(out) :: le_ground    ! [W/m2] latent heat to the canopy air
@@ -263,7 +263,6 @@ contains
       integer(ik),            intent(out) :: iterations   !        the stack's Newton iterations
       integer(ik),            intent(out) :: fallback     !        1 if the stack fell back to Gauss-Seidel sweeps
       integer(ik), optional,  intent(out) :: sweeps_capped   !     1 if those sweeps reached their cap
-      integer(ik), optional,  intent(out) :: vapour_held     !     1 if the stack held a node's vapour at the water it holds
       type(surface_node_t) :: node(STACK_NODES_MAX)
       type(node_flux_t)    :: flux(STACK_NODES_MAX)
       real(wp)    :: resistance(STACK_NODES_MAX), contact(STACK_NODES_MAX), cover, h_bare, le_soil
@@ -343,7 +342,7 @@ contains
          if (i > 1_ik) node(i)%g_above = node(i - 1_ik)%g_below
       end do
       call advect_through(env, n_snow, top_porous, n, node)
-      call surface_stack_balance(node, n, env, flux, iterations, fallback, sweeps_capped=sweeps_capped, vapour_held=vapour_held)
+      call surface_stack_balance(node, n, env, flux, iterations, fallback, sweeps_capped=sweeps_capped)
       call ground_surface_fluxes(env%t_soil_top, env%can_temp, env%ggnet, env%rho_air, env%cp_cas, env%soil_evap,    &
                                  h_bare, le_soil)
       h_ground   = 0.0_wp
@@ -514,34 +513,33 @@ contains
    ! own energy; it takes heat from the node above and gives it to the node below, implicit in its
    ! own temperature, so a node of little heat capacity relaxes without overshooting; and the water
    ! that passes through it brings its giver's heat and leaves with its own, so the water leaving
-   ! over the step is part of what the balance warms or cools (node_storage). Its own vapour, once
-   ! the linearization takes it past the water it holds, is held there and the balance solved again,
-   ! so a node that loses all its water to the air ends with none of its energy. The stack's
-   ! Gauss-Seidel sweeps solve each node by it.
+   ! over the step is part of what the balance warms or cools (node_storage). Its live vapour is the
+   ! saturating flux of the water it holds, a curve (node_vapour_curve): the balance runs on the curve's
+   ! tangent at the start temperature, then again on its tangent at the temperature the node ended at,
+   ! until the tangent lies on the curve there to STACK_TEMP_TOL (Newton's iteration), so a node that
+   ! loses all its water to the air ends with none of its energy and never gives more than it holds. The
+   ! stack's Gauss-Seidel sweeps solve each node by it.
    !---~---
    pure subroutine surface_node_balance(node, env, flux)
       type(surface_node_t), intent(in)  :: node
       type(surface_env_t),  intent(in)  :: env      ! the canopy air, the conductance to it and the step
       type(node_flux_t),    intent(out) :: flux
       type(node_lin_t) :: lin
-      real(wp) :: a, dt, w, cd, e0, r0, drdt, u_freeze, u_melt, e_bal, t_new, fl_new, w_cap
-      integer  :: pass
+      real(wp) :: a, dt, w, cd, e0, r0, drdt, u_freeze, u_melt, e_bal, t_new, fl_new
+      integer(ik) :: pass
       a  = node%area
       dt = env%dt
       w  = node%water
       call node_storage(node, dt, cd, e0)
-      call node_linearization(node, env, lin)
-      w_cap = huge(1.0_wp)
-      if (a > 0.0_wp .and. .not. node%vapour_held) w_cap = w / (dt * a)   ! the vapour that empties it over dt
+      call node_linearization(node, env, node%temp, lin)
       !---~---
       !   Solve e(T) = E^n + dt (r0 + drdt (T - T^n)): a porous node on its freezing curve by its own
       ! root (curve_node_root); the water layer on the plateau first, else on the ice or the liquid
       ! line, in closed form.
       !---~---
-      do pass = 1, 2
+      do pass = 1_ik, STACK_NEWTON_MAX + 1_ik
          r0   = node_exchange(node, lin, node%temp) + link_heat(node, node%temp, node%t_above, node%t_below)
-         drdt = -(a * (lin%demit_dt + lin%dh_dt + lin%l_vap * lin%dw_dt) + lin%dl_held * lin%vh             &
-                  + node%g_above + node%g_below)                                                                ! < 0
+         drdt = node_slope(node, lin)                                                                           ! < 0
          if (node%on_curve) then
             call curve_node_root(node, cd, e0, r0, drdt, dt, t_new, fl_new)
          else
@@ -559,10 +557,12 @@ contains
                fl_new = 1.0_wp
             end if
          end if
-         if (.not. past_water(lin%w_n + lin%dw_dt * (t_new - node%temp), w_cap)) exit
-         lin%w_n   = w_cap                                      ! held, and solved again
-         lin%dw_dt = 0.0_wp
+         if (node%vapour_held) exit                              ! the water network's vapour is a rate, not a curve
+         if (tangent_gap(node, env, lin, t_new) <= STACK_TEMP_TOL * (cd + w * cp_ice + dt * abs(drdt))) exit
+         if (pass > STACK_NEWTON_MAX) exit
+         call node_vapour_tangent(node, env, t_new, lin)         ! the tangent where the node ended, and solved again
       end do
+      if (.not. node%vapour_held) call node_vapour_tangent(node, env, t_new, lin)   ! the fluxes are the curve's
       call node_fluxes(node, lin, t_new, fl_new, flux)
    end subroutine surface_node_balance
 
@@ -575,17 +575,22 @@ contains
    ! on its own phase law (the ice line, the plateau at the triple point, the liquid line), so a node crossing a
    ! kink takes the next step from where it landed; the tridiagonal system's columns are
    ! diagonally dominant (the water a node gives is part of its own heat capacity), so it is never
-   ! singular. A node whose live vapour would take more than it holds has that vapour held at
-   ! what empties it, and the stack is solved again. Newton not converged within
-   ! STACK_NEWTON_MAX, the nodes are swept top down, each its own balance with its neighbours held
+   ! singular. A node's live vapour is the saturating flux of the water it holds, a curve
+   ! (node_vapour_curve), solved on its tangent: where Newton ends, the tangent is compared with the curve at
+   ! that temperature, and where it is off the tangent is retaken there and Newton run again, until the
+   ! tangents lie on their curves (as a tissue's held latent pathway does, tissue_energy_balance). The
+   ! fluxes are then the curves', so the vapour never passes the water the node holds, and a stack that
+   ! sublimates a node whole leaves with all its energy. Newton not converged within
+   ! STACK_NEWTON_MAX, or the tangents not on their curves within as many retakes, the nodes are swept
+   ! top down, each its own balance with its neighbours held
    ! (surface_node_balance), until none moves by STACK_TEMP_TOL: nonlinear Gauss-Seidel, which
    ! converges here because each node's energy rises with its own temperature and falls with its
    ! neighbours'. The fluxes are formed once, at the solution's temperatures, so what one node
    ! gives the next takes. Returns the Newton iterations, whether it fell back (fallback = 1) and, if asked,
    ! whether the sweeps reached their cap with a node still moving (sweeps_capped = 1).
    !---~---
-   pure subroutine surface_stack_balance(node, n, env, flux, iterations, fallback, newton_max, sweeps_capped, vapour_held)
-      type(surface_node_t), intent(inout) :: node(:)       ! held vapour may be set
+   pure subroutine surface_stack_balance(node, n, env, flux, iterations, fallback, newton_max, sweeps_capped)
+      type(surface_node_t), intent(inout) :: node(:)       ! the neighbours' temperatures are set
       integer(ik),          intent(in)    :: n
       type(surface_env_t),  intent(in)    :: env
       type(node_flux_t),    intent(out)   :: flux(:)
@@ -593,48 +598,51 @@ contains
       integer(ik),          intent(out)   :: fallback
       integer(ik), optional, intent(in)   :: newton_max    ! Newton's most iterations (STACK_NEWTON_MAX)
       integer(ik), optional, intent(out)  :: sweeps_capped ! 1 if the sweeps reached STACK_SWEEP_MAX unsettled
-      integer(ik), optional, intent(out)  :: vapour_held   ! 1 if a node's live vapour was held at the water it holds
       type(node_lin_t)  :: lin(n)
       type(node_flux_t) :: one
       real(wp)    :: e(n), e0(n), cd(n), t(n), fl(n), dtde(n), res(n), cap(n), slope(n)
       real(wp)    :: lower(n), diag(n), upper(n), de(n)
       real(wp)    :: moved
-      integer(ik) :: i, it, sweep, it_max
-      integer     :: pass
-      logical     :: converged, capped, singular
+      integer(ik) :: i, it, sweep, it_max, pass
+      logical     :: converged, singular, off_curve
       iterations = 0_ik
       fallback   = 0_ik
       if (present(sweeps_capped)) sweeps_capped = 0_ik
-      if (present(vapour_held))   vapour_held   = 0_ik
       if (n == 0_ik) return
       it_max = STACK_NEWTON_MAX
       if (present(newton_max)) it_max = newton_max
       do i = 1_ik, n
          call node_storage(node(i), env%dt, cd(i), e0(i))
+         call node_linearization(node(i), env, node(i)%temp, lin(i))
       end do
-      do pass = 1, 2
+      !---~---
+      !   Newton starts each node at its start temperature: a porous node's energy at the step's
+      ! start holds the water its vapour takes, so it starts less that water's own energy.
+      !---~---
+      e = e0
+      do i = 1_ik, n
+         if (node(i)%on_curve .and. node(i)%vapour_held) e(i) = e0(i) - env%dt * node(i)%vapour_rate          &
+                                                                * water_specific_energy(node(i)%temp, node(i)%fliq)
+      end do
+      !---~---
+      !   Newton on the nodes' energies, on the vapour's tangent as it stands (the tangent at each live node's start
+      ! temperature at first); then each live node's tangent is compared with its curve at the temperature
+      ! Newton ended at, and where one is off by more than the solve's tolerance every such tangent is retaken
+      ! there and Newton run again from where it stopped, until the tangents lie on the curves. Newton
+      ! that does not converge, or tangents not on their curves within STACK_NEWTON_MAX retakes, leave the sweeps.
+      !---~---
+      converged = .false.
+      do pass = 1_ik, STACK_NEWTON_MAX + 1_ik
          do i = 1_ik, n
-            call node_linearization(node(i), env, lin(i))
-            slope(i) = -(node(i)%area * (lin(i)%demit_dt + lin(i)%dh_dt + lin(i)%l_vap * lin(i)%dw_dt)         &
-                         + lin(i)%dl_held * lin(i)%vh + node(i)%g_above + node(i)%g_below)
+            slope(i) = node_slope(node(i), lin(i))
          end do
-         !---~---
-         !   Newton starts each node at its start temperature: a porous node's energy at the step's
-         ! start holds the water its vapour takes, so it starts less that water's own energy.
-         !---~---
-         e = e0
-         do i = 1_ik, n
-            if (node(i)%on_curve .and. node(i)%vapour_held) e(i) = e0(i) - env%dt * node(i)%vapour_rate          &
-                                                                   * water_specific_energy(node(i)%temp, node(i)%fliq)
-         end do
-         converged = .false.
-         do it = 1_ik, it_max + 1_ik
+         newton: do it = 1_ik, it_max + 1_ik
             call stack_residual(node, lin, n, env%dt, e0, cd, e, t, fl, dtde, res, cap)
             if (all(abs(res) <= STACK_TEMP_TOL * (cap + env%dt * abs(slope)))) then
                converged = .true.
-               exit
+               exit newton
             end if
-            if (it > it_max) exit
+            if (it > it_max) exit newton
             iterations = iterations + 1_ik
             do i = 1_ik, n
                diag(i)  = 1.0_wp - env%dt * slope(i) * dtde(i)
@@ -644,39 +652,48 @@ contains
                if (i < n)    upper(i) = -env%dt * (node(i)%g_below + cp_liq * node(i)%m_below) * dtde(i + 1_ik)
             end do
             call thomas_solve(lower, diag, upper, -res, de, n, singular)
-            if (singular) exit      ! no Newton step to take: the sweeps below solve it
+            if (singular) exit newton      ! no Newton step to take: the sweeps below solve it
             e = e + de
-         end do
-         if (.not. converged) then
-            fallback = 1_ik
-            do sweep = 1_ik, STACK_SWEEP_MAX
-               moved = 0.0_wp
-               do i = 1_ik, n
-                  if (i > 1_ik) node(i)%t_above = t(i - 1_ik)
-                  if (i < n)    node(i)%t_below = t(i + 1_ik)
-                  call surface_node_balance(node(i), env, one)
-                  moved = max(moved, abs(one%t_surf - t(i)))
-                  t(i)  = one%t_surf
-                  e(i)  = e0(i) + env%dt * (node_exchange(node(i), lin(i), t(i))                                &
-                                            + link_heat(node(i), t(i), neighbour_temp(i - 1_ik), neighbour_temp(i + 1_ik)))
-               end do
-               if (moved <= STACK_TEMP_TOL) exit
-            end do
-            if (present(sweeps_capped) .and. moved > STACK_TEMP_TOL) sweeps_capped = 1_ik
-            call stack_residual(node, lin, n, env%dt, e0, cd, e, t, fl, dtde, res, cap)
-         end if
-         !--- A live vapour past what its node holds is held at what empties it, and the stack solved again.
-         capped = .false.
+         end do newton
+         if (.not. converged) exit
+         !--- Newton met the balance on these tangents: are they on their curves where it ended?
+         off_curve = .false.
          do i = 1_ik, n
-            if (node(i)%vapour_held .or. .not. (node(i)%area > 0.0_wp)) cycle
-            if (past_water(lin(i)%w_n + lin(i)%dw_dt * (t(i) - node(i)%temp), node(i)%water / (env%dt * node(i)%area))) then
-               node(i)%vapour_held = .true.
-               node(i)%vapour_rate = node(i)%water / env%dt
-               capped = .true.
-               if (present(vapour_held)) vapour_held = 1_ik
-            end if
+            if (node(i)%vapour_held) cycle
+            if (tangent_gap(node(i), env, lin(i), t(i)) > STACK_TEMP_TOL * (cap(i) + env%dt * abs(slope(i)))) off_curve = .true.
          end do
-         if (.not. capped) exit
+         if (.not. off_curve) exit
+         if (pass > STACK_NEWTON_MAX) then
+            converged = .false.
+            exit
+         end if
+         do i = 1_ik, n
+            if (.not. node(i)%vapour_held) call node_vapour_tangent(node(i), env, t(i), lin(i))
+         end do
+         converged = .false.
+      end do
+      if (.not. converged) then
+         fallback = 1_ik
+         do sweep = 1_ik, STACK_SWEEP_MAX
+            moved = 0.0_wp
+            do i = 1_ik, n
+               if (i > 1_ik) node(i)%t_above = t(i - 1_ik)
+               if (i < n)    node(i)%t_below = t(i + 1_ik)
+               call surface_node_balance(node(i), env, one)
+               moved = max(moved, abs(one%t_surf - t(i)))
+               t(i)  = one%t_surf
+               if (.not. node(i)%vapour_held) call node_vapour_tangent(node(i), env, t(i), lin(i))
+               e(i)  = e0(i) + env%dt * (node_exchange(node(i), lin(i), t(i))                                &
+                                         + link_heat(node(i), t(i), neighbour_temp(i - 1_ik), neighbour_temp(i + 1_ik)))
+            end do
+            if (moved <= STACK_TEMP_TOL) exit
+         end do
+         if (present(sweeps_capped) .and. moved > STACK_TEMP_TOL) sweeps_capped = 1_ik
+         call stack_residual(node, lin, n, env%dt, e0, cd, e, t, fl, dtde, res, cap)
+      end if
+      !--- The vapour each node gives is its curve's at the solution's temperature: the tangent there.
+      do i = 1_ik, n
+         if (.not. node(i)%vapour_held) call node_vapour_tangent(node(i), env, t(i), lin(i))
       end do
       !--- The fluxes at the solution, each link's once.
       do i = 1_ik, n
@@ -771,24 +788,73 @@ contains
    end function node_exchange
 
    !---~---
-   !   Whether a vapour flux is past the water its node holds (cap, the flux that empties it over the
-   ! step), by more than round-off: the supply-limited flux ends at the cap to the last digits.
+   !   A node's live vapour at temperature t [kg/m2/s per unit of its share] and its slope in t: the
+   ! saturating flux of the water the node holds over the step (supply_limit), S (1 - exp(-d/S)), of
+   ! the demand d the canopy air's humidity and the node's own saturation set. It goes smoothly to
+   ! zero as the node empties and never passes what the node holds. A node with no share has no limit.
    !---~---
-   elemental logical function past_water(flux, cap) result(past)
-      real(wp), intent(in) :: flux, cap   ! [kg/m2/s]
-      past = flux > cap .and. .not. within_roundoff(flux - cap, cap)
-   end function past_water
+   pure subroutine node_vapour_curve(node, env, t, w, dw)
+      type(surface_node_t), intent(in)  :: node
+      type(surface_env_t),  intent(in)  :: env
+      real(wp),             intent(in)  :: t    ! [K]
+      real(wp),             intent(out) :: w    ! [kg/m2/s]
+      real(wp),             intent(out) :: dw   ! [kg/m2/s/K]
+      real(wp) :: ratio, dratio
+      w  = env%ggnet * env%rho_air * (sat_specific_humidity(t, env%press, node%fliq) - env%can_shv)
+      dw = env%ggnet * env%rho_air * sat_specific_humidity_temp_deriv(t, env%press, node%fliq)
+      if (node%area > 0.0_wp) then
+         call supply_limit(w, node%water / (env%dt * node%area), ratio, dratio)
+         w  = ratio * w
+         dw = dratio * dw
+      end if
+   end subroutine node_vapour_curve
 
    !---~---
-   !   A node's linearization about its temperature at the step's start (node_lin_t): its
-   ! sensible heat through the canopy air's conductance, its vapour live from its own saturation
-   ! or held, the vapour's latent heat less the water's own energy (from the datum, so a trace of
-   ! water stays exact), and its emission's slope. The water layer holds the water of its vapour
-   ! over the step: the balance takes the vapour's latent heat and the water leaves with its own
-   ! energy at the node's end state (water_specific_energy), held vapour too. A live vapour is the
-   ! saturating flux of the water the node holds over the step (supply_limit), so it goes smoothly to
-   ! zero as the node empties; what the tangent of that flux still carries past the water is held at
-   ! what empties the node, and counted. A porous layer's held vapour is the water
+   !   The line tangent to a node's live vapour curve at t_tan (lin%w_n, lin%dw_dt): its value at the node's
+   ! start temperature, the point node_exchange measures from, and its slope. At the start temperature it
+   ! is the curve's value and slope there; at the temperature the solve reached it is the line the next
+   ! Newton iteration solves on.
+   !---~---
+   pure subroutine node_vapour_tangent(node, env, t_tan, lin)
+      type(surface_node_t), intent(in)    :: node
+      type(surface_env_t),  intent(in)    :: env
+      real(wp),             intent(in)    :: t_tan   ! [K] the tangent point
+      type(node_lin_t),     intent(inout) :: lin
+      real(wp) :: w, dw
+      call node_vapour_curve(node, env, t_tan, w, dw)
+      lin%w_n   = w + dw * (node%temp - t_tan)
+      lin%dw_dt = dw
+   end subroutine node_vapour_tangent
+
+   !---~---
+   !   [J/m2] How far a node's vapour tangent lies from its curve at temperature t, as the heat the
+   ! difference carries over the step.
+   !---~---
+   pure real(wp) function tangent_gap(node, env, lin, t) result(gap)
+      type(surface_node_t), intent(in) :: node
+      type(surface_env_t),  intent(in) :: env
+      type(node_lin_t),     intent(in) :: lin
+      real(wp),             intent(in) :: t   ! [K]
+      real(wp) :: w, dw
+      call node_vapour_curve(node, env, t, w, dw)
+      gap = node%area * abs(lin%l_vap) * env%dt * abs(w - (lin%w_n + lin%dw_dt * (t - node%temp)))
+   end function tangent_gap
+
+   !--- [W/m2/K] How a node's balance changes with its own temperature, on its linearization (< 0).
+   pure real(wp) function node_slope(node, lin) result(slope)
+      type(surface_node_t), intent(in) :: node
+      type(node_lin_t),     intent(in) :: lin
+      slope = -(node%area * (lin%demit_dt + lin%dh_dt + lin%l_vap * lin%dw_dt)                                  &
+                + lin%dl_held * lin%vh + node%g_above + node%g_below)
+   end function node_slope
+
+   !---~---
+   !   A node's linearization about its temperature at the step's start (node_lin_t), the vapour's
+   ! tangent taken at t_tan: its sensible heat through the canopy air's conductance, its vapour live (the
+   ! tangent of node_vapour_curve) or held, the vapour's latent heat less the water's own energy (from the
+   ! datum, so a trace of water stays exact), and its emission's slope. The water layer holds the water
+   ! of its vapour over the step: the balance takes the vapour's latent heat and the water leaves with its own
+   ! energy at the node's end state (water_specific_energy), held vapour too. A porous layer's held vapour is the water
    ! network's, its water apart from what the layer keeps over the step (node%water): the vapour
    ! takes its whole enthalpy at the layer's temperature from the layer's energy, and the layer's
    ! phase law reads what is left. So the vapour reaches the canopy air with its own enthalpy, and
@@ -796,24 +862,17 @@ contains
    ! would jump by the latent heat of fusion at the curve's onset, where a stage's canopy-air
    ! balance, its ground's sources jumping, could have no root.
    !---~---
-   pure subroutine node_linearization(node, env, lin)
+   pure subroutine node_linearization(node, env, t_tan, lin)
       type(surface_node_t), intent(in)  :: node
       type(surface_env_t),  intent(in)  :: env
+      real(wp),             intent(in)  :: t_tan   ! [K] where the live vapour's tangent is taken
       type(node_lin_t),     intent(out) :: lin
-      real(wp) :: ratio, dratio
       lin%dh_dt = sensible_heat_slope(env%ggnet, env%rho_air, env%cp_cas)
       lin%h_n   = lin%dh_dt * (node%temp - env%can_temp)
       if (node%vapour_held) then
          lin%vh = node%vapour_rate
       else
-         lin%w_n   = env%ggnet * env%rho_air * (sat_specific_humidity(node%temp, env%press, node%fliq) - env%can_shv)
-         lin%dw_dt = env%ggnet * env%rho_air * sat_specific_humidity_temp_deriv(node%temp, env%press, node%fliq)
-         !--- The live vapour a node gives passes as the saturating flux of the water it holds (supply_limit).
-         if (node%area > 0.0_wp) then
-            call supply_limit(lin%w_n, node%water / (env%dt * node%area), ratio, dratio)
-            lin%w_n   = ratio * lin%w_n
-            lin%dw_dt = dratio * lin%dw_dt
-         end if
+         call node_vapour_tangent(node, env, t_tan, lin)
       end if
       lin%demit_dt = emission_slope(node%emiss, node%temp)
       lin%l_vap    = enthalpy_vapor(node%temp) - water_specific_energy(node%temp, node%fliq)

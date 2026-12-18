@@ -34,7 +34,8 @@ module ed_fast_dynamics
                                            WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, &
                                            WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP, &
                                            WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, &
-                                           WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, WORK_STACK_VAPOUR_HELD, &
+                                           WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, &
+                                           WORK_LEAF_UNCONVERGED, &
                                            WORK_WATER_NEG_READ
    use ed_fast_integ_march,         only : surface_source_slopes_t
    use ed_fast_integ_stepper,          only : fast_step
@@ -381,8 +382,8 @@ contains
       poly%work_aero_gbh_floor = 0.0_wp
       poly%work_leaf_at_g0 = 0.0_wp
       poly%work_leaf_vpd_floor = 0.0_wp
-      poly%work_stack_vapour_held = 0.0_wp
       poly%work_water_neg_read = 0.0_wp
+      poly%work_leaf_unconverged = 0.0_wp
       do ip = 1_ik, npatch
          do isub = 1_ik, nsub
             associate (is_s => poly%patch%owner_site(ip))
@@ -417,8 +418,8 @@ contains
                poly%work_aero_gbh_floor = poly%work_aero_gbh_floor + w(WORK_AERO_GBH_FLOOR)
                poly%work_leaf_at_g0 = poly%work_leaf_at_g0 + w(WORK_LEAF_AT_G0)
                poly%work_leaf_vpd_floor = poly%work_leaf_vpd_floor + w(WORK_LEAF_VPD_FLOOR)
-               poly%work_stack_vapour_held = poly%work_stack_vapour_held + w(WORK_STACK_VAPOUR_HELD)
                poly%work_water_neg_read = poly%work_water_neg_read + w(WORK_WATER_NEG_READ)
+               poly%work_leaf_unconverged = poly%work_leaf_unconverged + w(WORK_LEAF_UNCONVERGED)
             end associate
          end do
       end do

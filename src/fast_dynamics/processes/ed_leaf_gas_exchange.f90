@@ -803,7 +803,8 @@ contains
    !---~---
    subroutine leaf_gas_exchange_batch(n, par, leaf_temp, vpd, ca, pressure, vapor_pressure, psi_leaf, gb, &
                                       table, pft, vcmax25, rd25, a_gross, gs, rd, psi,        &
-                                      a_net, ci, cs, transp, limitation, beta_stom, beta_nonstom, n_at_g0, n_vpd_floored)
+                                      a_net, ci, cs, transp, limitation, beta_stom, beta_nonstom, n_at_g0, n_vpd_floored,    &
+                                      n_unconverged)
       integer(ik),         intent(in)  :: n                                                 ! [-] number of leaves
       !---~---
       !   Each leaf's environment, as leaf_env_t: par [umol photon/m2 leaf/s], leaf_temp [K],
@@ -823,14 +824,18 @@ contains
       real(wp),    optional, intent(out) :: a_net(n), ci(n), cs(n), transp(n)
       real(wp),    optional, intent(out) :: beta_stom(n), beta_nonstom(n)
       integer(ik), optional, intent(out) :: limitation(n)
-      !--- The leaves whose stomata sat at g0, and whose vapour deficit was raised to its floor (leaf_out_t).
-      integer(ik), optional, intent(out) :: n_at_g0, n_vpd_floored
+      !---~---
+      !   The leaves whose stomata sat at g0, whose vapour deficit was raised to its floor, and whose
+      ! Ci solve ended without meeting its tolerance (leaf_out_t).
+      !---~---
+      integer(ik), optional, intent(out) :: n_at_g0, n_vpd_floored, n_unconverged
       type(leaf_env_t)          :: env
       type(leaf_out_t)         :: flux
       type(leaf_photo_pft_t)    :: p
       integer(ik) :: i
       if (present(n_at_g0))       n_at_g0       = 0_ik
       if (present(n_vpd_floored)) n_vpd_floored = 0_ik
+      if (present(n_unconverged)) n_unconverged = 0_ik
       do i = 1_ik, n
          env%par = par(i)
          env%leaf_temp = leaf_temp(i)
@@ -860,6 +865,7 @@ contains
          if (present(beta_nonstom)) beta_nonstom(i) = flux%beta_nonstomata
          if (present(n_at_g0) .and. flux%at_g0)                n_at_g0       = n_at_g0 + 1_ik
          if (present(n_vpd_floored) .and. flux%vpd_floored)    n_vpd_floored = n_vpd_floored + 1_ik
+         if (present(n_unconverged) .and. .not. flux%converged) n_unconverged = n_unconverged + 1_ik
       end do
    end subroutine leaf_gas_exchange_batch
 
