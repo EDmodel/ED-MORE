@@ -38,7 +38,8 @@ $`Q_{adv}`$ is
 the enthalpy the sapflow carries in (`q_extra`); $\mathrm{AI}$ is LAI for leaves and WAI for wood, and
 $\varepsilon$ the PFT's leaf or wood emissivity. The sensible coefficient is
 $`h=\rho\,c_{p,cas}\,g_{bh}\cdot2\,\mathrm{LAI}`$ for leaves (flat plates, both sides, `effarea_heat`) and
-$`h=\rho\,c_{p,cas}\,g_{bh}\cdot\pi\,\mathrm{WAI}`$ for wood (cylinders), with $\rho$ and $`c_{p,cas}`$
+$`h=\rho\,c_{p,cas}\,g_{bh}\cdot\pi\,\mathrm{WAI}`$ for wood (cylinders: WAI is the stems' and branches' projected area, and the
+heat leaves the full circumference, $`\pi`$ times it), with $\rho$ and $`c_{p,cas}`$
 the density and specific heat of the canopy air the heat goes into
 ([canopy_air_space_biophysics](canopy_air_space_biophysics.md), "The canopy air's specific heat"). Each
 latent pathway with conductance $g$ linearizes the saturation deficit at $`T_{cas}`$:
@@ -57,7 +58,9 @@ $`\mathrm{LAI}\,n_s g_b\,g_s/(n_s g_b+g_s)`$ with $`n_s`$ the sides of the leaf 
 leaf's, per leaf area, so stomata on both sides share it, each side behind its own boundary layer: the layers
 act in parallel, $`n_s g_b`$, and the leaf solve takes the same conductance for CO₂ and for the leaf-surface
 deficit. Heat leaves a leaf from both sides whatever its
-stomata, the 2 of `effarea_heat`. The leaf solve
+stomata, the 2 of `effarea_heat`, and surface water evaporates from one side, the 1 of `effarea_evap`; both are ED2's
+(`rk4_coms`: two sides of the leaves exchange heat, and only one side is usually covered by water), as is the $`\pi`$ of
+the wood's area (`rk4_derivs`: the full circumference of the branches). They are constants of the leaf's geometry, not keys. The leaf solve
 gives $`g_s`$ and takes $`g_b`$ in mol m⁻² s⁻¹ ([leaf_gas_exchange](leaf_gas_exchange.md)); both turn into
 the velocities of eq. (2) over one molar density, the canopy air's, $`\rho_{mol}=P/(R\,T_{cas})`$, the
 same air whose $\rho$ multiplies them there. The dry share's pathway replaces $`q_{sat}`$ by $`h_L\,q_{sat}`$ in both terms

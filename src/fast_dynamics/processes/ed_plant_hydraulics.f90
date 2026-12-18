@@ -27,7 +27,7 @@ module ed_plant_hydraulics
 
    !---~---
    !   [-] Width, in relative water content, over which smooth_max0 rounds the leaves'
-   ! supply limit (docs/science/soil_plant_water.md eq. (3)).
+   ! supply limit (docs/science/soil_plant_water.md eq. (3)). A numerical choice with no source.
    !---~---
    real(wp), parameter :: TRANSP_CLOSE_WIDTH = 2.0e-2_wp
 

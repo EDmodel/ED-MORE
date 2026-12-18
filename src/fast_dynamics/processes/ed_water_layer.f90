@@ -307,7 +307,8 @@ contains
    elemental logical function layer_negligible(layer, min_depth) result(negligible)
       type(surface_layer_t), intent(in) :: layer
       real(wp),              intent(in) :: min_depth   ! [m]
-      real(wp), parameter :: NEGLIGIBLE_SHARE = 1.0e-9_wp   ! [-] of min_depth
+      !--- [-] of min_depth. A numerical choice with no source: far above round-off, far below any layer that is still there.
+      real(wp), parameter :: NEGLIGIBLE_SHARE = 1.0e-9_wp
       negligible = layer_thickness(layer) < NEGLIGIBLE_SHARE * min_depth
    end function layer_negligible
 

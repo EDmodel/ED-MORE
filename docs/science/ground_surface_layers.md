@@ -435,7 +435,7 @@ The checks refuse a non-positive bulk density, conductivity or saturated conduct
 
 A key that names a value the table holds under another key, the `[snow]` block's and `fresh_density`, `conductivity_at_fresh` and the fresh and aged snow albedos, stops a run, naming the key that holds it.
 
-Fixed in the code: $`k_w`$ = 0.57 W m⁻¹ K⁻¹ for still water, $`c_{org}`$ = 1926 J kg⁻¹ K⁻¹ (Farouki 1986), the pack's most layers `N_WATER_MAX` (12), the visible band's edge at 0.7 µm (`VISIBLE_EDGE`), the albedo table's `N_ALBEDO_Z` (161) optical sizes, spaced evenly in log from `ALBEDO_Z_MIN` (10⁻⁴ m^0.5) to `ALBEDO_Z_MAX` (1 m^0.5), and, as numerical limits, the stack solver's iteration limits and tolerance (`STACK_*` in `ed_surface`) and the layering's bound of `SETTLE_ROUNDS_MAX` (4 `N_WATER_MAX`) rounds.
+Fixed in the code: $`k_w`$ = 0.57 W m⁻¹ K⁻¹ for still water, $`c_{org}`$ = 1926 J kg⁻¹ K⁻¹ (Farouki 1986), the pack's most layers `N_WATER_MAX` (12), the visible band's edge at 0.7 µm (`VISIBLE_EDGE`), the albedo table's `N_ALBEDO_Z` (161) optical sizes, spaced evenly in log from `ALBEDO_Z_MIN` (10⁻⁴ m^0.5) to `ALBEDO_Z_MAX` (1 m^0.5), and, as numerical limits, the stack solver's iteration limits and tolerance (`STACK_*` in `ed_surface`) and the layering's bound of `SETTLE_ROUNDS_MAX` (4 `N_WATER_MAX`) rounds. A pack layer thinner than `NEGLIGIBLE_SHARE` (10⁻⁹) of `min_depth` is round-off from a sublimating pack and fuses into its neighbour (`layer_negligible`); the share is a numerical choice with no source.
 
 ## Code map
 

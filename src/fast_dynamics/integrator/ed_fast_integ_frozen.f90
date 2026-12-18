@@ -836,7 +836,9 @@ contains
          tissue%leaf_wmass(i)    = max(dynamic%leaf_water_mass(i), 0.0_wp) * static%nplant(i)
          !---~---
          !   The wood's radiation and sensible coefficient: its whole energy budget in surface_derivs
-         ! (docs/science/vegetation_energy_dynamics.md §Leaf and wood energy balance).
+         ! (docs/science/vegetation_energy_dynamics.md §Leaf and wood energy balance). The wood area
+         ! index is the projected area of the stems and branches, so a cylinder's exchange area, its
+         ! full circumference, is pi times it (as ED2's rk4_derivs takes it).
          !---~---
          tissue%wai(i)         = static%wai(i)
          tissue%h_coeff_w(i)   = sensible_heat_coeff(pi * static%wai(i), aero%wood_gbh(i), rho, cp_cas)

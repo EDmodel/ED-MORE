@@ -63,7 +63,7 @@ triose-phosphate-limited; $`\Gamma^*`$ is the CO₂ compensation point without r
 are the Rubisco Michaelis constants for CO₂ and O₂ ($O$ is the O₂ concentration). The
 electron-transport rate $J$ is the smaller root of the non-rectangular hyperbola
 $`\theta_J J^2 - (I_2 + J_{max})J + I_2 J_{max}=0`$, with
-$`I_2 = \tfrac12\,\phi_{\text{PSII}}\,\alpha_{\text{leaf}}\,\mathrm{PAR}`$ (`electron_transport_j`). The shipped
+$`I_2 = \tfrac12\,\phi_{\text{PSII}}\,\alpha_{\text{leaf}}\,\mathrm{PAR}`$ (`electron_transport_j`). The 4 and 8 of $A_j$ are Farquhar et al. (1980)'s; no source was found for the 3 of $A_p$ or the ½ of $I_2$. They are named constants of the kernel (`E_CARBOXYLATION`, `E_OXYGENATION`, `TPU_CO2`, `PSII_LIGHT_SHARE`), not keys. The shipped
 $`\phi_{\text{PSII}}`$ = 0.74 gives $J$ an initial slope of 0.37 electrons per absorbed photon. At four
 electrons per CO₂ (the $4C_i + 8\Gamma^*$ in $A_j$) that is 0.093 CO₂ per absorbed photon, the measured
 maximum quantum yield of C3 leaves (Long et al. 1993). The maximum PSII efficiency Fv/Fm (0.85) in
@@ -504,7 +504,7 @@ bracket is narrower than the tolerance `CI_TOL_PPM` (10⁻³ µmol mol⁻¹):
 - **Guards** — $`g_s = g_0`$ where $`A \le 0`$; Leuning floors $`C_s-\Gamma^*`$ and Medlyn $`C_s`$ just
   above zero, and Medlyn's and Katul's VPD at `vpd_min` (at $D = 0$ water costs nothing, so Katul's
   optimum would open the stomata without bound); Katul's $\lambda$ takes $`\beta_s`$ no lower than
-  `BETA_FLOOR` (10⁻⁴), so it stays finite; the lower bracket sits `LO_EPS_PPM` (10⁻³ µmol mol⁻¹) above
+  `BETA_FLOOR` (10⁻⁴), so it stays finite (a numerical guard with no source); the lower bracket sits `LO_EPS_PPM` (10⁻³ µmol mol⁻¹) above
   $`\Gamma^*`$; Katul's derivative in $C_i$ is a finite difference of 10⁻³ $C_i$, at least 10⁻² µmol mol⁻¹.
 
 Then $g_s$, $C_s$, $C_i$ and the transpiration $E$ are assembled consistently. $E$ uses the vapour
