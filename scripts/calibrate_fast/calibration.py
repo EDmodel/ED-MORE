@@ -140,10 +140,21 @@ class Calibration:
                 p.prior.pop("log_sd", None)
         self.data.climate_priors = self.climate_priors(keys)
         keys = parameters.set_defaults(keys, lambda key, file, pft: self.setting(key, None, file, pft))
+        self.list_defaulted_pft_keys(keys)
         try:
             return parameters.group(keys, self.fit_settings)
         except ValueError as e:
             raise SystemExit(str(e))
+
+    def list_defaulted_pft_keys(self, keys):
+        """Write into the base PFT file each fitted per-PFT key it leaves out, at the model's value for
+        every PFT (the record's PFT table), so a trial can set one PFT's element and keep the others'."""
+        for p in keys:
+            if p.file != "pft" or self.base.get(p.key, "pft") is not None:
+                continue
+            hits = [self.record.get(("pft", p.key, i)) for i in range(1, self.base.n_pft + 1)]
+            if all(h is not None for h in hits):
+                self.base.set(p.key, [h[1] for h in hits], file="pft")
 
     def climate_priors(self, keys):
         """The priors from the site's climate (priors.py): the Kattge & Knorr shape keys set in the

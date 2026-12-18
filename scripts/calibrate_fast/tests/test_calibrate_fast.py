@@ -21,6 +21,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tomllib import loads as tomllib_loads  # noqa: E402
+
 import calibrate_fast          # noqa: E402  (puts the source tree's edmore package on the path)
 import calibrated_files        # noqa: E402
 import data_rules              # noqa: E402
@@ -106,6 +108,29 @@ def test_a_pft_key_the_model_defaults_is_found_in_its_pft_table(tmp_path):
     ps = [Param("drag_coefficient_pft2", "pft", "pft.drag_coefficient", 0.02, 0.7, "log", pft=2)]
     set_defaults(ps, lambda key, file, pft: cal.setting(key, None, file, pft))
     assert ps[0].default == 0.3
+
+
+def test_a_defaulted_pft_key_is_listed_for_every_pft_so_a_trial_can_set_one(tmp_path):
+    """A fitted per-PFT key the PFT file leaves out is written into the base for every PFT at the model's
+    value, where setting one PFT's element alone would raise (the other PFTs' values unknown)."""
+    cal = Calibration.__new__(Calibration)
+    cal.base = RunConfig({}, {"pft": {"wood_density": [0.5, 0.6]}})
+    cal.record = {("pft", "pft.drag_coefficient", 1): (False, 0.2), ("pft", "pft.drag_coefficient", 2): (False, 0.2)}
+    ps = [Param("drag_coefficient_pft2", "pft", "pft.drag_coefficient", 0.02, 0.7, "log", pft=2)]
+    cal.list_defaulted_pft_keys(ps)
+    assert cal.base.get("pft.drag_coefficient", "pft") == [0.2, 0.2]
+    cal.base.set("pft.drag_coefficient", 0.3, file="pft", pft=2)
+    assert cal.base.get("pft.drag_coefficient", "pft") == [0.2, 0.3]
+
+
+def test_a_defaulted_pft_key_is_written_for_every_pft_into_the_calibrated_file():
+    """The calibrated PFT file lists a fitted key the base file left out for every PFT, then sets the
+    fitted PFT's element."""
+    text = "[pft]\nwood_density = [0.5, 0.6]\n"
+    both = calibrated_files.set_toml_text(text, "pft.drag_coefficient", [0.2, 0.2])
+    out = calibrated_files.set_toml_text(both, "pft.drag_coefficient", 0.3, index=1)
+    assert calibrated_files.has_key(text, "pft.drag_coefficient") is False
+    assert tomllib_loads(out)["pft"]["drag_coefficient"] == [0.2, 0.3]
 
 
 def test_a_setting_comes_from_the_base_then_the_record_and_flags_read_text():
