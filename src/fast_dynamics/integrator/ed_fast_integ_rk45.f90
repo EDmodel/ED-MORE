@@ -11,7 +11,7 @@
 module ed_fast_integ_rk45
    use ed_kinds,              only : wp, ik
    use ed_therm_lib,          only : cas_enthalpy_to_temp, internal_energy_liquid
-   use ed_fast_integ_derivs, only : march_derivs, cas_conductances
+   use ed_fast_integ_derivs, only : march_derivs, cas_conductances, canopy_air_bflux
    use ed_site_state_vars,  only : site_surface_t
    use ed_fast_integ_types,       only : frozen_t
    use ed_fast_integ_march,       only : march_state_t, march_tend_t, surface_tend_t, stage_bflux_t, &
@@ -71,39 +71,12 @@ contains
       real(wp) :: gah, gaw, gac, e_drain
       call cas_conductances(frozen%cas, y_stage%cas_enthalpy, y_stage%cas_shv, gah, gaw, gac)
       e_drain = k%drainage_rate * internal_energy_liquid(frozen%hydrology%t_bot)
-      bf%cas_enth_in   = surf_tend%src_enth + gah*frozen%cas%box%atm_enthalpy
-      bf%cas_enth_out  = gah*y_stage%cas_enthalpy
-      bf%cas_vap_in    = surf_tend%src_vap  + gaw*frozen%cas%box%atm_specific_humidity
-      bf%cas_vap_out   = gaw*y_stage%cas_shv
-      bf%cas_co2_in    = frozen%cas%nee_biotic + gac*frozen%cas%box%atm_co2
-      bf%cas_co2_out   = gac*y_stage%cas_co2
-      bf%soil_enth_in  = k%g_top + k%g_bottom
-      bf%soil_enth_out = sum(frozen%roots%root_heat) + e_drain
-      !---~---
-      !   Soil water's storage change and flows are the network's, booked once per step by
-      ! close_ledgers: the per-stage soil-water amounts are zero, and the whole-column water
-      ! here is only the canopy-air vapour exchange.
-      !---~---
-      bf%soil_wat_in   = 0.0_wp
-      bf%soil_wat_out  = 0.0_wp
-      bf%whole_enth_in = surf_tend%coh_rnet + surf_tend%ground_rad + k%g_bottom
-      bf%whole_enth_out= gah*(y_stage%cas_enthalpy - frozen%cas%box%atm_enthalpy) + e_drain
-      bf%whole_wat_in  = 0.0_wp
-      bf%whole_wat_out = gaw*(y_stage%cas_shv - frozen%cas%box%atm_specific_humidity)
-      bf%whole_cond    = surf_tend%cond
-      bf%whole_cond_enth = surf_tend%cond_enth   ! exactly what surface_derivs debited from the CAS
-      bf%stores        = surf_tend%stores
-      bf%stack_newton   = surf_tend%stack_newton
-      bf%stack_fallback = surf_tend%stack_fallback
-      bf%stack_sweep_cap = surf_tend%stack_sweep_cap
-      bf%veg_surface_evap     = sum(surf_tend%leaf_surface_evap) + sum(surf_tend%wood_surface_evap)
-      bf%leaf_dew             = -sum(min(surf_tend%leaf_surface_evap, 0.0_wp))
-      bf%h_canopy      = surf_tend%h_canopy
-      bf%h_ground      = surf_tend%h_ground
-      bf%atm_heat_out  = gah*frozen%cas%cp*(cas_enthalpy_to_temp(y_stage%cas_enthalpy, y_stage%cas_shv)   &
-                                     - frozen%cas%env%theta_atm)
-      bf%atm_vap_out   = gaw*(y_stage%cas_shv - frozen%cas%box%atm_specific_humidity)
-      bf%rad_net       = surf_tend%coh_rnet + surf_tend%ground_rad
+      call canopy_air_bflux(frozen, surf_tend, int(size(surf_tend%leaf_surface_evap), ik), gah, gaw, gac,        &
+                            y_stage%cas_enthalpy, y_stage%cas_shv, y_stage%cas_co2, bf)
+      bf%soil_enth_in   = k%g_top + k%g_bottom
+      bf%soil_enth_out  = sum(frozen%roots%root_heat) + e_drain
+      bf%whole_enth_in  = bf%rad_net + k%g_bottom
+      bf%whole_enth_out = bf%whole_enth_out + e_drain
    end subroutine explicit_stage_bflux
 
    !---~---

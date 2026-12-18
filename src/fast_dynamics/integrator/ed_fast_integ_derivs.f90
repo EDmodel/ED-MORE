@@ -25,12 +25,12 @@ module ed_fast_integ_derivs
    use ed_canopy_water,   only : canopy_water_out_t
    use ed_fast_integ_types, only : frozen_t
    use ed_fast_integ_march, only : surface_state_t, surface_tend_t, cas_boundary_t, march_state_t, &
-                                   march_tend_t
+                                   march_tend_t, stage_bflux_t
    use ed_site_state_vars, only : site_surface_t
    implicit none
    private
 
-   public :: surface_derivs, canopy_demand, march_derivs, cas_conductances
+   public :: surface_derivs, canopy_demand, march_derivs, cas_conductances, canopy_air_bflux
 
 contains
 
@@ -223,6 +223,53 @@ contains
       allocate(f%leaf_temp(n), f%wood_temp(n), f%transp_c(n), f%leaf_surface_evap(n), f%wood_surface_evap(n))
       allocate(f%leaf_latent(n), f%wood_latent(n))
    end subroutine ensure_surface_tend
+
+   !---~---
+   !   canopy_air_bflux -- the boundary-flux rates of one stage that belong to the canopy air and the
+   ! surface block: the canopy air's three boxes (the surface's source and the exchange with the
+   ! atmosphere at the stage's conductances and the canopy air state it charges, cas_enthalpy,
+   ! cas_shv and cas_co2), the condensate, the surface stores' work and exchange, the surface
+   ! water's evaporation and dew, the sensible heat, the reported H and LE and the net radiation.
+   ! The two schemes' stages share it (backward_euler_stage and explicit_stage_bflux) and each adds
+   ! its own soil-heat terms, the bottom face and the drainage. whole_enth_out is the exchange with
+   ! the atmosphere only; a stage adds the drainage's enthalpy. Soil water is the network's, booked
+   ! once per step by close_ledgers, so the per-stage soil-water amounts and the whole-column
+   ! water in are zero.
+   !---~---
+   pure subroutine canopy_air_bflux(frozen, surf_tend, n, g_atm_heat, g_atm_vapour, g_atm_co2, cas_enthalpy, cas_shv,    &
+                                    cas_co2, bf)
+      type(frozen_t),        intent(in)    :: frozen
+      type(surface_tend_t),  intent(in)    :: surf_tend      ! the stage's surface tendencies
+      integer(ik),           intent(in)    :: n              ! number of cohorts
+      real(wp),              intent(in)    :: g_atm_heat, g_atm_vapour, g_atm_co2   ! the conductances the stage used
+      real(wp),              intent(in)    :: cas_enthalpy, cas_shv, cas_co2        ! the canopy air the exchange is charged at
+      type(stage_bflux_t),   intent(inout) :: bf
+      bf%cas_enth_in   = surf_tend%src_enth + g_atm_heat*frozen%cas%box%atm_enthalpy
+      bf%cas_enth_out  = g_atm_heat*cas_enthalpy
+      bf%cas_vap_in    = surf_tend%src_vap  + g_atm_vapour*frozen%cas%box%atm_specific_humidity
+      bf%cas_vap_out   = g_atm_vapour*cas_shv
+      bf%cas_co2_in    = frozen%cas%nee_biotic + g_atm_co2*frozen%cas%box%atm_co2
+      bf%cas_co2_out   = g_atm_co2*cas_co2
+      bf%soil_wat_in   = 0.0_wp
+      bf%soil_wat_out  = 0.0_wp
+      bf%whole_enth_out = g_atm_heat*(cas_enthalpy - frozen%cas%box%atm_enthalpy)
+      bf%whole_wat_in  = 0.0_wp
+      bf%whole_wat_out = g_atm_vapour*(cas_shv - frozen%cas%box%atm_specific_humidity)
+      bf%whole_cond    = surf_tend%cond                  ! put in the water layer, not lost
+      bf%whole_cond_enth = surf_tend%cond_enth           ! exactly what surface_derivs debited from the CAS
+      bf%stores        = surf_tend%stores
+      bf%stack_newton   = surf_tend%stack_newton
+      bf%stack_fallback = surf_tend%stack_fallback
+      bf%stack_sweep_cap = surf_tend%stack_sweep_cap
+      bf%veg_surface_evap = sum(surf_tend%leaf_surface_evap(1:n)) + sum(surf_tend%wood_surface_evap(1:n))
+      bf%leaf_dew      = -sum(min(surf_tend%leaf_surface_evap(1:n), 0.0_wp))
+      bf%h_canopy      = surf_tend%h_canopy
+      bf%h_ground      = surf_tend%h_ground
+      !--- The reported H against theta_atm (T at zref), the ledger's basis, at the canopy air's specific heat.
+      bf%atm_heat_out  = g_atm_heat*frozen%cas%cp*(cas_enthalpy_to_temp(cas_enthalpy, cas_shv) - frozen%cas%env%theta_atm)
+      bf%atm_vap_out   = g_atm_vapour*(cas_shv - frozen%cas%box%atm_specific_humidity)
+      bf%rad_net       = surf_tend%coh_rnet + surf_tend%ground_rad
+   end subroutine canopy_air_bflux
 
    !---~---
    !   march_derivs -- the whole-column RHS an RK45 stage evaluates; commits nothing. Diagnoses the
