@@ -18,7 +18,7 @@ module ed_surface
                                        latent_heat_fusion, tsupercool_liq, rho_h2o
    use ed_therm_lib,            only : internal_energy_to_temp, sat_specific_humidity,                        &
                                        sat_specific_humidity_temp_deriv, enthalpy_vapor,           &
-                                       internal_energy_liquid
+                                       internal_energy_liquid, water_specific_energy
    use ed_patch_state_vars,     only : ground_store_t, surface_layer_t, water_layer_ice
    use ed_ground_surface_params, only : water_material_t, N_POROUS, WATER_LAYER, N_WATER_MAX, N_SURFACE, &
                                         N_SURFACE_LAYER_MAX
@@ -989,17 +989,6 @@ contains
          dtde = 1.0_wp / max(cap, tiny_num)
       end if
    end subroutine water_phase
-
-   !---~---
-   !   [J/kg] Water's specific internal energy at a temperature and liquid fraction (the inverter's datum),
-   ! the same law as ed_therm_lib's water_specific_energy. It stays in this file so that it is inlined
-   ! into its callers here: a call across files rounds differently under ifx, in the last digits.
-   !---~---
-   elemental function water_specific_energy(temp, fliq) result(u)
-      real(wp), intent(in) :: temp, fliq   ! [K], [-]
-      real(wp) :: u
-      u = fliq * internal_energy_liquid(temp) + (1.0_wp - fliq) * cp_ice * temp
-   end function water_specific_energy
 
    !--- The pack: its stage before a step, its cover, and its commit after.
 
