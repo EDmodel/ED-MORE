@@ -924,6 +924,62 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   parameter record by the configs alone, so a run after a rebuild reused the old build's results. Each
   name now hashes the model's compiled code too, and `calibrate_fast.py check` finds the trials it ran.
   (#100)
+- `[fast].canopy_water_on` defaults to true: the canopy intercepts rain and snow, holds them as surface water
+  and evaporates them, as the shipped examples already set. Upgrading: a configuration that relied on the
+  old default (the key absent) must now set `canopy_water_on = false` to keep its results; its interception,
+  throughfall, evapotranspiration and canopy temperatures differ otherwise. A moss PFT, which needs the
+  switch, no longer has to set it. (#130)
+
+### Fixed
+
+- A cohort that had dropped every leaf could keep a vanishing film of surface water on its leaf store (the
+  evaporation law drains a film exponentially and never reaches zero), which left the store with no energy
+  and a temperature of 0 K, and the run stopped at the tissue-temperature check (seen in AVX-512 builds).
+  The daily shed of excess tissue water now sends a leafless cohort's leaf
+  surface water to the ground with the energy the leaf store holds, and the empty store takes the wood's
+  temperature. Water and energy are conserved; only runs in which a leafless cohort held leaf surface water
+  differ. (#130)
+- With `[fast].canopy_water_on = false`, the dew rule for a dry leaf still condensed vapour onto the leaves and
+  booked it in their surface water, which nothing then drained (interception, drip and evaporation are off
+  with the switch), so the store grew without limit while the ledgers stayed closed. The dew rule belongs to
+  the surface-water store and is now absent without it: no dew forms on the leaves. Runs with the switch on are
+  unchanged. (#130)
+- The model sets abrupt underflow itself, in the executable, in each call of the Python library that
+  computes, and in every thread of its parallel loops, so a number too small to represent at full precision
+  is zero in every run. The Python library used to compute with gradual underflow while an ifx executable
+  flushes to zero, and a snowfall that left a denormal rate at a cohort divided into itself as a NaN: a run
+  through `python -m edmore.model` on an ifx build stopped on the first slow day. Only runs in which denormal
+  numbers arose differ, on any compiler, at round-off; the library gives its caller's floating-point mode back
+  when a call returns. (#130)
+- A restart reads each litter layer's depth from the state file and does not compute it again from the dry
+  matter, which production (IPO) builds rounded one unit in the last place differently from the run that wrote
+  the file, so a restart from such a build was not bit-exact. Restarts on IPO builds are now bit-exact, as on
+  the other builds; continuous runs are unchanged. (#130)
+- A water layer a sublimating pack left with round-off water, and so a meaningless temperature, no longer has that
+  temperature read: the stage fuses it into its neighbour, or lets a lone one skip the compaction and grain growth
+  that read it (a Debug build stopped on the overflow). Water and energy are conserved exactly; only runs that
+  leave such a layer differ, at round-off. (#125)
+- The negative-water-read counter (`mean_work_water_neg_read_py`) counts a surface whose water is below zero by
+  more than round-off. A cohort whose leaf has no area hands all its surface water to its wood, and the leaf's
+  water after that pass is zero to round-off (about 5e-20 kg/m2 against 5e-4 held), which the counter had read
+  as negative: every count at the temperate, savanna and tundra sites was of this kind, and no store was read
+  negative by more than round-off. (#123)
+
+- The slow conservation ledger reported "every phase closes" for a NaN residual, because its test was
+  "residual above tolerance". It now fails on any residual that is not a number; the end-of-step check
+  stops the run on a non-finite slow-ledger sum or soil-carbon seam check (the fast ledgers were already
+  checked); a run of many polygons prints each polygon's slow-ledger failures; and the soil-heat debug
+  check and the per-layer face check read a NaN as a failure. Bit-for-bit for every run whose residuals are
+  finite. (#123)
+
+- A restart is exact with thermal acclimation on: the thermal acclimation runs after the fast loop
+  of its step, and the state file's growth temperature rebuilds each site's leaf table when the
+  file is read. `test_restart_exact` has a case with acclimation on. (#118)
+- The rates the slow step owes the next fast window (shed tissue water, its heat, growth respiration)
+  are cleared once a window has delivered them, by one writer (`add_owed_rates`), and are blended in
+  `blend_patch_stores` at a fusion; they were overwritten each slow step and, without one, stale. The
+  C API's slow step drops them, as there is no fast loop to deliver them. Results are bit for bit with
+  both tiers on and with the fast loop off. (#118)
 - `calibrate_fast` with a base config that restarts from a state file (`[init].init_mode = 2`) runs: a
   restart continues from its state's time, so the parameter record's run and every chain now start at the
   state's date and keep the restart. The record run started at the first window and stopped in the forcing

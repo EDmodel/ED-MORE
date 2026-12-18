@@ -53,7 +53,7 @@ growth, mortality, recruitment and disturbance.
 | Canopy aerodynamics (§2.2) | equal; different by design | ED2's Massman closure with ED2's constants. Different: a constant drag coefficient, CLM5's surface layer and ground sublayer, the leaf boundary layer's Reynolds number and Churchill's combination |
 | Canopy air space (§2.3) | equal; different by design | the same three prognostic variables and capacity bookkeeping. Different: its depth and a condensation sink |
 | Leaf gas exchange (§2.4) | different by design; better | Farquhar–von Caemmerer–Berry with TPU; two water-stress limbs on the leaf water potential. Equal at a setting: Leuning stomata with the leaf boundary layer, two-sided conifer leaves, the tropical cold limit. Better: Medlyn stomata, Kelvin humidity, thermal acclimation |
-| Tissue energy, intercepted water (§2.5) | better | separate leaf and wood energies relaxed exactly; per-PFT catch, liquid and snow capacities, unloading, a supply limit on evaporation. Interception is off by default and on at a setting. ED2 only: dew on dry wood |
+| Tissue energy, intercepted water (§2.5) | better | separate leaf and wood energies relaxed exactly; per-PFT catch, liquid and snow capacities, unloading, a supply limit on evaporation. Interception is on by default and a setting turns it off. ED2 only: dew on dry wood |
 | Ground surface (§2.6) | better; different by design | a litter layer ED2 does not have. Different: the pond inside the water solve; the ground's evaporation |
 | Snow (§2.7) | better; equal | up to 12 layers, compaction, drift, grain albedo, partial burial. Equal: cover fraction and liquid holding. ED2 only: shortwave into the pack |
 | Soil heat and water (§2.8) | different by design; better | implicit Richards on exact faces; ice-aware heat conduction. Equal: retention curves, three of four bottom boundaries. ED2 only: Cosby's pedotransfer, slope drainage, a peat class |
@@ -73,7 +73,7 @@ growth, mortality, recruitment and disturbance.
 
 | ED2's choice | ED-MORE setting | Read |
 |---|---|---|
-| canopy interception, always on (`LEAF_MAXWHC`) | `[fast].canopy_water_on = true` | [vegetation_energy_dynamics](science/vegetation_energy_dynamics.md), "The canopy's surface water" |
+| canopy interception, always on (`LEAF_MAXWHC`) | `[fast].canopy_water_on = true` (the default) | [vegetation_energy_dynamics](science/vegetation_energy_dynamics.md), "The canopy's surface water" |
 | Leuning stomata with the leaf boundary layer resolved (`ISTOMATA_SCHEME = 0`) | `[leaf_physiology].stomatal_model = "leuning"`, `use_boundary_layer = true` | [leaf_gas_exchange](science/leaf_gas_exchange.md) §3, §3.1 |
 | Katul stomata (`ISTOMATA_SCHEME = 1`) | `stomatal_model = "katul"` | [leaf_gas_exchange](science/leaf_gas_exchange.md) §3.3 |
 | conifer leaves transpiring from both sides (`effarea_transp = 2`) | `[pft].leaf_stomata_sides = 2` | [leaf_gas_exchange](science/leaf_gas_exchange.md), Parameters |
@@ -192,7 +192,7 @@ holds it through `DTLSM`.
 |---|---|---|---|
 | Leaf and wood energy | `IBRANCH_THERMO = 1`: branches and leaves as one pool | separate leaf and wood energies per cohort, each relaxed exactly over the step ([vegetation_energy_dynamics](science/vegetation_energy_dynamics.md), "One formulation: the tissue relaxes exactly") | better: as `IBRANCH_THERMO = 2`, exact |
 | Heat capacity | the leaves plus a share of the branches (`calc_veg_hcap`) | the leaves; the whole wood with the water it holds ("The store is ON, and how its capacity is sized") | different by design |
-| Interception | always on: the catch scaled by the closed-canopy fraction, one capacity (`LEAF_MAXWHC` 0.11) | with `[fast].canopy_water_on = true` (false by default): a Beer catch per cohort (`[pft].leaf_intercept_k`, `wood_intercept_k`), drip to the cohort below, liquid and snow capacities (`*_surf_water_max` 0.1, `*_surf_snow_max` 6 kg m⁻²), the wind unloading snow (`canopy_snow_unload_length`) ("The canopy's surface water") | better; equal at a setting |
+| Interception | always on: the catch scaled by the closed-canopy fraction, one capacity (`LEAF_MAXWHC` 0.11) | with `[fast].canopy_water_on = true` (the default): a Beer catch per cohort (`[pft].leaf_intercept_k`, `wood_intercept_k`), drip to the cohort below, liquid and snow capacities (`*_surf_water_max` 0.1, `*_surf_snow_max` 6 kg m⁻²), the wind unloading snow (`canopy_snow_unload_length`) ("The canopy's surface water") | better; equal at a setting |
 | Evaporation of the caught water | from the wet fraction, $`(W/W_{max})^{2/3}`$; capped by the water held only in the hybrid integrator | from the wet fraction, the same power (`[fast].surf_water_cover_exponent`), at most the water held and caught in the step: a supply limit with no parameter ("The canopy's surface water") | better: the supply limit on every integrator |
 | Dew and frost | on the whole leaf and wood area (`rk4_derivs`) | the leaves' on their wet share and, through the stomatal pathway, on their dry share ([leaf_gas_exchange](science/leaf_gas_exchange.md) §3.5); the wood's on its wet share only | leaves equal; ED2 only: dew on dry wood |
 | Heat of rain and snow | rain at max(T₃, T), snow at min(T₃, T) | rain at the canopy-air top's temperature, snow no warmer than T₃ ([forcing](science/forcing.md) §8, Step 2) | snow equal; rain different by design |

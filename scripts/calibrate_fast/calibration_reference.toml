@@ -20,8 +20,8 @@ parameters = "../../scripts/calibrate_fast/parameters.toml"   # REQUIRED. The pa
 [overrides]
 
 # FREE: named variants, each a table of model config keys on top of [overrides] (--variant NAME), e.g.
-#   [variants.interception_on]
-#   "fast.canopy_water_on" = true
+#   [variants.interception_off]
+#   "fast.canopy_water_on" = false
 [variants]
 
 # The tower. Its FACTS -- the file, format, clock, sensor heights, every column and its units, which

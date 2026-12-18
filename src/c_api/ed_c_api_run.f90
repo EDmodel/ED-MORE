@@ -22,10 +22,15 @@
 !
 !   `region_step` RETURNS a NaN status rather than `error stop`ping, which is what makes this safe to
 ! call from an interpreter: a bad state surfaces as a Python exception, not a dead process.
+!
+!   Each call that computes sets the model's floating-point mode (ed_float_mode) and hands the
+! caller's back on return, so a run computes the same as the executable's and the interpreter's
+! own arithmetic is left as it was.
 !---~---
 module ed_c_api_run
    use iso_c_binding
    use ed_kinds,             only : wp, ik
+   use ed_float_mode,        only : float_mode_t, enter_model_float_mode, leave_model_float_mode
    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
    use ed_diag_vars,           only : CO_NPP_LEAF, CO_NPP_FINEROOT, CO_NPP_WOOD, CO_NPP_STORAGE, CO_NPP_REPRO, CO_GROWTH_RESP, &
                                       CO_EXUDATE
@@ -87,6 +92,7 @@ contains
       integer(c_int)                     :: h
       integer :: i
       logical :: ok
+      type(float_mode_t) :: caller_mode
       h = -1_c_int
       do i = 1, MAXR
          if (.not. run_used(i)) then
@@ -95,7 +101,9 @@ contains
          end if
       end do
       if (h < 0_c_int) return
+      call enter_model_float_mode(caller_mode)
       call region_open(f_string(path, path_len), g_run(h), ok, verbose=(verbose /= 0_c_int))
+      call leave_model_float_mode(caller_mode)
       if (.not. ok) then
          h = -2_c_int
          return
@@ -111,11 +119,14 @@ contains
       integer(c_int), value, intent(in) :: h
       integer(c_int)                    :: status
       integer(ik) :: st
+      type(float_mode_t) :: caller_mode
       if (.not. live(h)) then
          status = -1_c_int
          return
       end if
+      call enter_model_float_mode(caller_mode)
       call region_step(g_run(h), st)
+      call leave_model_float_mode(caller_mode)
       status = int(st, c_int)
    end function ed_run_step
 
@@ -141,11 +152,14 @@ contains
       integer(c_int), value, intent(in) :: h
       integer(c_int)                    :: status
       integer(ik) :: st
+      type(float_mode_t) :: caller_mode
       if (.not. live(h)) then
          status = -1_c_int
          return
       end if
+      call enter_model_float_mode(caller_mode)
       call region_finalize(g_run(h), st)
+      call leave_model_float_mode(caller_mode)
       status = int(st, c_int)
    end function ed_run_finalize
 

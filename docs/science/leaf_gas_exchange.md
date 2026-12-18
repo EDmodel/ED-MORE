@@ -319,7 +319,7 @@ A leaf's surface cannot hold more vapour than saturation at its own temperature.
 F_b=\rho\,g_b\,(q_{sat}(T_L)-q_{cas}),\qquad F_s=\rho\,g_s\,q_{sat}(T_L)\,(h_L-1)\qquad(8b)
 ```
 
-The boundary layer carries $`F_b`$ out (negative: dew, the vapour the air gives up), the stomata carry $`F_s`$ from the saturated surface to the evaporating sites, and the rest of the dew, $`F_b-F_s`$, is liquid water on the leaf's surface (it joins the surface water, and with it wets the leaf from the next step on). $`F_s`$ is an uptake while $`\psi_L<0`$ ($`h_L<1`$), zero at $`\psi_L=0`$ and an outflow above it, so the symplast fills toward $`\psi_L=0`$ and no further, with no limiter and no parameter. The dry share is on this branch where
+The boundary layer carries $`F_b`$ out (negative: dew, the vapour the air gives up), the stomata carry $`F_s`$ from the saturated surface to the evaporating sites, and the rest of the dew, $`F_b-F_s`$, is liquid water on the leaf's surface (it joins the surface water, and with it wets the leaf from the next step on). The rule belongs to the surface-water store: with `[fast].canopy_water_on` off there is no store and no dew branch. $`F_s`$ is an uptake while $`\psi_L<0`$ ($`h_L<1`$), zero at $`\psi_L=0`$ and an outflow above it, so the symplast fills toward $`\psi_L=0`$ and no further, with no limiter and no parameter. The dry share is on this branch where
 
 ```math
 F > F_b ,\quad\text{i.e. where } \rho\,g_{tr}\,(h_L\,q_{sat}-q_{cas}) > \rho\,g_b\,(q_{sat}-q_{cas}) \qquad(8c)

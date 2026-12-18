@@ -24,6 +24,7 @@
 module ed_c_api_demography
    use iso_c_binding
    use ed_kinds,                    only : wp, ik
+   use ed_float_mode,        only : float_mode_t, enter_model_float_mode, leave_model_float_mode
    use ed_state_coupling,       only : next_growth_slot
    use ed_constants,                only : tiny_num
    use ed_config,                   only : ed_config_t, growth_window_steps
@@ -147,16 +148,19 @@ contains
    subroutine ed_advance_slow(sh, ch, is_new_month, is_new_year) bind(c, name="ed_advance_slow")
       integer(c_int), value, intent(in) :: sh, ch, is_new_month, is_new_year
       type(slow_ledger_t) :: no_ledger   ! inactive: this path books no ledger
+      type(float_mode_t) :: caller_mode
       !---~---
       !   The litter this step accumulates lands in poly%patch%litter_in and is left there: this
       ! path steps the stand's demography alone and runs no soil step. The accumulator starts
       ! each step empty.
       !---~---
+      call enter_model_float_mode(caller_mode)
       call open_step(g_poly(sh))
       call drop_undelivered(g_poly(sh))   ! no fast loop here delivers what the last step owed
       call vegetation_dynamics(g_poly(sh), g_cfg(ch), no_ledger)
       call age_patches(g_poly(sh)%patch, g_cfg(ch)%dt_years)
       call restructure_stand(g_poly(sh), g_cfg(ch), is_new_month /= 0_c_int, is_new_year /= 0_c_int, no_ledger)
+      call leave_model_float_mode(caller_mode)
       g_generation(sh) = g_generation(sh) + 1_c_long
    end subroutine ed_advance_slow
 
@@ -178,7 +182,9 @@ contains
       real(wp) :: diameter_new, height_new
       real(wp) :: lc_new, fc_new, wc_new, nc_new
       type(slow_ledger_t) :: no_ledger   ! inactive: this path books no ledger
+      type(float_mode_t) :: caller_mode
 
+      call enter_model_float_mode(caller_mode)
       associate (poly => g_poly(sh), cfg => g_cfg(ch))
          n = poly%cohort%n
          np = poly%patch%n
@@ -249,6 +255,7 @@ contains
          call age_patches(poly%patch, cfg%dt_years)
          call restructure_stand(poly, cfg, is_new_month /= 0_c_int, is_new_year /= 0_c_int, no_ledger)
       end associate
+      call leave_model_float_mode(caller_mode)
       g_generation(sh) = g_generation(sh) + 1_c_long
    end subroutine ed_apply_rates
 
