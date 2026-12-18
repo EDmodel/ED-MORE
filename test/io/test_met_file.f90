@@ -31,7 +31,7 @@ program test_met_file
                                      LW_SYNTHESIZE
    use ed_met_types,          only : met_forcing_t, met_source_t, met_cursor_t, FLD_TAIR, FLD_QAIR, FLD_PSURF
    use ed_met,                only : cosz_reconstruct_factor, disaggregate_sw, cas_top_wind_factor, met_to_cas_top, &
-                                     forcing_reference,   &
+                                     forcing_reference, reference_floor_binds,   &
                                      met_open, met_cursor_init, met_advance, met_instant, met_close,   &
                                      met_at_site, tq_height_pressure, met_check_span
    use ed_met_grid,           only : great_circle_distance, nearest_grid_index
@@ -76,6 +76,7 @@ program test_met_file
    call test_nearest_grid()
    call test_cas_top()
    call test_forcing_reference()
+   call test_tower_offset()
    call test_multiyear_cycling()
    call test_recycle_anchor_phase()
    call test_file_config_agreement()
@@ -942,6 +943,68 @@ contains
                  log((ZC - D) / Z0) / log(10.0_wp / Z0), 1.0e-12_wp)
       call check('... and referenced at the top', zw, ZC, 0.0_wp)
    end subroutine test_forcing_reference
+
+   !---~---
+   !   A tower's sensor is a fixed height above the site's mean zero plane (docs/science/forcing.md
+   ! §8, "The reference heights"): two patches of different heights under one tower take the
+   ! measured air at the same offset above their own zero planes, exactly as heights declared above
+   ! the zero plane do, whatever the site's mean. Patch 1: z0 = 0.6 m, d = 4 m, top 8 m; patch 2:
+   ! z0 = 3.5 m, d = 26 m, top 45 m; the site's mean d = 15 m and a sensor 41 m above the ground,
+   ! 26 m above its zero plane.
+   !---~---
+   subroutine test_tower_offset()
+      real(wp), parameter :: D1 = 4.0_wp, Z01 = 0.6_wp, ZC1 = 8.0_wp, D2 = 26.0_wp, Z02 = 3.5_wp, ZC2 = 45.0_wp
+      real(wp), parameter :: DS = 15.0_wp, ZS = 41.0_wp, OFF = ZS - DS, GC = grav / cp_air
+      type(forcing_params_t) :: f, p
+      type(met_forcing_t)    :: m, top_g, top_p
+      real(wp) :: fac1, fac2, zw1, zs1, zw2, zs2, facp, zwp, zsp
+      print '(a)', '-- test: a tower''s sensor above the site''s mean zero plane --'
+      f%height_above = HEIGHT_ABOVE_GROUND
+      f%wind_exposure = WIND_EXPOSURE_LOCAL
+      f%wind_height = ZS
+      f%tq_height = ZS
+      call forcing_reference(f, ZC1, D1, Z01, DS, fac1, zw1, zs1)
+      call forcing_reference(f, ZC2, D2, Z02, DS, fac2, zw2, zs2)
+      call check('the short patch: the sensor''s offset above its own zero plane', zw1 - D1, OFF, 1.0e-12_wp)
+      call check('the tall patch: the same offset above its own zero plane', zw2 - D2, OFF, 1.0e-12_wp)
+      call check('... for the scalars', zs2 - D2, OFF, 1.0e-12_wp)
+      call check('the short patch''s wind: its profile from the offset to its top',                     &
+                 cas_top_wind_factor(f, ZC1, D1, Z01, DS), log((ZC1 - D1) / Z01) / log(OFF / Z01), 1.0e-12_wp)
+      call check('the tall patch''s wind: its profile from the same offset to its top',                 &
+                 cas_top_wind_factor(f, ZC2, D2, Z02, DS), log((ZC2 - D2) / Z02) / log(OFF / Z02), 1.0e-12_wp)
+      call check('a sensor above the top is the surface layer''s upper level: no extra move', fac2, 1.0_wp, 0.0_wp)
+      !--- The same offset declared above the zero plane: the same reference heights and winds.
+      p = f
+      p%height_above = HEIGHT_ABOVE_ZERO_PLANE
+      p%wind_height = OFF
+      p%tq_height = OFF
+      call forcing_reference(p, ZC2, D2, Z02, 99.0_wp, facp, zwp, zsp)
+      call check_true('a tower is the zero-plane case with a height that follows the stand',            &
+                      abs(facp - fac2) < 1.0e-12_wp .and. abs(zwp - zw2) < 1.0e-12_wp .and. abs(zsp - zs2) < 1.0e-12_wp, facp)
+      call forcing_reference(p, ZC2, D2, Z02, 0.0_wp, fac1, zw1, zs1)
+      call check_true('heights above the zero plane do not read the site''s mean displacement',          &
+                      fac1 == facp .and. zw1 == zwp .and. zs1 == zsp, fac1)
+      m%air_temp = 290.0_wp
+      m%air_shv = 0.009_wp
+      m%air_pressure = 98000.0_wp
+      m%wind = 3.0_wp
+      top_g = met_to_cas_top(m, f, ZC1, D1, Z01, DS)
+      top_p = met_to_cas_top(m, p, ZC1, D1, Z01, 99.0_wp)
+      call check('the temperature is the dry adiabat from the offset above the patch''s zero plane',    &
+                 top_g%air_temp, 290.0_wp - GC * (ZC1 - (D1 + OFF)), 1.0e-12_wp)
+      call check('... as for the same height above the zero plane', top_g%air_temp, top_p%air_temp, 1.0e-12_wp)
+      call check('... and the wind', top_g%wind, top_p%wind, 1.0e-12_wp)
+      !--- The floor of 2 z0 on the sensor's offset: a stand whose mean zero plane has reached the sensor's height binds it.
+      call check_true('the floor binds only on a stand whose zero plane has nearly reached the sensor',   &
+                      .not. reference_floor_binds(f, Z02, DS) .and. reference_floor_binds(f, Z02, ZS - 5.0_wp), 0.0_wp)
+      call check_true('... and not on a sensor above it', .not. reference_floor_binds(f, Z01, DS), 0.0_wp)
+      call check_true('... heights above the zero plane do not read the site''s mean', reference_floor_binds(p, 20.0_wp, 0.0_wp) &
+                      .eqv. reference_floor_binds(p, 20.0_wp, 99.0_wp), 0.0_wp)
+      !--- A stand whose patches all have the site's mean displacement: the sensor's own height above the ground.
+      call forcing_reference(f, ZC1, D1, Z01, D1, fac2, zw2, zs2)
+      call check('a uniform stand: the sensor at its own height above the ground', zw2, ZS, 1.0e-12_wp)
+      call check('... and the scalars', zs2, ZS, 1.0e-12_wp)
+   end subroutine test_tower_offset
 
    !--- Multi-year CALENDAR recycling + Feb-29 reconciliation (whole-year daily file).
    subroutine test_multiyear_cycling()
