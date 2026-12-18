@@ -205,7 +205,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   took the latest year of the file whenever no year matched. calibrate_phenology's undefined model value counts
   as the named `UNDEFINED_RESIDUAL` (10). calibrate_fast's Priestley-Taylor evaporation reads the model's
   saturation curve and its slope where it had its own Tetens formula, which moves the PET by about 1e-3 relative
-  and so can move a drought-window selection: rerun a selection you rely on. (#NNN)
+  and so can move a drought-window selection: rerun a selection you rely on. (#129)
 
 ### Answer changes
 
@@ -551,7 +551,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   routine (`canopy_air_bflux`). The results move at round-off under ifx and not under gfortran: in a 30-day run
   at the temperate forest site (Harvard) the largest relative change is 1e-5 (GPP 7e-6, H 7e-6, LE 5e-7), and the
   tundra, savanna and tropical forest sites and all four test scenarios, the default and RK45, with a zero plane
-  and without, are bit-identical. (#NNN)
+  and without, are bit-identical. (#129)
 
 - Example 04's Harvard and Toolik sites are refitted on the v0.5 physics. Harvard's conifers take
   `leaf_stomata_sides = 2` and its fit takes `drag_coefficient` where it took the roughness ratio. Calibrated
@@ -768,14 +768,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   closure), a leaf with no humidity at its sites, the wet bulb from -20 to -3.5 degC against a supercooled-water
   wet bulb made with Murphy and Koop (2005) (Stull's fit is of the ice bulb below 0 degC and lies up to 1.7 K
   from it, so it is not the reference), Kelvin's humidity at a potential far below air-dry, and the regional
-  run's split of cells into regions. (#NNN)
+  run's split of cells into regions. (#129)
 - `examples/example06_regional_run/run_regions.py` takes `--threads` as one value or one per region and splits the
   cost in proportion to the threads, for nodes of different core counts; one value splits as before. `--submit`
   takes one batch command or one per region, and `--share` sets each region's share of the cost where it should
-  not follow its threads (threads that are two to a core). (#NNN)
+  not follow its threads (threads that are two to a core). (#129)
 - The science pages state the evidence for the night-time settings `zeta_max_stable`, `ustmin` and `ugbmin`
   (`docs/science/canopy_aerodynamics.md`), and that carrying specific humidity unchanged to the reference
-  height neglects the surface layer's humidity gradient (`docs/science/forcing.md`). (#NNN)
+  height neglects the surface layer's humidity gradient (`docs/science/forcing.md`). (#129)
 
 ### Changed
 
@@ -911,7 +911,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   limit and the 0.5 of the second photosystem's light share) are named constants, and the leaf, wood, water-layer
   and transpiration-limiter constants that had none say what they are and their source, or that no source was
   found (the ED2 effective areas of heat and evaporation, the circumference of the wood's exchange area).
-  No value changes. (#NNN)
+  No value changes. (#129)
 
 ### Fixed
 
