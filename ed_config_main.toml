@@ -46,7 +46,7 @@ gpp_ref             = 0.3      # [kgC/m2 leaf/yr] the GPP of a run without the l
 # ---- Switches. ----
 # forcing_sample_frac = 0.5          # [-]  where in each sub-step the forcing is sampled, in [0, 1]
 #                                    #   (docs/science/numerical_scheme.md §7)
-# canopy_water_on     = false        # the canopy's surface water and its evaporation
+# canopy_water_on     = true         # the canopy's surface water and its evaporation
 # intercept_alpha     = 1.0          # [-]  Beer interception efficiency
 # surf_water_cover_exponent = 0.6666666666666666  # [-] the wetted fraction's power of the fill,
 #                                    #   (W/W_max)^p: 2/3 (Deardorff 1978)
