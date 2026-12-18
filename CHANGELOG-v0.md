@@ -560,6 +560,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   times the tower's), so both keep their earlier fits. `calibrate_fast` now finds the model's default of a
   per-PFT key the PFT file leaves out and writes it for every PFT. (#128)
 
+- Examples 01, 02, 03, 05 and 07 are rerun on the v0.5 code; their READMEs quote the new results. Example 01's
+  A_net maximum is 21.1 (was 21.3) for *F. insipida* and 7.5 (was 7.6) for *G. madruno*; example 03's stands
+  move by under 1 %; example 05's census check gives GPP 30.5 (was 31.2) and wood NPP 4.1 (was 4.4) MgC/ha/yr;
+  at Barro Colorado the early PFT peaks at 7 MgC/ha in 1610 and the mid PFT holds 93-96 % of the biomass
+  from 1650 (the early PFT held 68 % in 1650); at Palo Verde 150 years give 71 MgC/ha and 424 trees of 10 cm
+  and more (was 71 and 421); example 02's part 1 is unchanged and part 2's Harvard fit moves each key by under 4 % of its range;
+  example 07 is unchanged. (#NNN)
+
 ### Added
 
 - `mean_work_tissue_overfull_py`, a count per fast step in the `numerics` group of the daily tier of the cohorts whose
@@ -912,6 +920,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   and transpiration-limiter constants that had none say what they are and their source, or that no source was
   found (the ED2 effective areas of heat and evaporation, the circumference of the wood's exchange area).
   No value changes. (#129)
+- `examples/example06_regional_run/run_regions.py --cost rain` estimates each cell's cost from its mean annual
+  rainfall (`cell_rain.csv`) with a saturating curve fitted to an earlier run's hours per cell, and the last
+  halving into two regions is cut where the slower region takes the least time; each region's predicted share
+  of busy threads is printed. The model is untouched. (#NNN)
 
 ### Fixed
 
@@ -1006,6 +1018,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - Example 02's `fetch_phenology_data.py` downloads the two Harvard Forest files part 2 reads, HF003's
   spring record and HF069's LAI-2000 surveys; from a fresh download part 2 stopped in
   `prepare_observations.py`. (#104)
+- A cohort that has shed every leaf no longer keeps a film of surface water on its empty leaf store, whose
+  temperature read 0 K and stopped the run at the tissue-temperature check; the daily shed of excess tissue
+  water sends that water to the ground with the energy the store held. Example 03's and example 05's
+  `vital_rates.json` and `calibration.json` end with a newline. (#NNN)
 
 ## [0.4.1] - 2026-10-26
 
