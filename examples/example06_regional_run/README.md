@@ -71,8 +71,9 @@ pipeline's code.
    on the production build; without `--submit` they run here, one after another. `--cost`
    balances the regions by each cell's cost, here `cell_hours.csv`: the hours each cell took to run the
    150 years alone on one core in an earlier run (columns `lat, lon, cost`; a cell it lacks costs the
-   median). Without it the regions get equal counts. `--years 1` makes a quick check of every cell's
-   inputs.
+   median). Without it the regions get equal counts. `--threads` takes one value for every region or one per
+   region, for nodes of different core counts: each region's share of the cost then follows its threads.
+   `--years 1` makes a quick check of every cell's inputs.
 3. `python summarize_regions.py` — per-cell summaries of the last ten years and the regrowth
    (`output/cells_summary.npz`), with each cell's 2003–2022 rainfall read from the archive.
 4. `python modis_monthly_lai.py --workers 9` (GDAL environment) — MODIS monthly LAI at the cells.

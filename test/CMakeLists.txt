@@ -439,6 +439,11 @@ ed_add_pytest(calibrate_fast PATH ${PROJECT_SOURCE_DIR}/scripts/calibrate_fast/t
 ed_add_pytest(calibrate_phenology PATH ${PROJECT_SOURCE_DIR}/scripts/calibrate_phenology/tests
               IMPORTS numpy pandas scipy netCDF4 pytest ENVIRONMENT ${ed_program_env} LABEL python)
 
+#----- Example 06's split of the cells into regions, equal and weighted by the threads of each      #
+#      region's node (examples/example06_regional_run/tests).                                      #
+ed_add_pytest(example06_regions PATH ${PROJECT_SOURCE_DIR}/examples/example06_regional_run/tests
+              IMPORTS numpy netCDF4 pytest LABEL python)
+
 #----- Every test stops at 10 minutes. The longest takes about 1.5 in a Debug build, so a test that #
 #      hangs, or slows by an order of magnitude, fails instead of holding the suite. The long runs, #
 #      registered after this, set their own.                                                         #

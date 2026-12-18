@@ -21,6 +21,7 @@ Usage:
   python make_cell_mask.py                                     # output/cell_mask.nc
   python run_regions.py --regions 2 --threads 128 --cost cell_hours.csv --submit "sbatch --exclusive"
   python run_regions.py --regions 1 --years 1 --threads 8      # a quick check, here
+  python run_regions.py --regions 2 --threads 128 40 --submit "sbatch"   # nodes of 128 and 40 cores: 3.2 times the cost on the first
 
 Needs numpy, netCDF4, a built edmore (--edmore, or EDMORE_MAIN; default ../../build-dev/edmore, the dev
 preset's build) and the data paths (--era5-archive, --soil-maps, --chave-e-map, or ERA5LAND_ARCHIVE, ED_SOIL_MAPS
@@ -113,9 +114,20 @@ def cell_costs(lat, lon, path):
     return np.where(np.isfinite(cost), cost, np.nanmedian(cost))
 
 
-def split(lat, lon, cost, idx, k):
-    """Split the cells idx into k groups of about equal cost: halve along the longer side, where the cost's running
-    sum reaches its share, so the groups are disjoint boxes."""
+def region_threads(threads, n_regions):
+    """The threads of each region: one value is every region's; a list gives one per region."""
+    if len(threads) == 1:
+        return [threads[0]] * n_regions
+    if len(threads) != n_regions:
+        raise SystemExit(f"ERROR: --threads gives {len(threads)} values for {n_regions} regions: give one, or one per region")
+    return list(threads)
+
+
+def split(lat, lon, cost, idx, weights):
+    """Split the cells idx into one group per weight, each with a share of the cost in proportion to its weight (equal
+    weights: about equal cost): halve along the longer side, where the cost's running sum reaches the first half's
+    share of the weights, so the groups are disjoint boxes."""
+    k = len(weights)
     if k == 1:
         return [idx]
     k1 = k // 2
@@ -125,14 +137,16 @@ def split(lat, lon, cost, idx, k):
     running = np.cumsum(cost[idx])
     #----- Cut between two different coordinates, as near the wanted share as the grid allows. ----------------------!
     cuts = np.nonzero(np.diff(xs) > 1e-6)[0] + 1
-    cut = int(cuts[np.argmin(abs(running[cuts - 1] - running[-1] * k1 / k))])
-    return split(lat, lon, cost, idx[:cut], k1) + split(lat, lon, cost, idx[cut:], k - k1)
+    num, den = (k1, k) if len(set(weights)) == 1 else (sum(weights[:k1]), sum(weights))   # the first half's share of the weights
+    cut = int(cuts[np.argmin(abs(running[cuts - 1] - running[-1] * num / den))])
+    return split(lat, lon, cost, idx[:cut], weights[:k1]) + split(lat, lon, cost, idx[cut:], weights[k1:])
 
 
-def make_regions(n_regions, years, threads, pft, archive, maps, chave_e, cost_file):
+def make_regions(threads, years, pft, archive, maps, chave_e, cost_file):
+    """The regions' configs, one per entry of `threads` (each region's thread count, which also sets its share of the cost)."""
     lat, lon = mask_cells()
     cost = cell_costs(lat, lon, cost_file)
-    groups = split(lat, lon, cost, np.arange(lat.size), n_regions)
+    groups = split(lat, lon, cost, np.arange(lat.size), threads)
     base = open(os.path.join(PV, "ed_config_regrowth.toml")).read()
     for sec, key in FROM_CELLS:
         base = del_key(base, sec, key)
@@ -145,7 +159,7 @@ def make_regions(n_regions, years, threads, pft, archive, maps, chave_e, cost_fi
         box = [lat[g].max() + half, lon[g].min() - half, lat[g].min() - half, lon[g].max() + half]
         text = base
         for sec, key, val in [
-                ("run", "mode", '"region"'), ("run", "n_threads", str(threads)),
+                ("run", "mode", '"region"'), ("run", "n_threads", str(threads[r])),
                 ("run", "end_time", f'"{START_YEAR + years}-06-01"'),
                 ("init", "init_mode", "0"), ("init", "pft_config", f'"{pft}"'),
                 ("output", "state_file_dir", f'"{rdir}"'), ("output", "state_file_prefix", f'"{name}"'),
@@ -166,8 +180,8 @@ def make_regions(n_regions, years, threads, pft, archive, maps, chave_e, cost_fi
             text = set_key(text, sec, key, val)
         path = os.path.join(rdir, "config.toml")
         open(path, "w").write(text)
-        configs.append((name, rdir, path, len(g)))
-        print(f"{name}: {len(g)} cells, cost {cost[g].sum():.0f}, "
+        configs.append((name, rdir, path, threads[r]))
+        print(f"{name}: {len(g)} cells, {threads[r]} threads, cost {cost[g].sum():.0f}, "
               f"box N {box[0]:.2f} W {box[1]:.2f} S {box[2]:.2f} E {box[3]:.2f}")
     return configs
 
@@ -176,7 +190,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--regions", type=int, default=8, help="how many regions (boxes) to split the cells into")
     ap.add_argument("--years", type=int, default=150, help="simulated years from June 1871")
-    ap.add_argument("--threads", type=int, default=40, help="threads per region (its polygons share them)")
+    ap.add_argument("--threads", type=int, nargs="+", default=[40],
+                    help="threads per region (its polygons share them): one value for every region, or one per region, "
+                         "in which case each region's share of the cost follows its threads (nodes of different core counts)")
     ap.add_argument("--cost", default="", help="CSV of lat, lon, cost to balance the regions by (default: counts)")
     ap.add_argument("--stack", default="512M", help="OMP_STACKSIZE: each worker thread's stack")
     ap.add_argument("--submit", default="", help='a batch command for each region, e.g. "sbatch --exclusive"; '
@@ -195,17 +211,17 @@ def main(argv=None):
         raise SystemExit(f"ERROR: no {MASK}; run make_cell_mask.py first")
     os.makedirs(OUT, exist_ok=True)
     pft = make_pft()
-    configs = make_regions(args.regions, args.years, args.threads, pft, args.era5_archive, args.soil_maps,
-                           args.chave_e_map, args.cost)
+    configs = make_regions(region_threads(args.threads, args.regions), args.years, pft, args.era5_archive,
+                           args.soil_maps, args.chave_e_map, args.cost)
     if args.setup_only:
         return
-    for name, rdir, path, _ in configs:
-        cmd = f"export OMP_NUM_THREADS={args.threads} OMP_STACKSIZE={args.stack} OMP_PLACES=threads " \
+    for name, rdir, path, threads in configs:
+        cmd = f"export OMP_NUM_THREADS={threads} OMP_STACKSIZE={args.stack} OMP_PLACES=threads " \
               f"OMP_PROC_BIND=close; cd {shlex.quote(rdir)}; " \
               f"{shlex.quote(args.edmore)} config.toml > run.log 2>&1"
         if args.submit:
             sub = shlex.split(args.submit) + [f"--job-name=ex06_{name}", f"--output={rdir}/slurm_%j.log",
-                                              f"--cpus-per-task={args.threads}", "--wrap", cmd]
+                                              f"--cpus-per-task={threads}", "--wrap", cmd]
             print("+", " ".join(shlex.quote(s) for s in sub), flush=True)
             subprocess.check_call(sub)
         else:
