@@ -491,6 +491,11 @@ phi_psii         = 0.74    # [-] electrons per absorbed photon in low light, tim
 # tq_height             = 2.0            # [m] height of air temperature and humidity
 # wind_height           = 10.0           # [m] height of the wind
 # height_above          = "zero_plane"   # "zero_plane" (a reanalysis) | "ground" (a flux tower)
+#                                        #   "ground": the sensor is a fixed height above the site's mean zero plane; use it
+#                                        #   when the run is evaluated against that tower, over its own stand. For tower data
+#                                        #   recycled over a different stand (a regeneration from near bare ground, a stand
+#                                        #   that may outgrow the tower) use "zero_plane" with the sensor's height above the
+#                                        #   observed stand's zero plane.
 # wind_exposure         = "open_terrain" # "open_terrain" (ERA5's 10 m wind) | "local" (measured over this canopy)
 # wind_exposure_z0      = 0.03           # [m] "open_terrain" only: the roughness the wind was made for
 # wind_blending_height  = 40.0           # [m] "open_terrain" only: the height it was brought down from

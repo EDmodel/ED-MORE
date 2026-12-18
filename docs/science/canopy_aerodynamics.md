@@ -156,9 +156,9 @@ stability parameter is the wind height's, and the scalar profile's is $`\zeta\,z
 $`z_{ldis,T}`$, so neutral the scalar factor is $`\kappa/\ln(z_{ldis,T}/z_{0m})`$ while $`u_*`$ keeps the
 log law at the wind's height. Each patch solves from its own displacement to the forcing's heights
 (the sensor's, or the blending height for an open-terrain wind: [forcing](forcing.md) §8, "The
-reference heights"), so the height above the displacement is $`z_m-d`$ for the wind and $`z_T-d`$ for
-the scalars, whatever the patch's canopy. A sensor below the patch's canopy-air top is moved up to it
-and referenced there.
+reference heights"), which are a fixed offset above the patch's own zero plane: the declared height for
+a reanalysis, and for a tower the sensor's height above the ground less the site's mean displacement. A
+sensor below the patch's canopy-air top is moved up to it and referenced there.
 
 **The reference level.** The potential temperatures are referenced to the canopy-air top $`z_c`$, where the
 forcing's temperature is moved to ([forcing](forcing.md) §8): the canopy air's capacity and the temperature
