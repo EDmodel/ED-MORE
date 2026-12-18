@@ -889,6 +889,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   and transpiration-limiter constants that had none say what they are and their source, or that no source was
   found (the ED2 effective areas of heat and evaporation, the circumference of the wood's exchange area).
   No value changes. (#129)
+- `docs/ed2_comparison.md` is rewritten process by process, each process rated against ED2 (equal, better,
+  different by design or ED2 only), with the settings that give ED2's choices, what ED2 has that ED-MORE does
+  not, and an ED2 day-length defect. The science and configuration pages are checked against the code: the
+  oxygen fraction 20.9 %, the dew and interception laws, the ground's roughness with its litter, the rain/snow
+  ramp against ED2's, the forcing heights, the work counters written by default, the state file's format and
+  the stale names and section links. No result changes. (#NNN)
 
 ### Fixed
 
