@@ -41,7 +41,7 @@ module ed_met
 
    public :: met_open, met_check_span, met_open_co2, met_co2, met_cursor_init, met_advance, met_instant, met_close, met_prefetch
    public :: met_read_ahead
-   public :: met_at_site, met_to_cas_top, cas_top_wind_factor, tq_height_pressure, forcing_reference
+   public :: met_at_site, met_to_cas_top, cas_top_wind_factor, tq_height_pressure, forcing_reference, reference_floor_binds
    public :: cosz_reconstruct_factor, disaggregate_sw
 
    integer(ik), parameter :: N_COSZ_SUB   = 10_ik      ! sub-samples per forcing interval for <cosz>_win
@@ -526,6 +526,23 @@ contains
    !   AT A PATCH'S CANOPY-AIR TOP (docs/science/forcing.md §8, eq. (15)): from the forcing's own
    ! heights, per patch and sub-step.
    !---~---
+   !---~---
+   !   Whether the surface layer's floor holds the sensor's height: the wind's height above the
+   ! patch's zero plane (an open-terrain wind's blending height) is under 2 z0, the lowest the
+   ! aerodynamics takes a reference above it. For a tower it is the sign that the stand has
+   ! outgrown the declared sensor.
+   !---~---
+   pure logical function reference_floor_binds(f, displace, rough) result(binds)
+      type(forcing_params_t), intent(in) :: f
+      real(wp),               intent(in) :: displace   ! [m] zero-plane displacement
+      real(wp),               intent(in) :: rough      ! [m] roughness length (> 0)
+      real(wp) :: h_b
+      h_b = f%wind_height
+      if (f%wind_exposure == WIND_EXPOSURE_OPEN_TERRAIN) h_b = f%wind_blending_height
+      if (f%height_above /= HEIGHT_ABOVE_ZERO_PLANE) h_b = h_b - displace
+      binds = h_b < 2.0_wp * rough
+   end function reference_floor_binds
+
    !---~---
    !   The factor taking the forcing's wind to z_top over a patch of roughness z0 and
    ! displacement d: an open-terrain wind is first returned to its blending height z_b, then

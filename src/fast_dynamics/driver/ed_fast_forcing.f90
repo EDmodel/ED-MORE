@@ -13,7 +13,8 @@ module ed_fast_forcing
    use ed_time,                 only : ed_time_t, time_advance_seconds, seconds_into_day, slope_incidence_cosz, day_of_year,   &
                                        earth_sun_distance_factor
    use ed_met_types,            only : met_source_t, met_cursor_t, met_forcing_t
-   use ed_met,                  only : met_advance, met_instant, met_to_cas_top, met_at_site, forcing_reference, cas_top_wind_factor
+   use ed_met,                  only : met_advance, met_instant, met_to_cas_top, met_at_site, forcing_reference,   &
+                                       cas_top_wind_factor, reference_floor_binds
    use ed_radiation_lib,        only : slope_beam_factor
    use ed_polygon_state_vars,   only : polygon_t
    use ed_fast_integ_types,         only : fast_static_state_t, fast_forcing_t
@@ -101,9 +102,11 @@ contains
                                 forcing%zref_wind, forcing%zref_scalar)
          factor_top = cas_top_wind_factor(cfg%forcing, static%z_top, static%displace, static%rough)
          forcing%wind_ref_ratio = wind_factor / factor_top
+         forcing%ref_floored    = reference_floor_binds(cfg%forcing, static%displace, static%rough)
       else
          call fill_forcing(forcing, met, cfg%forcing)
          forcing%wind_ref_ratio = 1.0_wp
+         forcing%ref_floored    = .false.
          forcing%zref_wind      = static%z_top
          forcing%zref_scalar    = static%z_top
       end if
