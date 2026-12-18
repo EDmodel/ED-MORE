@@ -536,7 +536,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   and the radiometric temperature bias from -1.66 to -1.60 K. Mean u* moves by +0.002 m/s at the temperate forest
   (Harvard), -0.016 m/s at the savanna (Tonzi, where the night bias goes from -0.017 to -0.033 m/s) and not at
   the tundra (Toolik). The ledgers close as before, wall time does not change (alone on a node, 379 to 378 s at
-  the tropical site), and the output is the same at 1 and 8 threads. (#NNN)
+  the tropical site), and the output is the same at 1 and 8 threads. (#127)
 
 ### Added
 
