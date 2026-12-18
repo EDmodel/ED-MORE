@@ -110,7 +110,8 @@ class QueueWorkers:
 
     capacity = 1 << 30                           # the workers' nodes set the threads they can give
 
-    def __init__(self, root, poll: float = 0.5):
+    def __init__(self, root, poll: float = 0.5, grace: float = 600.0):
+        self.grace = grace          # [s] beyond a task's own timeout before a silent queue is called dead
         self.root = Path(root)
         for sub in ("queue", "claimed", "done"):
             (self.root / sub).mkdir(parents=True, exist_ok=True)
@@ -126,7 +127,12 @@ class QueueWorkers:
             tmp.write_text(json.dumps(t.__dict__))
             tmp.rename(self.root / "queue" / f"{name}.json")
         out = {}
+        # A task ends within its own timeout, so a queue in which nothing has ended for longer than the
+        # longest timeout plus a grace has lost its workers (a node died with the task claimed).
+        patience = max(t.timeout for t in tasks) + self.grace if tasks else 0.0
+        last_progress = time.monotonic()
         while len(out) < len(ids):
+            before = len(out)
             for name in list(ids):
                 if ids[name] in out:
                     continue
@@ -138,6 +144,12 @@ class QueueWorkers:
                         continue                     # still being written
                     out[ids[name]] = (rec["status"], rec["seconds"])
                     done.unlink()
+            if len(out) > before:
+                last_progress = time.monotonic()
+            elif time.monotonic() - last_progress > patience:
+                waiting = sorted(self.root.glob("queue/*.json")) + sorted(self.root.glob("claimed/*.json"))
+                raise RuntimeError(f"no task finished in {patience:.0f} s: the queue's workers are gone. "
+                                   f"Still queued or claimed: {[p.name for p in waiting][:5]}")
             if len(out) < len(ids):
                 time.sleep(self.poll)
         return out

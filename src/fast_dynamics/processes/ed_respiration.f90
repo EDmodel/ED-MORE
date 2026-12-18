@@ -17,7 +17,7 @@
 module ed_respiration
    use ed_kinds,               only : wp, ik
    use ed_constants,           only : pi, tiny_num, yr_day
-   use ed_therm_lib,           only : peaked_arrhenius_scale
+   use ed_therm_lib,           only : temp_response
    use ed_patch_state_vars,    only : soil_carbon_state_t
    use ed_biogeochem_params,   only : soil_carbon_params_t, DECOMP_SCHEME_CENTURY5, N_SOIL_POOL, IP_FAST_GRND,      &
                                       IP_FAST_SOIL, IP_STRUCT_GRND, IP_STRUCT_SOIL, IP_MICR, IP_SLOW, IP_PASSIVE
@@ -34,36 +34,31 @@ contains
    !---~---
    !   Stem maintenance respiration [umol CO2/plant/s] (docs/science/plant_respiration.md
    ! eq. (3)). Elemental: a scalar call does one cohort, an array call a patch, with the
-   ! parameters broadcast. A grass (is_woody = .false.) respires nothing here.
+   ! parameters broadcast. A stemless cohort has no diameter, wood area or sapwood, so it respires nothing here.
    !---~---
    elemental pure subroutine stem_maintenance_respiration(wood_temp, diameter, height, wai, nplant,          &
-                                                         aboveground_frac, is_woody, resp_factor25,     &
-                                                         sap_volume, resp_sapwood25, ea, hd, ds, stem_resp)
+                                                         aboveground_frac, resp_factor25,               &
+                                                         sap_volume, resp_sapwood25, form, ea, hd, ds, stem_resp)
       real(wp),            intent(in)  :: wood_temp   ! [K]  woody-tissue temperature
       real(wp),            intent(in)  :: diameter         ! [cm] stem diameter
       real(wp),            intent(in)  :: height      ! [m]  cohort height
       real(wp),            intent(in)  :: wai         ! [m2/m2 ground] wood area index
       real(wp),            intent(in)  :: nplant      ! [plant/m2] stem density
       real(wp),            intent(in)  :: aboveground_frac  ! [-] cohort PFT's aboveground fraction
-      logical,             intent(in)  :: is_woody          ! cohort PFT is woody (grass => 0)
       real(wp),            intent(in)  :: resp_factor25     ! [umol CO2/m2 stem/s @25C] cohort PFT's surface rate
       !--- Sapwood term: the living wood respires by volume, coarse roots included (§2).
       real(wp),            intent(in)  :: sap_volume        ! [m3/plant] sapwood volume
       real(wp),            intent(in)  :: resp_sapwood25    ! [umol CO2/m3 sapwood/s @25C] cohort PFT's sapwood rate
-      !--- Leaf Rd's temperature parameters, always peaked (plant_respiration.md §4).
+      !--- Leaf Rd's temperature response: the configured form and its parameters (plant_respiration.md §4).
+      integer(ik),         intent(in)  :: form        ! [-]       TEMP_RESPONSE_*
       real(wp),            intent(in)  :: ea          ! [J/mol]   activation energy
       real(wp),            intent(in)  :: hd          ! [J/mol]   deactivation energy
       real(wp),            intent(in)  :: ds          ! [J/mol/K] entropy term
       real(wp),            intent(out) :: stem_resp   ! [umol CO2/plant/s]
       real(wp) :: tscale, stem_area
 
-      if (.not. is_woody) then
-         stem_resp = 0.0_wp
-         return
-      end if
-
-      !--- Peaked temperature response (= 1 at 25 degC) on leaf Rd's parameters.
-      tscale = peaked_arrhenius_scale(1.0_wp, ea, hd, ds, wood_temp)
+      !--- Temperature response (= 1 at 25 degC) on leaf Rd's form and parameters.
+      tscale = temp_response(form, 1.0_wp, ea, hd, ds, wood_temp)
       !---~---
       !   Per-plant stem surface [m2/plant]: the cylinder plus the WAI branch term (WAI is per
       ! ground, hence /nplant), over the aboveground fraction to cover the whole woody plant;
@@ -93,22 +88,23 @@ contains
    end subroutine fine_root_maintenance_respiration
 
    !---~---
-   !   The root-weighted temperature scale sum_k root_frac_k * f(T_k), with f the peaked
+   !   The root-weighted temperature scale sum_k root_frac_k * f(T_k), with f leaf Rd's
    ! response (= 1 at 25 degC): summed over layers, not f at the mean temperature, whose
    ! error flips sign with the season (docs/science/plant_respiration.md §3). It is the
    ! same for every cohort of a patch.
    !---~---
-   pure function root_zone_temp_scale(soil_temp, root_frac, n, ea, hd, ds) result(tscale)
+   pure function root_zone_temp_scale(soil_temp, root_frac, n, form, ea, hd, ds) result(tscale)
       real(wp),            intent(in) :: soil_temp(:)  ! [K] per-layer soil temperature
       real(wp),            intent(in) :: root_frac(:)  ! [-] per-layer root fraction (sums to 1)
       integer(ik),         intent(in) :: n             ! [-] active layers
+      integer(ik),         intent(in) :: form          ! [-] TEMP_RESPONSE_*
       real(wp),            intent(in) :: ea, hd, ds    ! [J/mol], [J/mol], [J/mol/K] leaf Rd's response
       real(wp)    :: tscale                            ! [-]
       integer(ik) :: k
       tscale = 0.0_wp
       do k = 1_ik, n
          tscale = tscale + root_frac(k)                                                          &
-                * peaked_arrhenius_scale(1.0_wp, ea, hd, ds, soil_temp(k))
+                * temp_response(form, 1.0_wp, ea, hd, ds, soil_temp(k))
       end do
    end function root_zone_temp_scale
 

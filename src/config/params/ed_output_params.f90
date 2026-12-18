@@ -20,7 +20,7 @@ module ed_output_params
    public :: SYNC_NEVER, SYNC_FLUSH
    public :: STATE_DAYS, STATE_MONTHS, STATE_YEARS
    public :: MAX_DIAMETER_EDGE
-   public :: freq_tier_index, freq_letter
+   public :: freq_letter
 
    !---~---
    !   Temporal tiers, as bits of a per-variable membership mask (ior/iand); a FAST
@@ -82,7 +82,7 @@ module ed_output_params
       logical            :: enabled     = .false.               ! master switch
       character(len=256) :: dir         = '.'                   ! output directory
       character(len=256) :: prefix      = 'ED'                  ! filename stem
-      character(len=256) :: io_config   = ''                    ! path to ed_io_config.toml ('' -> the defaults)
+      character(len=256) :: io_config   = ''                    ! path to ed_config_io.toml ('' -> the defaults)
       integer(ik)        :: cohort_max  = 4096_ik               ! cohort slab size: a run stops if its live count exceeds it
       integer(ik)        :: patch_max   = 256_ik                ! patch slab size: likewise
       integer(ik)        :: sync_every  = SYNC_FLUSH            ! nc_sync policy: SYNC_NEVER | SYNC_FLUSH
@@ -116,23 +116,6 @@ module ed_output_params
       [0.0_wp, 10.0_wp, 20.0_wp, 30.0_wp, 50.0_wp, 70.0_wp, 100.0_wp]
 
 contains
-
-   !--- Tier index (1..N_FREQ) of a single FREQ_* bit; 0 if not a single tier bit.
-   pure integer(ik) function freq_tier_index(freq_bit) result(idx)
-      integer(ik), intent(in) :: freq_bit
-      select case (freq_bit)
-      case (FREQ_FAST)
-         idx = 1_ik
-      case (FREQ_DAILY)
-         idx = 2_ik
-      case (FREQ_MONTHLY)
-         idx = 3_ik
-      case (FREQ_ANNUAL)
-         idx = 4_ik
-      case default
-         idx = 0_ik
-      end select
-   end function freq_tier_index
 
    !--- Single-letter stream tag F/D/M/Y for a FREQ_* bit (file naming).
    pure character(len=1) function freq_letter(freq_bit) result(c)

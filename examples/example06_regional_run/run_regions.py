@@ -151,7 +151,7 @@ def make_regions(n_regions, years, threads, pft, archive, maps, chave_e, cost_fi
                 ("output", "state_file_dir", f'"{rdir}"'), ("output", "state_file_prefix", f'"{name}"'),
                 ("output", "state_write", "true"), ("output", "state_interval", f'"{min(25, years)} years"'),
                 ("output", "dir", f'"{rdir}"'), ("output", "prefix", f'"{name}"'),
-                ("output", "io_config", f'"{os.path.join(HERE, "io_config_region.toml")}"'),
+                ("output", "io_config", f'"{os.path.join(HERE, "ed_config_io_region.toml")}"'),
                 ("output", "diameter_class_edges", DIAMETER_EDGES),
                 ("output.annual", "enabled", "false"),
                 ("forcing", "format", '"ERA5land"'), ("forcing", "data_path", f'"{archive}"'),

@@ -22,9 +22,10 @@ program test_fast_integ_schemes
    use ed_fast_params,          only : INTEG_ESDIRK2, INTEG_RK45, RK45_RTOL
    use ed_therm_lib,            only : cas_enthalpy_to_temp, cas_temp_to_enthalpy
    use ed_ground_surface_lib,   only : porous_layer_temp
-   use ed_fast_integ_types,     only : march_state_t, frozen_t, error_control_t, surface_tend_t, boundary_flux_t, &
+   use ed_fast_integ_types,     only : frozen_t
+   use ed_fast_integ_march,     only : march_state_t, error_control_t, surface_tend_t, boundary_flux_t, &
                                        surface_source_slopes_t, state_init, state_sub
-   use ed_fast_integ_backward_euler,   only : backward_euler_stage, advance_plant_water
+   use ed_fast_integ_stage,            only : backward_euler_stage, advance_plant_water
    use ed_fast_integ_esdirk2,   only : esdirk2_step
    use ed_fast_integ_rk45,      only : rk45_step, RK45_P_ORDER
    use ed_fast_integ_stepper,   only : adaptive_march
@@ -58,7 +59,7 @@ contains
    !    and the second order shows. The soil-top temperature is coupled to the canopy air
    !    through the backward-Euler stage, which holds the ground temperature, and the
    !    canopy-air conductances, at their values at the stage's start while its surface
-   !    Newton solves the canopy air (ed_fast_integ_backward_euler): the surface sees the
+   !    Newton solves the canopy air (ed_fast_integ_water): the surface sees the
    !    soil a stage late, and the observed order there is about one.
    !---~---
    subroutine test_esdirk2()

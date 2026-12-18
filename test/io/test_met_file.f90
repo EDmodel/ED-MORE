@@ -32,14 +32,14 @@ program test_met_file
    use ed_met_types,          only : met_forcing_t, met_source_t, met_cursor_t, FLD_TAIR, FLD_QAIR, FLD_PSURF
    use ed_met,                only : cosz_reconstruct_factor, disaggregate_sw, cas_top_wind_factor, met_to_cas_top, &
                                      forcing_reference, met_open, met_cursor_init, met_advance, met_instant, met_close,   &
-                                     met_at_site, tq_height_pressure
+                                     met_at_site, tq_height_pressure, met_check_span
    use ed_met_grid,           only : great_circle_distance, nearest_grid_index
    use ed_met_share,          only : MET_OK, MET_ERR_WINDOW_NOT_WHOLE_YEARS, MET_ERR_START_NOT_A_RECORD, &
                                      MET_ERR_WINDOW_NOT_COVERED, MET_ERR_DT_MISMATCH, MET_ERR_ATTR_MISMATCH, &
                                      MET_ERR_CO2_FILE, MET_ERR_CO2_NOT_COVERED, MET_ERR_CO2_IN_MET_FILE, &
-                                     MET_ERR_NOT_UTC, MET_ERR_HUMIDITY
+                                     MET_ERR_NOT_UTC, MET_ERR_HUMIDITY, MET_ERR_UNITS, MET_ERR_SPAN
    use ed_netcdf_c
-   use ed_test_forcing,       only : write_forcing_one_grid
+   use ed_test_forcing,       only : write_forcing_one_grid, put_forcing_units
    use iso_c_binding,         only : c_int, c_size_t, c_double
    use, intrinsic :: ieee_arithmetic, only : ieee_is_nan
    implicit none
@@ -78,6 +78,7 @@ program test_met_file
    call test_multiyear_cycling()
    call test_recycle_anchor_phase()
    call test_file_config_agreement()
+   call test_file_is_refused_when_it_cannot_drive_the_run()
    if (command_argument_count() >= 1) call get_command_argument(1, co2_default_file)
    call test_co2_series(trim(co2_default_file))
 
@@ -509,15 +510,19 @@ contains
    end subroutine test_recycle_anchor_phase
 
    !--- Write a synthetic (time=25 hourly, grid=2) ED-MORE forcing NetCDF via ed_netcdf_c.
-   subroutine write_synthetic_forcing(path, base, with_components, with_co2air, sw_flat, conventions)
+   subroutine write_synthetic_forcing(path, base, with_components, with_co2air, sw_flat, conventions, &
+                                      rain_units, with_snowf, calendar)
       character(len=*),  intent(in) :: path
       type(ed_time_t),   intent(in) :: base
       logical, optional, intent(in) :: with_components   ! also write u10 = 3, v10 = -4 (speed 5, not Wind's 3)
       logical, optional, intent(in) :: with_co2air       ! also write CO2air, which the reader rejects
       real(wp), optional, intent(in) :: sw_flat          ! every record's SWdown [W/m2], night and day
       logical, optional, intent(in) :: conventions       ! the gaps and packing of test 7c
+      character(len=*), optional, intent(in) :: rain_units ! Rainf's units attribute, in place of kg m-2 s-1
+      logical, optional, intent(in) :: with_snowf        ! also write Snowf, which the reader refuses
+      character(len=*), optional, intent(in) :: calendar ! the time variable's calendar attribute
       integer, parameter :: NT = 25, NG = 2
-      integer(c_int) :: st, ncid, td, gd, vt, vla, vlo, vv(7), vu, vw, vc
+      integer(c_int) :: st, ncid, td, gd, vt, vla, vlo, vv(7), vu, vw, vc, vs
       integer(c_int) :: dims2(2), dims1(1)
       real(c_double) :: tsec(NT), lat(NG), lon(NG)
       real(c_double) :: dat(NG, NT)        ! (grid, time) column-major == C [time][grid]
@@ -554,10 +559,23 @@ contains
       do k = 1, 7
          st = nc_def_var_f(ncid, trim(VNAMES(k)), NC_DOUBLE, 2, dims2, vv(k))
          call nc_check(st, 'write: var '//trim(VNAMES(k)))
+         call put_forcing_units(ncid, vv(k), VNAMES(k))
+         if (k == 5 .and. present(rain_units)) call put_forcing_units(ncid, vv(k), VNAMES(k), rain_units)
       end do
       if (co2air) then
          st = nc_def_var_f(ncid, 'CO2air', NC_DOUBLE, 2, dims2, vc)
          call nc_check(st, 'write: var CO2air')
+      end if
+      if (present(with_snowf)) then
+         if (with_snowf) then
+            st = nc_def_var_f(ncid, 'Snowf', NC_DOUBLE, 2, dims2, vs)
+            call nc_check(st, 'write: var Snowf')
+            call put_forcing_units(ncid, vs, 'Rainf')
+         end if
+      end if
+      if (present(calendar)) then
+         st = nc_put_att_text_f(ncid, vt, 'calendar', int(len_trim(calendar), c_size_t), trim(calendar))
+         call nc_check(st, 'write: calendar')
       end if
       if (packed) then
          st = nc_put_att_double_f(ncid, vv(1), '_FillValue', NC_DOUBLE, TAIR_FILL)
@@ -573,8 +591,10 @@ contains
          if (with_components) then
             st = nc_def_var_f(ncid, 'u10', NC_DOUBLE, 2, dims2, vu)
             call nc_check(st, 'write: var u10')
+            call put_forcing_units(ncid, vu, 'u10')
             st = nc_def_var_f(ncid, 'v10', NC_DOUBLE, 2, dims2, vw)
             call nc_check(st, 'write: var v10')
+            call put_forcing_units(ncid, vw, 'v10')
          end if
       end if
       !---~---
@@ -663,17 +683,74 @@ contains
          st = nc_put_vara_double(ncid, vc, start2, count2, dat)
          call nc_check(st, 'write: vals CO2air')
       end if
+      if (present(with_snowf)) then
+         if (with_snowf) then
+            dat = 0.0_wp
+            st = nc_put_vara_double(ncid, vs, start2, count2, dat)
+            call nc_check(st, 'write: vals Snowf')
+         end if
+      end if
       st = nc_close(ncid)
       call nc_check(st, 'write: close')
    end subroutine write_synthetic_forcing
+
+   !---~---
+   !   A file that cannot drive the run stops it, naming the problem, rather than being read as if
+   ! it could (docs/science/forcing.md §1): rain in mm/h, a Snowf variable the model would drop, a
+   ! calendar that is not the Gregorian one, and a file that ends before the run does.
+   !---~---
+   subroutine test_file_is_refused_when_it_cannot_drive_the_run()
+      type(met_source_t)     :: src
+      type(forcing_params_t) :: fc
+      type(ed_time_t)        :: base
+      integer(ik)            :: st
+      print '(a)', '-- test: a file that cannot drive the run is refused --'
+      base = ed_time_t(year=2020_ik, month=7_ik, day=1_ik)
+      fc%format = MET_BACKEND_DEFAULT
+      fc%path = NCFILE
+      fc%grid_index = 1_ik
+      fc%timestep = 3600.0_wp
+      fc%avg_convention = METAVG_END
+      fc%sw_partition = SWPART_CLEARIDX
+      fc%recycle = .false.
+
+      call write_synthetic_forcing(NCFILE, base, rain_units='mm/h')
+      call met_open(src, fc, stat=st)
+      call check_true('Rainf in mm/h is refused', st == MET_ERR_UNITS, real(st, wp))
+      call met_close(src)
+      call write_synthetic_forcing(NCFILE, base, rain_units='mm s-1')
+      call met_open(src, fc, stat=st)
+      call check_true('Rainf in mm s-1 is accepted: it is kg m-2 s-1', st == MET_OK, real(st, wp))
+      call met_close(src)
+      call write_synthetic_forcing(NCFILE, base, with_snowf=.true.)
+      call met_open(src, fc, stat=st)
+      call check_true('a file with a Snowf variable is refused', st == MET_ERR_UNITS, real(st, wp))
+      call met_close(src)
+      call write_synthetic_forcing(NCFILE, base, calendar='noleap')
+      call met_open(src, fc, stat=st)
+      call check_true('a noleap calendar is refused', st == MET_ERR_UNITS, real(st, wp))
+      call met_close(src)
+      call write_synthetic_forcing(NCFILE, base, calendar='proleptic_gregorian')
+      call met_open(src, fc, stat=st)
+      call check_true('a proleptic Gregorian calendar is accepted', st == MET_OK, real(st, wp))
+      call met_close(src)
+
+      !--- The file's 25 hourly records end stamped 2020-07-02 00:00, the end of its last interval.
+      call write_synthetic_forcing(NCFILE, base)
+      call met_open(src, fc, stat=st, run_start=base, run_end=ed_time_t(year=2020_ik, month=7_ik, day=2_ik))
+      call met_check_span(src, ed_time_t(year=2020_ik, month=7_ik, day=2_ik), stat=st)
+      call check_true('a run that ends with the file is accepted', st == MET_OK, real(st, wp))
+      call met_check_span(src, ed_time_t(year=2020_ik, month=7_ik, day=3_ik), stat=st)
+      call check_true('a run that outlasts the file is refused', st == MET_ERR_SPAN, real(st, wp))
+      call met_close(src)
+   end subroutine test_file_is_refused_when_it_cannot_drive_the_run
 
    !--- Nearest-grid match: pure kernel (argmin + great-circle) and the reader override.
    subroutine test_nearest_grid()
       type(met_source_t)     :: src
       type(met_cursor_t)     :: cur
       type(forcing_params_t) :: fc
-      real(wp)    :: lon(3), lat(3), d
-      integer(ik) :: idx
+      real(wp)    :: lon(3), lat(3)
       print '(a)', '-- test: nearest-grid match --'
       lon = [-80.0_wp, -76.5_wp, -70.0_wp]
       lat = [40.0_wp, 42.44_wp, 45.0_wp]
@@ -1286,6 +1363,7 @@ contains
       do j = 1, nvar
          st = nc_def_var_f(ncid, trim(names(j)), NC_DOUBLE, 2, dims2, vid(j))
          call nc_check(st, 'tower: var')
+         call put_forcing_units(ncid, vid(j), names(j))
       end do
       !---~---
       !   The global attributes make_tower_forcing.py writes; the fixture must carry them or the

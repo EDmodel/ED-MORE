@@ -1,23 +1,41 @@
 ! SPDX-License-Identifier: Apache-2.0
 !---~---
-!   ed_output_reduce -- stage [3] of the diagnostic output (docs/science/diagnostics.md
-! §1-§2): one weighted reduction of a per-cohort field to each patch, the polygon, each PFT
+!   ed_state_reduce -- the spatial reductions of the stand, and stage [3] of the diagnostic output
+! (docs/science/diagnostics.md §1-§2): one weighted reduction of a per-cohort field to each patch, the polygon, each PFT
 ! or each diameter class, and of a per-patch field to the polygon or to each site's soil column.
 ! The weight kind and the sum or mean come from the variable's descriptor. An empty set is
 ! not valid (the caller writes _FillValue), except a sum over a PFT or class, a true 0.
 ! Also the polygon totals the driver and the C API read. Keep each sum(array-expression) as
 ! written: a loop may associate differently and move every reported total in its last bit.
 !---~---
-module ed_output_reduce
+module ed_state_reduce
    use ed_kinds,       only : wp, ik
    use ed_constants,   only : tiny_num, cm2_to_m2, n_soil_layer_max
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area, patch_polygon_areas
-   use ed_output_types,         only : MISSING_VALUE, W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB
    use, intrinsic :: ieee_arithmetic, only : ieee_is_nan, ieee_is_finite
    implicit none
    private
 
+   !---~---
+   !   Weight kinds: a per-cohort weight w_i. Patch area enters only at the patch -> polygon
+   ! step, so one w serves every scale (docs/science/diagnostics.md eqs. (1)-(2)). The fast
+   ! loop stages the weights it used, one column per kind (output_buffers_t%fast_cohort_w).
+   !---~---
+   integer(ik), parameter :: W_NONE       = 0_ik  ! w = 1        (count-like; x already per ground area)
+   integer(ik), parameter :: W_NPLANT     = 1_ik  ! w = nplant   (the standard extensive per-plant weight)
+   integer(ik), parameter :: W_LEAF_AREA  = 2_ik  ! w = nplant*leaf_area (canopy-flux / leaf-state weighting)
+   integer(ik), parameter :: W_BASAL_AREA = 3_ik  ! w = nplant*basal_area (structural weighting; diameter)
+   integer(ik), parameter :: W_AGB        = 4_ik  ! w = nplant*agb (biomass weighting)
+   integer(ik), parameter :: N_WEIGHT     = 4_ik  ! the weighted kinds, W_NPLANT .. W_AGB
+
+   !---~---
+   !   The value of a sample that is missing: netCDF's NC_FILL_DOUBLE, so a reader recognizes it
+   ! in the files. A cohort recruited after the fast loop has none yet.
+   !---~---
+   real(wp), parameter :: MISSING_VALUE = 9.9692099683868690e+36_wp
+
    !--- The generic API (stage 3).
+   public :: MISSING_VALUE, N_WEIGHT
    public :: W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB
    public :: reduce_cohort_to_polygon, reduce_cohort_to_patch
    public :: reduce_cohort_to_pft, reduce_cohort_to_size
@@ -27,7 +45,6 @@ module ed_output_reduce
    ! API, the tests).
    !---~---
    public :: total_nplant, total_basal_area, total_agb, total_lai, total_area
-   public :: print_summary
    public :: diameter_class_index
 
 contains
@@ -382,27 +399,6 @@ contains
       tot = sum(share(1:poly%patch%n))
    end function total_area
 
-   !--- Basal-area-weighted mean diameter [cm] (a simple structural index).
-   pure real(wp) function mean_diameter(poly) result(dm)
-      type(polygon_t), intent(in) :: poly
-      logical :: ok
-      call reduce_cohort_to_polygon(poly, poly%cohort%diameter, W_BASAL_AREA, .true., dm, ok)
-   end function mean_diameter
-
-
-   !--- Health checks / reporting
-
-
-   !--- Human-readable one-line summary.
-   subroutine print_summary(poly, label)
-      type(polygon_t), intent(in) :: poly
-      character(len=*), intent(in) :: label
-      write(*,'(a,t18,a,i6,a,i4,a,f9.4,a,f8.4,a,f8.3,a,f7.2)')                             &
-         trim(label), 'cohorts=', poly%cohort%n, '  patches=', poly%patch%n,                    &
-         '  N=', total_nplant(poly), '  LAI=', total_lai(poly),                            &
-         '  AGB=', total_agb(poly), '  Dmean=', mean_diameter(poly)
-   end subroutine print_summary
-
    !---~---
    !   1-based diameter class of a diameter (docs/science/diagnostics.md §3). Over n_class+1 ascending
    ! edges, bin k is [edges(k), edges(k+1)); the last bin also takes every diameter above its
@@ -424,4 +420,4 @@ contains
       end do
    end function diameter_class_index
 
-end module ed_output_reduce
+end module ed_state_reduce

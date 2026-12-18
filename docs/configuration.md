@@ -3,7 +3,7 @@
 This page explains how to set up a run: the files it needs, what each block of the main config controls,
 the PFT file, how to choose the output, and the region and multi-site runs. Every key, with its default
 and units, is in the reference files `ed_config_main.toml`, `ed_config_pft.toml` and
-`ed_io_config.toml`; this page explains what a block does and the keys that need explaining.
+`ed_config_io.toml`; this page explains what a block does and the keys that need explaining.
 
 ED-MORE organises a landscape as **polygon › site › patch › cohort**. A polygon is a place (one forcing
 cell). It holds one or more sites (terrain and soil), a site holds patches (stands of one age since
@@ -19,7 +19,7 @@ simulates one polygon; a region run simulates many.
 | forcing | the meteorology: the ED_ERA5land archive or one forcing file ([The forcing file](#the-forcing-file)) | for a run with `[forcing].forcing_on = true` |
 | census CSV | a cohort inventory to start from (`[init].census_file`) | `[init].init_mode = 1` |
 | state file | a checkpoint to restart from (`[init].restart_file`) | `[init].init_mode = 2` |
-| output-selection file (`ed_io_config.toml`) | which diagnostic variables are written (`[output].io_config`) | optional |
+| output-selection file (`ed_config_io.toml`) | which diagnostic variables are written (`[output].io_config`) | optional |
 | soil and Chave E maps | per-cell soil and height-allometry inputs (`[maps]`) | a region run, or a site run that takes its soil from them |
 
 A missing file is a hard error.
@@ -33,7 +33,7 @@ A missing file is a hard error.
 With no argument, `edmore` reads `./ed_config_main.toml`. Relative paths inside the configs resolve
 against the directory you launch from, not the config's own location.
 
-`edmore --dump-io-config [main.toml]` writes `ed_io_config.toml`, listing every output variable,
+`edmore --dump-io-config [main.toml]` writes `ed_config_io.toml`, listing every output variable,
 and exits without running.
 
 ## The parameter philosophy
@@ -69,6 +69,13 @@ starts, the loader checks every key of both files and reports all the problems a
   the `[maps]` provide. A key that parses and does nothing is worse than one that is absent:
   `[forcing] dt_forcing = 7200` (the key is `timestep`) would otherwise run at the file's own spacing;
 - a required key that is missing.
+
+A key can also be required and read, and have no effect under the options a run chooses: the deactivation
+keys `hd_*` and `ds_*` with `temp_response_form = "arrhenius"`, the Katul keys with the Medlyn law, the
+recruitment settings with recruitment off. Every such key stays required, so one file serves every option.
+The run's start-up log lists them for the configuration in force, one line per switch, under
+`config: read, and without effect under the options chosen`; the list is `INERT_KEYS` in
+`src/config/ed_config_inert.f90`, and it holds only pairs whose code is behind the switch.
 
 A key set twice in one file stops the run, naming the key and the file. Each `[[sites]]` table's keys
 are its own, so two tables may each set the same key. [`CHANGELOG-v0.md`](../CHANGELOG-v0.md) lists the keys
@@ -273,7 +280,9 @@ reaches the cohorts (`scripts/calibrate_fast`).
 cannot be opened, a census with no row for the site or a malformed column or row, or a state file
 without a row for each of the run's polygons or with a PFT, site or soil-layer count unlike the run's. A
 state file must hold every variable this ED-MORE reads; one from an older ED-MORE stops the run at the first
-it lacks, so start that run again from its census or bare ground. A run that asks for a stand never
+it lacks, so start that run again from its census or bare ground. A state file records its `state_format`
+(1 now); a file of a later format stops the run, naming it, and a file with none is read as the layout before
+the format was recorded, with a message saying so. `[init].init_mode` is 0, 1 or 2: another value stops the run. A run that asks for a stand never
 starts from bare ground instead. `edmore` stops, and `edmore.model.Run` raises `RuntimeError`.
 
 **The initial soil state** is `[init].soil_temp` [K] and `[init].soil_theta` [m³ m⁻³], both optional:
@@ -532,7 +541,7 @@ the files as it does for any run and continues none. A run that is not a restart
 ### Choosing variables
 
 `[output].io_config` names a TOML file with a `[variables]` table. `edmore --dump-io-config` generates
-a file of this kind, [`ed_io_config.toml`](../ed_io_config.toml), listing every variable with its
+a file of this kind, [`ed_config_io.toml`](../ed_config_io.toml), listing every variable with its
 default tiers, axis and units; every line is commented out, so the generated file changes nothing. Each
 line names a variable, or a pattern with `*` (quoted: `"mean_*_py"`), and what is written:
 

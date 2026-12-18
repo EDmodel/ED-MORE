@@ -9,11 +9,12 @@
 module ed_test_water_network
    use ed_kinds, only : wp, ik
    use ed_constants, only : rho_h2o, tiny_num, n_soil_layer_max
-   use ed_fast_integ_types, only : fast_static_state_t, water_drive_t, water_work_t, tol_set_t, &
-                                   ensure_static_capacity, GRP_THETA, N_WORK, water_porous_t
+   use ed_fast_integ_types, only : fast_static_state_t, ensure_static_capacity, N_WORK
+   use ed_fast_integ_march, only : tol_set_t, GRP_THETA
+   use ed_fast_integ_water_types, only : water_drive_t, water_work_t, water_porous_t
    use ed_fast_state, only : derive_cohort_terms
-   use ed_fast_integ_derivs, only : set_water_state
-   use ed_fast_integ_backward_euler, only : water_step
+   use ed_fast_integ_water_derivs, only : set_water_state
+   use ed_fast_integ_water, only : water_step
    use ed_plant_hydr_lib, only : water_curve_t, tissue_psi_to_rwc, tissue_psi_tlp
    use ed_pft_derive, only : build_kirchhoff_table
    use ed_soil_hydr_lib, only : SOIL_RETENTION_VG, SOIL_RETENTION_CAMPBELL, soil_ice_state, &
@@ -162,7 +163,6 @@ contains
       allocate(st%drive%e_demand(n))
       st%drive%e_demand = e_total * lai_share
       st%drive%rain = 0.0_wp
-      st%drive%t_soil = 299.0_wp
       st%drive%pond_capacity = 5.0_wp          ! [kg/m2] the shipped [ground_surface_layer.water].pond_capacity
       st%drive%ground = forc
       st%tols%rtol(GRP_THETA) = WATER_RTOL
@@ -251,7 +251,6 @@ contains
       type(stand_t), intent(out) :: st
       real(wp),      intent(in)  :: theta(:)
       call make_stand(st, 0_ik, theta, 0.0_wp, 0.9_wp, 0.9_wp, 0.0_wp)
-      st%drive%t_soil = 290.0_wp
       st%drive%ground%t_ground = 290.0_wp
       st%drive%ground%q_air    = 0.05_wp
       st%drive%ground%rho_air  = 1.2_wp

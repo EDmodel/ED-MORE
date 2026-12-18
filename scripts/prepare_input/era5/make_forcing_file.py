@@ -322,10 +322,13 @@ def write_ed_forcing(path, times, grid, arrays, attrs):
     the first record; latitude, longitude and, where the source knows it, elevation per grid point;
     the FILE_VARIABLES as float32 with _FillValue 1e20; the global attributes attrs. A missing value
     is an error there, as in the model."""
-    forcing_file.write_forcing_file(
-        path, np.array(times, dtype="datetime64[s]"), grid, {name: arrays[name] for name in FILE_VARIABLES},
-        attrs, variable_attributes={name: variable_attributes(name) for name in FILE_VARIABLES},
-        elevation_long_name="orography of the ERA5-Land cell")
+    try:
+        forcing_file.write_forcing_file(
+            path, np.array(times, dtype="datetime64[s]"), grid, {name: arrays[name] for name in FILE_VARIABLES},
+            attrs, variable_attributes={name: variable_attributes(name) for name in FILE_VARIABLES},
+            elevation_long_name="orography of the ERA5-Land cell")
+    except ValueError as err:
+        raise SystemExit(f"ERROR: {err}") from err
 
 
 def parse_args(argv):

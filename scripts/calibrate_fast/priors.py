@@ -33,7 +33,7 @@ import pandas as pd
 
 # The model's own saturation curve, over liquid water: the flux-tower tool's copy is the one copy.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prepare_input" / "flux_tower"))
-from tower_conversions import sat_vapor_pressure  # noqa: E402
+from tower_conversions import sat_vapor_pressure, specific_humidity_to_vapor_pressure  # noqa: E402
 
 R_GAS = 8.314462618          # [J mol-1 K-1]
 T25 = 298.15                 # [K]
@@ -82,12 +82,20 @@ def growth_climate(forcing: str, grid: int, leaf_on: list, daytime_sw: float = 1
         t = ds["time"]
         when = pd.to_datetime([d.strftime("%Y-%m-%d %H:%M:%S")
                                for d in num2date(t[:], t.units, only_use_cftime_datetimes=False)])
-        col = {v: np.asarray(ds[v][:, grid - 1], dtype=float) for v in ("Tair", "RHair", "PSurf", "SWdown")}
+        humidity = [v for v in ("RHair", "Tdew", "Qair") if v in ds.variables]
+        if len(humidity) != 1:
+            raise ValueError(f"{forcing} carries exactly one of RHair, Tdew and Qair, not {humidity}")
+        col = {v: np.asarray(ds[v][:, grid - 1], dtype=float) for v in ("Tair", humidity[0], "PSurf", "SWdown")}
     df = pd.DataFrame(col, index=when)
     df = df[df.index.month.isin(leaf_on)]
     day = df[df["SWdown"] > daytime_sw]
     e_sat = sat_vapor_pressure(day["Tair"])
-    vpd, e_air = (1.0 - day["RHair"]) * e_sat, day["RHair"] * e_sat
+    if humidity[0] == "RHair":
+        vpd, e_air = (1.0 - day["RHair"]) * e_sat, day["RHair"] * e_sat
+    else:
+        e_air = (sat_vapor_pressure(day["Tdew"]) if humidity[0] == "Tdew"
+                 else specific_humidity_to_vapor_pressure(day["Qair"], day["PSurf"]))
+        vpd = e_sat - e_air
     return {"t_growth_c": float(df["Tair"].mean() - 273.15), "t_day_k": float(day["Tair"].mean()),
             "vpd_day_pa": float(vpd.mean()), "e_day_pa": float(e_air.mean()),
             "p_day_pa": float(day["PSurf"].mean()),

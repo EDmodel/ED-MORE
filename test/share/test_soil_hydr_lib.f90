@@ -32,7 +32,7 @@
 !---~---
 program test_soil_hydr_lib
    use ed_test_assert,     only : check_true, check_close, test_report, fd_agrees
-   use ed_kinds,           only : wp, ik
+   use ed_kinds,           only : wp
    use ed_constants,       only : grav, grav_head, rho_h2o, t_3ple, latent_heat_fusion
    use ed_soil_hydr_lib,   only : soil_layer_curve_t, build_soil_layer_curve, soil_water_relations,           &
                                   soil_theta_to_unknown, pond_water_relations, pond_water_to_head,            &

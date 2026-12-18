@@ -396,7 +396,7 @@ the ground's alone.
 **PAR passed to photosynthesis.** The absorbed leaf VIS $`A^{leaf}_{\mathrm{VIS},i}`$ is an absorbed
 flux, but the leaf gas-exchange kernel takes incident PAR, because it applies the leaf absorptance
 itself when it forms the electron-transport light $`I_2`$ ([leaf_gas_exchange](leaf_gas_exchange.md)
-§2). The fast-loop driver (`apply_rt_forcing` in `ed_fast_forcing`) therefore passes
+§2). The fast step (`canopy_ground_radiation` in `ed_fast_integ_radiation`) therefore passes
 $`A^{leaf}_{\mathrm{VIS}} / \alpha_{leaf}`$ as the incident-equivalent PAR. Passing the absorbed flux
 would apply the absorptance twice. The absorbed leaf and wood shortwave and longwave go to the energy
 balance as absorbed, with no division.
@@ -458,8 +458,8 @@ vegetation indices are built on. A snow-covered ground raises both.
 | the per-patch entry point, tied-cohort layers, each tissue's emission and the leaf/wood split, eqs. (15)–(16) | `ed_canopy_radiation`: `canopy_radiation` |
 | cohorts of one height are one layer (as in the wind and the overtopping LAI) | `ed_numerics`: `equal_height_layers` |
 | types | `ed_pft_params`: `rad_pft_optics_t` and the bands `RAD_VIS`, `RAD_NIR`, `RAD_LW`; `ed_canopy_radiation`: `rad_env_t`, `rad_out_t`, `ground_optics_env_t` |
-| fast-loop join (PAR conversion, cohorts bottom to top, top-of-canopy fluxes) | `ed_fast_forcing`: `apply_rt_forcing` |
-| the ground's surfaces' exposed shares, their mixed optics, and each one's radiation | `ed_surface`: `ground_exposed_shares`, `ground_optics_mix`, `surface_shortwave`; `ed_ground_surface_lib`: `exposed_shares` |
+| fast-loop join (PAR conversion, cohorts bottom to top, top-of-canopy fluxes) | `ed_fast_integ_radiation`: `canopy_ground_radiation` |
+| the ground's surfaces' exposed shares, their mixed optics, and each one's radiation | `ed_ground_optics`: `ground_exposed_shares`, `ground_optics_mix`, `surface_shortwave`; `ed_ground_surface_lib`: `exposed_shares` |
 
 ## References
 

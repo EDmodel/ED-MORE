@@ -32,7 +32,7 @@ module ed_c_api_run
    use ed_region,              only : ed_region_t, region_open, region_step, region_finalize,  &
                                       region_free, region_done
    use ed_polygon_state_vars, only : patch_polygon_area
-   use ed_output_reduce, only : total_agb, total_lai, total_nplant, total_basal_area
+   use ed_state_reduce, only : total_agb, total_lai, total_nplant, total_basal_area
    implicit none
    private
 

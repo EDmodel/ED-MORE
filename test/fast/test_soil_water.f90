@@ -173,7 +173,7 @@ contains
    !   3. Ground evaporation is an AREA-weighted tile flux, E = snow_free_frac rho dq / (r_aero +
    ! r_soil): linear in the snow-free share and exactly 0 under full cover, with a dry surface
    ! layer present (theta_1 = 0.30 is below dsl_theta_init * theta_sat = 0.344), where dividing
-   ! r_aero by (1 - snowfac) instead would not be linear.
+   ! r_aero by (1 - water_cover) instead would not be linear.
    !---~---
    subroutine test_snow_free_evap()
       type(soil_profile_t)    :: params

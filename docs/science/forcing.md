@@ -54,6 +54,12 @@ variables:
 }
 ```
 
+The file is read as it says it is. Every variable carries its `units` attribute, one of the spellings the
+listing shows (also `kg/kg`, `m/s`, `mm s-1` for rain, `W/m2`), and a variable in any other (rain in mm/h) stops
+the run at open, because nothing downstream can tell; the values are never rescaled. `time:calendar`, when
+present, must be `standard`, `gregorian` or `proleptic_gregorian`. A `Snowf` variable stops the run: `Rainf` is
+the total precipitation rate, rain and snow, and a `Snowf` the reader did not take would lose the snow.
+
 With `sw_partition = "passthrough"`, `SWdown` is replaced by four pre-split streams `SWdown_par_beam`,
 `SWdown_par_diffuse`, `SWdown_nir_beam`, `SWdown_nir_diffuse` [W m⁻²], all required.
 
@@ -195,8 +201,9 @@ location and loads with its first bracket. `met_advance(src, cur, now)` slides t
 `met_instant(src, cur, now)` is a **pure function of (reader state, time)**: it interpolates and
 disaggregates the loaded bracket to the instant, so it is safe to sample ahead of the threaded patch
 loop. A run that starts before the first record either stops (`[forcing].start_clamp = "error"`) or
-holds the first record (`"hold"`); the key is required. A non-recycling run past the last record
-clamps to the final interval. Without a forcing source (`[forcing].forcing_on = false`) the fast loop
+holds the first record (`"hold"`); the key is required. A non-recycling run must end within its file: the
+last record covers one more step under `avg_convention = "begin"` and ends at its stamp under `"end"`, and
+a run past that stops at open, naming both times, rather than holding the last record to its end. Without a forcing source (`[forcing].forcing_on = false`) the fast loop
 reads one fixed record at every sub-step, the `met_forcing_t` defaults: a reference climate at 288 K
 and 0.008 kg kg⁻¹, whose four shortwave streams sum to 400 W m⁻² with the sun 60° from the zenith
 ($`\cos z`$ = 0.5) and 380 W m⁻² of longwave, so the canopy radiation runs as it does on forcing, and
@@ -967,7 +974,7 @@ each option requires are in the reference config `ed_config_main.toml` and in
 | CO₂ | `ed_met_co2`: `co2_series_read`, `co2_series_at`, `co2_series_covers`; `ed_met`: `open_co2`, `met_open_co2`, `met_co2`; the `CO2air` rejection is in `validate_file_against_config` (`ed_met_share`) |
 | types | `ed_met_types`: `met_forcing_t`, `met_record_t`, `met_source_t`, `met_cursor_t`, `met_grid_t`, `met_cells_t`, `met_month_t`, `co2_series_t` |
 | config | `ed_forcing_params`: `forcing_params_t`, `MET_BACKEND_*`, `METAVG_*`, `LW_FILE`, `LW_SYNTHESIZE`, `CLAMP_*`, `GRIDMATCH_*`, `CO2_SOURCE_*`, `HEIGHT_ABOVE_*`, `WIND_EXPOSURE_*`; `SWPART_*` and `LW_CLEAR_*` in `ed_radiation_lib`; read by `load_forcing_params` (`ed_config_io`), checked by `check_forcing` (`ed_config_check`) |
-| fast-loop join | `ed_fast_forcing`: `sample_window` (the per-sub-step `met_advance` and `met_instant`), `site_forcing` (each site's sample), `patch_forcing` (the air at the patch's canopy-air top, from `fill_forcing`, and the radiation, which `apply_rt_forcing` hands to the canopy two-stream, [canopy radiative transfer](canopy_radiation_transfer.md) §3–§4) |
+| fast-loop join | `ed_fast_forcing`: `sample_window` (the per-sub-step `met_advance` and `met_instant`), `site_forcing` (each site's sample), `patch_forcing` (the air at the patch's canopy-air top, from `fill_forcing`, and the sky's radiation, which `canopy_ground_radiation` in `ed_fast_integ_radiation` runs through the canopy two-stream, [canopy radiative transfer](canopy_radiation_transfer.md) §3–§4) |
 | file production | the archive: `scripts/prepare_input/era5/download_era5land_gdex.py` or `download_era5land_cds.py`, then `build_era5land_static.py` and `build_era5land_archive.py`; a single file: `make_forcing_file.py` (from the archive, or from `download_era5land_cds.py` and `postprocess_era5land.py` box files; its longwave centred by `centre_at_stamps`) or `scripts/prepare_input/flux_tower/make_tower_forcing.py` (flux-tower data); the shared writer `edmore.forcing` (`python/edmore/forcing.py`); the tower tool's Python mirror of the model's conversions `scripts/prepare_input/flux_tower/tower_conversions.py`; the shipped CO₂ series `scripts/prepare_input/co2/make_co2_file.py` |
 | tests | ctest `met_file` (`test/io/test_met_file.f90`): the mean-conserving identity and the secant bias, the NetCDF round trip, start-clamp and recycle-window rejections, recycle phase over 29 years, prescribed CO₂ (every rejection, the shipped series, CO₂ not recycled with the met), the forcing at a site, and the flux-tower contract (humidity forms, the UTC requirement, stated heights, the interval each flux is read from, the move to the canopy-air top); `met_era5land` (`test/io/test_met_era5land.f90`): a synthetic archive, its cell selection, month loads, seam and recycling, the next month read ahead (an ordinary month, the recycle wrap, a run's last month), and the longwave centred at its stamps (within a month, across a month's and a year's end, the archive's last hour); `prepare_era5` (`scripts/prepare_input/era5/tests`): the same centring in `make_forcing_file.py`, from the archive and from box files; `radiation_lib`, `therm_lib` and `numerics` (`test/share/`): the shortwave schemes, longwave synthesis, humidity, phase, lapse, the beam on a slope |
 

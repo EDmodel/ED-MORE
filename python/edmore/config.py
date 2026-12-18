@@ -36,10 +36,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-try:
-    import tomllib                    # Python 3.11 and later
-except ModuleNotFoundError:           # Python 3.10 and earlier
-    import tomli as tomllib
+import tomllib
 
 __all__ = ["RunConfig", "read_record", "load_toml", "dumps", "write_toml", "deep_get", "deep_set"]
 

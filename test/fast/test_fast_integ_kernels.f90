@@ -50,20 +50,25 @@ program test_fast_integ_kernels
    use ed_soil_heat,           only : soil_heat_env_t, soil_energy_time_deriv
    use ed_ground_surface_lib,  only : porous_layer_temp
    use ed_ground_surface_params, only : WATER_LAYER
-   use ed_patch_state_vars,    only : soil_state_t, surface_layer_t, ground_store_t
+   use ed_patch_state_vars,    only : soil_state_t, surface_layer_t, ground_store_t, water_layer_ice
    use ed_site_state_vars,     only : site_surface_t
-   use ed_fast_integ_types,    only : surface_state_t, surface_tend_t, march_state_t, march_tend_t, frozen_t,      &
-                                      error_control_t, tol_set_t, fast_dynamic_state_t, GRP_ENTH, GRP_SHV,         &
-                                      GRP_CO2, GRP_SE, GRP_THETA, state_init, state_sub, state_err_diff,           &
-                                      zero_like, state_accum, state_extrap, state_to_array, state_entry_rules,     &
-                                      ensure_output_capacity, ensure_forcing_capacity, WOOD, LEAF,                 &
-                                      surface_source_slopes_t, stage_bflux_t, clamp_cas_point, cas_extrapolate
-   use ed_fast_integ_derivs,   only : surface_derivs, march_derivs, set_water_state, water_derivs
-   use ed_fast_integ_backward_euler, only : backward_euler_stage, advance_plant_water, newton_surface_solve,        &
-                                            surface_source_slopes, surface_jacobian, surface_residual_scaled,     &
-                                            surface_residual_merit, SURFACE_NEWTON_MAX
-   use ed_surface,             only : surface_env_t, ground_surface_exchange, water_layer_commit,          &
-                                      water_layer_ice, store_exchange_t
+   use ed_fast_integ_types,    only : frozen_t, fast_dynamic_state_t, ensure_output_capacity, &
+                                      ensure_forcing_capacity
+   use ed_fast_integ_march,    only : surface_state_t, surface_tend_t, march_state_t, march_tend_t, &
+                                      error_control_t, tol_set_t, GRP_ENTH, GRP_SHV, GRP_CO2, GRP_SE, &
+                                      GRP_THETA, state_init, state_sub, state_err_diff, zero_like, &
+                                      state_accum, state_extrap, state_to_array, state_entry_rules, &
+                                      surface_source_slopes_t, stage_bflux_t, clamp_cas_point, &
+                                      cas_extrapolate
+   use ed_fast_integ_water_types, only : WOOD, LEAF
+   use ed_fast_integ_derivs,   only : surface_derivs, march_derivs
+   use ed_fast_integ_water_derivs, only : set_water_state, water_derivs
+   use ed_fast_integ_stage,          only : backward_euler_stage, advance_plant_water, &
+                                            newton_surface_solve, surface_source_slopes, surface_jacobian, &
+                                            surface_residual_scaled, surface_residual_merit, &
+                                            SURFACE_NEWTON_MAX
+   use ed_surface,             only : surface_env_t, ground_surface_exchange, store_exchange_t
+   use ed_water_layer,         only : water_layer_commit
    use ed_fast_integ_rk45,   only : rk45_step, RK45_P_ORDER
    use ed_fast_integ_control, only : build_tol_set, build_error_control, state_wrms_grouped, step_control_factor
    use ed_fast_integ_update,   only : unpack_column_state
@@ -1283,7 +1288,7 @@ contains
          g%sw_surface(WATER_LAYER) = 30.0_wp
          g%lw_down     = stefan_boltzmann * (T_AIR(b) - 8.0_wp) ** 4
          g%r_soil_top  = 0.05_wp / 1.5_wp
-         g%snowfac     = 0.6_wp
+         g%water_cover     = 0.6_wp
          g%dt          = 900.0_wp
          if (b == 3_ik) g%ggnet = 0.05_wp
          g%pack(1)%water        = SWE(b)

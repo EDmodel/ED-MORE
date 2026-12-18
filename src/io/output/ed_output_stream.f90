@@ -32,7 +32,8 @@ module ed_output_stream
                                   DIM_SCALAR, DIM_COHORT, DIM_PATCH, DIM_SOIL, DIM_PFT,            &
                                   DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE, diag_setup_t,               &
                                   XTYPE_DOUBLE, XTYPE_INT, AGG_MEAN, AGG_RATE, AGG_TMEAN,          &
-                                  MISSING_VALUE, MISSING_INT
+                                  MISSING_INT
+   use ed_state_reduce,    only : MISSING_VALUE
    implicit none
    private
 

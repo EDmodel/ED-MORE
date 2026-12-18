@@ -19,21 +19,24 @@ module ed_fast_dynamics
    use ed_forcing_params,       only : CO2_SOURCE_FILE
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
    use ed_patch_state_vars,     only : surface_layer_top_temp, clear_owed_rates
-   use ed_fast_integ_types,         only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,   &
-                                       fast_workspace_t, step_report_t, surface_source_slopes_t,                 &
-                                       ensure_static_capacity,                                                   &
-                                       ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity, &
-                                       N_WORK, WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB,             &
-                                       WORK_WATER_NEWTON, WORK_WATER_REJECT, WORK_WATER_NFAIL, WORK_RK45_RESCUE, &
-                                       WORK_CLAMP_STAGE, WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR,            &
-                                       WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP,       &
-                                       WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP,    &
-                                       WORK_WATER_FORCED_NEWTON, WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT,    &
-                                       WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
-                                       WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, &
-                                       WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR,  &
-                                       WORK_STACK_VAPOUR_HELD,  &
-                                       WORK_WATER_NEG_READ
+   use ed_fast_integ_types,         only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
+                                           fast_output_t, fast_workspace_t, step_report_t, &
+                                           ensure_static_capacity, ensure_dynamic_capacity, &
+                                           ensure_forcing_capacity, ensure_output_capacity, N_WORK, &
+                                           WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB, &
+                                           WORK_WATER_NEWTON, WORK_WATER_REJECT, WORK_WATER_NFAIL, &
+                                           WORK_RK45_RESCUE, WORK_CLAMP_STAGE, WORK_STAGE_UNCONVERGED, &
+                                           WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR, &
+                                           WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, &
+                                           WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_FALLBACK, &
+                                           WORK_STACK_SWEEP_CAP, WORK_WATER_FORCED_NEWTON, &
+                                           WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT, &
+                                           WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, &
+                                           WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP, &
+                                           WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, &
+                                           WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, WORK_STACK_VAPOUR_HELD, &
+                                           WORK_WATER_NEG_READ
+   use ed_fast_integ_march,         only : surface_source_slopes_t
    use ed_fast_integ_stepper,          only : fast_step
    use ed_fast_state,           only : gather_patch, scatter_patch, accumulate_fast_to_slow,  &
                                        seed_start_canopy_air, plan_day_closes, close_cohort_day

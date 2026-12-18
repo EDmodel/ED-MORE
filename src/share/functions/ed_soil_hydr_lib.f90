@@ -13,7 +13,7 @@
 ! (SE_MIN), a very dry head (LOG_HEAD_MAX) and an underflowing slope are guarded
 ! (docs/science/soil_plant_water.md §2). The Kirchhoff potential (kirchhoff_state), the
 ! integral of a curve's conductivity over head, gives the network's faces their flow
-! (soil_biophysics.md, "The faces"). The faces themselves are in ed_fast_integ_derivs
+! (soil_biophysics.md, "The faces"). The faces themselves are in ed_fast_integ_water_derivs
 ! (kirchhoff_face), the boundaries in ed_soil_water; the plant's side is ed_plant_hydr_lib.
 !---~---
 module ed_soil_hydr_lib

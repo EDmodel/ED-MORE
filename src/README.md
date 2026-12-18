@@ -48,7 +48,10 @@ src/
 │                  diagnostic accumulators; ed_state_defaults: the values
 │                  a field holds before it has a real one; ed_state_coupling:
 │                  what crosses a boundary between the tiers and the steps
-│                  (owed amounts, deferred flags) and the rules for each
+│                  (owed amounts, deferred flags) and the rules for each;
+│                  ed_state_reduce: the spatial reductions of the stand (cohort
+│                  to patch, polygon, PFT and size class; patch to polygon
+│                  and site) and the polygon totals
 │
 │  ── PROCESSES, timescale first ──────────────────────────────────────────────
 ├── fast_dynamics/       sub-daily, one dt_fast per step
@@ -115,7 +118,7 @@ library building standalone, keeps the kernels eligible for OpenMP `target` offl
 property worth holding, though offload is not a speedup and has no build option — see
 [`docs/building.md`](../docs/building.md), "Parallel builds"), and lets a
 test link one kernel library alone. It is checked on every ctest run, by `kernels_patch_only`
-(`scripts/lint/check_kernel_state.py`), because the library boundary cannot hold it: every module
+(`scripts/lint/check_kernels_patch_only.py`), because the library boundary cannot hold it: every module
 file goes to one shared directory, so any file can use any built module. **If a new routine needs
 `polygon_t`, it is driver code**, and it belongs in a `driver/` folder. The integrator
 (`fast_dynamics/integrator`), which steps one patch, holds to the same rule with one addition, the
@@ -148,8 +151,8 @@ per-cohort state a kernel reads and writes back (`pheno_state_t`).
 
 **4. Laws and operators do not touch.** The demographic laws decide: they are a process module,
 `slow_dynamics/processes/ed_demography`. `ed_slow_update` applies what it is given (the commit,
-recruitment, disturbance, fusion and fission): it takes rate and decision **arrays** as arguments
-and never uses a process module (`kernels_patch_only` checks this too). `ed_slow_dynamics` is the
+recruitment and disturbance; `ed_slow_restructure_cohorts` and `_patches` the fusion and fission):
+it takes rate and decision **arrays** as arguments and never uses a process module (`kernels_patch_only` checks this too). `ed_slow_dynamics` is the
 one place a rate meets its application. The C API's `apply_rates` path, which feeds externally
 computed rates through the same update routines, is the standing test that the separation holds.
 
@@ -176,14 +179,14 @@ the last column is its `target_link_libraries` edges.
 | `ed_model` (interface) | the coupled model, as one name | `ed_stepper`, `ed_fast`, `ed_slow`, `ed_init` |
 | `ed_output_stream` | `io/output/ed_output_stream`, the writer, and `ed_output_state`, the output's part of the state file | `ed_netcdf_c`, `ed_output` |
 | `ed_run` | `main/ed_polygon`, `main/ed_region` | `ed_model`, `ed_maps`, `ed_output_stream` |
-| `edmore` (program) | `main/edmore` | `ed_run` |
+| `edmore` (program) | `main/ed_main` | `ed_run` |
 | `ed_c_api` (objects) | `c_api/` | `ed_run` |
 | `ed_py` (`libedmore.so`) | the `ed_c_api` objects | `ed_run` |
 
 `ed_c_api` is built with the tests or with `-DED_BUILD_PYLIB=ON`; `ed_py` only with the option.
 
 `ed_output` carries no netCDF. The netCDF-free half of the output subsystem (the registry, the file
-set's setup, the extract, the reductions, the temporal integrators) is a separate target from the
+set's setup, the extract, the temporal integrators) is a separate target from the
 writer, `ed_output_stream`, so the stepper can tick the integrators without pulling in a C
 dependency. The fast loop links `ed_output` because it stages the FAST tier's sub-step samples in a
 polygon's output buffers.

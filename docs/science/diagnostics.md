@@ -22,7 +22,7 @@ aggregation engine underneath is described in §4.
   [2] CAPTURE     ed_diag_vars              dt-weighted accumulators for everything the fast loop
       │                                       computes per dt_fast and would otherwise discard
       │
-  [3] REDUCE      ed_output_reduce      ONE weighted aggregation:
+  [3] REDUCE      ed_state_reduce           ONE weighted aggregation:
       │                                       cohort -> {patch, site, PFT, diameter class}; patch -> site
       │
   [4] INTEGRATE   ed_output_integrate       temporal folding per (variable, tier)
@@ -35,8 +35,8 @@ queues when a calendar month closes, after a failed step and at the end of the r
 netCDF call ([order of processes](order_of_processes.md) §6).
 
 Stage [2] is why per-cohort ecophysiology is available at all. Net assimilation, stomatal
-conductance, the intercellular CO₂ concentration, leaf and wood water potential, PLC (percent loss of
-conductivity), sap flow, root uptake, absorbed radiation and the turbulent fluxes exist only inside the
+conductance, the intercellular CO₂ concentration, leaf and wood water potential, PLC (the fraction of
+conductance lost, 0 to 1), sap flow, root uptake, absorbed radiation and the turbulent fluxes exist only inside the
 fast loop's sub-step, recomputed every `dt_fast`; without the capture each value would be discarded at
 the end of its sub-step.
 
@@ -638,12 +638,12 @@ F tier is off by default, and a tier whose `[output.<tier>].enabled` is false wr
 `io_config` says.
 
 ```bash
-edmore --dump-io-config [main.toml]   # writes ed_io_config.toml: every variable, ready to uncomment
+edmore --dump-io-config [main.toml]   # writes ed_config_io.toml: every variable, ready to uncomment
 ```
 
 lists every variable under its group, with its default tiers (`false`: off) and the tiers it can be
 on: F with a sub-step value, D and M with a value at the step's end, Y as well off the cohort and patch
-axes. The shipped `ed_io_config.toml` is that list, generated from the reference configs.
+axes. The shipped `ed_config_io.toml` is that list, generated from the reference configs.
 
 **`io_config`** is a TOML file of `[variables]` lines. Each names a variable, or a pattern of names
 with `*` for any run of characters (quoted, as TOML wants it), and gives it tiers, `true` (its

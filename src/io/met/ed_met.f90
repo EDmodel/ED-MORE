@@ -33,13 +33,13 @@ module ed_met
    use ed_netcdf_c, only : nc_close, nc_check
    use ed_met_share,   only : MET_OK, MET_ERR_CO2_FILE, MET_ERR_CO2_NOT_COVERED, file_lookup_sec,    &
                               humidity_field, add_line
-   use ed_met_default,   only : default_file_open, default_file_record
+   use ed_met_default,   only : default_file_open, default_file_record, check_file_spans_run
    use ed_met_era5land, only : era5land_open, era5land_prefetch, era5land_read_ahead,                     &
                                        era5land_record
    implicit none
    private
 
-   public :: met_open, met_open_co2, met_co2, met_cursor_init, met_advance, met_instant, met_close, met_prefetch
+   public :: met_open, met_check_span, met_open_co2, met_co2, met_cursor_init, met_advance, met_instant, met_close, met_prefetch
    public :: met_read_ahead
    public :: met_at_site, met_to_cas_top, cas_top_wind_factor, tq_height_pressure, forcing_reference
    public :: cosz_reconstruct_factor, disaggregate_sw
@@ -99,6 +99,28 @@ contains
          error stop 'met_open: the forcing cannot drive this run (see the messages above)'
       end if
    end subroutine met_open
+
+   !---~---
+   !   A run that is not recycling reads each record once, so a forcing file must reach the
+   ! run's end (docs/science/forcing.md §1); an archive reaches it month by month, as met_open
+   ! checks. A file that stops short prints both times and returns its code with `stat`
+   ! present, and stops the run without.
+   !---~---
+   subroutine met_check_span(src, run_end, stat)
+      type(met_source_t), intent(in)  :: src
+      type(ed_time_t),    intent(in)  :: run_end
+      integer(ik), optional, intent(out) :: stat
+      integer(ik) :: vstat
+      character(len=:), allocatable :: why
+      vstat = MET_OK
+      why = ''
+      if (src%backend == MET_BACKEND_DEFAULT) call check_file_spans_run(src, run_end, vstat, why)
+      if (present(stat)) stat = vstat
+      if (vstat == MET_OK) return
+      write(*,'(a)') why
+      if (present(stat)) return
+      error stop 'met_check_span: the forcing file ends before the run does (see the messages above)'
+   end subroutine met_check_span
 
    !---~---
    !   A run without forcing reads only the CO2 its reference climate takes (docs/science/

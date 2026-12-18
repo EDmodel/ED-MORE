@@ -28,7 +28,7 @@ module ed_config_check
    use ed_radiation_lib,        only : SWPART_PASSTHROUGH
    use ed_region_params,        only : RUN_MODE_REGION
    use ed_maps_params,          only : soil_maps_on
-   use ed_config,               only : ed_config_t, site_config, INIT_CENSUS, INIT_RESTART
+   use ed_config,               only : ed_config_t, site_config, INIT_BARE, INIT_CENSUS, INIT_RESTART
    use ed_pft_derive,           only : pft_wstress_psi_open, pft_wstress_psi_close
    use ed_soil_derive,          only : soil_layers, soil_layer_textures, build_soil_profile,          &
                                        SOIL_LAYER_TEMPLATE
@@ -39,6 +39,9 @@ module ed_config_check
    public :: key_report_t, check_config_keys, check_key_use, nearest_key
    public :: MAIN_KEYS, PFT_KEYS, SITE_GROUND_KEYS
    public :: validate_config
+
+   !--- The leaf and wood angle means the beta fit takes as given, in degrees from either end (moments_to_beta_params).
+   real(wp), parameter :: ANGLE_MEAN_MIN = 0.09_wp
 
    !--- 1. Key names
    integer, parameter :: KEY_LEN = 64            ! ed_toml's key length
@@ -657,8 +660,14 @@ contains
    !--- [init].
    subroutine check_init(cfg)
       type(ed_config_t), intent(in) :: cfg
+      character(len=160) :: msg
       if (.not. all(cfg%init%soil_temp >= 233.0_wp .and. cfg%init%soil_temp <= 333.0_wp))               &
          error stop TAG//'init.soil_temp outside 233-333 K'
+      if (cfg%init%init_mode /= INIT_BARE .and. cfg%init%init_mode /= INIT_CENSUS .and.                   &
+          cfg%init%init_mode /= INIT_RESTART) then
+         write(msg, '(a,i0,a)') 'init.init_mode = ', cfg%init%init_mode, ' is not 0 (bare ground), 1 (a census) or 2 (a state file)'
+         error stop TAG//trim(msg)
+      end if
       if (cfg%init%reacclimate_traits .and. cfg%init%init_mode /= INIT_RESTART)                            &
          error stop TAG//'init.reacclimate_traits applies to a restart (init.init_mode = 2) only'
    end subroutine check_init
@@ -934,14 +943,14 @@ contains
                error stop TAG//'pft.leaf_clumping outside (0,1]'
             if (p%wood_clumping(pf) <= 0.0_wp .or. p%wood_clumping(pf) > 1.0_wp)                        &
                error stop TAG//'pft.wood_clumping outside (0,1]'
-            if (p%leaf_angle_mean(pf) <= 0.0_wp .or. p%leaf_angle_mean(pf) >= 90.0_wp)                  &
-               error stop TAG//'pft.leaf_angle_mean outside (0,90) degrees'
+            if (p%leaf_angle_mean(pf) < ANGLE_MEAN_MIN .or. p%leaf_angle_mean(pf) > 90.0_wp - ANGLE_MEAN_MIN)   &
+               error stop TAG//'pft.leaf_angle_mean outside the beta fit''s range, 0.09 to 89.91 degrees'
             if (p%leaf_angle_std(pf) < 0.0_wp) error stop TAG//'pft.leaf_angle_std < 0'
             !--- A Beta on 0-90 deg with mean m [deg] has std below sqrt(m (90 - m)).
             if (p%leaf_angle_std(pf) >= sqrt(p%leaf_angle_mean(pf) * (90.0_wp - p%leaf_angle_mean(pf)))) &
                error stop TAG//'pft.leaf_angle_std >= sqrt(mean (90 - mean)), too wide for a Beta'
-            if (p%wood_angle_mean(pf) <= 0.0_wp .or. p%wood_angle_mean(pf) >= 90.0_wp)                  &
-               error stop TAG//'pft.wood_angle_mean outside (0,90) degrees'
+            if (p%wood_angle_mean(pf) < ANGLE_MEAN_MIN .or. p%wood_angle_mean(pf) > 90.0_wp - ANGLE_MEAN_MIN)   &
+               error stop TAG//'pft.wood_angle_mean outside the beta fit''s range, 0.09 to 89.91 degrees'
             if (p%wood_angle_std(pf) < 0.0_wp) error stop TAG//'pft.wood_angle_std < 0'
             if (p%wood_angle_std(pf) >= sqrt(p%wood_angle_mean(pf) * (90.0_wp - p%wood_angle_mean(pf)))) &
                error stop TAG//'pft.wood_angle_std >= sqrt(mean (90 - mean)), too wide for a Beta'
@@ -955,6 +964,10 @@ contains
          if (any(p%wood_density <= 0.0_wp))          error stop TAG//'wood_density <= 0'
          if (any(p%leaf_turnover_rate_toc <= 0.0_wp)) error stop TAG//'leaf_turnover_rate_toc <= 0'
          if (any(p%stem_resp_sapwood25 < 0.0_wp))    error stop TAG//'stem_resp_sapwood25 < 0'
+         if (any(p%growth_resp_factor < 0.0_wp))     error stop TAG//'pft.growth_resp_factor < 0'
+         if (any(p%fineroot_turnover_rate < 0.0_wp)) error stop TAG//'pft.fineroot_turnover_rate < 0'
+         if (any(p%retained_carbon_fraction < 0.0_wp .or. p%retained_carbon_fraction > 1.0_wp))           &
+            error stop TAG//'pft.retained_carbon_fraction outside [0, 1]'
          if (any(p%max_relative_growth_rate < 0.0_wp)) error stop TAG//'max_relative_growth_rate < 0'
          if (any(p%max_absolute_growth_rate < 0.0_wp)) error stop TAG//'max_absolute_growth_rate < 0'
          if (any(p%photosynthetic_pathway /= PATH_C3 .and. p%photosynthetic_pathway /= PATH_C4))         &

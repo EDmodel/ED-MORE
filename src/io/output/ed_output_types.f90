@@ -21,8 +21,7 @@ module ed_output_types
    public :: AGG_MEAN, AGG_RATE, AGG_LAST, AGG_TMEAN
    public :: DIM_SCALAR, DIM_COHORT, DIM_PATCH, DIM_SOIL, DIM_PFT, DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE
    public :: XTYPE_DOUBLE, XTYPE_INT
-   public :: MISSING_VALUE, MISSING_INT, MAX_OUTPUT_VARS, MAX_DIAMETER_CLASS
-   public :: W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB, N_WEIGHT
+   public :: MISSING_INT, MAX_OUTPUT_VARS, MAX_DIAMETER_CLASS
    public :: ragged_dim, slab_col, slab_var, record_length
 
    !---~---
@@ -61,18 +60,6 @@ module ed_output_types
    integer(ik), parameter :: DIM_SITE = 7_ik
 
    !---~---
-   !   Weight kinds: a per-cohort weight w_i. Patch area enters only at the patch -> polygon
-   ! step, so one w serves every scale (docs/science/diagnostics.md eqs. (1)-(2)). The fast
-   ! loop stages the weights it used, one column per kind (output_buffers_t%fast_cohort_w).
-   !---~---
-   integer(ik), parameter :: W_NONE       = 0_ik  ! w = 1        (count-like; x already per ground area)
-   integer(ik), parameter :: W_NPLANT     = 1_ik  ! w = nplant   (the standard extensive per-plant weight)
-   integer(ik), parameter :: W_LEAF_AREA  = 2_ik  ! w = nplant*leaf_area (canopy-flux / leaf-state weighting)
-   integer(ik), parameter :: W_BASAL_AREA = 3_ik  ! w = nplant*basal_area (structural weighting; diameter)
-   integer(ik), parameter :: W_AGB        = 4_ik  ! w = nplant*agb (biomass weighting)
-   integer(ik), parameter :: N_WEIGHT     = 4_ik  ! the weighted kinds, W_NPLANT .. W_AGB
-
-   !---~---
    !   On-disk numeric type, declared here to keep the module netCDF-free; the serializer maps
    ! XTYPE_DOUBLE to NC_DOUBLE and XTYPE_INT to NC_INT.
    !---~---
@@ -80,10 +67,9 @@ module ed_output_types
    integer(ik), parameter :: XTYPE_INT    = 2_ik
 
    !---~---
-   !   Fill values: those of netCDF's NC_FILL_DOUBLE and NC_FILL_INT, so a reader recognizes
-   ! them, declared here to keep the module netCDF-free.
+   !   The integer fill value: netCDF's NC_FILL_INT, so a reader recognizes it, declared here
+   ! to keep the module netCDF-free. The real one, MISSING_VALUE, is in ed_state_reduce.
    !---~---
-   real(wp),    parameter :: MISSING_VALUE = 9.9692099683868690e+36_wp
    integer(ik), parameter :: MISSING_INT   = -2147483647_ik
 
    !---~---
@@ -140,7 +126,6 @@ module ed_output_types
 
    !--- One running reduction of one (variable, tier) pair; an axis folds by direct slot index.
    type :: integ_buffer_t
-      integer(ik) :: var_id = 0_ik          ! index into registry%var(:)
       integer(ik) :: freq   = 0_ik          ! the single FREQ_* bit this buffer serves
       integer(ik) :: agg    = AGG_MEAN
       integer(ik) :: dim    = DIM_SCALAR
@@ -172,7 +157,6 @@ module ed_output_types
    ! variables are filled.
    !---~---
    type :: pending_record_t
-      logical           :: used     = .false.
       integer(ik)       :: freq     = 0_ik      ! the FREQ_* bit of the tier this record closes
       type(ed_time_t)   :: t_open              ! period-start stamp (calendar companions)
       type(ed_time_t)   :: t_close             ! the end of its last step: the period's upper bound

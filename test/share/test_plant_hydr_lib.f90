@@ -27,7 +27,7 @@
 !---~---
 program test_plant_hydr_lib
    use ed_test_assert,      only : check, check_true, test_report, fd_agrees
-   use ed_kinds,            only : wp, ik
+   use ed_kinds,            only : wp
    use ed_constants,        only : pi, mmh2o, t_3ple
    use ed_plant_hydr_lib,   only : water_curve_t, tissue_psi_to_rwc, tissue_rwc_to_psi, tissue_psi_to_water,      &
                                    tissue_capacitance, tissue_water_to_psi, tissue_capped_water,                  &

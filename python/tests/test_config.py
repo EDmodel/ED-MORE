@@ -5,10 +5,7 @@ from pathlib import Path
 
 import pytest
 
-try:
-    import tomllib
-except ModuleNotFoundError:  # py3.10 and older
-    import tomli as tomllib
+import tomllib
 
 from edmore.config import RunConfig, dumps, load_toml, read_record
 

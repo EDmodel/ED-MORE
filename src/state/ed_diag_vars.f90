@@ -58,10 +58,10 @@ module ed_diag_vars
 
    public :: cohort_diag_block, patch_diag_block, polygon_diag_block, site_diag_block
    public :: reset_polygon_diag, polygon_diag_value, alloc_site_diag, reset_site_diag, site_diag_value
-   public :: alloc_cohort_diag, free_cohort_diag, expand_cohort_diag, reset_cohort_diag
+   public :: alloc_cohort_diag, expand_cohort_diag, reset_cohort_diag
    public :: reorder_cohort_diag, copy_cohort_diag, fuse_cohort_diag, clear_cohort_diag
-   public :: alloc_patch_diag, free_patch_diag, expand_patch_diag, reset_patch_diag
-   public :: reorder_patch_diag, copy_patch_diag, blend_patch_diag, clear_patch_diag
+   public :: alloc_patch_diag, expand_patch_diag, reset_patch_diag
+   public :: reorder_patch_diag, blend_patch_diag
    public :: inherit_patch_diag
    public :: cohort_diag_value, patch_diag_value, patch_diag_slow_row
 
@@ -477,15 +477,6 @@ contains
       call reset_cohort_diag(d)
    end subroutine alloc_cohort_diag
 
-   subroutine free_cohort_diag(d)
-      type(cohort_diag_block), intent(inout) :: d
-      if (allocated(d%v)) deallocate(d%v)
-      if (allocated(d%w)) deallocate(d%w)
-      d%cap = 0_ik
-      d%n = 0_ik
-      d%active = .false.
-   end subroutine free_cohort_diag
-
    !--- Grow to at least `need` slots, preserving the live prefix (the ensure_capacity twin).
    subroutine expand_cohort_diag(d, need)
       type(cohort_diag_block), intent(inout) :: d
@@ -648,15 +639,6 @@ contains
       call reset_patch_diag(d)
    end subroutine alloc_patch_diag
 
-   subroutine free_patch_diag(d)
-      type(patch_diag_block), intent(inout) :: d
-      if (allocated(d%v)) deallocate(d%v)
-      if (allocated(d%w)) deallocate(d%w)
-      d%cap = 0_ik
-      d%n = 0_ik
-      d%active = .false.
-   end subroutine free_patch_diag
-
    subroutine expand_patch_diag(d, need)
       type(patch_diag_block), intent(inout) :: d
       integer(ik),            intent(in)    :: need
@@ -694,23 +676,6 @@ contains
       d%v(:, 1:m) = d%v(:, perm(1:m))
       d%w(1:m)    = d%w(perm(1:m))
    end subroutine reorder_patch_diag
-
-   subroutine copy_patch_diag(d, dst, src)
-      type(patch_diag_block), intent(inout) :: d
-      integer(ik),            intent(in)    :: dst, src
-      if (.not. d%active) return
-      d%v(:, dst) = d%v(:, src)
-      d%w(dst)    = d%w(src)
-   end subroutine copy_patch_diag
-
-   subroutine clear_patch_diag(d, i)
-      type(patch_diag_block), intent(inout) :: d
-      integer(ik),            intent(in)    :: i
-      if (.not. d%active) return
-      if (i < 1_ik .or. i > d%cap) return
-      d%v(:, i) = 0.0_wp
-      d%w(i) = 0.0_wp
-   end subroutine clear_patch_diag
 
    !---~---
    !   Area-weighted blend on patch fusion. Every patch diagnostic is per m2 of ITS OWN

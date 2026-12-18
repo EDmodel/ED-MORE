@@ -86,7 +86,6 @@ every step takes 59 minutes on one 40-core node.
 | `stomatal_g1`, `stomatal_g1_pft2` [kPa^0.5] | 3.52 (3.37–3.67), 2.35 (1.87–2.95) | 1.99 (from the climate) |
 | `stomatal_g0`, `stomatal_g0_pft2` [mol m⁻² s⁻¹] | 0.0011, 0.0012 (each within a factor 2.3–2.9) | 0.01 |
 | `leaf_angle_mean` [°] | 21.2 (16.5–28.4) | 33.9 (example 07's fit) |
-| `z0m_ratio` | 0.058 (0.055–0.062) | 0.13 |
 | κ | 0.935 (0.897–0.974) | 1 |
 
 The broadleaves' `vcmax25` is the capacity of a leaf at the canopy top. It falls with the leaf area

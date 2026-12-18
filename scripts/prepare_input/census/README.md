@@ -56,5 +56,5 @@ A grid that does not tile the plot, such as 40 m cells on a 500 m side, ends in 
 each keeps its true area. The tool warns about cells with no kept tree, whose area is lost to the
 site.
 
-Dependencies: numpy, pandas; pyreadr for `.rdata` tables; tomli on Python < 3.11. Tests:
+Dependencies: numpy, pandas; pyreadr for `.rdata` tables; Python 3.11 or later. Tests:
 `python -m pytest scripts/prepare_input/census/tests`, also run by CTest as `prepare_census`.

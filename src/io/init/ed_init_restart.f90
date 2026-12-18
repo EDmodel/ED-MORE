@@ -33,7 +33,7 @@ module ed_init_restart
                                               ground_surface_state_t
    use ed_site_state_vars,              only : make_site_surface
    use ed_cohort_state_vars,            only : set_cohort_size_from_carbon, cohort_tissue_state
-   use ed_slow_update, only : sort_cohorts
+   use ed_slow_restructure_cohorts, only : sort_cohorts
    use ed_slow_state,  only : rebuild_site_leaf_tables
    implicit none
    private
@@ -42,8 +42,9 @@ module ed_init_restart
    public :: read_restart_file, restart_file_slots
 
    character(len=*), parameter :: STATE_TITLE = 'ED-MORE instantaneous state (restart) file'
-   !--- The layout written and read, a global attribute of every file; a change to it counts up.
+   !--- The layout written and read: the global attribute state_format, counted up by a change to it.
    integer,          parameter :: N_META_INT = 11, N_META_REAL = 2
+   integer(ik),      parameter :: STATE_FORMAT = 1_ik
    character(len=*), parameter :: SURF_WATER_UNITS  = 'kg/plant'   ! the surface water's units attribute
 
    !--- An open state file, its polygon axis ahead of every other.
@@ -115,6 +116,7 @@ contains
       call define_cohort_vars(d)
       call define_patch_vars(d)
       call put_global_text(ncid, 'title', STATE_TITLE)
+      call put_global_text(ncid, 'state_format', int_text(STATE_FORMAT))
       call put_global_text(ncid, 'surface_layers', SURFACE_LAYER_KINDS)
       pending = restructure_text(RESTRUCTURE_NONE)
       if (present(restructure)) pending = restructure_text(restructure)
@@ -377,6 +379,15 @@ contains
    end function surface_kinds_fit
 
    !--- Whether the state file holds a variable (a later version may write ones an older did not).
+   !--- An integer as text, for an attribute.
+   function int_text(n) result(text)
+      integer(ik), intent(in) :: n
+      character(len=:), allocatable :: text
+      character(len=16) :: buf
+      write(buf, '(i0)') n
+      text = trim(buf)
+   end function int_text
+
    logical function has_var(ncid, name)
       integer(c_int),   intent(in) :: ncid
       character(len=*), intent(in) :: name
@@ -510,9 +521,28 @@ contains
       character(len=16)  :: pending
       character(len=2 * len(SURFACE_LAYER_KINDS)) :: kinds   ! room for a longer list, which does not fit
       character(len=160) :: msg
-      integer(ik) :: meta_i(N_META_INT), ns, is
+      character(len=16)  :: format_text
+      integer(ik) :: meta_i(N_META_INT), ns, is, file_format
+      integer     :: ios
 
       why = ''
+      !---~---
+      !   0. The file's format: a file of a newer one than this reads stops the run. A file with none
+      ! was written before the format was recorded, and the reads below convert it (a v0.4.1 file's
+      ! snow pack, the surface layers' slots).
+      !---~---
+      format_text = ''
+      if (nc_get_att_text_f(r%ncid, NC_GLOBAL, 'state_format', format_text) /= NC_NOERR) format_text = ''
+      if (len_trim(format_text) == 0) then
+         print '(a)', ' init  : the state file has no state_format: it is read as the layout before the format was recorded'
+      else
+         read(format_text, *, iostat=ios) file_format
+         if (ios /= 0 .or. file_format > STATE_FORMAT) then
+            why = 'is state_format '//trim(format_text)//', which this ED-MORE (state_format '// &
+                  int_text(STATE_FORMAT)//') does not read'
+            return
+         end if
+      end if
       !---~---
       !   The surface layers' slots, when the file holds them by slot (a v0.4.1 file does not): the
       ! run's porous layers, then a pack of no more layers than the run's slots hold (a file from
@@ -904,7 +934,7 @@ contains
       type(file_row_t), intent(in) :: r
       type(polygon_t),  intent(in) :: poly
       real(wp)    :: buf(poly%patch%n), sbuf(N_SURFACE_LAYER_MAX)
-      integer(ik) :: ibuf(poly%patch%n), npat, npft, ip, kp
+      integer(ik) :: npat, npft, ip, kp
       npat = poly%patch%n
       npft = poly%n_pft
       associate (p => poly%patch)
@@ -982,7 +1012,7 @@ contains
       type(polygon_t),   intent(inout) :: poly
       type(ed_config_t), intent(in)    :: cfg
       real(wp)    :: buf(poly%patch%n), sbuf(N_SURFACE_LAYER_MAX), ice_before(poly%patch%n)
-      integer(ik) :: ibuf(poly%patch%n), npat, npft, ip, kp, ns
+      integer(ik) :: npat, npft, ip, kp, ns
       integer(c_size_t) :: ns_file
       npat = poly%patch%n
       npft = poly%n_pft

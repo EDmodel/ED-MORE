@@ -13,8 +13,8 @@ module ed_init_census
    use ed_polygon_state_vars,   only : polygon_t
    use ed_init_bare_ground,     only : init_bare_ground, init_bare_sites, add_cohort, finalize_init
    use ed_slow_state,    only : kill_report_t, kill_litter
-   use ed_slow_update,   only : sort_cohorts, fuse_cohorts, terminate_cohorts, split_cohorts,        &
-                                sort_patches, fuse_patches, terminate_patches
+   use ed_slow_restructure_cohorts, only : sort_cohorts, fuse_cohorts, terminate_cohorts, split_cohorts
+   use ed_slow_restructure_patches, only : sort_patches, fuse_patches, terminate_patches
    implicit none
    private
 

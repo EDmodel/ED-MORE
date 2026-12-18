@@ -22,8 +22,8 @@ module ed_init
    use ed_cohort_state_vars,     only : set_cohort_tissue_water, hold_cohort_tissue_temps
    use ed_polygon_state_vars,    only : polygon_t
    use ed_state_coupling,        only : restructure_due
-   use ed_slow_update,           only : update_overtopping_lai, max_cohort_count, commit_trait_carbon,  &
-                                        refresh_canopy_depth
+   use ed_slow_update,           only : update_overtopping_lai, commit_trait_carbon, refresh_canopy_depth
+   use ed_slow_restructure_cohorts, only : max_cohort_count
    use ed_slow_ledger,           only : slow_ledger_t
    use ed_soil_carbon,           only : soil_carbon_steady_pools
    use ed_patch_state_vars,      only : soil_carbon_state_t, surface_layer_t, put_surface_layer,      &

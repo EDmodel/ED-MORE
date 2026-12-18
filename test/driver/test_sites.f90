@@ -47,7 +47,7 @@ program test_sites
    use ed_init_restart,         only : restart_file_t, restart_file_open, restart_file_write, restart_file_close, &
                                        read_restart_file
    use ed_stepper,              only : advance_one_step, run_ledgers_t
-   use ed_output_reduce,        only : total_agb, total_nplant, total_area
+   use ed_state_reduce,        only : total_agb, total_nplant, total_area
    use ed_region,               only : ed_region_t, region_open, region_step, region_done, region_finalize, &
                                        region_free, RUN_OK
    use ed_time,                 only : ed_time_t

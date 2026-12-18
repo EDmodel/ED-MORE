@@ -3,7 +3,7 @@
 !   test_plant_hydraulics -- how water moves through a cohort's plants
 ! (ed_plant_hydraulics; docs/science/plant_hydraulics.md §2-§4,
 ! docs/science/soil_plant_water.md §1 and §4). The tissue curves and conductances it is
-! built from are test_plant_hydr_lib's; the network that solves it is test_fast_integ_derivs's and test_fast_integ_backward_euler's.
+! built from are test_plant_hydr_lib's; the network that solves it is test_fast_integ_derivs's and test_fast_integ_water's.
 !   1. KIRCHHOFF (xylem_sapflow, kirchhoff_potential; eqs. (8)-(9)): the mean retained
 !      fraction lies between the ends' and is the potential's difference quotient; equal
 !      ends give the pointwise value; with gravity the law overstates the exact steady

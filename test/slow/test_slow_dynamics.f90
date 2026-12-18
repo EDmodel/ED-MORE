@@ -15,7 +15,7 @@ module test_slow_dynamics_ledger_paths
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_test_stand, only : one_stand
    use ed_cohort_state_vars,  only : hold_cohort_tissue_temps
-   use ed_slow_update, only : fuse_2_patches
+   use ed_slow_restructure_patches, only : fuse_2_patches
    use ed_slow_dynamics, only : vegetation_dynamics, restructure_stand
    use ed_slow_ledger,          only : slow_ledger_t, slow_ledger_open, SLOW_PHASE_GROW, SLOW_PHASE_ALLOCATE, &
                                        SLOW_PHASE_TISSUE_WATER, slow_ledger_failures

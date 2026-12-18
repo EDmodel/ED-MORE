@@ -169,7 +169,7 @@ program test_containers
    use ed_config,            only : ed_config_t
    use ed_polygon_state_vars,         only : polygon_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
-   use ed_slow_update, only : terminate_cohorts
+   use ed_slow_restructure_cohorts, only : terminate_cohorts
    use ed_diag_vars,         only : cohort_diag_block, alloc_cohort_diag, reorder_cohort_diag, copy_cohort_diag,   &
                                     fuse_cohort_diag, clear_cohort_diag, cohort_diag_value, CO_LEAF_TEMP,         &
                                     CO_SAPFLOW, CO_ABS_SW, CO_WOOD_TEMP, CO_GSW

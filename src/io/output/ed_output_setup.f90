@@ -16,8 +16,9 @@ module ed_output_setup
                                        alloc_cohort_diag, alloc_patch_diag, alloc_site_diag
    use ed_output_params,    only : N_FREQ, TIER_FAST, N_DIAMETER_CLASS_DEFAULT, DIAMETER_EDGES_DEFAULT, FREQ_NONE
    use ed_output_types,     only : output_files_t, output_buffers_t, MAX_DIAMETER_CLASS, DIM_COHORT, DIM_PATCH,        &
-                                   DIM_SOIL, DIM_PFT, DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE, MISSING_VALUE,          &
+                                   DIM_SOIL, DIM_PFT, DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE,                         &
                                    MISSING_INT, var_desc_t, slab_var
+   use ed_state_reduce,     only : MISSING_VALUE
    use ed_constants,         only : n_soil_layer_max
    use ed_output_registry,    only : build_output_registry, freq_bit, parse_stream_mask, selection_t,           &
                                      apply_selections, resolve_streams, OVR_TRUE, OVR_FALSE, OVR_MASK
@@ -146,7 +147,7 @@ contains
 
    !---~---
    !   Build a file set's registry and settings, with no buffers yet, so a caller can apply the
-   ! ed_io_config.toml overrides (which change the buffers needed) before
+   ! ed_config_io.toml overrides (which change the buffers needed) before
    ! finalize_output_files and alloc_output_buffers.
    !---~---
    subroutine setup_output_files(files, cfg)
@@ -335,7 +336,6 @@ contains
             if (files%reg%var(k)%enabled .and. iand(files%reg%var(k)%streams, bit) /= 0_ik) then
                cap = var_capacity(files, files%reg%var(k))
                call alloc_integ_buffer(bufs%buf(k,t), files%reg%var(k), bit, cap)
-               bufs%buf(k,t)%var_id = k
             end if
          end do
       end do
@@ -357,7 +357,6 @@ contains
          end do
          allocate(bufs%pending(t)%slab(files%max_slab, max(cap, 1_ik)),                              &
                   bufs%pending(t)%slabvalid(files%max_slab, max(cap, 1_ik)))
-         bufs%pending(t)%used = .false.
       end do
       !---~---
       !   The fast loop stages its sub-steps for the F tier, for the snapshots the coarse tiers

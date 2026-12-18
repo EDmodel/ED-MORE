@@ -14,7 +14,8 @@ module ed_output_integrate
    use ed_output_types,     only : var_desc_t, integ_buffer_t, output_files_t, output_buffers_t,                  &
                                    pending_record_t, record_queue_t, AGG_MEAN, AGG_RATE, AGG_LAST, AGG_TMEAN,     &
                                    DIM_SCALAR, DIM_COHORT, DIM_PATCH,                                             &
-                                   DIM_SOIL, DIM_SOIL_PATCH, MISSING_VALUE, N_WEIGHT, slab_col, slab_var
+                                   DIM_SOIL, DIM_SOIL_PATCH, slab_col, slab_var
+   use ed_state_reduce,     only : MISSING_VALUE, N_WEIGHT
    use ed_polygon_state_vars, only : polygon_t
    use ed_constants,     only : n_soil_layer_max
    use ed_diag_vars,          only : N_CO_FAST_ROWS
@@ -77,7 +78,6 @@ contains
       type(integ_buffer_t), intent(out) :: buf
       type(var_desc_t),     intent(in)  :: v
       integer(ik),          intent(in)  :: freq, cap
-      buf%var_id = 0_ik      ! set by the caller (registry index)
       buf%freq   = freq
       buf%agg    = v%agg
       !---~---
@@ -428,7 +428,6 @@ contains
       type(output_buffers_t), intent(inout) :: bufs
       integer(ik),            intent(in)    :: t
       integer(ik) :: j, k, c, ns, nb
-      bufs%pending(t)%used   = .true.
       bufs%pending(t)%freq   = ishft(1_ik, t - 1_ik)
       bufs%pending(t)%t_open = bufs%t_open(t)
       bufs%pending(t)%t_close = bufs%t_last(t)
@@ -470,7 +469,6 @@ contains
          bufs%pending(t)%cohort_id(1:bufs%pending(t)%n_cohort) = bufs%month_id(1:bufs%pending(t)%n_cohort)
       end if
       call queue_pending(files, bufs, t)
-      bufs%pending(t)%used = .false.
    end subroutine close_tier
 
    !---~---
@@ -528,7 +526,6 @@ contains
       end do
       rows = min(rows, size(src%slab, 1, kind=ik))
       associate (r => q%rec(q%n))
-         r%used = .true.
          r%freq = src%freq
          r%t_open = src%t_open
          r%t_close = src%t_close

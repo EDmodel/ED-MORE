@@ -11,7 +11,8 @@ module ed_fast_diag
    use ed_constants,            only : stefan_boltzmann, n_soil_layer_max, kgcday_2_umols
    use ed_therm_lib,            only : specific_humidity_to_vpd
    use ed_time,                 only : ed_time_t, time_advance_seconds
-   use ed_output_types,         only : output_buffers_t, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB, N_WEIGHT
+   use ed_output_types,         only : output_buffers_t
+   use ed_state_reduce,         only : W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB, N_WEIGHT
    use ed_diag_vars,            only : N_CO_FAST_ROWS, N_PA_ROWS, patch_diag_block, polygon_diag_block, PA_LE, PA_H, &
                                        PA_RNET, PA_SW_GROUND,                                                    &
                                        PA_LW_GROUND, PA_SW_IN_VIS, PA_SW_IN_NIR, PA_SW_UP_VIS, PA_SW_UP_NIR,     &

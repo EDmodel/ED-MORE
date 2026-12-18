@@ -31,7 +31,7 @@ program test_init
    use ed_config,               only : ed_config_t
    use ed_polygon_state_vars,   only : polygon_t
    use ed_init_census,          only : init_from_census, restructure_census_stand
-   use ed_output_reduce,        only : total_nplant
+   use ed_state_reduce,        only : total_nplant
    use ed_soil_derive,          only : soil_layers, build_soil_profile
    use ed_soil_params,          only : soil_profile_t
    use ed_init_bare_ground,     only : init_bare_ground, seed_bare_ground, finalize_init

@@ -433,12 +433,12 @@ integrators of §3.1–3.2 and the biophysics of §2.3, is listed here.
   advected-enthalpy names are ED2's: `qwflux_wl` is the sap flow's enthalpy into the leaf, `qloss_frozen` is
   ED2's `qloss` (the root water's enthalpy leaving the soil), and `q_wood_net` is `qloss − qwflux_wl`. The
   soil water-enthalpy faces take the upward-positive sign of ED2's `qw_flux_g`.
-- **Soil water** (`ed_fast_integ_derivs`). Not ED2's thickness-weighted geometric mean of the two nodes'
+- **Soil water** (`ed_fast_integ_water_derivs`). Not ED2's thickness-weighted geometric mean of the two nodes'
   conductivities: each side of a face is a half-cell of its node's material, exact for steady flow in the
   material's Kirchhoff potential, the two halves in series between two materials. Across a material
   boundary the mean takes most of its conductivity from the thinner node, a thin litter's over a clay.
   The aquifer face keeps ED2's mean.
-- **Canopy air** (`ed_fast_integ_backward_euler`). Neither model clamps the canopy-air humidity at
+- **Canopy air** (`ed_fast_integ_stage`). Neither model clamps the canopy-air humidity at
   saturation: transient supersaturation is relaxed by a condensation sink, not cut off.
 - **Carbon bookkeeping** (`ed_fast_state`). Gross GPP and the maintenance losses are summed apart over the
   day and netted by the daily allocator, as ED2 does.
@@ -459,7 +459,7 @@ What it takes from ED2 is listed here.
   - The `euler` step is ED2's forward Euler.
   - The above-ground pools take the surface temperature and the below-ground ones the active layer's, as
     ED2's `A_decomp` and `B_decomp`.
-- **Cohort and patch fusion and fission** (`ed_slow_update`).
+- **Cohort and patch fusion and fission** (`ed_slow_restructure_cohorts`, `ed_slow_restructure_patches`).
   - They are ED2's `fuse_fiss_utils`; `fuse_cohorts` and `fuse_patches` keep ED2's names.
   - Patch fusion compares ED2's cumulative-LAI light profiles (`patch_light_profile`).
 - **Treefall disturbance** (`apply_patch_disturbance`). The survivorship is ED2's treefall: cohorts at or
@@ -553,7 +553,7 @@ two-stream) and replaces the SW/LW duplication and the CLM leaf-angle optics.
 | Phenology | `src/slow_dynamics/processes/ed_plant_phenology.f90`; [plant_phenology](science/plant_phenology.md) | `phenology_driv.f90`, `phenology_aux.f90` |
 | Trait plasticity | `src/slow_dynamics/processes/ed_plant_traits.f90`; [plant_traits](science/plant_traits.md) | `update_cohort_plastic_trait` |
 | Mortality and recruitment | `src/slow_dynamics/processes/ed_demography.f90`; [demography](science/demography.md) | `mortality.f90`, `reproduction.f90` |
-| Disturbance, fusion and fission | `src/slow_dynamics/driver/ed_slow_update.f90`; [demography](science/demography.md) | `disturbance.f90`, `fuse_fiss_utils.f90`, `fire.f90`, `forestry.f90` |
+| Disturbance, fusion and fission | `src/slow_dynamics/driver/ed_slow_update.f90`, `ed_slow_restructure_cohorts.f90`, `ed_slow_restructure_patches.f90`; [demography](science/demography.md) | `disturbance.f90`, `fuse_fiss_utils.f90`, `fire.f90`, `forestry.f90` |
 | Forcing | `src/io/met/`; [forcing](science/forcing.md) | `ed_met_driver.f90` |
 | Parameters | `src/config/` ([configuration](configuration.md)) | `ed_params.f90`, the `*_coms` modules, `ED2IN` |
 | State | `src/state/ed_{cohort,patch,site,polygon}_state_vars.f90` | `memory/ed_state_vars.F90` |

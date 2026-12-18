@@ -37,14 +37,15 @@ module ed_region
    use ed_init,                     only : init_polygon
    use ed_met_types,                only : met_source_t, met_grid_t, met_cells_t, met_month_t
    use ed_forcing_params,           only : MET_BACKEND_ERA5LAND
-   use ed_met,                      only : met_open, met_open_co2, met_close, met_prefetch, met_read_ahead
+   use ed_met,                      only : met_open, met_check_span, met_open_co2, met_close, met_prefetch, met_read_ahead
    use ed_met_share,                only : MET_OK
    use ed_maps,                     only : apply_cell_mask, map_status_message, MAP_OK, read_map_inputs
    use ed_maps_params,              only : map_inputs_t
    use ed_met_grid,                 only : select_box_cells, select_site_cell, GRID_OK, GRID_ERR_NO_CELL
    use ed_met_era5land,             only : era5land_grid
    use ed_slow_ledger,              only : slow_ledger_total_failures
-   use ed_output_reduce,            only : print_summary, total_area, total_agb, total_lai
+   use ed_state_reduce,            only : reduce_cohort_to_polygon, W_BASAL_AREA, total_area, total_agb, total_lai,         &
+                                           total_nplant
    use ed_polygon,                  only : polygon_run_t, polygon_prepare, polygon_step, polygon_report,  &
                                            RUN_OK, RUN_FINISHED, RUN_ERR_NAN, RUN_ERR_AREA, RUN_ERR_BOUNDS
    use ed_output_types,             only : output_files_t, output_buffers_t
@@ -157,6 +158,7 @@ contains
       ok = .false.
       call load_ed_config(trim(path), reg%cfg)
       if (reg%verbose) write(*,'(2a)') ' config: ', trim(path)
+      if (reg%verbose .and. allocated(reg%cfg%inert_note)) call print_inert_keys(reg%cfg%inert_note)
       associate (cfg => reg%cfg)
       !---~---
       !   A region steps each polygon on an OpenMP worker thread, whose stack is OMP_STACKSIZE
@@ -208,6 +210,20 @@ contains
       end associate
       ok = .true.
    end subroutine open_run
+
+   !---~---
+   !   The keys the run reads and the chosen options leave unused, one line per switch
+   ! (ed_config_inert): nothing is printed when every key has a use.
+   !---~---
+   subroutine print_inert_keys(notes)
+      character(len=*), intent(in) :: notes(:)
+      integer :: i
+      if (size(notes) == 0) return
+      write(*,'(a)') ' config: read, and without effect under the options chosen:'
+      do i = 1, size(notes)
+         write(*,'(2a)') '   ', trim(notes(i))
+      end do
+   end subroutine print_inert_keys
 
    !---~---
    !   The polygons, and the archive cells they read. A region's are its box's cells, each
@@ -307,6 +323,9 @@ contains
             call met_open(reg%met_src, cfg%forcing, stat=st, run_start=cfg%start_time,              &
                           run_end=cfg%end_time)
          end if
+         ok = st == MET_OK
+         if (.not. ok) return
+         call met_check_span(reg%met_src, cfg%end_time, stat=st)
          ok = st == MET_OK
          if (.not. ok) return
          if (cells%ncell > 0_ik) then
@@ -903,5 +922,22 @@ contains
       end if
       reg = never_opened
    end subroutine region_free
+
+   !--- Basal-area-weighted mean diameter [cm] (a simple structural index).
+   pure real(wp) function mean_diameter(poly) result(dm)
+      type(polygon_t), intent(in) :: poly
+      logical :: ok
+      call reduce_cohort_to_polygon(poly, poly%cohort%diameter, W_BASAL_AREA, .true., dm, ok)
+   end function mean_diameter
+
+   !--- Human-readable one-line summary.
+   subroutine print_summary(poly, label)
+      type(polygon_t), intent(in) :: poly
+      character(len=*), intent(in) :: label
+      write(*,'(a,t18,a,i6,a,i4,a,f9.4,a,f8.4,a,f8.3,a,f7.2)')                             &
+         trim(label), 'cohorts=', poly%cohort%n, '  patches=', poly%patch%n,                    &
+         '  N=', total_nplant(poly), '  LAI=', total_lai(poly),                            &
+         '  AGB=', total_agb(poly), '  Dmean=', mean_diameter(poly)
+   end subroutine print_summary
 
 end module ed_region

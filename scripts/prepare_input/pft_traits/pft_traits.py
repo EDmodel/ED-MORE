@@ -26,16 +26,13 @@ Usage:
     python pft_traits.py --wood-density 0.40 0.60 0.85 --vcmax25 60 45 40 --leaf-turnover 1.0 0.5 0.33
     python pft_traits.py --leaf-angle 45 20 --leaf-clumping 0.8 --wood-angle 75 20 --wood-clumping 0.5
 
-Dependencies: none beyond the standard library (tomli on Python < 3.11).
+Dependencies: none beyond the standard library (Python 3.11 or later).
 """
 import argparse
 import math
 import sys
 
-try:
-    import tomllib
-except ImportError:                     # Python < 3.11
-    import tomli as tomllib
+import tomllib
 
 # ---- Xu et al. (2016): ln Ks = a + b rho, lognormal over 72 neotropical dry-forest species. The
 #      mean is exp(a + b rho + s2/2); rho outside the fitted range takes the nearest edge. --------

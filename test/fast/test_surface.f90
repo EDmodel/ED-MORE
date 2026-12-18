@@ -86,28 +86,31 @@
 program test_surface
    use ed_test_assert,        only : check, check_true, test_report
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : t_3ple, stefan_boltzmann, rho_ice, cp_organic, cp_ice, latent_heat_fusion
+   use ed_constants,          only : t_3ple, stefan_boltzmann, cp_organic, cp_ice, latent_heat_fusion
    use ed_numerics,           only : supply_limit
    use ed_therm_lib,          only : temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,      &
                                      internal_energy_liquid, sat_specific_humidity, cas_heat_capacity,     &
                                      enthalpy_vapor, sat_specific_humidity_temp_deriv
-   use ed_patch_state_vars,   only : ground_store_t, surface_layer_t, ground_surface_state_t, ground_store_present, &
-                                     surface_layer_curve, set_surface_layer_temps, set_surface_layer_depth,         &
-                                     spill_surface_layer_water, surface_layer_of, put_surface_layer,               &
-                                     surface_layer_energy_at, set_water_layer_temp
+   use ed_patch_state_vars,   only : ground_store_t, surface_layer_t, ground_surface_state_t, &
+                                     ground_store_present, surface_layer_curve, set_surface_layer_temps, &
+                                     set_surface_layer_depth, spill_surface_layer_water, surface_layer_of, &
+                                     put_surface_layer, surface_layer_energy_at, set_water_layer_temp, &
+                                     water_layer_ice
    use ed_ground_surface_lib, only : water_layer_bulk_density, porous_layer_capacity, porous_layer_resistance,  &
                                      porous_layer_temp, porous_layer_cover, new_snow_radius, grain_radius_mix,  &
                                      snow_matrix_conductivity, refrozen_grain_radius
    use ed_ground_surface_params, only : ground_surface_layer_params_t, water_material_t, LITTER_LAYER, WATER_LAYER, &
                                         N_POROUS, N_WATER_MAX, snow_tables_t
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, soil_head_to_theta
-   use ed_surface,            only : surface_env_t, porous_node_env_t, water_stage_out_t, surface_node_t,      &
-                                     node_flux_t, surface_node_balance, surface_stack_balance, water_layer_stage,  &
-                                     water_layer_commit, commit_surface_layer_exchange,                         &
-                                     water_layer_cover_of, water_layer_ice, ground_surface_exchange, water_layer_exposed, &
-                                     store_exchange_t, N_SURFACE_STORE,                                         &
-                                     ground_exposed_shares, ground_optics_mix, surface_shortwave, snow_albedos,   &
-                                     ground_surface_fluxes, conductance_in_series
+   use ed_surface,            only : surface_env_t, porous_node_env_t, surface_node_t, node_flux_t, &
+                                     surface_node_balance, surface_stack_balance, ground_surface_exchange, &
+                                     store_exchange_t, N_SURFACE_STORE, ground_surface_fluxes, &
+                                     conductance_in_series
+   use ed_ground_optics,      only : ground_exposed_shares, ground_optics_mix, surface_shortwave, &
+                                     snow_albedos
+   use ed_water_layer,        only : water_stage_out_t, water_layer_stage, water_layer_commit, &
+                                     commit_surface_layer_exchange, water_layer_cover_of, &
+                                     water_layer_exposed
    use ed_snow_physics,       only : fresh_snow_density
    use ed_snow_tables,        only : load_snow_tables
    implicit none
@@ -320,7 +323,7 @@ contains
       end do
       e%pack(1:n) = pack(1:n)
       e%n_snow  = n
-      e%snowfac = cover
+      e%water_cover = cover
       e%dt      = dt
       call ground_surface_exchange(e, h_ground, le_ground, g_top, ground_rad, ex, it_stack, fb_stack)
       vapour_loss = 0.0_wp
@@ -391,8 +394,8 @@ contains
       f0 = cover_one(cold_pack(0.0_wp, 265.0_wp, p), .true., p, GROUND_ROUGH)
       f1 = cover_one(cold_pack(1.0_wp, 265.0_wp, p), .true., p, GROUND_ROUGH)
       f2 = cover_one(cold_pack(50.0_wp, 265.0_wp, p), .true., p, GROUND_ROUGH)
-      call check('snowfac(0)=0', f0, 0.0_wp, 1.0e-12_wp)
-      call check_true('snowfac monotone 0<f1<f2<=1', f1 > 0.0_wp .and. f1 < f2 .and. f2 <= 1.0_wp, f2)
+      call check('water_cover(0)=0', f0, 0.0_wp, 1.0e-12_wp)
+      call check_true('water_cover monotone 0<f1<f2<=1', f1 > 0.0_wp .and. f1 < f2 .and. f2 <= 1.0_wp, f2)
       call check_true('deep pack fully covered (~1)', f2 > 0.99_wp, f2)
       call check('a film covers nothing', cover_one(cold_pack(1.0_wp, 265.0_wp, p), .false., p,          &
                  GROUND_ROUGH), 0.0_wp, 0.0_wp)
@@ -1271,7 +1274,7 @@ contains
       !--- The ground with the layer: the soil takes its conduction less the soil's own evaporation's heat.
       env%porous(LITTER_LAYER)%vapour = 0.0_wp
       env%soil_evap = 1.0e-6_wp
-      env%snowfac   = 0.0_wp
+      env%water_cover   = 0.0_wp
       call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
       s_in = stores%energy_in(WATER_LAYER)
       o_in = stores%energy_in(LITTER_LAYER)
@@ -1285,7 +1288,7 @@ contains
       !--- A pack on the layer: it conducts into the layer, and what the ground absorbs is what both keep.
       env%params  = p
       env%pack(1) = cold_pack(30.0_wp, 265.0_wp, p)
-      env%snowfac = 0.9_wp
+      env%water_cover = 0.9_wp
       call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
       call check('pack and layer: the ground''s energy closes', ground_rad - h_ground - le_ground - g_top,          &
                  sum(stores%energy_in(1:N_SURFACE_STORE)), 1.0e-9_wp)
@@ -1295,7 +1298,7 @@ contains
       !---~---
       env%porous(LITTER_LAYER)%vapour = 1.0e-5_wp
       do i = 1_ik, size(COVERS, kind=ik)
-         env%snowfac = COVERS(i)
+         env%water_cover = COVERS(i)
          write(tag, '(a,f4.2)') 'held under a pack of cover ', COVERS(i)
          call ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, it_stack, fb_stack)
          call check(trim(tag)//': the layer gives the network''s rate',                                           &
@@ -1552,7 +1555,7 @@ contains
       env%pack(1)%water        = 1.05_wp
       env%pack(1)%energy       = temp_to_internal_energy(0.0_wp, 1.05_wp, t_3ple, 0.1_wp)
       env%pack(1)%depth = 3.9e-3_wp
-      env%snowfac   = 0.113_wp
+      env%water_cover   = 0.113_wp
       env%free_temp = t_3ple
       env%free_down = 9.7e-6_wp
       env%porous(LITTER_LAYER) = porous_env(o, LITTER_LAYER, 292.3_wp / cp_organic, 3.314_wp, 273.33_wp)
@@ -1696,7 +1699,7 @@ contains
       env%rnet_soil  = 150.0_wp
       env%sw_surface(LITTER_LAYER) = 200.0_wp
       env%lw_down    = stefan_boltzmann * 285.0_wp ** 4
-      env%snowfac    = 0.0_wp
+      env%water_cover    = 0.0_wp
       bare = env
       call ground_surface_exchange(bare, h_b, le_b, g_b, rad_b, stores, it_stack, fb_stack)
       !--- Half a cover of 200 g/m2 of litter: the ground's energy closes over the two shares.

@@ -166,14 +166,14 @@ which the output books as `mean_growth_water_py` ([diagnostics](diagnostics.md) 
 
 ## 4. The tissues' thermal mass
 
-A cohort's heat capacity follows its biomass. So growing, dying, fusing, splitting or culling changes
+A cohort's heat capacity follows its biomass. So growing, dying, culling or terminating a patch changes
 the tissue energy at unchanged temperature, with no flux at all. The model makes thermal mass out of
 carbon, and unmakes it.
 
-Fusion and fission change it too, though they conserve every carbon pool. They re-derive the sapwood
-from the merged or perturbed diameter, and the sapwood's share of the wood is nonlinear in diameter, so
-the merged heat capacity is not the sum of the two cohorts'. The cull removes its cohort's capacity
-outright.
+Fusion and fission do not change it. They conserve every carbon pool and the tissues' water, the heat
+capacity is linear in both (eq. (8) of [vegetation energy dynamics](vegetation_energy_dynamics.md)), and
+the sapwood plays no part in it, so a merged cohort's capacity is the sum of the two cohorts'. The cull
+removes its cohort's capacity outright.
 
 **Each operator's change is declared as one exchange.**
 - It is one mechanism, and splitting it into a growth part and a mortality part needs a cross-term

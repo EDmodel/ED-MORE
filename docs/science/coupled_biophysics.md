@@ -88,7 +88,7 @@ use ≤ 150 s for sub-daily fidelity (flux-tower comparison, diel cycles, energy
 
 `esdirk2_step` (`ed_fast_integ_esdirk2`) advances the coupled stores with a two-stage L-stable implicit
 stepper (γ = 1 − 1/√2, the ARS(2,2,2) value). Each stage is a backward-Euler solve
-(`backward_euler_stage`, `ed_fast_integ_backward_euler`) that calls the stores' own implicit kernels —
+(`backward_euler_stage`, `ed_fast_integ_stage`) that calls the stores' own implicit kernels —
 `cas_box_step_implicit` for the canopy air, `soil_energy_step_implicit` for the soil heat — over
 the side-effect-free surface tendencies of `ed_fast_integ_derivs` (`surface_derivs`). Within every
 stage the leaf↔CAS block is solved implicitly by a direct 2×2 Newton (`newton_surface_solve`). Soil
@@ -200,18 +200,18 @@ both cold.
 | Concept | Routine |
 |---|---|
 | CAS enthalpy, humidity and CO₂ | `ed_canopy_air_space`: `cas_box_step_implicit`, `cas_box_time_deriv` |
-| soil and plant water (one network) | `ed_fast_integ_backward_euler`: `water_step`; `ed_fast_integ_derivs`: `water_derivs`, `set_water_state`; `ed_fast_integ_frozen`: `record_water_flows` |
+| soil and plant water (one network) | `ed_fast_integ_water`: `water_step`; `ed_fast_integ_water_derivs`: `water_derivs`, `set_water_state`; `ed_fast_integ_frozen`: `record_water_flows` |
 | canopy interception, rain and snow | `ed_canopy_water`: `canopy_interception`, `intercept_cohort` |
 | soil thermal (implicit BE heat) | `ed_soil_heat`: `soil_energy_step_implicit` (tridiagonal solve: `thomas_solve`, `ed_linear_algebra`) |
 | leaf/wood energy | `ed_plant_energy`: `tissue_energy_balance` — one kernel for leaf and wood, diagnostic (`store_hcap_per_dt = 0`) or prognostic (`> 0`); every cohort, `canopy_tissue_energy` |
 | the ground's surface stack (water layer and litter over the soil top) and the bare soil's fluxes | `ed_surface`: `ground_surface_exchange`, `surface_stack_balance`, `surface_node_balance`, `ground_surface_fluxes` |
 | soil heterotrophic Rh | `ed_respiration`: `heterotrophic_respiration`; per patch and sub-step, `ed_fast_integ_frozen`: `patch_heterotrophic_respiration` |
-| the ground's stage, the water layer's mass, cover and commit | `ed_fast_integ_frozen`: `ground_stage`; `ed_surface`: `water_layer_stage`, `water_layer_cover_of`, `water_layer_commit`, `commit_surface_layer_exchange` |
+| the ground's stage, the water layer's mass, cover and commit | `ed_fast_integ_frozen`: `ground_stage`; `ed_water_layer`: `water_layer_stage`, `water_layer_cover_of`, `water_layer_commit`, `commit_surface_layer_exchange` |
 | the step, the march + RK45→ESDIRK2 rescue | `ed_fast_integ_stepper`: `fast_step`, `adaptive_march` |
 | the frozen record | `ed_fast_integ_frozen`: `build_frozen`, `record_water_flows` |
 | the update + ledgers | `ed_fast_integ_update`: `update_dynamic_state`, `close_ledgers` |
 | ESDIRK2 step (config `esdirk2`) | `ed_fast_integ_esdirk2`: `esdirk2_step` |
-| one ESDIRK2 stage | `ed_fast_integ_backward_euler`: `backward_euler_stage`, `newton_surface_solve` |
+| one ESDIRK2 stage | `ed_fast_integ_stage`: `backward_euler_stage`, `newton_surface_solve` |
 | Cash–Karp step (config `rk45`) | `ed_fast_integ_rk45`: `rk45_step`, `rk45_state_railed` |
 | whole-patch tendency right-hand side | `ed_fast_integ_derivs`: `march_derivs` (`rk45`), `surface_derivs` (both) |
 | explicit tendency siblings | `ed_soil_heat`: `soil_energy_time_deriv`; the soil and plant water tendencies are the water network's rates, set in `march_derivs` |

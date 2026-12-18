@@ -237,7 +237,8 @@ contains
       lw     = eps * stefan_boltzmann * tair_k ** 4 * (1.0_wp + max(cloud_a, 0.0_wp) * (1.0_wp - kt_use))
    end function synthesize_lwdown
 
-   !--- Erbs et al. (1982) diffuse fraction of hourly global radiation vs clearness index.
+   !--- Erbs et al. (1982) diffuse fraction of hourly global radiation vs clearness index, for kt in [0, 1]: the
+   !--- three branches stay within [0.16, 1], so the fraction needs no clamp.
    pure function erbs_diffuse_fraction(kt) result(fd)
       real(wp), intent(in) :: kt
       real(wp) :: fd
@@ -248,7 +249,6 @@ contains
       else
          fd = 0.165_wp
       end if
-      fd = min(1.0_wp, max(0.0_wp, fd))
    end function erbs_diffuse_fraction
 
    !---~---

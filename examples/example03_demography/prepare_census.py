@@ -38,10 +38,7 @@ high, the more so in deep shade.
 import os
 import sys
 
-try:
-    import tomllib                      # py3.11+
-except ModuleNotFoundError:             # pragma: no cover -- py3.10 and older
-    import tomli as tomllib
+import tomllib
 
 import numpy as np
 import pandas as pd

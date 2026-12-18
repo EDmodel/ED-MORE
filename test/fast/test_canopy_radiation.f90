@@ -177,8 +177,8 @@ contains
    !---~---
    !   Cohort ORDER: two EQUAL-LAI cohorts stacked BOTTOM(1)->TOP(2). The top cohort intercepts
    ! the incoming beam+diffuse first, so per band it must absorb strictly MORE than the shaded
-   ! bottom cohort. This vertical-gradient property is exactly what the fast loop's
-   ! apply_rt_forcing `perm` relies on to route the higher absorbed PAR to the taller cohort.
+   ! bottom cohort. This vertical-gradient property is exactly what the bottom-to-top order of
+   ! canopy_ground_radiation relies on to route the higher absorbed PAR to the taller cohort.
    !---~---
    subroutine test_cohort_order()
       type(rad_pft_optics_t) :: opt

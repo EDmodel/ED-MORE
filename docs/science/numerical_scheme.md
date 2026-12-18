@@ -623,7 +623,7 @@ debug_error         = false      # true = HALT on a non-closing budget. Use it w
 
 [output]
 # The work counters are ordinary output variables, off by default; for a numerics study select them in
-# the io config: "mean_work_*_py" = "D M Y"   (ed_io_config.toml, the numerics group)
+# the io config: "mean_work_*_py" = "D M Y"   (ed_config_io.toml, the numerics group)
 ```
 
 **Three traps worth naming.**
@@ -754,16 +754,16 @@ agreement of those aggregates in one realization is reassurance rather than a co
 | piece | file |
 |---|---|
 | the step, the shared adaptive march (eqs. (3)–(4)) and the RK45→ESDIRK2 stiff rescue | `src/fast_dynamics/integrator/ed_fast_integ_stepper.f90` (`fast_step`, `adaptive_march`) |
-| the records and the march state's arithmetic | `src/fast_dynamics/integrator/ed_fast_integ_types.f90` |
+| the records | `src/fast_dynamics/integrator/ed_fast_integ_types.f90`; the march state and its arithmetic `ed_fast_integ_march.f90`; the water network's records `ed_fast_integ_water_types.f90` |
 | ESDIRK2 scheme (config name `esdirk2`), eqs. (1)–(2) | `src/fast_dynamics/integrator/ed_fast_integ_esdirk2.f90` (`esdirk2_step`) |
 | adaptive Cash–Karp scheme | `src/fast_dynamics/integrator/ed_fast_integ_rk45.f90` (`rk45_step`, `rk45_state_railed`) |
 | the shared right-hand side | `src/fast_dynamics/integrator/ed_fast_integ_derivs.f90` (`march_derivs`, `surface_derivs`) |
 | the frozen record, Category 0 | `src/fast_dynamics/integrator/ed_fast_integ_frozen.f90` (`build_frozen`, `record_water_flows`) |
-| the implicit stage and its leaf↔canopy-air Newton, its source slopes and Jacobian (§3, "The stage Newton") | `src/fast_dynamics/integrator/ed_fast_integ_backward_euler.f90` (`backward_euler_stage`, `newton_surface_solve`, `surface_source_slopes`, `surface_jacobian`); the slopes' record `surface_source_slopes_t` in `ed_fast_integ_types.f90` |
-| the soil–plant water network | `ed_fast_integ_backward_euler.f90` (`water_step`), its flows and Jacobian in `ed_fast_integ_derivs.f90` (`water_derivs`) ([soil_plant_water](soil_plant_water.md)) |
+| the implicit stage and its leaf↔canopy-air Newton, its source slopes and Jacobian (§3, "The stage Newton") | `src/fast_dynamics/integrator/ed_fast_integ_stage.f90` (`backward_euler_stage`, `newton_surface_solve`, `surface_source_slopes`, `surface_jacobian`); the slopes' record `surface_source_slopes_t` in `ed_fast_integ_types.f90` |
+| the soil–plant water network | `ed_fast_integ_water.f90` (`water_step`), its flows and Jacobian in `ed_fast_integ_water_derivs.f90` (`water_derivs`) ([soil_plant_water](soil_plant_water.md)) |
 | the commit and the seven ledgers (§5b) | `src/fast_dynamics/integrator/ed_fast_integ_update.f90` (`update_dynamic_state`, `close_ledgers`) |
 | error norm and step controller, eqs. (3)–(4) | `src/fast_dynamics/integrator/ed_fast_integ_control.f90` (`state_wrms_grouped`, `step_control_factor`); the tolerance set and the error control from config: `build_tol_set`, `build_error_control` there |
-| the ground's stage, its stack's exchange and commit | `ed_fast_integ_frozen.f90` (`ground_stage`, from `build_frozen`); `ed_surface.f90` (`water_layer_stage`, `ground_surface_exchange`, from `ed_fast_integ_derivs.f90`'s `surface_derivs`); `ed_fast_integ_update.f90` (`update_dynamic_state`) |
+| the ground's stage, its stack's exchange and commit | `ed_fast_integ_frozen.f90` (`ground_stage`, from `build_frozen`); `ed_water_layer.f90` (`water_layer_stage`) and `ed_surface.f90` (`ground_surface_exchange`, from `ed_fast_integ_derivs.f90`'s `surface_derivs`); `ed_fast_integ_update.f90` (`update_dynamic_state`) |
 | patch loop, per-thread step data, order-preserving reductions (§6a) | `src/fast_dynamics/driver/ed_fast_dynamics.f90` (`fast_dynamics`) |
 | the linear solvers and the conservation test (§9) | `src/share/ed_linear_algebra.f90`, `src/share/ed_numerics.f90` (`conserved`) |
 

@@ -272,7 +272,6 @@ Two choices are BCI's own:
 | `stomatal_g1` [kPa^0.5] | 2.88 (2.81–2.95) | 2.78 (from the climate) |
 | `stomatal_g0` [mol m⁻² s⁻¹] | 0.0003 (0.0002–0.0006) | 0.01 |
 | `leaf_angle_mean` [°] | 47.2 (43.0–51.3) | 45 |
-| `z0m_ratio` | 0.050 (0.048–0.052) | 0.13 |
 | `wstress_sref_stomata` | 3.2 (1.7–5.1: the data barely constrain it) | 2 |
 | κ | 0.680 (0.649–0.711) | 0.65 |
 

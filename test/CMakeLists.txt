@@ -150,7 +150,7 @@ endforeach()
 add_library(ed_testwaternetwork STATIC support/ed_test_water_network.f90)
 target_link_libraries(ed_testwaternetwork PUBLIC ed_fast ed_testassert)
 ed_fortran_flags(ed_testwaternetwork)
-foreach(t fast_integ_derivs fast_integ_backward_euler)
+foreach(t fast_integ_derivs fast_integ_water)
    ed_add_test(${t} SOURCES fast/test_${t}.f90 LINK ed_fast ed_testwaternetwork ed_testassert LABELS unit)
 endforeach()
 #----- The fast loop's driver (driver/) and the stepper that runs it, on a forcing file the test   #
@@ -306,7 +306,7 @@ set(refused_cases config_unknown_keys config_bad_choice config_inapplicable_keys
                   io_config_true_off io_config_no_match io_config_tie io_config_tier_none io_config_axis
                   maps_chave_e hydraulics_pv_traits hydraulics_vulnerability allometry_diameter_height
                   allometry_chave_breast allometry_min_recruit init_census_missing
-                  init_restart_missing)
+                  init_restart_missing config_init_mode pft_angle_mean pft_growth_resp)
 if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
    list(APPEND refused_cases soil_nan_layer)
 endif()
@@ -342,6 +342,9 @@ if (Python3_Interpreter_FOUND)
       ed_add_test(${check} COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/lint/run_checks.py
                   --root ${PROJECT_SOURCE_DIR} ${check} LABELS lint)
    endforeach()
+   #----- Every per-cohort array is in each lockstep routine (test/checks/check_cohort_lockstep.py). #
+   ed_add_test(cohort_lockstep COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/checks/check_cohort_lockstep.py
+               ${PROJECT_SOURCE_DIR} LABELS lint)
 else()
    message(STATUS "ED-MORE: the repository checks are not registered as tests (CMake found no Python)")
 endif()

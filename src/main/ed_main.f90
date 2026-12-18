@@ -11,7 +11,7 @@
 !   Usage:  edmore [main.toml]      (default ./ed_config_main.toml; a missing file or
 !                                     required key is an error: docs/configuration.md)
 !         edmore --dump-io-config [main.toml]
-!                                     write ed_io_config.toml, listing every output
+!                                     write ed_config_io.toml, listing every output
 !                                     variable with a comment, and exit
 !---~---
 program ed_main
@@ -47,7 +47,7 @@ program ed_main
          call load_ed_config(trim(path), cfg)
          write(*,'(2a)') ' config: ', trim(path)
          call build_output_registry(reg_dump, cfg)
-         call dump_io_config(reg_dump, 'ed_io_config.toml')
+         call dump_io_config(reg_dump, 'ed_config_io.toml')
       end block
       stop
    end if

@@ -26,7 +26,7 @@ module ed_therm_lib
 
    !--- Energy datum: specific energies and the phase-change inverter.
    public :: internal_energy_to_temp, temp_to_internal_energy
-   public :: latent_heat_vap, enthalpy_vapor, internal_energy_liquid, internal_energy_ice, liquid_energy_to_temp
+   public :: latent_heat_vap, enthalpy_vapor, internal_energy_liquid, internal_energy_ice
    public :: precip_enthalpy, precip_phase, wet_bulb_temperature
    !--- Moist air.
    public :: sat_vapor_pressure, sat_specific_humidity, sat_vapor_pressure_temp_deriv, kelvin_humidity
@@ -39,7 +39,7 @@ module ed_therm_lib
    public :: dry_adiabat_pressure
    !--- Plant tissue heat.
    public :: tissue_heat_capacity, tissue_dry_heat_capacity, tissue_temp_to_energy, tissue_energy_to_temp
-   public :: tissue_surface_energy, tissue_surface_state, surface_water_energy
+   public :: tissue_surface_energy, tissue_surface_state, surface_water_energy, water_specific_energy
    !--- Soil heat.
    public :: soil_texture_to_thermal, soil_thermal_conductivity, soil_volumetric_heat_capacity
    !--- Temperature response of enzyme rates.
@@ -146,16 +146,6 @@ contains
       real(wp)             :: u
       u = cp_liq * (t_k - tsupercool_liq)
    end function internal_energy_liquid
-
-   !---~---
-   !   The inverse of internal_energy_liquid, which turns a (mass, energy) transfer
-   ! into the temperature a consumer takes (docs/science/soil_plant_water.md §5).
-   !---~---
-   elemental function liquid_energy_to_temp(u) result(t_k)
-      real(wp), intent(in) :: u
-      real(wp)             :: t_k
-      t_k = tsupercool_liq + u / cp_liq
-   end function liquid_energy_to_temp
 
    !---~---
    !   Specific internal energy of ice [J/kg], zero at 0 K: the datum of the inverter's
@@ -597,6 +587,13 @@ contains
       real(wp), intent(in) :: temp, fliq   ! [K], [-]
       u = fliq * internal_energy_liquid(temp) + (1.0_wp - fliq) * internal_energy_ice(temp)
    end function surface_water_energy
+
+   !--- [J/kg] Water's specific internal energy at a temperature and liquid fraction (the inverter's datum).
+   elemental function water_specific_energy(temp, fliq) result(u)
+      real(wp), intent(in) :: temp, fliq   ! [K], [-]
+      real(wp) :: u
+      u = fliq * internal_energy_liquid(temp) + (1.0_wp - fliq) * cp_ice * temp
+   end function water_specific_energy
 
    !---~---
    !   A tissue's internal energy with the surface water it carries, w_surf of liquid fraction fliq

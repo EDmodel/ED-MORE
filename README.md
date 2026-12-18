@@ -58,7 +58,7 @@ run it.
 | learn what is in the model: each process and its equations | [`docs/science/`](docs/science/), one page per process, indexed in [`docs/README.md`](docs/README.md) |
 | run ED-MORE, coming from ED2 | [`docs/ed2_comparison.md`](docs/ed2_comparison.md): the main differences first, then process by process, keyed to `ED2IN` |
 | set up a run | [`docs/configuration.md`](docs/configuration.md): the two TOML files and the three ways to start |
-| see worked examples | [`examples/`](examples/README.md): leaf gas exchange, phenology, demography, a flux tower, forest regrowth, a region |
+| see worked examples | [`examples/`](examples/README.md): leaf gas exchange, phenology, demography, flux towers, forest regrowth, a region, canopy radiation |
 | prepare forcing, census and trait inputs | [`scripts/prepare_input/`](scripts/README.md): ERA5-Land, flux-tower, census, CO₂ and PFT-trait tools |
 | calibrate the fast processes at a flux tower | [`scripts/calibrate_fast/`](scripts/calibrate_fast/README.md) |
 | calibrate a stand's leaf phenology | [`scripts/calibrate_phenology/`](scripts/calibrate_phenology/README.md) |

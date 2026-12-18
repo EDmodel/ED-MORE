@@ -25,7 +25,8 @@ module ed_met_share
    public :: MET_OK, MET_ERR_WINDOW_NOT_WHOLE_YEARS, MET_ERR_START_NOT_A_RECORD,                  &
              MET_ERR_WINDOW_NOT_COVERED, MET_ERR_DT_MISMATCH, MET_ERR_AXIS_NOT_UNIFORM,           &
              MET_ERR_ATTR_MISMATCH, MET_ERR_ARCHIVE, MET_ERR_CO2_FILE, MET_ERR_CO2_NOT_COVERED,   &
-             MET_ERR_CO2_IN_MET_FILE, MET_ERR_NOT_UTC, MET_ERR_HUMIDITY, MET_ERR_FILE
+             MET_ERR_CO2_IN_MET_FILE, MET_ERR_NOT_UTC, MET_ERR_HUMIDITY, MET_ERR_FILE,                     &
+             MET_ERR_UNITS, MET_ERR_SPAN
    public :: REC_MATCH_TOL, validate_recycle_window, file_lookup_sec, first_record_after,         &
              validate_file_against_config, humidity_field, add_line
 
@@ -44,6 +45,8 @@ module ed_met_share
    integer(ik), parameter :: MET_ERR_NOT_UTC                 = 11_ik  ! the file does not say time_zone = "UTC"
    integer(ik), parameter :: MET_ERR_HUMIDITY                = 12_ik  ! no, two, or out-of-range humidity variables
    integer(ik), parameter :: MET_ERR_FILE                    = 13_ik  ! the file cannot be read as an ED-MORE forcing file
+   integer(ik), parameter :: MET_ERR_UNITS                   = 14_ik  ! a variable's units, a Snowf variable or the calendar
+   integer(ik), parameter :: MET_ERR_SPAN                    = 15_ik  ! the file stops before the run does
 
    !---~---
    !   Tolerance for "this record stamp is that instant" [s]: the axis is float seconds, so an

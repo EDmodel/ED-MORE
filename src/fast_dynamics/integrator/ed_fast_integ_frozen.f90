@@ -36,16 +36,16 @@ module ed_fast_integ_frozen
    use ed_site_state_vars,    only : site_surface_t
    use ed_canopy_aerodynamics, only : aero_env_t, aero_args_t, aero_out_t, set_aero_env_atm, set_aero_env_canopy
    use ed_pft_params,       only : leaf_photo_table_t, hydraulics_table_t
-   use ed_fast_integ_types,       only : fast_dynamic_state_t, fast_static_state_t, fast_forcing_t, fast_output_t,     &
-                                     march_state_t, frozen_t, surface_state_t,                            &
-                                     surface_tend_t, cas_boundary_t,                                              &
-                                     plant_water_t, step_exports_t,                                              &
-                                     water_work_t, POND, WOOD, WORK_WATER_NFAIL,                                &
-                                     WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR,          &
-                                     WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR,                    &
-                                     WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR,                  &
-                                     WORK_WATER_NEG_READ
-   use ed_fast_integ_derivs, only : canopy_demand, set_water_state
+   use ed_fast_integ_types,       only : fast_dynamic_state_t, fast_static_state_t, fast_forcing_t, &
+                                         fast_output_t, frozen_t, step_exports_t, WORK_WATER_NFAIL, &
+                                         WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
+                                         WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, &
+                                         WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, &
+                                         WORK_WATER_NEG_READ
+   use ed_fast_integ_march,       only : march_state_t, surface_state_t, surface_tend_t, cas_boundary_t
+   use ed_fast_integ_water_types, only : plant_water_t, water_work_t, POND, WOOD
+   use ed_fast_integ_derivs, only : canopy_demand
+   use ed_fast_integ_water_derivs, only : set_water_state
    use ed_state_defaults,   only : is_unset_negative
    use ed_biophysics_params, only : aero_params_t
    use ed_patch_state_vars, only : cas_state_t, soil_carbon_state_t, cas_capacities, cas_capacity_change,          &
@@ -63,8 +63,9 @@ module ed_fast_integ_frozen
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
                                 decomposition_env_scalar, decomposition_transfer_matrix, heterotrophic_respiration
-   use ed_surface, only : surface_env_t, porous_node_env_t, water_layer_stage, water_layer_cover_of, water_layer_exposed, &
-                          pack_of, ground_exposed_shares
+   use ed_surface, only : surface_env_t, porous_node_env_t
+   use ed_ground_optics, only : ground_exposed_shares
+   use ed_water_layer, only : water_layer_stage, water_layer_cover_of, water_layer_exposed, pack_of
    use ed_soil_water, only : porous_cover_path, slot_evaporation_setup
    use ed_therm_lib,          only : internal_energy_liquid, precip_enthalpy, surface_water_energy,              &
                                      cas_enthalpy_to_temp, cas_heat_capacity, air_vpd, air_density, kelvin_humidity,             &
@@ -123,7 +124,7 @@ contains
       !---~---
       call ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
       if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground%exposed,           &
-                                                         frozen%ground%snowfac, frozen%ground%porous_cover,         &
+                                                         frozen%ground%water_cover, frozen%ground%porous_cover,         &
                                                          frozen%veg_surface%frozen_cover, forcing)
 
       !---~---
@@ -133,12 +134,12 @@ contains
       !---~---
       t_soil_top = dynamic%soil%temp(1)
       t_surface  = surface_layer_top_temp(dynamic%ground_surface, t_soil_top, frozen%ground%porous_cover)
-      call ground_exposed_shares(frozen%ground%snowfac, dynamic%ground_surface%dry_mass(1:N_POROUS) > 0.0_wp,      &
+      call ground_exposed_shares(frozen%ground%water_cover, dynamic%ground_surface%dry_mass(1:N_POROUS) > 0.0_wp,      &
                                  frozen%ground%porous_cover, shares, share_soil)
       frozen%cas%env%share_pack   = shares(WATER_LAYER)
       frozen%cas%env%share_litter = shares(LITTER_LAYER)
       call refresh_canopy_aerodynamics(cfg%aero, frozen%cas%env, static, forcing, dynamic%cas,               &
-                                       t_surface, frozen%ground%snowfac, frozen%ground%exposed%temp,          &
+                                       t_surface, frozen%ground%water_cover, frozen%ground%exposed%temp,          &
                                        dynamic%leaf_temp, dynamic%wood_temp,                                  &
                                        out%aero, tcas, qcas, press, rho, cp_cas, t_ground)
       out%report%work(WORK_AERO_USTAR_FLOOR)       = out%aero%n_ustar_floor
@@ -154,11 +155,11 @@ contains
                                     frozen%tissue%h_coeff_leaf, frozen%tissue%g_transp_leaf, out%gpp_coh,        &
                                     out%leaf_resp_coh, out%capture, out%cdiag,                                   &
                                     out%report%work(WORK_LEAF_AT_G0), out%report%work(WORK_LEAF_VPD_FLOOR))
-      call canopy_maintenance_respiration(cfg%leaf_physiology%ea_rd, cfg%leaf_physiology%hd_rd,                   &
-                                          cfg%leaf_physiology%ds_rd, site%soil_profile,                           &
-                                          static%root_frac_patch(1:nsl), static, dynamic%wood_temp,               &
-                                          dynamic%soil%temp, ra_stem, ra_root, out%stem_resp_coh,     &
-                                          out%root_resp_coh)
+      call canopy_maintenance_respiration(cfg%leaf_physiology%temp_response_form, cfg%leaf_physiology%ea_rd,    &
+                                          cfg%leaf_physiology%hd_rd, cfg%leaf_physiology%ds_rd,                  &
+                                          site%soil_profile, static%root_frac_patch(1:nsl), static,              &
+                                          dynamic%wood_temp, dynamic%soil%temp, ra_stem, ra_root,                &
+                                          out%stem_resp_coh, out%root_resp_coh)
       if (dynamic%ground_surface%dry_mass(LITTER_LAYER) > 0.0_wp) then
          call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, t_ground, soil_temp_root, &
                                               theta_mean, rh, out%report%exports,                                 &
@@ -281,7 +282,7 @@ contains
       associate (g => frozen%ground)
          g%exposed = g%pack(1)
          if (g%n_snow == 1_ik) g%exposed = water_layer_exposed(g%pack(1), frozen%stage%free)
-         g%snowfac = water_layer_cover_of(g%pack, g%n_snow, frozen%stage%free, frozen%stage%is_layer,             &
+         g%water_cover = water_layer_cover_of(g%pack, g%n_snow, frozen%stage%free, frozen%stage%is_layer,             &
                                           cfg%ground_surface%water, cfg%aero%soil_rough)
       end associate
       !--- Each porous layer's cover of what lies beneath it, by its matter (none without), which the step does not change.
@@ -296,7 +297,7 @@ contains
       frozen%water_drive%rain = frozen%stage%free%water / dt_fast
       frozen%ground%free_temp  = frozen%stage%free_temp
       frozen%ground%free_start = frozen%stage%free
-      out%report%exports%water_layer_cover  = frozen%ground%snowfac
+      out%report%exports%water_layer_cover  = frozen%ground%water_cover
       out%report%exports%porous_layer_cover = frozen%ground%porous_cover
    end subroutine ground_stage
 
@@ -644,12 +645,13 @@ contains
    !---~---
    !   canopy_maintenance_respiration -- stem and fine-root maintenance respiration, per cohort
    ! [umol/plant/s] and as patch totals [umol/m2 ground/s] (docs/science/plant_respiration.md
-   ! eqs. (3)-(4)), both on the peaked response with leaf Rd's parameters. Elemental kernels: the
+   ! eqs. (3)-(4)), both on leaf Rd's temperature response. Elemental kernels: the
    ! array actuals drive the broadcast; the patch-uniform soil temperature scale broadcasts.
    !---~---
-   subroutine canopy_maintenance_respiration(ea_rd, hd_rd, ds_rd, soil, root_frac, static, wood_temp, soil_temp, &
+   subroutine canopy_maintenance_respiration(form, ea_rd, hd_rd, ds_rd, soil, root_frac, static, wood_temp, soil_temp, &
                                              ra_stem, ra_root, stem_resp_coh, root_resp_coh)
-      real(wp),                  intent(in)    :: ea_rd, hd_rd, ds_rd ! leaf Rd's parameters, in the peaked form
+      integer(ik),               intent(in)    :: form                ! TEMP_RESPONSE_*, leaf Rd's form
+      real(wp),                  intent(in)    :: ea_rd, hd_rd, ds_rd ! leaf Rd's parameters
       real(wp),                  intent(in)    :: root_frac(:)        ! [-] the patch's fine roots by layer
       type(soil_profile_t),      intent(in)    :: soil                ! active layer count
       type(fast_static_state_t), intent(in)    :: static
@@ -664,14 +666,14 @@ contains
       !   The temperature response, summed over layers (docs/science/plant_respiration.md eq. (4)),
       ! is patch-uniform: evaluated once and broadcast over the cohorts.
       !---~---
-      tscale_root = root_zone_temp_scale(soil_temp, root_frac, soil%n_active, ea_rd, hd_rd, ds_rd)
+      tscale_root = root_zone_temp_scale(soil_temp, root_frac, soil%n_active, form, ea_rd, hd_rd, ds_rd)
       ra_stem = 0.0_wp
       ra_root = 0.0_wp
       call stem_maintenance_respiration(wood_temp(1:n), static%diameter(1:n), static%height(1:n),   &
                                    static%wai_whole(1:n), static%nplant(1:n),                    &
-                                   static%aboveground_frac(1:n), static%is_woody(1:n),          &
+                                   static%aboveground_frac(1:n),                                 &
                                    static%stem_resp_factor25(1:n), static%sap_volume(1:n),      &
-                                   static%stem_resp_sapwood25(1:n), ea_rd, hd_rd, ds_rd,          &
+                                   static%stem_resp_sapwood25(1:n), form, ea_rd, hd_rd, ds_rd,          &
                                    stem_resp_arr(1:n))
       call fine_root_maintenance_respiration(tscale_root, static%broot(1:n),                        &
                                    static%root_resp_factor25(1:n), root_resp_arr(1:n))
@@ -1047,14 +1049,13 @@ contains
                                       + porous_cover_path(gs%depth(k), gs%water(k) / (rho_h2o * gs%depth(k)),     &
                                                           params%porous(k)%theta_sat)
          end do
-         drive%ground%snow_free_frac  = 1.0_wp - frozen%ground%snowfac
+         drive%ground%snow_free_frac  = 1.0_wp - frozen%ground%water_cover
          drive%ground%t_ground        = t_ground
          drive%ground%q_air           = qcas
          drive%ground%rho_air         = rho
          drive%ground%press           = forcing%press
          !--- Bare-soil aerodynamic resistance; snow_free_frac above weights the flux, not this.
          drive%ground%r_aero = 1.0_wp / max(ggnet, tiny_num)
-         drive%t_soil(1:nsl) = dynamic%soil%temp(1:nsl)
          !---~---
          !   Each layer's ice beside the liquid it starts with: the ice is held over the step, and
          ! melts for the water drawn below that liquid (docs/science/soil_biophysics.md, "Frozen soil").

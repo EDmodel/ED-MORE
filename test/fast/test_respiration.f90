@@ -11,7 +11,7 @@
 !      the same mean, the response being convex below its optimum.
 !   3. SAPWOOD (stem_maintenance_respiration, eq. (3)): the sapwood term adds to the
 !      surface term.
-!   4. GRASS (stem_maintenance_respiration): a cohort that is not woody respires no stem.
+!   4. GRASS (stem_maintenance_respiration): a cohort with no wood respires no stem.
 !   5. ABOVEGROUND FRACTION (stem_maintenance_respiration): the stem area is the plant's
 !      above ground over its aboveground fraction, so halving the fraction doubles it.
 !   6. SCHEME TOPOLOGY (decomposition_transfer_matrix, soil_carbon.md §3): the default
@@ -37,27 +37,29 @@ program test_respiration
    use ed_test_assert,         only : check_close, check_true, test_report
    use ed_kinds,               only : wp, ik
    use ed_constants,           only : t_ref_photo, pi
+   use ed_therm_lib,           only : TEMP_RESPONSE_PEAKED, TEMP_RESPONSE_ARRHENIUS, arrhenius_scale, peaked_arrhenius_scale
    use ed_patch_state_vars,    only : soil_carbon_state_t
-   use ed_biogeochem_params,   only : soil_carbon_params_t, DECOMP_SCHEME_ED2, DECOMP_SCHEME_CENTURY5, N_SOIL_POOL,  &
+   use ed_biogeochem_params,   only : soil_carbon_params_t, DECOMP_SCHEME_CENTURY5, N_SOIL_POOL,  &
                                       IP_FAST_GRND, IP_FAST_SOIL, IP_STRUCT_GRND, IP_STRUCT_SOIL, IP_MICR, IP_SLOW,  &
                                       IP_PASSIVE
    use ed_respiration,         only : stem_maintenance_respiration, fine_root_maintenance_respiration,              &
                                       root_zone_temp_scale, decomposition_env_scalar, decomposition_transfer_matrix, &
                                       heterotrophic_respiration
    implicit none
-   !--- Leaf Rd's peaked response, as the reference configuration sets it ([leaf_physiology]).
+   !--- Leaf Rd's response, as the reference configuration sets it ([leaf_physiology]): the peaked form.
+   integer(ik), parameter :: FORM = TEMP_RESPONSE_PEAKED
    real(wp), parameter :: EA_RD = 46390.0_wp, HD_RD = 200000.0_wp, DS_RD = 490.0_wp
    real(wp), parameter :: AGF  = 0.7_wp    ! [-] the PFT aboveground fraction, passed per cohort
    real(wp), parameter :: SRF  = 0.06_wp   ! [umol/m2 stem/s @25C] the PFT stem baseline
    real(wp), parameter :: RRF  = 0.30_wp   ! [umol/kgC root/s @25C] the PFT root baseline
    real(wp), parameter :: RSAP = 40.0_wp   ! [umol/m3 sapwood/s @25C] the PFT sapwood rate
    real(wp), parameter :: VSAP = 0.05_wp   ! [m3/plant] a cohort's sapwood volume
-   logical,  parameter :: WOODY = .true.
 
    call test_reference_temperature()
    call test_root_layers()
    call test_sapwood_adds()
    call test_grass()
+   call test_response_form()
    call test_aboveground_frac()
    call test_scheme_topology()
    call test_rh_complement()
@@ -75,11 +77,11 @@ contains
    !---~---
    subroutine test_reference_temperature()
       real(wp) :: r_root, r_sap
-      call fine_root_maintenance_respiration(root_zone_temp_scale([t_ref_photo], [1.0_wp], 1_ik, EA_RD, HD_RD, DS_RD), &
+      call fine_root_maintenance_respiration(root_zone_temp_scale([t_ref_photo], [1.0_wp], 1_ik, FORM, EA_RD, HD_RD, DS_RD), &
                                              2.0_wp, RRF, r_root)
       call check_close('root @25C = factor25 * broot', r_root, RRF * 2.0_wp)
-      call stem_maintenance_respiration(t_ref_photo, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF, WOODY,   &
-                                        0.0_wp, VSAP, RSAP, EA_RD, HD_RD, DS_RD, r_sap)
+      call stem_maintenance_respiration(t_ref_photo, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF,           &
+                                        0.0_wp, VSAP, RSAP, FORM, EA_RD, HD_RD, DS_RD, r_sap)
       call check_close('sapwood @25C = rate x volume', r_sap, RSAP * VSAP)
    end subroutine test_reference_temperature
 
@@ -95,10 +97,10 @@ contains
       real(wp), parameter :: T_UNIFORM(4) = [285.0_wp, 285.0_wp, 285.0_wp, 285.0_wp]
       real(wp), parameter :: T_SPLIT(4) = [275.0_wp, 295.0_wp, 275.0_wp, 315.0_wp]
       real(wp) :: f_mean, f_layer
-      f_mean  = root_zone_temp_scale([285.0_wp], [1.0_wp], 1_ik, EA_RD, HD_RD, DS_RD)
-      f_layer = root_zone_temp_scale(T_UNIFORM, FRAC, 4_ik, EA_RD, HD_RD, DS_RD)
+      f_mean  = root_zone_temp_scale([285.0_wp], [1.0_wp], 1_ik, FORM, EA_RD, HD_RD, DS_RD)
+      f_layer = root_zone_temp_scale(T_UNIFORM, FRAC, 4_ik, FORM, EA_RD, HD_RD, DS_RD)
       call check_close('uniform profile: layered == mean-temperature', f_layer, f_mean)
-      f_layer = root_zone_temp_scale(T_SPLIT, FRAC, 4_ik, EA_RD, HD_RD, DS_RD)
+      f_layer = root_zone_temp_scale(T_SPLIT, FRAC, 4_ik, FORM, EA_RD, HD_RD, DS_RD)
       call check_true('a temperature GRADIENT changes the response at fixed mean',              &
                       abs(f_layer - f_mean) > 1.0e-3_wp * f_mean, f_layer / f_mean)
       call check_true('convex below the optimum => layered exceeds mean-temperature',           &
@@ -108,22 +110,42 @@ contains
    !--- 3. The surface and sapwood terms share the temperature response and add.
    subroutine test_sapwood_adds()
       real(wp) :: r_sap, r_surf, r_both
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF, WOODY,      &
-                                        0.0_wp, VSAP, RSAP, EA_RD, HD_RD, DS_RD, r_sap)
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF, WOODY,      &
-                                        SRF, 0.0_wp, 0.0_wp, EA_RD, HD_RD, DS_RD, r_surf)
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF, WOODY,      &
-                                        SRF, VSAP, RSAP, EA_RD, HD_RD, DS_RD, r_both)
+      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF,              &
+                                        0.0_wp, VSAP, RSAP, FORM, EA_RD, HD_RD, DS_RD, r_sap)
+      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF,              &
+                                        SRF, 0.0_wp, 0.0_wp, FORM, EA_RD, HD_RD, DS_RD, r_surf)
+      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF,              &
+                                        SRF, VSAP, RSAP, FORM, EA_RD, HD_RD, DS_RD, r_both)
       call check_close('surface and sapwood terms add', r_both, r_surf + r_sap)
    end subroutine test_sapwood_adds
 
-   !--- 4. is_woody is a per-PFT trait: a grass cohort respires no stem, surface or sapwood.
+   !--- 4. A grass cohort has no diameter, wood area or sapwood, so it respires no stem, surface or sapwood.
    subroutine test_grass()
       real(wp) :: r_grass
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF, .false.,    &
-                                        SRF, VSAP, RSAP, EA_RD, HD_RD, DS_RD, r_grass)
+      call stem_maintenance_respiration(305.0_wp, 0.0_wp, 1.0_wp, 0.0_wp, 0.1_wp, AGF,               &
+                                        SRF, 0.0_wp, RSAP, FORM, EA_RD, HD_RD, DS_RD, r_grass)
       call check_true('a grass cohort respires no stem', r_grass == 0.0_wp, r_grass)
    end subroutine test_grass
+
+   !---~---
+   !   4b. Stem and root follow leaf Rd's configured form: the peaked form gives the peaked scale, the
+   ! Arrhenius form the plain one, which has no high-temperature roll-off and so is larger at 315 K.
+   !---~---
+   subroutine test_response_form()
+      real(wp) :: r_peak, r_arr, f_peak, f_arr
+      call stem_maintenance_respiration(315.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF,             &
+                                        0.0_wp, VSAP, RSAP, TEMP_RESPONSE_PEAKED, EA_RD, HD_RD, DS_RD, r_peak)
+      call stem_maintenance_respiration(315.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, AGF,             &
+                                        0.0_wp, VSAP, RSAP, TEMP_RESPONSE_ARRHENIUS, EA_RD, HD_RD, DS_RD, r_arr)
+      call check_close('stem on the peaked form', r_peak,                                           &
+                       RSAP * VSAP * peaked_arrhenius_scale(1.0_wp, EA_RD, HD_RD, DS_RD, 315.0_wp))
+      call check_close('stem on the Arrhenius form', r_arr, RSAP * VSAP * arrhenius_scale(1.0_wp, EA_RD, 315.0_wp))
+      call check_true('the Arrhenius stem exceeds the peaked one at 315 K', r_arr > r_peak, r_arr / r_peak)
+      f_peak = root_zone_temp_scale([315.0_wp], [1.0_wp], 1_ik, TEMP_RESPONSE_PEAKED, EA_RD, HD_RD, DS_RD)
+      f_arr  = root_zone_temp_scale([315.0_wp], [1.0_wp], 1_ik, TEMP_RESPONSE_ARRHENIUS, EA_RD, HD_RD, DS_RD)
+      call check_close('root on the Arrhenius form', f_arr, arrhenius_scale(1.0_wp, EA_RD, 315.0_wp))
+      call check_true('the Arrhenius root scale exceeds the peaked one at 315 K', f_arr > f_peak, f_arr / f_peak)
+   end subroutine test_response_form
 
    !---~---
    !   5. The aboveground fraction is a per-cohort trait and must scale the stem area. A
@@ -133,10 +155,10 @@ contains
    !---~---
    subroutine test_aboveground_frac()
       real(wp) :: r_high, r_low
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, 0.7_wp,  WOODY, SRF, 0.0_wp,      &
-                                        0.0_wp, EA_RD, HD_RD, DS_RD, r_high)
-      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, 0.35_wp, WOODY, SRF, 0.0_wp,      &
-                                        0.0_wp, EA_RD, HD_RD, DS_RD, r_low)
+      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, 0.7_wp,  SRF, 0.0_wp,      &
+                                        0.0_wp, FORM, EA_RD, HD_RD, DS_RD, r_high)
+      call stem_maintenance_respiration(305.0_wp, 20.0_wp, 15.0_wp, 1.0_wp, 0.1_wp, 0.35_wp, SRF, 0.0_wp,      &
+                                        0.0_wp, FORM, EA_RD, HD_RD, DS_RD, r_low)
       call check_close('aboveground_frac scales stem respiration inversely', r_low, 2.0_wp * r_high)
    end subroutine test_aboveground_frac
 

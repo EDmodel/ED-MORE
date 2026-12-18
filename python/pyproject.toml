@@ -14,7 +14,7 @@ name = "edmore"
 version = "0.4.1"
 description = "Python interface to ED-MORE, a Modular, Open, Reproducible, and Extensible Ecosystem Demography model"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 #----- Apache-2.0, like the rest of the repository. The wheel carries LICENSE and NOTICE, and they
 #      are COPIES of the repository-root files, because license-files cannot reach above this
 #      directory (PEP 639). The ctests license_copy and notice_copy fail if a copy drifts.
@@ -30,8 +30,8 @@ maintainers = [{ name = "Xiangtao Xu" }]
 #      numpy: edmore/demography/_site.py imports it at MODULE level, so `from edmore.demography import
 #      Site` fails without it. The leaf and phenology sub-modules import no third-party package at
 #      all, so only a clean-venv install of the wheel shows a missing numpy.
-#      tomli: edmore.config reads TOML with the standard library's tomllib, new in Python 3.11.
-dependencies = ["netCDF4", "numpy", "tomli; python_version < '3.11'"]
+#      Python 3.11 is the floor: edmore.config reads TOML with the standard library's tomllib.
+dependencies = ["netCDF4", "numpy"]
 
 [project.optional-dependencies]
 plot = ["matplotlib"]          # numpy is a hard dependency above

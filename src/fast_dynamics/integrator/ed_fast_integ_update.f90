@@ -12,16 +12,18 @@ module ed_fast_integ_update
    use ed_constants,          only : rho_h2o, tiny_num, mmh2o, t_3ple
    use ed_config,             only : ed_config_t
    use ed_site_state_vars,    only : site_surface_t
-   use ed_fast_integ_types,       only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t,     &
-                                     step_report_t, march_state_t, frozen_t, boundary_flux_t,              &
-                                     diagnose_soil_temps
+   use ed_fast_integ_types,       only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
+                                         fast_output_t, step_report_t, frozen_t
+   use ed_fast_integ_march,       only : march_state_t, boundary_flux_t, diagnose_soil_temps
    use ed_plant_energy,       only : commit_tissue_energy
    use ed_canopy_water,       only : check_surface_water
-   use ed_patch_state_vars,   only : soil_water_store, soil_energy_store, ground_store_t, surface_layer_totals,      &
-                                     surface_layer_t, surface_layer_of, put_surface_layer, set_surface_layer_temps
+   use ed_patch_state_vars,   only : soil_water_store, soil_energy_store, ground_store_t, &
+                                     surface_layer_totals, surface_layer_t, surface_layer_of, &
+                                     put_surface_layer, set_surface_layer_temps, water_layer_ice
    use ed_ground_surface_params, only : N_POROUS, WATER_LAYER, N_WATER_MAX
    use ed_diag_vars,          only : CO_TRANSP
-   use ed_surface, only : water_layer_commit, commit_surface_layer_exchange, water_layer_ice, put_pack, N_SURFACE_STORE
+   use ed_surface, only : N_SURFACE_STORE
+   use ed_water_layer, only : water_layer_commit, commit_surface_layer_exchange, put_pack
    use ed_therm_lib,          only : cas_enthalpy_to_temp, latent_heat_vap
    use ed_budget_check,       only : budget_check, BUDGET_ENERGY_RATE_FLOOR, BUDGET_WATER_RATE_FLOOR,           &
                                      BUDGET_CO2_RATE_FLOOR

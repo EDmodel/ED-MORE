@@ -163,7 +163,7 @@ consumers live outside it.
 | replacement-weighted / instant update (eq. (2)) | `ed_plant_traits`: `update_plastic_trait` |
 | the slopes' fits (eqs. (3)–(4)) | `scripts/prepare_input/pft_traits/pft_traits.py`: `plasticity` |
 | site-level thermal acclimation of the leaf table | `ed_plant_traits`: `acclimate_leaf_photo_table`; `ed_slow_state`: `acclimate_site_leaf_tables` |
-| per-cohort trait state + fusion weighting | `ed_cohort_state_vars` (SoA `sla/vcmax25/rd25/leaf_turnover_rate`); `ed_slow_update`: `fuse_2_cohorts` |
+| per-cohort trait state + fusion weighting | `ed_cohort_state_vars` (SoA `sla/vcmax25/rd25/leaf_turnover_rate`); `ed_slow_restructure_cohorts`: `fuse_2_cohorts` |
 | slow-loop orchestration + SLA-overshoot resorption | `ed_slow_state`: `advance_plant_traits`; `ed_slow_update`: `commit_trait_carbon` |
 | carbon / gas-exchange consumers | `compute_carbon_allocation` (`cohort%sla`, `cohort%leaf_turnover_rate`); `ed_leaf_gas_exchange`: `leaf_gas_exchange_batch`, `leaf_params_at_capacity` (`vcmax25`/`rd25`) |
 | state persistence + census instant | `ed_init_restart`: `restart_file_write`/`read_restart_file`; `ed_init`: `init_polygon` (census start); `ed_slow_state`: `reacclimate_plant_traits`, written by `ed_slow_update`: `commit_trait_carbon` |

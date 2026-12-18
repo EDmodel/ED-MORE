@@ -22,7 +22,7 @@
 !---~---
 program test_plant_carbon_allocation
    use ed_test_assert, only : check_close, check_true, test_report
-   use ed_kinds,           only : wp, ik
+   use ed_kinds,           only : wp
    use ed_plant_carbon_allocation,   only : plant_carbon_allocation, growth_respiration,                 &
                                             growth_sink_limitation
    use ed_allometry_lib,             only : allometry_t, size_to_wood_carbon, wood_to_diameter, diameter_to_height,  &

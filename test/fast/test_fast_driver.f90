@@ -24,7 +24,7 @@
 !      air. Then the patch loop (docs/science/numerical_scheme.md §6a): identical patches
 !      see one met stream and no loop-carried warm start, and 4 threads reproduce 1
 !      exactly.
-!   6. CANOPY ORDER (patch_forcing's apply_rt_forcing; canopy_aerodynamics): an overstory
+!   6. CANOPY ORDER (canopy_ground_radiation; canopy_aerodynamics): an overstory
 !      cohort makes more GPP per leaf area than the understory it shades.
 !   7. UNEQUAL PATCHES (ensure_step_data): the step data take the largest patch, so a
 !      later patch with more cohorts runs, and so does a bare one.
@@ -549,7 +549,7 @@ program test_fast_driver
    ! wind (=> higher boundary-layer gb) than the shaded understory below it, so with the leaf's
    ! hydraulic water-stress NEUTRALIZED (below) its GPP per leaf area is higher. A cohort order
    ! fed to the RT or the aerodynamics the wrong way round (top<->bottom inverted) flips this, so
-   ! it guards BOTH the apply_rt_forcing reversal AND canopy_aerodynamics' reordering.
+   ! it guards BOTH the canopy_ground_radiation reversal AND canopy_aerodynamics' reordering.
    ! (Left hydraulically limited, the taller cohort's more negative psi_leaf would legitimately
    ! close its stomata and INVERT the GPP ranking -- correct physics, but it masks the wiring.)
    !---~---
@@ -600,7 +600,7 @@ program test_fast_driver
    ! patch2=3; finalize_init keeps patch insertion order) would, with an allocate-once buffer,
    ! write patch 2's cohorts out of bounds. Under the Debug (-check all / -Mbounds) build this
    ! traps; here we assert every cohort gets a finite positive day GPP. The trailing BARE patch
-   ! (patch3, 0 cohorts) also exercises apply_rt_forcing's empty-canopy path under forcing.
+   ! (patch3, 0 cohorts) also exercises canopy_ground_radiation's empty-canopy path under forcing.
    !---~---
    block
       integer(ik)        :: ii, ncoh_all
