@@ -41,7 +41,7 @@ module ed_met
 
    public :: met_open, met_check_span, met_open_co2, met_co2, met_cursor_init, met_advance, met_instant, met_close, met_prefetch
    public :: met_read_ahead
-   public :: met_at_site, met_to_cas_top, cas_top_wind_factor, tq_height_pressure, forcing_reference
+   public :: met_at_site, met_to_cas_top, cas_top_wind_factor, tq_height_pressure, forcing_reference, reference_floor_binds
    public :: cosz_reconstruct_factor, disaggregate_sw
 
    integer(ik), parameter :: N_COSZ_SUB   = 10_ik      ! sub-samples per forcing interval for <cosz>_win
@@ -527,15 +527,49 @@ contains
    ! heights, per patch and sub-step.
    !---~---
    !---~---
+   !   A declared height above the patch's zero plane. A reanalysis's heights are measured above the
+   ! zero plane, so they are the offset as declared. A tower's are measured above the ground: its
+   ! sensor stands at a fixed height above the site's mean zero plane, z - d_site, and every patch
+   ! of the site takes the measured air at that offset above its own zero plane, as a reanalysis's
+   ! are (docs/science/forcing.md §8, "The reference heights"). site_displace is read only for
+   ! heights above the ground.
+   !---~---
+   pure real(wp) function declared_offset(f, z, site_displace) result(offset)
+      type(forcing_params_t), intent(in) :: f
+      real(wp),               intent(in) :: z               ! [m] the declared height
+      real(wp),               intent(in) :: site_displace   ! [m] the site's area-mean displacement height
+      offset = z
+      if (f%height_above /= HEIGHT_ABOVE_ZERO_PLANE) offset = z - site_displace
+   end function declared_offset
+
+   !---~---
+   !   Whether the surface layer's floor holds the sensor's height: the wind's height above the
+   ! patch's zero plane (an open-terrain wind's blending height) is under 2 z0, the lowest the
+   ! aerodynamics takes a reference above it. For a tower it is the sign that the stand has
+   ! outgrown the declared sensor.
+   !---~---
+   pure logical function reference_floor_binds(f, rough, site_displace) result(binds)
+      type(forcing_params_t), intent(in) :: f
+      real(wp),               intent(in) :: rough           ! [m] roughness length (> 0)
+      real(wp),               intent(in) :: site_displace   ! [m] the site's mean displacement (declared_offset)
+      real(wp) :: z_b
+      z_b = f%wind_height
+      if (f%wind_exposure == WIND_EXPOSURE_OPEN_TERRAIN) z_b = f%wind_blending_height
+      binds = declared_offset(f, z_b, site_displace) < 2.0_wp * rough
+   end function reference_floor_binds
+
+   !---~---
    !   The factor taking the forcing's wind to z_top over a patch of roughness z0 and
    ! displacement d: an open-terrain wind is first returned to its blending height z_b, then
-   ! the patch's neutral log profile carries it to z_top, heights above d floored at 2 z0.
+   ! the patch's neutral log profile carries it to z_top, heights above d floored at 2 z0. The
+   ! sensor's height above the patch's zero plane is declared_offset.
    !---~---
-   pure real(wp) function cas_top_wind_factor(f, z_top, displace, rough) result(factor)
+   pure real(wp) function cas_top_wind_factor(f, z_top, displace, rough, site_displace) result(factor)
       type(forcing_params_t), intent(in) :: f
-      real(wp),               intent(in) :: z_top      ! [m] canopy-air top, above the ground
-      real(wp),               intent(in) :: displace   ! [m] zero-plane displacement
-      real(wp),               intent(in) :: rough      ! [m] roughness length (> 0)
+      real(wp),               intent(in) :: z_top          ! [m] canopy-air top, above the ground
+      real(wp),               intent(in) :: displace       ! [m] zero-plane displacement
+      real(wp),               intent(in) :: rough          ! [m] roughness length (> 0)
+      real(wp),               intent(in) :: site_displace  ! [m] the site's mean displacement (declared_offset)
       real(wp) :: z_b, h_b, h_top
       factor = 1.0_wp
       z_b = f%wind_height
@@ -543,9 +577,7 @@ contains
          factor = log(f%wind_blending_height / f%wind_exposure_z0) / log(f%wind_height / f%wind_exposure_z0)
          z_b    = f%wind_blending_height
       end if
-      h_b = z_b
-      if (f%height_above /= HEIGHT_ABOVE_ZERO_PLANE) h_b = z_b - displace
-      h_b    = max(h_b, 2.0_wp * rough)
+      h_b    = max(declared_offset(f, z_b, site_displace), 2.0_wp * rough)
       h_top  = max(z_top - displace, 2.0_wp * rough)
       factor = factor * log(h_top / rough) / log(h_b / rough)
    end function cas_top_wind_factor
@@ -557,16 +589,17 @@ contains
    ! blending height z_b by the log law over wind_exposure_z0, and the gridded temperature and humidity
    ! are taken there, potential temperature and specific humidity conserved (the air's temperature is
    ! already the one at the canopy-air top, on its dry adiabat, so only the reference height moves);
-   ! a local wind and a sensor's scalars stay at their own heights. Heights above the zero plane are
-   ! its d higher above the ground. A height below the canopy-air top z_top becomes z_top: the wind
-   ! is moved up to it along the patch's neutral log profile (the wind factor) and the air is
-   ! the canopy-air top's already.
+   ! a local wind and a sensor's scalars stay at their own heights. A declared height is its
+   ! declared_offset above the patch's zero plane, so d higher above the ground. A height below the
+   ! canopy-air top z_top becomes z_top: the wind is moved up to it along the patch's neutral log
+   ! profile (the wind factor) and the air is the canopy-air top's already.
    !---~---
-   pure subroutine forcing_reference(f, z_top, displace, rough, wind_factor, zref_wind, zref_scalar)
+   pure subroutine forcing_reference(f, z_top, displace, rough, site_displace, wind_factor, zref_wind, zref_scalar)
       type(forcing_params_t), intent(in)  :: f
-      real(wp),               intent(in)  :: z_top         ! [m] canopy-air top, above the ground
-      real(wp),               intent(in)  :: displace      ! [m] zero-plane displacement
-      real(wp),               intent(in)  :: rough         ! [m] roughness length (> 0)
+      real(wp),               intent(in)  :: z_top          ! [m] canopy-air top, above the ground
+      real(wp),               intent(in)  :: displace       ! [m] zero-plane displacement
+      real(wp),               intent(in)  :: rough          ! [m] roughness length (> 0)
+      real(wp),               intent(in)  :: site_displace  ! [m] the site's mean displacement (declared_offset)
       real(wp),               intent(out) :: wind_factor   ! [-] the wind at zref_wind over the forcing's
       real(wp),               intent(out) :: zref_wind     ! [m] above the ground
       real(wp),               intent(out) :: zref_scalar   ! [m] above the ground
@@ -579,10 +612,8 @@ contains
          z_w = f%wind_blending_height
          z_s = f%wind_blending_height
       end if
-      if (f%height_above == HEIGHT_ABOVE_ZERO_PLANE) then
-         z_w = z_w + displace
-         z_s = z_s + displace
-      end if
+      z_w = declared_offset(f, z_w, site_displace) + displace
+      z_s = declared_offset(f, z_s, site_displace) + displace
       zref_scalar = max(z_s, z_top)
       zref_wind   = z_w
       if (z_w < z_top) then
@@ -612,30 +643,30 @@ contains
 
    !---~---
    !   A forcing record at a patch's canopy-air top: wind (and its vector) by the patch's factor,
-   ! temperature along the dry adiabat from the forcing's temperature height (a reanalysis's
-   ! is above d), so the aerodynamics' theta is exactly the forcing's, and the pressure of moist
+   ! temperature along the dry adiabat from the forcing's temperature height (its declared_offset
+   ! above the patch's zero plane), so the aerodynamics' theta is exactly the forcing's, and the pressure of moist
    ! air under that temperature from where the forcing's is (the ground, or a reanalysis's zero
    ! plane); air density re-derived, so the record is one parcel of air at the top. Humidity is
    ! conserved and the radiation and precipitation are unchanged; the rain/snow split is made from
    ! this record's temperature where the column's forcing is filled (fill_forcing).
    !---~---
-   pure function met_to_cas_top(met, f, z_top, displace, rough) result(top)
+   pure function met_to_cas_top(met, f, z_top, displace, rough, site_displace) result(top)
       type(met_forcing_t),    intent(in) :: met
       type(forcing_params_t), intent(in) :: f
-      real(wp),               intent(in) :: z_top      ! [m] canopy-air top, above the ground
-      real(wp),               intent(in) :: displace   ! [m] zero-plane displacement
-      real(wp),               intent(in) :: rough      ! [m] roughness length (> 0)
+      real(wp),               intent(in) :: z_top          ! [m] canopy-air top, above the ground
+      real(wp),               intent(in) :: displace       ! [m] zero-plane displacement
+      real(wp),               intent(in) :: rough          ! [m] roughness length (> 0)
+      real(wp),               intent(in) :: site_displace  ! [m] the site's mean displacement (declared_offset)
       type(met_forcing_t) :: top
       real(wp) :: factor, z_t, z_s
       top    = met
-      factor = cas_top_wind_factor(f, z_top, displace, rough)
+      factor = cas_top_wind_factor(f, z_top, displace, rough, site_displace)
       top%wind = factor * met%wind
       if (met%has_wind_vector) then
          top%wind_u = factor * met%wind_u
          top%wind_v = factor * met%wind_v
       end if
-      z_t = f%tq_height
-      if (f%height_above == HEIGHT_ABOVE_ZERO_PLANE) z_t = displace + f%tq_height
+      z_t = declared_offset(f, f%tq_height, site_displace) + displace
       top%air_temp  = dry_adiabat_temperature(met%air_temp, z_top - z_t)
       !---~---
       !   Pressure under the same adiabat's temperature, from the height the forcing's surface

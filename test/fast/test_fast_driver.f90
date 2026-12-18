@@ -72,6 +72,7 @@ program test_fast_driver
    use ed_plant_hydr_lib,    only : tissue_psi_to_water
    use ed_slow_dynamics, only : settle_tissue_water
    use ed_fast_dynamics,         only : fast_dynamics
+   use ed_fast_forcing,          only : site_mean_displacement
    use ed_init,                  only : init_fast_state
    use ed_fast_state,            only : gather_patch
    use ed_fast_integ_types,      only : fast_static_state_t, fast_dynamic_state_t, ensure_static_capacity,       &
@@ -81,7 +82,8 @@ program test_fast_driver
    use ed_stepper,               only : advance_one_step, run_ledgers_t
    use ed_test_support, only : banner, build_test_config, check, check_close
    use ed_time,                  only : ed_time_t, time_advance_seconds
-   use ed_forcing_params,        only : MET_BACKEND_DEFAULT, METAVG_END
+   use ed_forcing_params,        only : MET_BACKEND_DEFAULT, METAVG_END, HEIGHT_ABOVE_GROUND, HEIGHT_ABOVE_ZERO_PLANE, &
+                                        WIND_EXPOSURE_LOCAL
    use ed_radiation_lib,         only : SWPART_CLEARIDX
    use ed_met_types,       only : met_source_t, met_cursor_t, met_forcing_t
    use ed_met,          only : met_open, met_cursor_init, met_close, met_advance, met_instant
@@ -92,6 +94,7 @@ program test_fast_driver
    use ed_plant_traits,          only : acclimate_leaf_photo_table
    use ed_state_defaults,        only : is_unset_positive
    use ed_diag_vars,             only : alloc_patch_diag, reset_patch_diag, patch_diag_value, PA_SHED_WATER, PA_NEE,  &
+                                        PA_USTAR, PA_DISPLACE,  &
                                         PY_TAIR, PY_QAIR, PY_PAR_BEAM, PY_COSZ, PY_SW_IN, PY_LWDOWN, PY_PAR_DIFFUSE, PY_RHO_AIR, &
                                         PY_WIND, PA_CAS_TEMP, PA_SKIN_TEMP, PA_LW_UP
    use ed_constants,             only : stefan_boltzmann, n_soil_layer_max, day_sec
@@ -1162,12 +1165,71 @@ program test_fast_driver
       cfg = cfg_keep
    end block
 
+   !---~---
+   !   A TOWER OVER PATCHES OF DIFFERENT HEIGHTS (docs/science/forcing.md §8, "The reference
+   ! heights"): the sensor is a fixed height above the site's mean zero plane, so every patch's
+   ! surface layer starts that offset above its own zero plane, as a reanalysis's heights do. The
+   ! same stand under a sensor declared above the ground (height H) and under one declared above
+   ! the zero plane at H less the site's mean displacement gives each patch the same friction
+   ! velocity.
+   !---~---
+   block
+      type(polygon_t)   :: tall_short
+      type(ed_config_t) :: cfg_saved
+      real(wp)    :: d(8), u_ground(8), u_plane(8), d_site
+      integer(ik) :: np, ip
+      real(wp), parameter :: SENSOR = 60.0_wp
+      cfg_saved = cfg
+      cfg%forcing%wind_exposure = WIND_EXPOSURE_LOCAL
+      cfg%forcing%wind_height  = SENSOR
+      cfg%forcing%tq_height    = SENSOR
+      cfg%forcing%height_above = HEIGHT_ABOVE_GROUND
+      call fresh_tall_short(tall_short)
+      call site_cursor(cur)
+      call fast_dynamics(tall_short, cfg, met_src=src, met_cur=cur, step_start=NOON)
+      call patch_diag_value(tall_short%patch%diag, PA_DISPLACE, d, np)
+      call patch_diag_value(tall_short%patch%diag, PA_USTAR, u_ground, np)
+      call check(d(1) > 5.0_wp .and. d(2) > 0.0_wp .and. abs(d(1) - d(2)) > 2.0_wp,                          &
+                 'a tower over two patches: the patches differ in displacement')
+      d_site = (tall_short%patch%area(1) * d(1) + tall_short%patch%area(2) * d(2))                          &
+               / (tall_short%patch%area(1) + tall_short%patch%area(2))
+      cfg%forcing%wind_height  = SENSOR - d_site
+      cfg%forcing%tq_height    = SENSOR - d_site
+      cfg%forcing%height_above = HEIGHT_ABOVE_ZERO_PLANE
+      call fresh_tall_short(tall_short)
+      call site_cursor(cur)
+      call fast_dynamics(tall_short, cfg, met_src=src, met_cur=cur, step_start=NOON)
+      call patch_diag_value(tall_short%patch%diag, PA_USTAR, u_plane, np)
+      do ip = 1_ik, 2_ik
+         call check_close(u_ground(ip), u_plane(ip), 2.0e-3_wp * u_plane(ip),                                &
+                          'a tower''s sensor is the site''s mean offset above each patch''s own zero plane')
+      end do
+      call check(all(u_ground(1:2) > 0.0_wp), 'the patches'' friction velocities are positive')
+      !--- The site's mean is the patches' by their areas, in patch order, and 0 for a site with no patch.
+      tall_short%patch%area(1:2) = [0.25_wp, 0.75_wp]
+      call site_mean_displacement(tall_short, [10.0_wp, 30.0_wp], d(1:1))
+      call check_close(d(1), 25.0_wp, 1.0e-12_wp, 'the site''s mean displacement is its patches'' by area')
+      cfg = cfg_saved
+   end block
+
    call met_close(src)
    write(*,'(a)')          '   PASS'
    write(*,'(a,f7.2,a,f7.2,a)') '   (patch-1 CAS temp ', t_cas0, ' -> ', t_cas1, ' K)'
    write(*,'(a,es10.3,a,es10.3,a)') '   (worst whole-column resid: energy=', we, ' J/m2  water=', ww, ' kg/m2)'
 
 contains
+
+   !--- Two patches, a tall tree in patch 1 and a short one in patch 2, with the patch diagnostics on.
+   subroutine fresh_tall_short(p)
+      type(polygon_t), intent(inout) :: p
+      call init_bare_ground(p, cfg, 2_ik)
+      call use_test_column(p)
+      call add_cohort(p, cfg, 1_ik, 1_ik, 0.3_wp, 40.0_wp)
+      call add_cohort(p, cfg, 2_ik, 1_ik, 0.3_wp, 5.0_wp)
+      call finalize_init(p)
+      call init_fast_state(p, cfg)
+      call alloc_patch_diag(p%patch%diag, max(p%patch%cap, 1_ik), .true.)
+   end subroutine fresh_tall_short
 
    !--- Two patches, patch 1 with a tree and patch 2 bare, with the patch diagnostics on.
    subroutine fresh_two_patches()

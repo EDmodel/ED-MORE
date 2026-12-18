@@ -41,7 +41,7 @@ module ed_fast_integ_frozen
                                          WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
                                          WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, &
                                          WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, &
-                                         WORK_WATER_NEG_READ
+                                         WORK_WATER_NEG_READ, WORK_AERO_REF_HEIGHT_FLOOR
    use ed_fast_integ_march,       only : march_state_t, surface_state_t, surface_tend_t, cas_boundary_t
    use ed_fast_integ_water_types, only : plant_water_t, water_work_t, POND, WOOD
    use ed_fast_integ_derivs, only : canopy_demand
@@ -148,6 +148,7 @@ contains
       out%report%work(WORK_AERO_GROUND_STAB_CAP)   = out%aero%n_ground_stab_cap
       out%report%work(WORK_AERO_COHORT_WIND_FLOOR) = out%aero%n_wind_cohort_floor
       out%report%work(WORK_AERO_GBH_FLOOR)         = out%aero%n_gbh_floor
+      out%report%work(WORK_AERO_REF_HEIGHT_FLOOR)  = merge(1_ik, 0_ik, forcing%ref_floored)
       call root_zone_environment(site%soil_profile, static%root_frac_patch(1:nsl), dynamic%soil%temp, &
                                  dynamic%soil%theta, soil_temp_root, theta_mean)
       call canopy_leaf_gas_exchange(static%leaf_photo, cfg%pft%hydraulics, site%soil_profile, static, forcing,     &

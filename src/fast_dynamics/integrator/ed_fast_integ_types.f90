@@ -43,7 +43,7 @@ module ed_fast_integ_types
              WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, &
              WORK_STACK_SWEEP_CAP, WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
              WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, &
-             WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL
+             WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
    public :: frozen_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
@@ -183,6 +183,7 @@ module ed_fast_integ_types
       real(wp)              :: wind_ref_ratio = 1.0_wp  ! [-]       the reference wind over `wind`
       real(wp)              :: zref_wind      = 30.0_wp  ! [m]       height of the reference wind
       real(wp)              :: zref_scalar    = 30.0_wp  ! [m]       height of the reference temperature and humidity
+      logical               :: ref_floored    = .false.  ! the sensor's height above the patch's zero plane is under 2 z0
       real(wp)              :: press         = 101325.0_wp  ! [Pa]   air pressure
       !---~---
       !   The sky: the sun's height and the radiation reaching the canopy's top in each band.
@@ -328,7 +329,13 @@ module ed_fast_integ_types
    ! a count above zero is a path that does.
    !---~---
    integer(ik), parameter :: WORK_TISSUE_OVERFULL = 43_ik
-   integer(ik), parameter :: N_WORK                 = 43_ik
+   !---~---
+   !   The surface-layer solves whose reference height above the zero plane, the wind's or the
+   ! scalars', was raised to its floor of 2 z0: the sensor is within two roughness lengths of the
+   ! patch's zero plane, or below it.
+   !---~---
+   integer(ik), parameter :: WORK_AERO_REF_HEIGHT_FLOOR = 44_ik
+   integer(ik), parameter :: N_WORK                 = 44_ik
 
    !---~---
    !   The per-patch conservation ledgers. The per-kernel ledgers close by construction;

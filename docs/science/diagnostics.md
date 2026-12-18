@@ -584,6 +584,7 @@ solved; each is a count per fast step, summed over the polygon's patches.
 | `mean_work_leaf_at_g0_py` | leaf solves whose stomata sat at the cuticular conductance `g0` (at night, and wherever the law falls below it) |
 | `mean_work_leaf_vpd_floor_py` | leaf solves of the Medlyn and Katul laws whose vapour deficit was raised to the floor `vpd_min` |
 | `mean_work_leaf_unconverged_py` | leaf solves whose Ci solve ended without meeting its tolerance (the retry at `g0` included) |
+| `mean_work_aero_ref_floor_py` | fast steps whose sensor height above the patch's zero plane (the wind's, an open-terrain wind's blending height) was under the floor of two roughness lengths $`2 z_0`$, which then holds it: for a tower, the stand has outgrown the declared sensor (see [forcing](forcing.md) §8, "The reference heights") |
 | `mean_work_tissue_overfull_py` | cohorts whose leaf or wood store ended the step above its saturated water by more than the water network's tolerance (`[fast].water_atol`, relative to the saturated water); no flow of the network fills a store past saturation, so a count above zero names a path that does |
 | `mean_work_water_neg_read_py` | cohorts whose leaf or wood water, or a surface's water after the step's catch and its pass to the other surface, read below zero by more than round-off at the step's start, which the energy balance then read as zero |
 

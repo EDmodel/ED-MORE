@@ -522,6 +522,22 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   under 8e-6 J/m2 per check, no failure), and the water network's Newton iterations per fast step change by 0 %
   (Harvard, BCI) to 4 % (Toolik). (#126)
 
+- A flux tower's sensor (`[forcing].height_above = "ground"`) stands a fixed height above the site's mean zero
+  plane, and every patch takes the measured wind, temperature and humidity at that offset above its own zero
+  plane, as `"zero_plane"` heights always did, so a patch much taller than the site's mean no longer takes the
+  wind of a sensor near its crown up its own log profile. A site whose patches share one displacement is as
+  before, and `"zero_plane"` is bit for bit (heights above the zero plane, three harness scenarios, gfortran and
+  ifx). When the stand outgrows the sensor the floor of 2 z0 holds, the new `mean_work_aero_ref_floor_py` counts
+  the steps and one warning names the declaration `"zero_plane"` for a tower over a different stand. Four tower
+  sites, 5 to 10 years, ifx, 8 threads: at the tropical site (34 % of its area has a canopy-air top above the
+  41 m sensor) the site's u* over the tower's falls from 1.66 to 1.32, the night u* bias from +0.33 to +0.16 m/s
+  and the day bias from +0.35 to +0.17 m/s, the u*/U of patches above 36 m from 0.44 to 0.22 and of patches under
+  15 m rises from 0.14 to 0.20; mean H moves by -0.6 %, LE by +0.2 %, GPP by -0.5 %, net radiation by -0.3 %
+  and the radiometric temperature bias from -1.66 to -1.60 K. Mean u* moves by +0.002 m/s at the temperate forest
+  (Harvard), -0.016 m/s at the savanna (Tonzi, where the night bias goes from -0.017 to -0.033 m/s) and not at
+  the tundra (Toolik). The ledgers close as before, wall time does not change (alone on a node, 379 to 378 s at
+  the tropical site), and the output is the same at 1 and 8 threads. (#127)
+
 ### Added
 
 - `mean_work_tissue_overfull_py`, a count per fast step in the `numerics` group of the daily tier of the cohorts whose

@@ -638,8 +638,8 @@ patch's own log profile, with the roughness $`z_0`$ and displacement $d$ its can
 raises the displacement to the pack's top), the profile the aerodynamics itself starts from. The forcing's heights are declared in
 `[forcing]`: `tq_height` and `wind_height`, measured above the **zero plane**
 (`height_above = "zero_plane"`: a reanalysis, whose model has no displacement height, which is also how
-CLM and JULES read reanalysis heights) or above the **ground** (`"ground"`: a flux tower above this
-canopy). An open-terrain wind (`wind_exposure = "open_terrain"`, with `wind_exposure_z0` and
+CLM and JULES read reanalysis heights) or above the **ground** (`"ground"`: a flux tower; its sensor stands a
+fixed height above the site's mean zero plane, see "The reference heights"). An open-terrain wind (`wind_exposure = "open_terrain"`, with `wind_exposure_z0` and
 `wind_blending_height`) is first returned to its blending height $`z_b`$:
 
 ```math
@@ -650,10 +650,12 @@ P(z_c) = P_s\left(\frac{T(z_c)}{T(z_s)}\right)^{c_p/R_m} \qquad(15)
 
 Here $`u_m`$ and $`T_m`$ are the forcing's wind and temperature, $`z_m`$ is `wind_height`, $`z_{0e}`$ is
 `wind_exposure_z0`, and $`z_b`$ is `wind_blending_height` (or $`z_m`$ for a local wind, which skips the
-first factor). $`h_c`$ and $`h_b`$ are $`z_c`$ and $`z_b`$ as heights above the zero plane $d$ (a
-reanalysis's heights already are; a tower's are measured above the ground, so $d$ is subtracted),
-floored at $`2z_0`$ like the aerodynamics' own reference height. The temperature height is
-$`z_T = d + `$`tq_height` above the zero plane, or `tq_height` above the ground. The move conserves
+first factor). $`h_c`$ is $`z_c - d`$, and $`h_b`$ is $`z_b`$ as a height above the patch's zero plane $d$: a
+reanalysis's heights already are, and a tower's are measured above the ground, so the site's mean
+displacement $`\bar d`$ is subtracted, $`h_b = z_b - \bar d`$ (see "The reference heights"). Both are floored at
+$`2z_0`$ like the aerodynamics' own reference height. The temperature height is $`z_T = d + o_T`$ above the
+ground, where $`o_T`$ is `tq_height` above the zero plane for a reanalysis and `tq_height` $`- \bar d`$ for a
+tower, the sensor's offset above the patch's zero plane. The move conserves
 potential temperature, $\theta = T + (g/c_p)\,z$. Pressure moves under the same temperature from
 $`z_s`$, where the forcing's surface pressure $`P_s`$ is, at the forcing's temperature brought down to
 it, $`T(z_s) = T_m + (g/c_p)\,(z_T - z_s)`$: the hydrostatic integral of moist air, with the $`R_m`$
@@ -678,19 +680,47 @@ temperature and humidity (heights above the zero plane are $d$ higher above the 
 wind is returned to its blending height $`z_b`$ by the first factor of eq. (15), and the gridded
 temperature and humidity are taken to $`z_b`$ too, potential temperature and specific humidity conserved.
 This neglects the stratification and the condensation of a real lift, as the move to $`z_c`$ does: the
-air's temperature stays on its dry adiabat at constant specific humidity. A tower's sensor stays at its own
-height, so every patch under it sees the same measured air and its own roughness and displacement, which
-sets the profile between: patches of different heights are tiles under one tower. A sensor below the
-patch's canopy-air top $`z_c`$ cannot be the surface layer's upper level: that patch takes the measured
-air at $`z_c`$, the wind moved up along the patch's neutral log profile, the last factor of eq. (15), and
-solves up to $`z_c`$. The patch's wind at $`z_c`$ (eq. (15)) is still the one the pack's laws and the
-crown's snow unloading read.
+air's temperature stays on its dry adiabat at constant specific humidity.
+
+*A tower's sensor is a fixed height above the site's mean zero plane.* Its height above the ground, $`z_m`$,
+and the site's area-weighted mean of its patches' displacements, $`\bar d`$, give the offset $`o = z_m - \bar d`$,
+and every patch of the site takes the measured wind, temperature and humidity at $`o`$ above its **own** zero
+plane, exactly as a reanalysis's heights above the zero plane are taken. The tower case is the zero-plane case
+with a height that follows the stand. A patch is not asked to take a wind measured over a stand of another
+height as if it had been measured over its own: a patch much taller than the site's mean would otherwise take
+the measured wind up its own log profile from a sensor that sits near its canopy, and run a friction velocity
+several times the tower's. $`\bar d`$ is made from the patches' displacements at the start of each fast window
+(the stand's geometry as the window uses it), summed in patch order, so it does not depend on the thread count
+and a restart reproduces it; nothing of it is stored. A stand whose patches all have one displacement has
+$`\bar d = d`$ and the sensor at its own height above the ground.
+
+One rule serves both modes below the canopy-air top: where a patch's sensor height above the ground,
+$`d + o`$, is below its canopy-air top $`z_c`$, the sensor cannot be the surface layer's upper level, so that
+patch takes the measured air at $`z_c`$, the wind moved up along the patch's neutral log profile (the last
+factor of eq. (15)), and solves up to $`z_c`$. The patch's wind at $`z_c`$ (eq. (15)) is still the one the pack's
+laws and the crown's snow unloading read.
+
+*A stand that outgrows the sensor.* If the simulated stand's mean zero plane approaches the sensor's height
+($`o`$ small, or negative), the surface layer's floor of $`2z_0`$ holds the reference height above a patch's zero
+plane: the wind moved to the canopy-air top starts from $`2z_0`$ and not from the offset. The run goes on. It
+counts the steps where the floor binds (`mean_work_aero_ref_floor_py`) and prints one warning at the first,
+which says the stand has outgrown the declared sensor height.
+
+*Which declaration.* Declare a tower with `height_above = "ground"` and its height above the ground when the run
+is evaluated against that tower, over the stand it stands in. When the tower's data are recycled over a stand
+that differs from the observed one (a regeneration run from near bare ground, or a stand that may outgrow the
+tower), declare `height_above = "zero_plane"` and the sensor's height above the observed stand's zero plane
+(its height less that stand's displacement), so that the measured air stays a fixed height above the simulated
+canopy's zero plane, as a reanalysis's does. Either way the measured wind, temperature and humidity carry the
+imprint of the stand they were measured over (a wind measured over a rough forest is slower than the wind
+over bare ground at the same height), which no height rule corrects.
 
 For a 25 m canopy ($`z_c`$ = 30 m, $d$ = 15.75 m, $`z_0`$ = 3.25 m), ERA5-Land's 10 m wind becomes 0.73
 of its value and its temperature 0.12 K cooler; over a 1 m regrowth patch the wind is 0.80 of it. A flux
 tower above that canopy, measuring at 41 m above the ground, is declared with
-`height_above = "ground"`, `wind_exposure = "local"` and both heights 41 m: its wind becomes 0.72 of
-the tower's at the same canopy-air top, and its temperature 0.11 K warmer.
+`height_above = "ground"`, `wind_exposure = "local"` and both heights 41 m: over a site of such patches
+only ($`\bar d = d`$), its wind becomes 0.72 of the tower's at the same canopy-air top, and its temperature
+0.11 K warmer.
 
 **Not corrected: stability.** The neutral move leaves the stability-dependent part of the 2 m → canopy-top
 difference, about ±1 K between day and night. Correcting it needs fluxes ERA5-Land does not carry, and its

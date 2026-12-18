@@ -53,7 +53,7 @@ module ed_output_registry
                                      SRC_PY_WORK_AERO_COHORT_WIND_FLOOR, SRC_PY_WORK_AERO_GBH_FLOOR, &
                                      SRC_PY_WORK_LEAF_AT_G0, SRC_PY_WORK_LEAF_VPD_FLOOR,  &
                                      SRC_PY_WORK_WATER_NEG_READ, SRC_PY_WORK_LEAF_UNCONVERGED,  &
-                                     SRC_PY_WORK_TISSUE_OVERFULL,  &
+                                     SRC_PY_WORK_TISSUE_OVERFULL, SRC_PY_WORK_AERO_REF_HEIGHT_FLOOR,  &
                                      SRC_F_SOIL_WATER, SRC_F_SOIL_LAYER, SRC_F_PY0, SRC_F_PA0, SRC_F_COH_GPP,      &
                                      SRC_F_COH_HEIGHT, SRC_F_COH_NPP, SRC_F_CO0, FLD_C_DIAG0, FLD_P_DIAG0,         &
                                      FLD_PY_DIAG0, FLD_SI_DIAG0, FLD_SI_GROWTH_TEMP
@@ -659,6 +659,9 @@ contains
       call add_variable(reg, 'mean_work_tissue_overfull_py', &
                         'cohorts whose leaf or wood store ended the step above its saturated water, per fast step', '1', &
                         DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_TISSUE_OVERFULL, scale=dt_fast)
+      call add_variable(reg, 'mean_work_aero_ref_floor_py', &
+                        'fast steps whose sensor height above the zero plane was raised to its floor, per fast step', &
+                        '1', DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_REF_HEIGHT_FLOOR, scale=dt_fast)
    end subroutine register_numerics
 
 

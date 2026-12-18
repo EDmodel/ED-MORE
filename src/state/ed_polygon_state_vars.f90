@@ -146,6 +146,7 @@ module ed_polygon_state_vars
       real(wp)           :: work_water_neg_read = 0.0_wp   ! cohorts whose tissue or surface water read negative
       real(wp)           :: work_leaf_unconverged = 0.0_wp   ! leaf solves whose Ci solve did not meet its tolerance
       real(wp)           :: work_tissue_overfull = 0.0_wp   ! cohorts whose leaf or wood store ended above saturation
+      real(wp)           :: work_aero_ref_height_floor = 0.0_wp   ! solves whose reference height was raised to its floor
    end type polygon_t
 
 contains

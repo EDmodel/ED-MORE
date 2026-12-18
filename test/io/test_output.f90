@@ -755,7 +755,7 @@ contains
       type(output_registry_t) :: reg
       type(polygon_t)         :: poly
       type(diag_setup_t)      :: dp
-      character(len=40), parameter :: NAMES(22) = [character(len=40) ::  &
+      character(len=40), parameter :: NAMES(23) = [character(len=40) ::  &
             'mean_work_stage_unconverged_py',  &
             'mean_work_stage_singular_py',  &
             'mean_work_march_floor_error_py',  &
@@ -777,7 +777,8 @@ contains
             'mean_work_leaf_vpd_floor_py',  &
             'mean_work_water_neg_read_py',  &
             'mean_work_leaf_unconverged_py',  &
-            'mean_work_tissue_overfull_py']
+            'mean_work_tissue_overfull_py',  &
+            'mean_work_aero_ref_floor_py']
       real(wp)    :: slab(64), scal
       logical     :: vslab(64)
       integer(ik) :: i, k, n_out
@@ -806,6 +807,7 @@ contains
       poly%work_water_neg_read = 20.0_wp
       poly%work_leaf_unconverged = 21.0_wp
       poly%work_tissue_overfull = 22.0_wp
+      poly%work_aero_ref_height_floor = 23.0_wp
       do i = 1_ik, size(NAMES, kind=ik)
          k = find_var_index(reg, trim(NAMES(i)))
          call check(k > 0_ik, trim(NAMES(i))//' registered')
