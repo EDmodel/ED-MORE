@@ -5,8 +5,8 @@ The leaf-phenology module of ED-MORE, in four parts.
   cues, and leaf habits as parameter sets — at four forests. It is not a calibration of any of them.
 - **[Part 2](#part-2--fitting-a-stand-harvard-forest)** fits it: the broadleaves and conifers of
   example 04's Harvard Forest stand, every cohort reading its own cues, with
-  [`scripts/calibrate_phenology`](../../scripts/calibrate_phenology/README.md). Example 04 runs with
-  those values.
+  [`scripts/calibrate_phenology`](../../scripts/calibrate_phenology/README.md). Example 04's stand runs
+  with values fitted this way; the fit here lands within 4.2 % of each key's range of them.
 - **[Part 3](#part-3--a-savanna-tonzi-ranch)** fits a savanna the same way: the blue oaks and the annual
   grass of example 04's Tonzi Ranch stand, the grass on the WATER cue.
 - **[Part 4](#part-4--a-tundra-toolik)** fits a tundra: the tussock sedge and the evergreen and deciduous
