@@ -77,11 +77,6 @@ def test_a_denormal_catch_does_not_stop_the_run(tmp_path):
     assert res.returncode == 0, res.stdout[-2000:] + res.stderr[-2000:]
 
 
-def halved_smallest():
-    """The smallest normal real halved, in the interpreter's own arithmetic: a denormal number, or zero."""
-    return np.float64(np.finfo(np.float64).tiny) * np.float64(0.5)
-
-
 def test_the_interpreters_mode_is_given_back(tmp_path):
     main = case(tmp_path, 1.0)
     gradual_before = halved_smallest() != 0.0
