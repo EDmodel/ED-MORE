@@ -5,11 +5,11 @@
 ED-MORE is a size- and age-structured terrestrial biosphere model with fully coupled carbon, energy
 and water dynamics, written in Fortran 2018. A forest is cohorts of plants on patches of land, with
 fusion and fission keeping both bounded. At every sub-daily step, ED-MORE solves the carbon, energy
-and water dynamics of the canopy air, the leaves, the wood, the snow and the soil together, so leaf
-temperature, canopy humidity and soil moisture are computed rather than read from a driver file. The
-demography then grows, kills and recruits plants on the carbon this produces. A run can be a single
-site, a polygon divided into sites with their own soil, elevation and slope, or a region in which
-every ERA5-Land grid cell within a box is its own polygon.
+and water dynamics of the canopy air, the leaves, the wood, the snow and litter on the ground, and the
+soil together, so leaf temperature, canopy humidity and soil moisture are computed rather than read from
+a driver file. The demography then grows, kills and recruits plants on the carbon this produces. A run
+can be a single site, a polygon divided into sites with their own soil, elevation and slope, or a region
+in which every selected ERA5-Land grid cell within a box is its own polygon.
 
 **Status: v0.4.1, the first ED-MORE release, not yet benchmarked.** The examples fit some parameters to
 observations (a flux tower, a forest census, leaf area and litter) and set a regional run against

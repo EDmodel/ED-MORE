@@ -49,8 +49,8 @@ Two kinds of value are not in the config:
   slow step, the fusion tolerance schedules, the height-layer edges, the leaf capacities from their
   ratios to Vcmax25, and the stomatal-stress points a PFT file leaves out. A PFT trait that follows a
   fitted relation to another (sapwood conductivity or the mortality hazard from wood density, the
-  plasticity slopes from Vcmax25, the interception per unit of leaf and wood area from their angles
-  and clumping) is computed outside ED-MORE, by
+  plasticity slopes from Vcmax25, the interception per unit of leaf and wood area, `leaf_intercept_k`
+  and `wood_intercept_k`, from their angles and clumping) is computed outside ED-MORE, by
   `scripts/prepare_input/pft_traits/README.md`, and written into the PFT file.
 - **Optional keys** read with a fallback to a default. They are the solver settings, process switches and
   whole blocks (`[soil]`, `[ground_surface_layer]`, `[aerodynamics]`, `[soil_carbon]`, `[trait_dynamics]`, most of
@@ -99,14 +99,14 @@ The main file holds all non-PFT settings. It names the PFT file in `[init].pft_c
 | Block | What it controls |
 |---|---|
 | `[run]` | the slow step `dt_slow`, a whole number of days (`"1d"`, `"7d"`; a duration is a number and a unit `s`, `m`, `h`, `d` or `w`, and a bare number is seconds), the span as calendar dates (`start_time`, `end_time`, exclusive; `"YYYY-MM-DD[ HH:MM:SS]"`, Gregorian with leap years), `mode` (`"site"`, the default, or `"region"`), the thread count and two slow-step switches |
-| `[fast]` | the sub-daily loop: whether it runs (`fast_biophysics_on`), its step `dt_fast`, the GPP of a run without it (`gpp_ref`; its soil carbon decays at `[soil_carbon].spinup_xi`), the integrator and its error control (`time_integrator`, `rtol`, `atol_scale`, `water_atol`), the budget checks (`soil_energy_budget_atol`, `debug_error`) and canopy interception |
+| `[fast]` | the sub-daily loop: whether it runs (`fast_biophysics_on`), its step `dt_fast`, the GPP of a run without it (`gpp_ref`; its soil carbon decays at `[soil_carbon].spinup_xi`), the integrator (`time_integrator`: `"esdirk2"`, the default, or `"rk45"`) and its error control (`rtol`, `atol_scale`, `water_atol`), the budget checks (`soil_energy_budget_atol`, `debug_error`), where in each sub-step the forcing is sampled (`forcing_sample_frac`), and the crowns' surface water: the rain and snow their leaves and wood intercept and hold (`canopy_water_on`, off by default; [vegetation_energy_dynamics](science/vegetation_energy_dynamics.md), "The canopy's surface water") |
 | `[soil]` | the ground: column, hydraulic and thermal texture, surface, and the two bottom boundaries |
 | `[ground_surface_layer]` | the layers on the soil, top down: `min_depth`, the depth from which a porous layer's matter is a layer, and one table per material. `[ground_surface_layer.water]`: the water layer (snow, ice and ponded water), a pack of layers whose bottom layer's free water is the pond: the layering's target bottoms and split and merge ratios (`layer_bottoms`, `split_ratio`, `merge_ratio`), new snow's grain radius and density in the air temperature and the wind (`new_snow_radius_*`, `new_snow_density_*`, `new_snow_temp_*`, `new_snow_wind_*`), the settling's metamorphism, overburden and wind drift (`metamorphism_*`, `overburden_*`, `drift_*`), the matrix's conductivity law in its density (`conductivity_coeffs`), the grains' growth, dry from a fit file and wet, and their radius when they refreeze (`grain_growth_file`, `grain_wet_*`, `refrozen_radius`), snow's albedo from its grains (`snow_optics_file`, `grain_shape_ratio`) and the matrix densities up to which it has snow's optics and from which solid ice's (`firn_density`, `ice_closeoff_density`), the albedos of solid ice and standing water, the emissivity, the liquid its ice holds, the cover's scale, the pond's capacity, and the pack at a fresh start ([ground_surface_layers](science/ground_surface_layers.md)). `[ground_surface_layer.litter]`: the litter's `mass_source` (`none` or `metabolic_litter`), its bulk density, its conductivity dry and saturated, its water retention as a soil layer's, its pieces' area per mass and clumping, which set its cover of the ground, and its albedos and emissivity ([ground_surface_layers](science/ground_surface_layers.md)) |
-| `[aerodynamics]` | the canopy aerodynamics' parameters |
+| `[aerodynamics]` | the canopy aerodynamics' parameters: the wind through the canopy, which its drag sets (`stress_ratio_dense`, `stress_ratio_rate`, `roughness_sublayer`; the drag coefficient is the PFT file's `[pft].drag_coefficient`), the roughness of the snow, soil and litter under it, the air between the ground and the canopy air (`ground_eddy_scale`, `ground_eddy_floor`, `prandtl_turbulent`), the canopy air's depth (`canopy_freeboard`, `min_canopy_depth`), the Monin–Obukhov surface layer, and the floors on the winds and conductances ([canopy_aerodynamics](science/canopy_aerodynamics.md)) |
 | `[demography]` | the stand's structure: one switch per operator, and the settings of cohort and patch fusion, fission, the cull, treefall gaps and recruitment |
 | `[init]` | how the run starts, and the path to the PFT file |
 | `[trait_dynamics]` | light acclimation of leaf traits (`trait_plasticity_on`) |
-| `[leaf_physiology]` | leaf photosynthesis and stomatal conductance: the model selectors and the biochemistry every PFT shares |
+| `[leaf_physiology]` | leaf photosynthesis and stomatal conductance: the model selectors (`stomatal_model`: `"leuning"`, `"medlyn"` or `"katul"`; `temp_response_form`: `"arrhenius"` or `"peaked"`; `colimitation`: `"min"` or `"quadratic"`; `use_boundary_layer`, whether the stomata see the CO₂ and humidity at the leaf's surface, across its boundary layer, or the canopy air's), all required, and the biochemistry every PFT shares ([leaf_gas_exchange](science/leaf_gas_exchange.md)) |
 | `[soil_carbon]` | the CENTURY decomposition: selectors, rate parameters, cold-start spin-up |
 | `[forcing]`, `[site]` | the meteorological driver, and where the site is |
 | `[maps]` | static maps of soil and Chave E on the forcing grid ([Input maps](#input-maps)) |
@@ -280,11 +280,13 @@ reaches the cohorts (`scripts/calibrate_fast`).
 **A start that cannot proceed stops the run**, naming the mode, the file and the problem: a file that
 cannot be opened, a census with no row for the site or a malformed column or row, or a state file
 without a row for each of the run's polygons or with a PFT, site or soil-layer count unlike the run's. A
-state file must hold every variable this ED-MORE reads; one from an older ED-MORE stops the run at the first
-it lacks, so start that run again from its census or bare ground. A state file records its `state_format`
-(1 now); a file of a later format stops the run, naming it, and a file with none is read as the layout before
-the format was recorded, with a message saying so. `[init].init_mode` is 0, 1 or 2: another value stops the run. A run that asks for a stand never
-starts from bare ground instead. `edmore` stops, and `edmore.model.Run` raises `RuntimeError`.
+state file records its layout in the attribute `state_format`. A file of a later format than this ED-MORE
+reads stops the run, naming it; a file with none, written before the format was recorded, is read with a
+message saying so, and the reader converts its layout (a snow pack held apart becomes the water layer).
+A file that lacks a variable the reader needs stops the run at the first it lacks: start that run again
+from its census or bare ground. `[init].init_mode` is 0, 1 or 2: another value stops the run. A run that
+asks for a stand never starts from bare ground instead. `edmore` stops, and `edmore.model.Run` raises
+`RuntimeError`.
 
 **The initial soil state** is `[init].soil_temp` [K] and `[init].soil_theta` [m³ m⁻³], both optional:
 every soil layer of every patch starts there, unless a state file restores the soil. They default to
@@ -331,7 +333,7 @@ on, the keys the source, the location and the switches pick are required; the re
   `grid_index`) or `"nearest"` (to `[site]` latitude and longitude).
 
 The file formats, the ERA5-Land and flux-tower preparation, and the recycling rules are in
-[`science/forcing.md`](science/forcing.md). Four things to know before writing a config:
+[`science/forcing.md`](science/forcing.md). What to know before writing a config:
 
 - **Every forcing clock is UTC.** A file must carry `time_zone = "UTC"`; the solar geometry takes local
   solar time from `[site].longitude`. Convert a local-time source when you build the file, and shift the
@@ -344,28 +346,33 @@ The file formats, the ERA5-Land and flux-tower preparation, and the recycling ru
   ERA5-Land, a calendar year's first record is at 01:00.
 - **ED-MORE never gap-fills.** A missing or NaN required value is a hard error, not an interpolation.
 - **The records are described, not guessed.** `timestep`, `avg_convention` (`"end"` or `"begin"`),
-  `sw_partition`, `lwdown_source` (`"file"` or `"synthesize"`), `start_clamp` (`"error"` or `"hold"`:
-  a run that starts before the first record) and `recycle` (whether to repeat a calendar window of the
-  file) are required for a forced run.
+  `sw_partition` (`"clearidx"`, `"logistic"`, `"weiss_norman"` or `"passthrough"`, a file that carries the
+  four shortwave streams; [forcing](science/forcing.md) §6), `lwdown_source` (`"file"` or `"synthesize"`),
+  `start_clamp` (`"error"` or `"hold"`: a run that starts before the first record) and `recycle` (whether
+  to repeat a calendar window of the file) are required for a forced run.
 - **The rain/snow split is one ramp with three keys.** `precip_all_snow_temp` (272.16 K) and
   `precip_all_rain_temp` (274.16 K), the temperatures at and below and at and above which all precipitation
-  is snow or rain, and `precip_wet_bulb_weight` (0), the weight of the wet-bulb temperature against the air's
-  in the temperature the ramp follows ([forcing](science/forcing.md) §7). The first must be below the second.
+  is snow or rain, and `precip_wet_bulb_weight` (0, in [0, 1]), the weight of the wet-bulb temperature
+  against the air's in the temperature the ramp follows ([forcing](science/forcing.md) §7). The first must
+  be below the second.
 - **The diffuse fraction can be a logistic of the clearness index.** `sw_partition = "logistic"` takes
   `kd_midpoint` (0.60) and `kd_slope` (9.0) ([forcing](science/forcing.md) eq. (7a)); setting either with
   another `sw_partition` stops the run.
-- **The PAR shares of shortwave are keys.** With `sw_partition = "clearidx"` or `"logistic"`, `fpar_beam` (0.43) and
-  `fpar_diffuse` (0.52), each in (0, 1), are the shares of the beam and of the diffuse shortwave that
-  are PAR ([forcing](science/forcing.md) §6). Setting either with another `sw_partition` stops the run.
+- **The PAR shares of shortwave are keys.** With `sw_partition = "clearidx"` or `"logistic"`, `fpar_beam`
+  (0.43) and `fpar_diffuse` (0.52), each in (0, 1), are the shares of the beam and of the diffuse shortwave
+  that are PAR ([forcing](science/forcing.md) §6). Setting either with another `sw_partition` stops the run.
 
-**The forcing is moved to each patch's canopy-air top.** There is no fixed reference height: every sample
-is taken from the forcing's own heights to the top of each patch's canopy air space, which grows with the
-stand, and the aerodynamics runs from there ([`science/forcing.md`](science/forcing.md) §8).
+**The forcing is taken at its own heights above each patch's zero plane.** There is no fixed reference
+height: each patch's surface layer runs from its own displacement up to the forcing's heights, and the
+forcing's temperature and pressure are moved to the top of each patch's canopy air space, which grows with
+the stand ([`science/forcing.md`](science/forcing.md) §8, "The reference heights").
 
 - **Declare the forcing's own heights in `[forcing]`:** `tq_height` and `wind_height`; `height_above`
-  (`"zero_plane"` for a reanalysis, `"ground"` for a flux tower); and `wind_exposure` (`"open_terrain"`
-  for ERA5's 10 m wind, with `wind_exposure_z0` and `wind_blending_height`, or `"local"`, which refuses
-  those two). `ed_config_main.toml` shows ERA5-Land's values.
+  (`"zero_plane"` for a reanalysis; `"ground"` for a flux tower over the stand it measures, its sensor a
+  fixed height above the site's mean zero plane; tower data recycled over another stand take
+  `"zero_plane"` and the sensor's height above the observed stand's zero plane); and `wind_exposure`
+  (`"open_terrain"` for ERA5's 10 m wind, with `wind_exposure_z0` and `wind_blending_height`, or
+  `"local"`, which refuses those two). `ed_config_main.toml` shows ERA5-Land's values.
 - **The terrain lapse** (`[site].apply_elevation_lapse`, required for a forced run) moves temperature,
   pressure, humidity (at constant relative humidity) and file longwave from the forcing cell's elevation
   to the site's. `[site].lapse_rate_tair` takes one rate or twelve monthly rates [K m⁻¹, 0–0.01] and is
@@ -483,6 +490,14 @@ the PFT count.
 
 **Stomatal stress points.** `stomata_psi_onset`, `wstress_psi_open` and `wstress_psi_close` are optional;
 absent, they follow each PFT's leaf turgor-loss point from its `[hydraulics]` curve.
+
+**Optional leaf and canopy traits.** `capacity_low_temp` [K] and `capacity_low_temp_slope` [K⁻¹] set how
+Vcmax, Jmax and TPU fall in a cold leaf (277.8637 K and 0.4 K⁻¹ by default;
+[`science/leaf_gas_exchange.md`](science/leaf_gas_exchange.md) eq. (3b)). `leaf_stomata_sides`, in [1, 2]
+(1 by default), is the number of the leaf's sides that carry stomata, each behind its own boundary layer
+([`science/vegetation_energy_dynamics.md`](science/vegetation_energy_dynamics.md) eq. (2)).
+`drag_coefficient` (0.2 by default) is the drag of the leaves and wood on the wind, which sets the canopy's
+roughness and displacement ([`science/canopy_aerodynamics.md`](science/canopy_aerodynamics.md) §5).
 
 ## Output
 
@@ -749,6 +764,6 @@ Each example ships a complete main and PFT config pair; read them next to this p
 | Example | Config | Shows |
 |---|---|---|
 | [example 03](../examples/example03_demography/) | `example_config_main.toml`, `example_config_pft.toml` | the demography engine alone, from near-bare ground, with no fast loop |
-| [example 04](../examples/example04_column_biophysics/) | `sites/bci/calibration/ed_config_calibrated.toml`, `sites/harvard/ed_config_eval.toml` | a site run at a flux tower: tower forcing (`format = "default"`), a census start |
+| [example 04](../examples/example04_column_biophysics/) | `sites/bci/calibration/ed_config_calibrated.toml`; `sites/harvard/`, `sites/tonzi/` and `sites/toolik/ed_config_eval.toml` | a site run at a flux tower: tower forcing (`format = "default"`), a census start |
 | [example 05](../examples/example05_forest_regeneration/) | `ed_config_regeneration.toml`; `palo_verde/ed_config_inventory.toml` | regrowth from bare ground with state files; an ERA5-Land site run from a census |
 | [example 06](../examples/example06_regional_run/) | written by `run_regions.py` | a region run on the ED_ERA5land archive |
