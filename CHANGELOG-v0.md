@@ -770,7 +770,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   from it, so it is not the reference), Kelvin's humidity at a potential far below air-dry, and the regional
   run's split of cells into regions. (#NNN)
 - `examples/example06_regional_run/run_regions.py` takes `--threads` as one value or one per region and splits the
-  cost in proportion to the threads, for nodes of different core counts; one value splits as before. (#NNN)
+  cost in proportion to the threads, for nodes of different core counts; one value splits as before. `--submit`
+  takes one batch command or one per region, and `--share` sets each region's share of the cost where it should
+  not follow its threads (threads that are two to a core). (#NNN)
 - The science pages state the evidence for the night-time settings `zeta_max_stable`, `ustmin` and `ugbmin`
   (`docs/science/canopy_aerodynamics.md`), and that carrying specific humidity unchanged to the reference
   height neglects the surface layer's humidity gradient (`docs/science/forcing.md`). (#NNN)
