@@ -16,7 +16,7 @@ module ed_fast_dynamics
    use ed_output_types,         only : output_buffers_t
    use ed_met_types,            only : met_source_t, met_cursor_t, met_forcing_t
    use ed_met,                  only : met_co2
-   use ed_forcing_params,       only : CO2_SOURCE_FILE
+   use ed_forcing_params,       only : CO2_SOURCE_FILE, HEIGHT_ABOVE_GROUND
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
    use ed_patch_state_vars,     only : surface_layer_top_temp, clear_owed_rates
    use ed_fast_integ_types,         only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
@@ -41,7 +41,7 @@ module ed_fast_dynamics
    use ed_fast_integ_stepper,          only : fast_step
    use ed_fast_state,           only : gather_patch, scatter_patch, accumulate_fast_to_slow,  &
                                        seed_start_canopy_air, plan_day_closes, close_cohort_day
-   use ed_fast_forcing,         only : sample_window, site_forcing, patch_forcing
+   use ed_fast_forcing,         only : sample_window, site_forcing, patch_forcing, site_mean_displacement
    use ed_fast_diag,            only : size_staging, record_substep, fold_window
    !$ use omp_lib,               only : omp_get_thread_num
    implicit none
@@ -179,6 +179,8 @@ contains
       integer(ik) :: ip, isub, npatch, ncoh_max, nsub, n_thread, ith, is_p, k, iv
       integer(ik), allocatable :: visit(:)          ! the patch loop's order, costliest first
       real(wp),    allocatable :: neg_cost(:)
+      real(wp),    allocatable :: patch_displace(:)   ! (patch) [m] each patch's zero-plane displacement
+      real(wp),    allocatable :: site_displace(:)    ! (site)  [m] the area-weighted mean of its patches'
       integer(lk) :: tick0, tick1, tick_rate
       logical     :: do_forcing, do_fast
       !--- The calendar-day clock of the window (plan_day_closes) and the sites' air temperature by day.
@@ -266,6 +268,27 @@ contains
       end do
 
       !---~---
+      !   A tower's sensor stands a fixed height above the site's mean zero plane, so each patch's
+      ! forcing needs the site's mean displacement (docs/science/forcing.md §8, "The reference
+      ! heights"). Each patch's is the window's geometry, gathered in parallel, and the mean is
+      ! folded in patch order after the loop. A reanalysis's heights are above each patch's own zero
+      ! plane and need none.
+      !---~---
+      allocate(site_displace(max(poly%site%n, 1_ik)))
+      site_displace = 0.0_wp
+      if (do_forcing .and. cfg%forcing%height_above == HEIGHT_ABOVE_GROUND) then
+         allocate(patch_displace(npatch))
+         !$omp parallel do default(shared) schedule(static) num_threads(n_thread) private(iv, ith)
+         do iv = 1_ik, npatch
+            ith = 1_ik
+            !$ ith = int(omp_get_thread_num(), ik) + 1_ik
+            call gather_patch(poly, cfg, iv, step_data(ith)%static, step_data(ith)%dynamic)
+            patch_displace(iv) = step_data(ith)%static%displace
+         end do
+         call site_mean_displacement(poly, patch_displace, site_displace)
+      end if
+
+      !---~---
       !   The costliest patches first, by each one's wall time in the last window, so the last
       ! patches the threads pick up are short ones. The order decides only which thread runs a
       ! patch and when, so every result is the same. Before any measurement (a start or a
@@ -309,7 +332,7 @@ contains
          patch_work(:, ip) = 0_ik
          do isub = 1_ik, nsub
             !--- The patch's forcing, the site's air temperature (thermal acclimation) and the precipitation split.
-            call patch_forcing(cfg, sd%static, met_site(isub, is_p), do_forcing, sd%forcing)
+            call patch_forcing(cfg, sd%static, met_site(isub, is_p), do_forcing, site_displace(is_p), sd%forcing)
             red_site(RED_TAIR_DAY, isub, ip) = met_site(isub, is_p)%air_temp
             red_site(RED_RAINF,      isub, ip) = area * sd%forcing%rainfall
             red_site(RED_SNOWFALL,   isub, ip) = area * sd%forcing%snowfall

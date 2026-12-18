@@ -115,7 +115,7 @@ program test_pft_config
       call ensure_forcing_capacity(forcing, 0_ik)
       dyn%soil%temp(1)  = 290.0_wp
       dyn%soil%theta(1) = 0.20_wp
-      call patch_forcing(cfg, bare, met, .false., forcing)
+      call patch_forcing(cfg, bare, met, .false., 0.0_wp, forcing)
       call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.0_wp,         &
                                    spread(1.0_wp, 1, N_POROUS), [real(wp) ::], forcing)
       call check_close(forcing%sw_up_vis, 0.14_wp * forcing%sw_in_vis, 1.0e-12_wp,                            &

@@ -28,7 +28,8 @@ module ed_polygon
                                              WORK_WATER_FORCED_CUT, WORK_WATER_FORCED_COHORT,                      &
                                              WORK_WATER_NODE_UNSOLVED, WORK_STACK_NEWTON, WORK_STACK_FALLBACK,     &
                                              WORK_WATER_FORCED_HELD, WORK_WATER_LINE_SEARCH, WORK_WATER_BLOCK_SWEEP, &
-                                             WORK_WATER_HELD_OUT
+                                             WORK_WATER_HELD_OUT, WORK_AERO_REF_HEIGHT_FLOOR
+   use ed_forcing_params,             only : HEIGHT_ABOVE_GROUND
    use ed_slow_restructure_cohorts,   only : max_cohort_count
    use ed_slow_ledger,                only : slow_ledger_report, slow_ledger_finite
    use ed_soil_carbon,                only : soil_carbon_bad_pool
@@ -70,6 +71,7 @@ module ed_polygon
       !---~---
       integer(ik)         :: most_patches = 0_ik, most_cohorts = 0_ik
       character(len=19)   :: most_patches_when = '', most_cohorts_when = ''
+      logical             :: sensor_warned = .false.      ! the outgrown-sensor warning has been printed (polygon_step)
       real(wp)            :: area_start = 0.0_wp          ! the patch areas' sum at the start
       integer(ik)         :: status = RUN_OK           ! the last step's status
    end type polygon_run_t
@@ -130,6 +132,7 @@ contains
       restructured = restructure_due(poly%deferred)
       call advance_one_step(poly, cfg, run%ledgers, met_src=met_src, met_cur=run%met_cur,               &
                             step_start=step%start, out_bufs=out_bufs, patch_threads=run%patch_threads)
+      call warn_outgrown_sensor(cfg, run, label_of(run), time_to_string(step%start))
       if (restructured) then
          if (poly%patch%n > run%most_patches) then
             run%most_patches      = poly%patch%n
@@ -261,6 +264,34 @@ contains
          end do
       end if
    end subroutine report_failure
+
+   !---~---
+   !   A tower's sensor stands a fixed height above the site's mean zero plane. Once the stand's
+   ! zero plane reaches the sensor's height, the surface layer's floor of 2 z0 holds the sensor's
+   ! height above a patch's zero plane (the count of WORK_AERO_REF_HEIGHT_FLOOR): the stand has
+   ! outgrown the declared sensor. The first such step prints one warning.
+   !---~---
+   subroutine warn_outgrown_sensor(cfg, run, label, when)
+      type(ed_config_t),   intent(in)    :: cfg
+      type(polygon_run_t), intent(inout) :: run
+      character(len=*),    intent(in)    :: label, when
+      if (run%sensor_warned .or. cfg%forcing%height_above /= HEIGHT_ABOVE_GROUND) return
+      if (run%ledgers%work(WORK_AERO_REF_HEIGHT_FLOOR) <= 0_ik) return
+      run%sensor_warned = .true.
+      write(*,'(5a)') ' WARNING: ', label, 'on ', when, ': the simulated stand has outgrown the declared sensor height.'
+      write(*,'(2a)') '          The sensor is within two roughness lengths of a patch''s zero plane, or below it, ', &
+                      'and the surface layer''s floor holds its height.'
+      write(*,'(2a)') '          A tower over a different stand is better declared with height_above = "zero_plane" ', &
+                      'and its height above that stand''s zero plane.'
+   end subroutine warn_outgrown_sensor
+
+   !--- How a polygon's messages name it: its label and a space, or nothing for a site run.
+   pure function label_of(run) result(s)
+      type(polygon_run_t), intent(in) :: run
+      character(len=:), allocatable :: s
+      s = ''
+      if (len_trim(run%label) > 0) s = trim(run%label)//' '
+   end function label_of
 
    !---~---
    !   polygon_report -- one polygon's end-of-run conservation reports: the two whole-column

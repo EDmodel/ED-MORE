@@ -21,7 +21,7 @@ module ed_fast_forcing
    implicit none
    private
 
-   public :: sample_window, site_forcing, patch_forcing
+   public :: sample_window, site_forcing, patch_forcing, site_mean_displacement
 
 contains
 
@@ -82,27 +82,52 @@ contains
    end subroutine site_forcing
 
    !---~---
+   !   The area-weighted mean displacement height of each site's patches [m], from the patches' own
+   ! (docs/science/forcing.md §8, "The reference heights"). It is summed in patch order, so it does
+   ! not depend on the thread count, and it is made from the patches' state at the window's start,
+   ! so a restart reproduces it. A site with no patch has 0.
+   !---~---
+   pure subroutine site_mean_displacement(poly, patch_displace, site_displace)
+      type(polygon_t), intent(in)  :: poly
+      real(wp),        intent(in)  :: patch_displace(:)   ! (patch) [m] each patch's zero-plane displacement
+      real(wp),        intent(out) :: site_displace(:)    ! (site)  [m]
+      real(wp)    :: weight(size(site_displace))
+      integer(ik) :: ip, is
+      site_displace = 0.0_wp
+      weight        = 0.0_wp
+      do ip = 1_ik, poly%patch%n
+         is = poly%patch%owner_site(ip)
+         site_displace(is) = site_displace(is) + poly%patch%area(ip) * patch_displace(ip)
+         weight(is)        = weight(is) + poly%patch%area(ip)
+      end do
+      where (weight > 0.0_wp) site_displace = site_displace / weight
+   end subroutine site_mean_displacement
+
+   !---~---
    !   The patch's drivers for one sub-step from its site's sample `met`: the air, moved to the
    ! patch's canopy-air top along its log profile when to_top (met_to_cas_top,
    ! docs/science/forcing.md §8; without a forcing source the record already is the air
-   ! there), and the sky, which the height does not change.
+   ! there), and the sky, which the height does not change. site_displace is the mean
+   ! displacement height of the patch's site (site_mean_displacement), which fixes a tower's
+   ! sensor height above every patch's zero plane.
    !---~---
-   subroutine patch_forcing(cfg, static, met, to_top, forcing)
+   subroutine patch_forcing(cfg, static, met, to_top, site_displace, forcing)
       type(ed_config_t),          intent(in)    :: cfg
       type(fast_static_state_t),  intent(in)    :: static
       type(met_forcing_t),        intent(in)    :: met
       logical,                    intent(in)    :: to_top
+      real(wp),                   intent(in)    :: site_displace   ! [m]
       type(fast_forcing_t),       intent(inout) :: forcing   ! sized to the largest patch (ensure_forcing_capacity)
       type(met_forcing_t) :: met_top
       real(wp)            :: wind_factor, factor_top
       if (to_top) then
-         met_top = met_to_cas_top(met, cfg%forcing, static%z_top, static%displace, static%rough)
+         met_top = met_to_cas_top(met, cfg%forcing, static%z_top, static%displace, static%rough, site_displace)
          call fill_forcing(forcing, met_top, cfg%forcing)
-         call forcing_reference(cfg%forcing, static%z_top, static%displace, static%rough, wind_factor,           &
-                                forcing%zref_wind, forcing%zref_scalar)
-         factor_top = cas_top_wind_factor(cfg%forcing, static%z_top, static%displace, static%rough)
+         call forcing_reference(cfg%forcing, static%z_top, static%displace, static%rough, site_displace,         &
+                                wind_factor, forcing%zref_wind, forcing%zref_scalar)
+         factor_top = cas_top_wind_factor(cfg%forcing, static%z_top, static%displace, static%rough, site_displace)
          forcing%wind_ref_ratio = wind_factor / factor_top
-         forcing%ref_floored    = reference_floor_binds(cfg%forcing, static%displace, static%rough)
+         forcing%ref_floored    = reference_floor_binds(cfg%forcing, static%rough, site_displace)
       else
          call fill_forcing(forcing, met, cfg%forcing)
          forcing%wind_ref_ratio = 1.0_wp

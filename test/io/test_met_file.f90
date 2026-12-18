@@ -31,7 +31,8 @@ program test_met_file
                                      LW_SYNTHESIZE
    use ed_met_types,          only : met_forcing_t, met_source_t, met_cursor_t, FLD_TAIR, FLD_QAIR, FLD_PSURF
    use ed_met,                only : cosz_reconstruct_factor, disaggregate_sw, cas_top_wind_factor, met_to_cas_top, &
-                                     forcing_reference, met_open, met_cursor_init, met_advance, met_instant, met_close,   &
+                                     forcing_reference,   &
+                                     met_open, met_cursor_init, met_advance, met_instant, met_close,   &
                                      met_at_site, tq_height_pressure, met_check_span
    use ed_met_grid,           only : great_circle_distance, nearest_grid_index
    use ed_met_share,          only : MET_OK, MET_ERR_WINDOW_NOT_WHOLE_YEARS, MET_ERR_START_NOT_A_RECORD, &
@@ -796,12 +797,12 @@ contains
       f%wind_exposure = WIND_EXPOSURE_OPEN_TERRAIN
       f%wind_exposure_z0 = 0.03_wp
       f%wind_blending_height = 40.0_wp
-      fac = cas_top_wind_factor(f, ZC, D, Z0)
+      fac = cas_top_wind_factor(f, ZC, D, Z0, D)
       call check('ERA5 wind: open-terrain step, then the patch profile', fac,                     &
                  log(40.0_wp/0.03_wp) / log(10.0_wp/0.03_wp) * log((ZC - D)/Z0) / log(40.0_wp/Z0), 1.0e-12_wp)
       call check('ERA5 wind: ~0.73 u10 at the top of a 25 m canopy', fac, 0.729_wp, 1.0e-3_wp)
       m%air_temp = 290.0_wp
-      top = met_to_cas_top(m, f, ZC, D, Z0)
+      top = met_to_cas_top(m, f, ZC, D, Z0, D)
       call check('temperature conserves theta from d + 2 m', top%air_temp, 290.0_wp - GC * (ZC - (D + 2.0_wp)), 1.0e-12_wp)
       call check('theta at the top equals theta at the forcing height',                            &
                  top%air_temp + GC * ZC, 290.0_wp + GC * (D + 2.0_wp), 1.0e-9_wp)
@@ -810,12 +811,12 @@ contains
       f%wind_exposure = WIND_EXPOSURE_LOCAL
       f%tq_height = 40.0_wp
       f%wind_height = 40.0_wp
-      call check('tower wind: the patch profile from 40 m above the ground', cas_top_wind_factor(f, ZC, D, Z0), &
+      call check('tower wind: the patch profile from 40 m above the ground', cas_top_wind_factor(f, ZC, D, Z0, D), &
                  log((ZC - D)/Z0) / log((40.0_wp - D)/Z0), 1.0e-12_wp)
-      top = met_to_cas_top(m, f, ZC, D, Z0)
+      top = met_to_cas_top(m, f, ZC, D, Z0, D)
       call check('tower temperature: along the dry adiabat from 40 m', top%air_temp, 290.0_wp + GC * 10.0_wp, 1.0e-12_wp)
-      call check('tower at the top: no change', cas_top_wind_factor(f, 40.0_wp, D, Z0), 1.0_wp, 1.0e-15_wp)
-      call check('heights floored at 2 z0 above d', cas_top_wind_factor(f, D + 1.0_wp, D, Z0),       &
+      call check('tower at the top: no change', cas_top_wind_factor(f, 40.0_wp, D, Z0, D), 1.0_wp, 1.0e-15_wp)
+      call check('heights floored at 2 z0 above d', cas_top_wind_factor(f, D + 1.0_wp, D, Z0, D),       &
                  log(2.0_wp) / log((40.0_wp - D)/Z0), 1.0e-12_wp)
       !--- The whole record: wind and vector scaled, temperature and pressure moved, rho re-derived, the rest kept.
       f%height_above = HEIGHT_ABOVE_ZERO_PLANE
@@ -829,8 +830,8 @@ contains
       m%air_temp = 290.0_wp
       m%air_shv = 0.009_wp
       m%air_pressure = 98000.0_wp
-      top = met_to_cas_top(m, f, ZC, D, Z0)
-      fac = cas_top_wind_factor(f, ZC, D, Z0)
+      top = met_to_cas_top(m, f, ZC, D, Z0, D)
+      fac = cas_top_wind_factor(f, ZC, D, Z0, D)
       call check('record: wind speed scaled', top%wind, 5.0_wp * fac, 1.0e-12_wp)
       call check('record: vector scaled (u)', top%wind_u, 3.0_wp * fac, 1.0e-12_wp)
       call check('record: vector scaled (v)', top%wind_v, -4.0_wp * fac, 1.0e-12_wp)
@@ -857,7 +858,7 @@ contains
       !--- A tower's pressure is the ground's: from there, at its 40 m air brought down to the ground.
       f%height_above = HEIGHT_ABOVE_GROUND
       f%tq_height = 40.0_wp
-      top = met_to_cas_top(m, f, ZC, D, Z0)
+      top = met_to_cas_top(m, f, ZC, D, Z0, D)
       call check('record: a tower''s pressure under the dry adiabat from the ground', top%air_pressure,     &
                  98000.0_wp * ((290.0_wp + GC * 10.0_wp) / (290.0_wp + GC * 40.0_wp))                         &
                  ** (cp_air / (r_dry * (1.0_wp + virtual_temp_factor * 0.009_wp))), 1.0e-9_wp)
@@ -870,7 +871,7 @@ contains
       !---~---
       m%air_temp = t_3ple
       m%precip = 1.0e-3_wp
-      top = met_to_cas_top(m, f, ZC, D, Z0)
+      top = met_to_cas_top(m, f, ZC, D, Z0, D)
       call check('record: total precipitation unchanged', top%precip, 1.0e-3_wp, 1.0e-15_wp)
       call precip_phase(m%precip, m%air_temp, m%air_shv, m%air_pressure, f%precip_all_snow_temp,       &
                         f%precip_all_rain_temp, f%precip_wet_bulb_weight, rain_ref, snow_ref)
@@ -899,12 +900,12 @@ contains
       f%wind_exposure = WIND_EXPOSURE_OPEN_TERRAIN
       f%wind_exposure_z0 = 0.03_wp
       f%wind_blending_height = 40.0_wp
-      call forcing_reference(f, ZC, D, Z0, fac, zw, zs)
+      call forcing_reference(f, ZC, D, Z0, D, fac, zw, zs)
       call check('open terrain: the wind is returned to its blending height', fac,                       &
                  log(40.0_wp / 0.03_wp) / log(10.0_wp / 0.03_wp), 1.0e-12_wp)
       call check('open terrain: the wind''s height is the blending height above the zero plane', zw, D + 40.0_wp, 1.0e-12_wp)
       call check('open terrain: the gridded scalars are taken there too', zs, D + 40.0_wp, 1.0e-12_wp)
-      call forcing_reference(f, ZC, 0.5_wp * D, Z0, fac2, zw2, zs2)
+      call forcing_reference(f, ZC, 0.5_wp * D, Z0, D, fac2, zw2, zs2)
       call check('open terrain: the factor does not depend on the patch', fac2, fac, 1.0e-15_wp)
       call check('... and the height follows the patch''s displacement', zw2, 0.5_wp * D + 40.0_wp, 1.0e-12_wp)
       !--- A tower above the canopy, heights above the ground: the sensor's own, the same for any patch.
@@ -912,16 +913,23 @@ contains
       f%wind_exposure = WIND_EXPOSURE_LOCAL
       f%tq_height = 40.0_wp
       f%wind_height = 41.0_wp
-      call forcing_reference(f, ZC, D, Z0, fac, zw, zs)
+      call forcing_reference(f, ZC, D, Z0, D, fac, zw, zs)
       call check('a tower above the top: the wind is the sensor''s', fac, 1.0_wp, 0.0_wp)
       call check('... at its own height', zw, 41.0_wp, 0.0_wp)
       call check('... and the scalars at theirs', zs, 40.0_wp, 0.0_wp)
-      call forcing_reference(f, ZC, 0.3_wp * D, 0.2_wp * Z0, fac2, zw2, zs2)
-      call check_true('... whatever the patch''s roughness and displacement', fac2 == fac .and. zw2 == zw .and. zs2 == zs, fac2)
+      !---~---
+      !   A tower's sensor is a fixed height above the site's mean zero plane, here the patch's own
+      ! (a uniform stand): the same offset above any patch's zero plane, so a patch of another
+      ! displacement sees the sensor at its own displacement plus that offset.
+      !---~---
+      call forcing_reference(f, 20.0_wp, 0.3_wp * D, 0.2_wp * Z0, D, fac2, zw2, zs2)
+      call check('a patch of another displacement: the sensor''s offset above its zero plane', zw2,  &
+                 0.3_wp * D + (41.0_wp - D), 1.0e-12_wp)
+      call check('... for the scalars too', zs2, 0.3_wp * D + (40.0_wp - D), 1.0e-12_wp)
       !--- A sensor below the canopy-air top: the wind moved up to it along the patch's log profile.
       f%wind_height = 20.0_wp
       f%tq_height = 20.0_wp
-      call forcing_reference(f, ZC, D, Z0, fac, zw, zs)
+      call forcing_reference(f, ZC, D, Z0, D, fac, zw, zs)
       call check('a sensor below the top: its wind moved up the log profile (heights floored at 2 z0)', fac,       &
                  log((ZC - D) / Z0) / log(2.0_wp), 1.0e-12_wp)
       call check('... referenced at the top', zw, ZC, 0.0_wp)
@@ -929,7 +937,7 @@ contains
       f%height_above = HEIGHT_ABOVE_ZERO_PLANE
       f%wind_height = 10.0_wp
       f%tq_height = 2.0_wp
-      call forcing_reference(f, ZC, D, Z0, fac, zw, zs)
+      call forcing_reference(f, ZC, D, Z0, D, fac, zw, zs)
       call check('heights above the zero plane: a 10 m wind is at d + 10 m, below the top here', fac,             &
                  log((ZC - D) / Z0) / log(10.0_wp / Z0), 1.0e-12_wp)
       call check('... and referenced at the top', zw, ZC, 0.0_wp)
