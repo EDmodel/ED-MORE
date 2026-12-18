@@ -932,6 +932,17 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   with the switch), so the store grew without limit while the ledgers stayed closed. The dew rule belongs to
   the surface-water store and is now absent without it: no dew forms on the leaves. Runs with the switch on are
   unchanged. (#130)
+- The model sets abrupt underflow itself, in the executable, in each call of the Python library that
+  computes, and in every thread of its parallel loops, so a number too small to represent at full precision
+  is zero in every run. The Python library used to compute with gradual underflow while an ifx executable
+  flushes to zero, and a snowfall that left a denormal rate at a cohort divided into itself as a NaN: a run
+  through `python -m edmore.model` on an ifx build stopped on the first slow day. Only runs in which denormal
+  numbers arose differ, on any compiler, at round-off; the library gives its caller's floating-point mode back
+  when a call returns. (#130)
+- A restart reads each litter layer's depth from the state file and does not compute it again from the dry
+  matter, which production (IPO) builds rounded one unit in the last place differently from the run that wrote
+  the file, so a restart from such a build was not bit-exact. Restarts on IPO builds are now bit-exact, as on
+  the other builds; continuous runs are unchanged. (#130)
 - A water layer a sublimating pack left with round-off water, and so a meaningless temperature, no longer has that
   temperature read: the stage fuses it into its neighbour, or lets a lone one skip the compaction and grain growth
   that read it (a Debug build stopped on the overflow). Water and energy are conserved exactly; only runs that
