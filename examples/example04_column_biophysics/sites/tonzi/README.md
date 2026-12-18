@@ -108,10 +108,10 @@ Means over the tower's measured hours, 2011–2019, every hour of the day weight
 
 | | tower | default | calibrated |
 |---|---|---|---|
-| GPP [µmol m⁻² s⁻¹] | 2.85 | 3.44 | 2.49 |
-| LE [W m⁻²] | 31.9 | 39.0 | 27.1 |
-| H [W m⁻²] | 57.8 | 53.0 | 62.1 |
-| net radiation [W m⁻²] | 103.3 | 87.2 | 86.6 |
+| GPP [µmol m⁻² s⁻¹] | 2.85 | 3.58 | 2.39 |
+| LE [W m⁻²] | 31.9 | 38.6 | 26.7 |
+| H [W m⁻²] | 57.8 | 54.7 | 63.4 |
+| net radiation [W m⁻²] | 103.3 | 88.1 | 87.1 |
 | June–August LE / H bias [W m⁻²] | | −1.1 / 0.0 | −7.2 / +6.3 |
 
 The default run, month by month:

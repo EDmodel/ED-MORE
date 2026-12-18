@@ -34,12 +34,12 @@ is u\*-filtered), and a plain mean over its measured hours would be mostly a mea
 
 | Site, run | GPP [µmol m⁻² s⁻¹] tower / model | LE [W m⁻²] | H [W m⁻²] | net radiation [W m⁻²] |
 |---|---|---|---|---|
-| BCI, default | 7.64 / 10.72 | 76.7 / 77.7 | 35.1 / 78.8 | 136.0 / 139.6 |
-| BCI, calibrated | 7.64 / 9.16 | 76.7 / 64.7 | 35.1 / 88.5 | 136.0 / 138.5 |
+| BCI, default | 7.64 / 10.37 | 76.7 / 77.1 | 35.1 / 77.5 | 136.0 / 138.2 |
+| BCI, calibrated | 7.64 / 9.07 | 76.7 / 63.8 | 35.1 / 88.8 | 136.0 / 137.7 |
 | Harvard, default | 4.56 / 4.90 | 41.1 / 52.9 | 25.2 / 44.6 | 87.3 / 87.2 |
 | Harvard, calibrated | 4.56 / 5.16 | 41.1 / 45.9 | 25.2 / 49.5 | 87.3 / 86.3 |
-| Tonzi, default | 2.85 / 3.44 | 31.9 / 39.0 | 57.8 / 53.0 | 103.3 / 87.2 |
-| Tonzi, calibrated | 2.85 / 2.49 | 31.9 / 27.1 | 57.8 / 62.1 | 103.3 / 86.6 |
+| Tonzi, default | 2.85 / 3.58 | 31.9 / 38.6 | 57.8 / 54.7 | 103.3 / 88.1 |
+| Tonzi, calibrated | 2.85 / 2.39 | 31.9 / 26.7 | 57.8 / 63.4 | 103.3 / 87.1 |
 | Toolik, default | 0.66 / 1.19 | – | – | 17.2 / 22.6 |
 | Toolik, calibrated | 0.66 / 0.75 | – | – | 17.2 / 22.5 |
 
