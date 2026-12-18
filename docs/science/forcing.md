@@ -665,7 +665,7 @@ air's. For a
 tower $`z_s`$ is the ground; for a reanalysis, whose heights are above the zero plane, it is $d$, the
 reanalysis's own surface. The aerodynamics then references both the canopy air's potential
 temperature and this air's to $`z_c`$, where each equals its actual temperature ([canopy
-aerodynamics](canopy_aerodynamics.md) §2). Humidity, radiation, total precipitation and CO₂ are
+aerodynamics](canopy_aerodynamics.md) §2). Humidity[^qlift], radiation, total precipitation and CO₂ are
 unchanged, and $`\rho_{air}`$ is re-derived, so the record
 at $`z_c`$ is one parcel of air. Its pressure is the one the patch uses: the canopy air's, the leaves'
 and the ground's. The rain/snow split, eq. (12), is made at $`T(z_c)`$: precipitation enters the
@@ -681,6 +681,11 @@ wind is returned to its blending height $`z_b`$ by the first factor of eq. (15),
 temperature and humidity are taken to $`z_b`$ too, potential temperature and specific humidity conserved.
 This neglects the stratification and the condensation of a real lift, as the move to $`z_c`$ does: the
 air's temperature stays on its dry adiabat at constant specific humidity.
+
+[^qlift]: Carrying the specific humidity unchanged neglects the humidity gradient of the surface layer: over a
+    vegetated surface the humidity at the reference height differs from the one at the canopy-air top by the
+    latent heat flux's own gradient, which grows with the lift and the flux. A lift based on the latent heat flux and the
+    surface layer's profile may be needed where the lift is large.
 
 *A tower's sensor is a fixed height above the site's mean zero plane.* Its height above the ground, $`z_m`$,
 and the site's area-weighted mean of its patches' displacements, $`\bar d`$, give the offset $`o = z_m - \bar d`$,

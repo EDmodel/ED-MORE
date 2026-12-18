@@ -71,7 +71,8 @@ the offline stand starts its column from the same memory and the run's first-day
 
 A `[[target]]` compares a series of observations with the same quantity of the offline stand. It sees the
 cohorts of its `pfts` from `min_height` to `max_height`, each counted by its full-canopy leaf area. Its score is
-the mean squared error in units of `sigma`, times `weight`; the fit minimises the sum.
+the mean squared error in units of `sigma`, times `weight`; the fit minimises the sum. A model value that is undefined
+(a year with no leaf) counts as 10 `sigma` off (`UNDEFINED_RESIDUAL`), so a trial that produces one is steered away from.
 
 | kind | observations (file columns) | the model's side |
 |---|---|---|

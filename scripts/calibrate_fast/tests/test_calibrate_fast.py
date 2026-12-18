@@ -704,7 +704,9 @@ def test_each_target_gets_its_u_star_rule():
     out, rep = data_rules.resolve_ustar({"gpp": {"on": True, "ustar_min": "diagnostic"}}, obs.iloc[:300], 0.4, USTAR, 10.0, 0.0)
     assert out["gpp"]["ustar_min"] is None and "too few" in rep["gpp"]["reason"]
     idx = pd.DatetimeIndex(["2016-05-01", "2017-05-01", "2018-05-01"])
-    assert data_rules.threshold_at(idx, {2016: 0.35, 2017: 0.45}).tolist() == [0.35, 0.45, 0.4]   # a missing year: the median
+    assert data_rules.threshold_at(idx, {2016: 0.35, 2017: 0.45, 2018: 0.4}).tolist() == [0.35, 0.45, 0.4]
+    with pytest.raises(ValueError, match=r"no value for the years \[2018\]"):
+        data_rules.threshold_at(idx, {2016: 0.35, 2017: 0.45})
     with pytest.raises(ValueError, match="provider"):
         data_rules.resolve_ustar({"gpp": {"on": True, "ustar_min": "provider"}}, obs, None, USTAR, 10.0, 0.0)
     with pytest.raises(ValueError, match="must be a number"):
@@ -1259,6 +1261,8 @@ def test_co2_from_the_run_setting(tmp_path):
     main = tmp_path / "main.toml"
     base = RunConfig({"forcing": {"co2_source": "file", "co2_file": "co2.txt"}}, {"pft": {}}, path=main)
     assert priors.co2_ppm(base, [2015, 2016]) == 401.0
+    assert priors.co2_ppm(base, [2017, 2020]) == 404.0           # past the file's end the end value holds, as in the model
+    assert priors.co2_ppm(base, [2010, 2016]) == 401.0           # and before its start the first value
     base = RunConfig({"forcing": {"co2_source": "const", "co2_const": 390.0}}, {"pft": {}}, path=main)
     assert priors.co2_ppm(base, [2015]) == 390.0
 

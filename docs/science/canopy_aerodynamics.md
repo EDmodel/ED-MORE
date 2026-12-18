@@ -195,6 +195,40 @@ There is no switch for this. ED2 does the same (`update_diagnostic_vars` calls `
 every Runge–Kutta stage), and the fixed alternative is unstable at production step sizes on most stand
 heights.
 
+### The night-time settings
+
+Three settings act where the air above a canopy is stable and the wind is weak, when the canopy air
+decouples from the air above: `zeta_max_stable` and `ustmin` in the surface layer (eqs. (3)–(4)) and `ugbmin`
+in the canopy (eq. (8)). Each was varied against the four towers' fluxes (BCI, Harvard Forest, Tonzi and
+Toolik; shipped calibrated configurations over each site's evaluation period). "Binds" below is the share
+of the surface-layer solves, from the model's work counters, in which the setting held a value.
+
+- **`zeta_max_stable` (0.5)** caps $\zeta$ in each sweep, so $`u_*`$ keeps depending on the wind on a
+  stable night. CTSM's code default is 0.5; the CLM5 technical note describes its stability functions for
+  $0.01 \le |\zeta| \le 2$. ED2 has no $\zeta$ cap; it caps the bulk Richardson number at 0.5. A sweep was held
+  at a bound in about 3 % of the solves at BCI, 17 % at Harvard Forest, 47 % at Tonzi and 33 % at Toolik. With
+  no cap at all the sensible heat flux rises by about 9 % at Tonzi, 4 % at Harvard Forest and 35 % at Toolik
+  and the latent heat flux falls by 2 to 4 %; BCI barely moves. Raising the cap to 1, 2 and 10 improves the
+  night's sensible heat flux at Tonzi (bias against the tower $-15.3$ W m⁻² as shipped, $-9.2$, $-4.2$ and
+  $-1.0$) and at Toolik ($-15.6$ to $-13.9$, $-12.6$ and $-12.3$), but it worsens the surface temperature at
+  every site (Tonzi's night bias $-0.35$ K as shipped, $-1.11$, $-1.71$ and $-2.16$) and worsens Harvard
+  Forest's night sensible heat flux (3.1 to 6.0, 7.9 and 8.5 W m⁻²).
+- **`ustmin` (0.10 m s⁻¹)** is ED2's `USTMIN`. It binds in about 1 % (BCI), 2 % (Harvard Forest), 23 %
+  (Tonzi) and 29 % (Toolik) of the solves, the calm and stable ones. Values from 0.02 to 0.10 m s⁻¹ are
+  indistinguishable against the towers; 0.20 is worse. The towers' own friction velocity is below
+  0.1 m s⁻¹ in 4 %, 7 %, 24 % and 32 % of the night hours, in the same order of sites, so the floor sits where
+  the measurement is itself least reliable.
+- **`ugbmin` (0.25 m s⁻¹)** is ED2's `UGBMIN`. It binds for most cohorts of a patch at BCI under a closed
+  canopy. It is **not** redundant with free convection: the free part of the leaf's Nusselt number is 15
+  to 25 % of the forced part the floor gives, and the understorey's leaf-to-air differences stay below
+  0.15 K. Its effect on the fluxes is nevertheless small: 0 or 0.05 m s⁻¹ changes BCI's latent heat flux by
+  0.4 W m⁻², and the other sites by less.
+
+As shipped, the night's surface temperature falls below the air's by what the towers show at Tonzi and
+Toolik (within about 0.4 K; Tonzi's low-$`u_*`$ bin $-5.8$ K against the tower's $-5.4$ K) and by 1.1 K too
+much at Harvard Forest. The night's sensible heat flux is too negative at Tonzi and Toolik at low $`u_*`$ (by
+about 15 W m⁻²). Every sensitivity run was stable and closed its budgets. The three defaults stay.
+
 ## 3. Ground ↔ CAS conductance
 
 The ground exchanges with the canopy air through two layers in series: a thin sublayer between the

@@ -17,7 +17,7 @@ import calibrate_phenology     # noqa: E402,F401  (puts the source tree's edmore
 import coupled                 # noqa: E402
 import pft_file                # noqa: E402
 import settings                # noqa: E402
-from targets import Target, crossing_doy  # noqa: E402
+from targets import UNDEFINED_RESIDUAL, Target, crossing_doy  # noqa: E402
 
 YEARS = (2019, 2020, 2021)
 
@@ -187,6 +187,14 @@ def test_date_finds_the_crossing_and_a_missing_one_is_late(tmp_path):
                       level=0.5, direction="down", doy_min=213, doy_max=366)
     assert np.isclose(down.model(cover, cover * 0)[0], 304 - 15.5)
     assert crossing_doy(pd.Series(1.0, index=days[days.year == 2020]), 0.5, "up", 60, 200) == 200.0
+
+
+def test_an_undefined_model_value_counts_as_far_off(tmp_path):
+    days, c = ramp_year()
+    cover = c[None, :]
+    t = one_target(tmp_path, "fraction", drivers(cover), {"date": ["2020-05-16"], "value": [0.0]}, scale="none", window_days=1)
+    t.model = lambda cover, loss: np.array([np.nan])
+    assert t.residuals(cover, cover * 0).tolist() == [UNDEFINED_RESIDUAL]
 
 
 def test_annual_loss_and_litter_fraction(tmp_path):

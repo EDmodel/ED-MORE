@@ -66,7 +66,7 @@ program test_therm_lib
    use ed_kinds,         only : wp, ik
    use ed_constants,     only : t_kelvin, t_3ple, r_wv, es_3ple, cp_ice, latent_heat_fusion, k_water, k_ice,   &
                                 h2o_dry_ratio, latent_heat_vap_3ple, grav, r_dry, cp_air, virtual_temp_factor,    &
-                                rho_h2o, grav_head, safe_exp
+                                rho_h2o, grav_head, safe_exp, lnexp_min
    use ed_therm_lib,     only : arrhenius_scale, peaked_arrhenius_scale, low_temperature_limit,                   &
                                 kattge_knorr_entropy,                                                              &
                                 temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,            &
@@ -603,6 +603,12 @@ contains
                       kelvin_humidity(-2.0_wp, T25 - 20.0_wp) < kelvin_humidity(-2.0_wp, T25))
       inline_h = safe_exp(-37.5_wp / grav_head * grav / (r_wv * 281.7_wp))
       call check('the helper is the inline expression bit for bit', kelvin_humidity(-37.5_wp, 281.7_wp), inline_h, 0.0_wp)
+      !--- The dry end: a potential far below the air-dry one gives the exponent's floor, a finite share, not underflow.
+      call check('a leaf at -1e4 MPa holds the exponent''s floor', kelvin_humidity(-1.0e4_wp, T25), safe_exp(lnexp_min), 0.0_wp)
+      call check_true('and that share is positive and far below the air-dry one',                                 &
+                      kelvin_humidity(-1.0e4_wp, T25) > 0.0_wp .and. kelvin_humidity(-1.0e4_wp, T25) < 1.0e-12_wp,  &
+                      kelvin_humidity(-1.0e4_wp, T25))
+      call check('and a still drier leaf holds the same', kelvin_humidity(-1.0e8_wp, T25), kelvin_humidity(-1.0e4_wp, T25), 0.0_wp)
    end subroutine test_kelvin_humidity
 
    !---~---
@@ -653,6 +659,9 @@ contains
    subroutine test_wet_bulb()
       real(wp), parameter :: P = 101325.0_wp
       real(wp) :: t, q, tw, rh, tc, stull, worst, resid, prev
+      real(wp), parameter :: COLD_AIR_C(6)  = [-20.0_wp, -15.0_wp, -10.0_wp, -10.0_wp, -5.0_wp, -2.0_wp]   ! [degC]
+      real(wp), parameter :: COLD_AIR_RH(6) = [0.5_wp, 0.7_wp, 0.3_wp, 0.9_wp, 0.5_wp, 0.7_wp]            ! [-]
+      real(wp), parameter :: COLD_BULB_C(6) = [-20.8401_wp, -15.7180_wp, -12.3449_wp, -10.3276_wp, -7.2290_wp, -3.5489_wp]
       integer  :: i, j
       print '(a)', 'test_wet_bulb:'
       call check('saturated air has the air''s wet bulb', wet_bulb_temperature(280.0_wp, sat_specific_humidity(280.0_wp, P), P), &
@@ -675,6 +684,20 @@ contains
          end do
       end do
       call check_true('against Stull (2011) over 0 to 28 degC and 30-90 %, within his 1 K', worst < 1.0_wp, worst)
+      !---~---
+      !   Below freezing, against a wet bulb of supercooled water made with Murphy & Koop (2005)'s saturation
+      ! curve over liquid water (their eq. 10) in the same energy balance, solved apart from this code (the
+      ! values are in degC; the two saturation curves differ by 0.1 % there and the bulbs by under 2 mK).
+      ! Stull (2011)'s fit, whose stated range is -20 to 50 degC and 5-99 %, is not the reference below 0 degC:
+      ! it is of the ice bulb, and it lies up to 1.7 K from the supercooled one (at -20 degC and 30 %), which is
+      ! the ice bulb's difference and the fit's own error together.
+      !---~---
+      do j = 1, 6
+         tc = COLD_AIR_C(j)
+         rh = COLD_AIR_RH(j)
+         tw = wet_bulb_temperature(t_kelvin + tc, rh_to_specific_humidity(rh, t_kelvin + tc, P), P) - t_kelvin
+         call check('below freezing, the supercooled bulb of Murphy and Koop''s curve', tw, COLD_BULB_C(j), 3.0e-3_wp)
+      end do
       !--- The root: its energy balance closes, it lies below the air's temperature and rises with humidity.
       t = t_kelvin + 1.0_wp
       prev = -huge(1.0_wp)

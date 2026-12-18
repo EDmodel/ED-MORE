@@ -24,7 +24,8 @@ module ed_plant_energy
 
    !---~---
    !   The leaves' sidedness (docs/science/vegetation_energy_dynamics.md eq. (1)): a flat leaf
-   ! exchanges heat from both sides, and its surface water evaporates from one. The sides that
+   ! exchanges heat from both sides, and its surface water evaporates from one (ED2's effarea_heat of 2
+   ! and effarea_evap of 1, in rk4_coms: "only one side of the leaf is usually covered by water"). The sides that
    ! carry stomata are the PFT's trait (`[pft].leaf_stomata_sides`): the gases cross that many boundary
    ! layers in parallel (leaf_transp_coeff, and the leaf solve's boundary-layer conductance).
    !---~---
@@ -127,7 +128,8 @@ module ed_plant_energy
    !--- A leaf's dry share, where its surface may be saturated, retakes its tangent at the mean temperature at most this often.
    integer(ik), parameter :: DEW_PASSES = 8_ik
    !--- The edge of the dew branch is rounded over this share of the flux the leaf's boundary layers carry for a humidity
-   ! step of a whole saturation humidity.
+   ! step of a whole saturation humidity. A numerical choice with no source (docs/science/leaf_gas_exchange.md,
+   ! "Dew on the dry leaf").
    real(wp),    parameter :: DEW_EDGE_WIDTH = 1.0e-2_wp
 
    !---~---

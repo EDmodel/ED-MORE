@@ -17,13 +17,13 @@ module ed_fast_integ_stage
                                         set_soil_heat_env
    use ed_ground_surface_lib,    only : porous_layer_temp
    use ed_patch_state_vars,      only : soil_state_t
-   use ed_fast_integ_derivs,     only : surface_derivs, cas_conductances
+   use ed_fast_integ_derivs,     only : surface_derivs, cas_conductances, canopy_air_bflux
    use ed_canopy_air_space,      only : cas_box_step_implicit, cas_env_t
    use ed_fast_integ_types,      only : frozen_t
    use ed_fast_integ_march,      only : march_state_t, surface_state_t, cas_boundary_t, surface_tend_t, &
                                         stage_bflux_t, error_control_t, state_init, surface_source_slopes_t
    use ed_site_state_vars,       only : site_surface_t
-   use ed_therm_lib,             only : cas_enthalpy_to_temp, cas_heat_capacity
+   use ed_therm_lib,             only : cas_heat_capacity
    use ed_numerics,              only : sufficient_decrease, fraction_to_boundary
    implicit none
    private
@@ -99,7 +99,7 @@ contains
       type(soil_heat_env_t)     :: eforc
       type(soil_heat_out_t)        :: eflux
       real(wp)    :: t_ground, fliq1, cas_mass_capacity, cas_molar_capacity, g_atm_heat, g_atm_vapour, g_atm_co2
-      real(wp)    :: enth1, shv1, e_drain, t_cas1, water_heat(nsl)
+      real(wp)    :: enth1, shv1, e_drain, water_heat(nsl)
       real(wp)    :: co21, enth_newton, shv_newton
       real(wp)    :: enth_e, shv_e   ! [J/kg], [kg/kg] the canopy air the stage is evaluated from
       integer(ik) :: newton_steps
@@ -191,62 +191,26 @@ contains
       ! esdirk2_step and adaptive_march b-weight and accumulate telescope to closure.
       !---~---
       if (present(bf)) then
-         t_cas1 = cas_enthalpy_to_temp(enth1, shv1)         ! committed CAS temperature, for the reported H
-            bf%cas_enth_in  = surf_tend%src_enth + g_atm_heat*frozen%cas%box%atm_enthalpy
-            bf%cas_enth_out = g_atm_heat*enth1
-            bf%cas_vap_in   = surf_tend%src_vap  + g_atm_vapour*frozen%cas%box%atm_specific_humidity
-            bf%cas_vap_out  = g_atm_vapour*shv1
-            bf%cas_co2_in   = frozen%cas%nee_biotic + g_atm_co2*frozen%cas%box%atm_co2
-            bf%cas_co2_out  = g_atm_co2*y_out%cas_co2
-            !---~---
-            !   The bottom face the soil solve committed (zero on the adiabatic base, the conduction
-            ! to deep_temp under the Dirichlet anchor) crosses both the soil's and the column's book.
-            !---~---
-            bf%soil_enth_in = surf_tend%g_top - eflux%bottom_heat
-            bf%soil_enth_out= sum(water_heat(1:nsl)) + e_drain
-            !---~---
-            !   Soil water's storage change and flows are the network's, booked once per step by
-            ! close_ledgers: the per-stage soil-water amounts are zero, and the whole-column
-            ! water here is only the CAS-vapour exchange.
-            !---~---
-            bf%soil_wat_in  = 0.0_wp
-            bf%soil_wat_out = 0.0_wp
-            !---~---
-            !   ground_rad is the tiles' radiation, cover-weighted (rnet_soil when bare). The water the
-            ! network moves and the uptake carry enthalpy between tracked stores and cancel; rain and
-            ! runoff are added once at the outer level (docs/science/numerical_scheme.md §5b).
-            !---~---
-            bf%whole_enth_in= surf_tend%coh_rnet + surf_tend%ground_rad - eflux%bottom_heat
-            !---~---
-            !   The condensate is not a boundary loss: the update puts it in the water layer with the
-            ! enthalpy surface_derivs debited from the CAS (whole_cond, whole_cond_enth).
-            !---~---
-            bf%whole_enth_out= g_atm_heat*(enth1 - frozen%cas%box%atm_enthalpy) + e_drain
-            bf%whole_wat_in = 0.0_wp
-            bf%whole_wat_out = g_atm_vapour*(shv1 - frozen%cas%box%atm_specific_humidity)
-            bf%whole_cond   = surf_tend%cond                     ! put in the water layer, not lost
-            bf%whole_cond_enth = surf_tend%cond_enth   ! exactly what surface_derivs debited from the CAS
-            bf%stores       = surf_tend%stores
-            bf%stack_newton   = surf_tend%stack_newton
-            bf%stack_fallback = surf_tend%stack_fallback
-            bf%stack_sweep_cap = surf_tend%stack_sweep_cap
-            bf%stage_unconverged = 0_ik
-            if (.not. converged) bf%stage_unconverged = 1_ik
-            bf%stage_singular = 0_ik
-            if (singular_steps > 0_ik) bf%stage_singular = 1_ik
-            bf%soil_heat_unconverged = 0_ik
-            if (soil_heat_open) bf%soil_heat_unconverged = 1_ik
-            bf%veg_surface_evap    = sum(surf_tend%leaf_surface_evap(1:n)) + sum(surf_tend%wood_surface_evap(1:n))
-            bf%leaf_dew            = -sum(min(surf_tend%leaf_surface_evap(1:n), 0.0_wp))
-            bf%h_canopy     = surf_tend%h_canopy
-            bf%h_ground     = surf_tend%h_ground
-            !---~---
-            !   The reported H, against theta_atm (T at zref), the ledger's basis, at the canopy
-            ! air's specific heat.
-            !---~---
-            bf%atm_heat_out = g_atm_heat*frozen%cas%cp*(t_cas1 - frozen%cas%env%theta_atm)
-            bf%atm_vap_out  = g_atm_vapour*(shv1  - frozen%cas%box%atm_specific_humidity)
-            bf%rad_net      = surf_tend%coh_rnet + surf_tend%ground_rad
+         call canopy_air_bflux(frozen, surf_tend, n, g_atm_heat, g_atm_vapour, g_atm_co2, enth1, shv1, y_out%cas_co2, bf)
+         !---~---
+         !   The bottom face the soil solve committed (zero on the adiabatic base, the conduction
+         ! to deep_temp under the Dirichlet anchor) crosses both the soil's and the column's book.
+         !---~---
+         bf%soil_enth_in = surf_tend%g_top - eflux%bottom_heat
+         bf%soil_enth_out= sum(water_heat(1:nsl)) + e_drain
+         !---~---
+         !   ground_rad is the tiles' radiation, cover-weighted (rnet_soil when bare). The water the
+         ! network moves and the uptake carry enthalpy between tracked stores and cancel; rain and
+         ! runoff are added once at the outer level (docs/science/numerical_scheme.md §5b).
+         !---~---
+         bf%whole_enth_in = bf%rad_net - eflux%bottom_heat
+         bf%whole_enth_out = bf%whole_enth_out + e_drain
+         bf%stage_unconverged = 0_ik
+         if (.not. converged) bf%stage_unconverged = 1_ik
+         bf%stage_singular = 0_ik
+         if (singular_steps > 0_ik) bf%stage_singular = 1_ik
+         bf%soil_heat_unconverged = 0_ik
+         if (soil_heat_open) bf%soil_heat_unconverged = 1_ik
       end if
    end subroutine backward_euler_stage
 

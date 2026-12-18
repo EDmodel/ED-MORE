@@ -37,7 +37,9 @@
 !      the plateau took melts the surface ice it reads back with.
 !   7. A LEAF'S HUMIDITY (canopy_tissue_energy, leaf_humidity): a leaf held at the canopy air's
 !      temperature transpires rho g (h qsat - q_cas), saturation's at h = 1, none at the air's
-!      humidity, and takes vapour up from air more humid than its sites.
+!      humidity, and takes vapour up from air more humid than its sites, all of it where the
+!      sites hold none.
+!   8. DEW AND FROST on a dry leaf, the surface saturated over liquid water or over ice.
 !---~---
 program test_plant_energy
    use ed_test_assert,    only : check, check_true, test_report
@@ -75,6 +77,7 @@ program test_plant_energy
    call test_commit_buried()
    call test_leaf_humidity()
    call test_leaf_dew()
+   call test_leaf_frost()
    call test_commit_heavy_surface_water()
    call test_commit_melt()
 
@@ -938,14 +941,14 @@ contains
    subroutine test_leaf_humidity()
       type(plant_energy_env_t) :: env
       type(canopy_water_out_t) :: veg_surface
-      real(wp) :: tl(1), tw(1), tr(1), fl(1), fw(1), h, qw, transp, fe, rnet, qsat, h_air, scale, hs(3)
+      real(wp) :: tl(1), tw(1), tr(1), fl(1), fw(1), h, qw, transp, fe, rnet, qsat, h_air, scale, hs(4)
       integer(ik) :: k
       print '(a)', 'test_leaf_humidity:'
       qsat  = sat_specific_humidity(T_CAS, P_AIR)
       h_air = Q_CAS / qsat
       scale = RHO_AIR * 0.004_wp * qsat
-      hs    = [1.0_wp, h_air, 0.5_wp * h_air]
-      do k = 1_ik, 3_ik
+      hs    = [1.0_wp, h_air, 0.5_wp * h_air, 0.0_wp]     ! the last, a leaf with no humidity at its sites: the dry case
+      do k = 1_ik, 4_ik
          call canopy_inputs(1_ik, env, veg_surface)
          env%lai              = 1.0_wp
          env%g_transp_leaf    = 0.004_wp
@@ -955,6 +958,7 @@ contains
          call check('a leaf at the air''s temperature transpires rho g (h qsat - q_cas)', tr(1),               &
                     RHO_AIR * 0.004_wp * (env%leaf_humidity(1) * qsat - Q_CAS), 1.0e-9_wp * scale)
       end do
+      call check_true('a leaf with no humidity at its sites takes the air''s whole vapour up', tr(1) < 0.0_wp, tr(1))
    end subroutine test_leaf_humidity
 
    !---~---
@@ -1054,6 +1058,55 @@ contains
       call check('held: the leaf keeps the network''s flux', tr(1), 0.5_wp * m_stom, 1.0e-15_wp)
       call check('held: the surface gets the rest of the dew', fl(1), m_air - 0.5_wp * m_stom, 1.0e-9_wp * abs(m_air))
    end subroutine test_leaf_dew
+
+   !---~---
+   !   8b. Frost on a dry leaf: the same leaf and the same rule as the dew test, its surface water ice (liquid share
+   ! zero). The surface is then saturated over ice, which holds less vapour than the liquid's curve at the same
+   ! temperature: the boundary layer carries rho g_b (q_ice - q_cas) to it, and the stomata carry the flux from that
+   ! surface to the sites inside the leaf, whose water is liquid, rho g_s (h q_liq - q_ice). The heat closes with the
+   ! ice's energy, and the dew the liquid surface would form is not the frost's.
+   !---~---
+   subroutine test_leaf_frost()
+      type(plant_energy_env_t) :: env
+      type(canopy_water_out_t) :: veg_surface
+      real(wp), parameter :: GB = 0.010_wp, GS = 0.004_wp, HK = 0.99_wp
+      real(wp) :: tl(1), tw(1), tr(1), fl(1), fw(1), h, qw, transp, fe, rnet, lat(1), lw(1)
+      real(wp) :: q_liq, q_ice, m_air_ice, m_stom_ice, m_air_liq, worst, u0
+      integer(ik) :: k
+      print '(a)', 'test_leaf_frost:'
+      q_liq     = sat_specific_humidity(T_CAS, P_AIR) - 8.0_wp * sat_specific_humidity_temp_deriv(T_CAS, P_AIR)
+      q_ice     = sat_specific_humidity(T_CAS, P_AIR, 0.0_wp) - 8.0_wp * sat_specific_humidity_temp_deriv(T_CAS, P_AIR, 0.0_wp)
+      m_air_liq  = RHO_AIR * GB * (q_liq - Q_CAS)
+      m_air_ice  = RHO_AIR * GB * (q_ice - Q_CAS)
+      m_stom_ice = RHO_AIR * GS * (HK * q_liq - q_ice)
+      call check_true('over ice the line lies below the canopy air, so the leaf is in the dew branch', q_ice < Q_CAS, q_ice)
+      call dew_leaf(env, veg_surface, T_CAS - 8.0_wp, HK, 1.0e12_wp)
+      env%leaf_surf_fliq0 = [0.0_wp]
+      env%leaf_surf_u0    = [internal_energy_ice(T_CAS - 8.0_wp)]
+      call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet, lat, lw)
+      call check('a frosted leaf: the boundary layer carries rho g_b (q_ice - q_cas)', tr(1) + fl(1), m_air_ice,       &
+                 1.0e-9_wp * abs(m_air_ice))
+      call check('and the stomata the flux from the ice surface to the liquid sites', tr(1), m_stom_ice,               &
+                 1.0e-9_wp * abs(m_air_ice))
+      call check_true('the frost''s boundary-layer flux differs from the liquid surface''s',                          &
+                      abs(m_air_ice - m_air_liq) > 0.05_wp * abs(m_air_liq), m_air_ice - m_air_liq)
+      call check_true('the surface gains the rest as frost', fl(1) < 0.0_wp, fl(1))
+      !--- The heat closes along the sweep across the edge, with the ice's energy.
+      worst = 0.0_wp
+      do k = 0_ik, 29_ik
+         call dew_leaf(env, veg_surface, T_CAS - 12.0_wp + 0.5_wp * real(k, wp), HK, 4.0_wp)
+         env%leaf_surf_fliq0 = [0.0_wp]
+         env%leaf_surf_u0    = [internal_energy_ice(T_CAS - 12.0_wp + 0.5_wp * real(k, wp))]
+         env%abs_sw = 0.0_wp
+         env%abs_lw = -20.0_wp
+         env%h_coeff_leaf = 10.0_wp
+         call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet, lat, lw)
+         u0 = env%leaf_surf_u0(1)
+         worst = max(worst, abs(rnet - (h + qw - (u0 * fl(1)) + lat(1)                                              &
+                                        + env%leaf_hcap_per_dt(1) * (tl(1) - env%t_leaf0(1)))))
+      end do
+      call check_true('a frosted leaf with a heat store: the heat closes along the sweep', worst < 1.0e-7_wp, worst)
+   end subroutine test_leaf_frost
 
    !--- One dry leaf of area index 1 for the dew test: the boundary layer 10 mm/s, the stomata 4 mm/s, humidity hk at its sites.
    subroutine dew_leaf(env, veg_surface, t_leaf, hk, hcap_per_dt)

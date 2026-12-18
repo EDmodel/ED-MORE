@@ -33,12 +33,11 @@ import pandas as pd
 
 # The model's own saturation curve, over liquid water: the flux-tower tool's copy is the one copy.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prepare_input" / "flux_tower"))
-from tower_conversions import sat_vapor_pressure, specific_humidity_to_vapor_pressure  # noqa: E402
+from tower_conversions import PAR_PER_SW, sat_vapor_pressure, specific_humidity_to_vapor_pressure  # noqa: E402
 
 R_GAS = 8.314462618          # [J mol-1 K-1]
 T25 = 298.15                 # [K]
 BETA_LEAST_COST = 146.0      # the unit-cost ratio of carboxylation to transpiration (Stocker et al. 2020)
-PAR_PER_SW = 2.1             # [umol J-1] PAR photons per joule of total shortwave (ED-MORE's constant-path blend)
 #: the O2 mole fraction and pressure gstar25 is stated at, as in ED-MORE's leaf kernel: Gamma* as a mole
 #: fraction does not depend on pressure (docs/science/leaf_gas_exchange.md eq. (3))
 O2_REF_GSTAR, P_REF_GSTAR = 0.209, 1.0e5          # [mol mol-1], [Pa]
@@ -59,7 +58,8 @@ def kattge_knorr(t_growth_c: float) -> dict:
 
 def co2_ppm(base, years) -> float:
     """The run's CO2 [ppm] over these years: forcing.co2_const, or the mean of the CO2 file's
-    yearly values."""
+    yearly values, where a year outside the file takes the value of the file's nearest end year, as the
+    model holds the end values (docs/science/forcing.md, "CO2")."""
     if base.get("forcing.co2_source") != "file":
         return float(base.get("forcing.co2_const"))
     path = Path(base.get("forcing.co2_file"))
@@ -71,8 +71,10 @@ def co2_ppm(base, years) -> float:
         m = re.match(r"^(\d{3,4})\s+([0-9.eE+-]+)$", line)
         if m:
             vals[int(m.group(1))] = float(m.group(2))
-    got = [vals[y] for y in years if y in vals] or [vals[max(vals)]]
-    return float(np.mean(got))
+    if not vals:
+        raise ValueError(f"{path} holds no year and value")
+    first, last = min(vals), max(vals)
+    return float(np.mean([vals[min(max(int(y), first), last)] for y in years]))
 
 
 def growth_climate(forcing: str, grid: int, leaf_on: list, daytime_sw: float = 10.0) -> dict:

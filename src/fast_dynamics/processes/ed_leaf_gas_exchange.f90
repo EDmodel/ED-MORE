@@ -25,6 +25,16 @@ module ed_leaf_gas_exchange
    real(wp), parameter :: O2_REF_GSTAR = 0.209_wp   ! [mol/mol]
    real(wp), parameter :: P_REF_GSTAR  = 1.0e5_wp   ! [Pa]
    !---~---
+   !   The constants of the C3 rate equations (docs/science/leaf_gas_exchange.md eq. (2)):
+   ! Aj = J (Ci - Gamma*) / (E_CARBOXYLATION Ci + E_OXYGENATION Gamma*), the 4 and 8 of Farquhar et al.
+   ! (1980); Ap = TPU_CO2 TPU; and I2 = PSII_LIGHT_SHARE phi_psii absorptance PAR. The page cites Farquhar
+   ! et al. (1980) for the form of eq. (2); no source was found for the 3 of Ap or the 0.5 of I2 beyond it.
+   !---~---
+   real(wp), parameter :: E_CARBOXYLATION = 4.0_wp   ! [-]
+   real(wp), parameter :: E_OXYGENATION   = 8.0_wp   ! [-]
+   real(wp), parameter :: TPU_CO2         = 3.0_wp   ! [-]
+   real(wp), parameter :: PSII_LIGHT_SHARE = 0.5_wp  ! [-]
+   !---~---
    !   The finite-difference step in Ci of Katul's optimality condition: a share of Ci, and no
    ! less than a floor [umol/mol].
    !---~---
@@ -41,7 +51,8 @@ module ed_leaf_gas_exchange
    !--- Stomatal conductance.
    public :: stomata_gs_leuning, stomata_gs_medlyn, leaf_surface_deficit
 
-   real(wp), parameter :: BETA_FLOOR   = 1.0e-4_wp   ! [-] least beta katul_lambda takes: lambda stays finite
+   !--- [-] The least beta katul_lambda takes, so that lambda stays finite. A numerical guard with no source.
+   real(wp), parameter :: BETA_FLOOR   = 1.0e-4_wp
 
    !--- The coupled Ci solver.
    public :: solve_leaf_gas_exchange, rubisco_kinetics
@@ -157,7 +168,7 @@ contains
       real(wp), intent(in) :: jmax        ! [umol/m2 leaf/s] electron-transport capacity at leaf temperature
       real(wp), intent(in) :: theta       ! [-] curvature (0 < theta < 1)
       real(wp)             :: j, i2       ! [umol electron/m2 leaf/s] J; I2, the light PSII uses
-      i2 = 0.5_wp * phi_psii * absorptance * par
+      i2 = PSII_LIGHT_SHARE * phi_psii * absorptance * par
       j  = quadratic_smaller_root(theta, i2, jmax)
    end function electron_transport_j
 
@@ -175,8 +186,8 @@ contains
       integer(ik), intent(in)  :: colim                        ! [-] COLIM_* selector
       real(wp),    intent(out) :: A_gross, Ac, Aj, Ap          ! [umol CO2/m2 leaf/s]
       Ac = vcmax * (ci - gstar) / (ci + kc * (1.0_wp + o2 / ko))
-      Aj = j     * (ci - gstar) / (4.0_wp * ci + 8.0_wp * gstar)
-      Ap = 3.0_wp * tpu
+      Aj = j     * (ci - gstar) / (E_CARBOXYLATION * ci + E_OXYGENATION * gstar)
+      Ap = TPU_CO2 * tpu
       A_gross = combine_limits(Ac, Aj, Ap, colim, theta_cj, theta_ip)
    end subroutine assimilation_demand_c3
 

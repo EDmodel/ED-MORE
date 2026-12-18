@@ -21,8 +21,15 @@ tower from its own data and forcing; the calibration's settings can override eve
 """
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+
+# The model's own saturation curve, over liquid water: the flux-tower tool's copy is the one copy.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prepare_input" / "flux_tower"))
+from tower_conversions import sat_vapor_pressure_temp_deriv  # noqa: E402
 
 DRIVERS = {"gpp": "par", "le": "rnet", "h": "rnet"}
 #: kept records with rain in them or the record before sample the wet canopy
@@ -169,11 +176,13 @@ def resolve_ustar(targets: dict, obs: pd.DataFrame, provider, settings: dict, da
 
 
 def threshold_at(index: pd.DatetimeIndex, thr) -> np.ndarray:
-    """A u* threshold per record: a number, or the provider's table of years (a year it does not
-    list takes the median of those it does)."""
+    """A u* threshold per record: a number, or the provider's table of years (a year the table does
+    not list stops the run)."""
     if isinstance(thr, dict):
-        fill = float(np.median(list(thr.values())))
-        return np.array([thr.get(int(y), fill) for y in index.year], dtype=float)
+        missing = sorted({int(y) for y in index.year} - set(thr))
+        if missing:
+            raise ValueError(f"the provider's u* threshold table has no value for the years {missing}")
+        return np.array([thr[int(y)] for y in index.year], dtype=float)
     return np.full(len(index), float(thr))
 
 
@@ -311,9 +320,7 @@ def priestley_taylor_mm(tair_k, sw, lw, psurf, albedo=0.15, emissivity=0.97, alp
     """Daily Priestley-Taylor potential evaporation [mm d-1] from daily mean air temperature [K],
     shortwave and longwave down [W m-2] and pressure [Pa]; net radiation from a fixed surface
     albedo and emissivity, ground heat taken as 0 over a day, and 0 when the net radiation is."""
-    tc = np.asarray(tair_k) - 273.15
-    es = 0.6108 * np.exp(17.27 * tc / (tc + 237.3))                # [kPa]
-    delta = 4098.0 * es / (tc + 237.3) ** 2                        # [kPa K-1]
+    delta = sat_vapor_pressure_temp_deriv(tair_k) / 1000.0         # [kPa K-1], the model's saturation curve
     gamma = 0.000665 * np.asarray(psurf) / 1000.0                   # [kPa K-1]
     rn = (1.0 - albedo) * np.asarray(sw) + np.asarray(lw) - emissivity * SIGMA_SB * np.asarray(tair_k) ** 4
     lam = 2.45e6                                                   # [J kg-1]
