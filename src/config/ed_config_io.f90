@@ -291,7 +291,7 @@ contains
       type(toml_table_t),        intent(in)    :: tm
       type(ed_config_t),         intent(inout) :: cfg
       type(keymiss_t), optional, intent(inout) :: m
-      cfg%canopy_water_on     = toml_logical(tm, 'fast.canopy_water_on', .false.)
+      cfg%canopy_water_on     = toml_logical(tm, 'fast.canopy_water_on', .true.)
       cfg%intercept_alpha     = toml_real(tm, 'fast.intercept_alpha', cfg%intercept_alpha)
       cfg%surf_water_cover_exponent = toml_real(tm, 'fast.surf_water_cover_exponent', cfg%surf_water_cover_exponent)
       cfg%surf_snow_cover_exponent   = toml_real(tm, 'fast.surf_snow_cover_exponent', cfg%surf_snow_cover_exponent)

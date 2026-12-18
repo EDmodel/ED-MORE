@@ -447,11 +447,11 @@ module test_slow_state_carbon
    use ed_cohort_state_vars,   only : cohort_bad_field, cohort_field_finite, cohort_field_name, &
                                       hold_cohort_tissue_temps
    use ed_patch_state_vars,    only : canopy_air_bad_field, clear_owed_rates
-   use ed_polygon_state_vars, only : polygon_t, open_step
+   use ed_polygon_state_vars, only : polygon_t, open_step, patch_polygon_area
    use ed_slow_update, only : commit_trait_carbon
    use ed_slow_state,   only : advance_plant_traits, shed_turnover_water, reacclimate_plant_traits, &
                                slow_step_data_t, compute_carbon_allocation, fill_growth_water, &
-                               record_wood_potential, draw_root_zone_water
+                               record_wood_potential, draw_root_zone_water, shed_excess_tissue_water
    use ed_test_stand, only : one_stand
    use ed_stepper,                only : advance_one_step, run_ledgers_t
    use ed_test_support, only : banner, build_test_config, check, check_close
@@ -804,6 +804,73 @@ contains
                           1.0e-12_wp, 'reacclimation conserves the cohort''s leaf and storage carbon')
          call check(poly%cohort%leaf_carbon(1) < 2.0_wp * leaf0, 'the leaves take only what storage has')
       end block
+
+      !---~---
+      !   5. shed_excess_tissue_water: a cohort without leaves has no surface to hold water on, so
+      ! its leaf surface water goes to the ground with the energy the leaf store holds, and the
+      ! empty leaf store takes the wood's temperature; a cohort with leaves keeps its surface water.
+      ! The vanishing film a drained leaf store keeps (an exponential never reaches zero) is the
+      ! case that once left the store at 0 K.
+      !---~---
+      block
+         real(wp) :: film, e_before, w_shed, nplant0
+         real(wp), parameter :: VANISHING = 1.0e-300_wp
+
+         !--- (a) A leafless cohort holding a real film: it is shed, water and enthalpy conserved.
+         call one_stand(poly, cfg, 1_ik, 0.3_wp, 16.0_wp)
+         nplant0 = poly%cohort%nplant(1)
+         film    = 2.0e-3_wp
+         poly%cohort%leaf_carbon(1)     = 0.0_wp
+         poly%cohort%leaf_water_mass(1) = 0.0_wp
+         poly%cohort%leaf_surf_water(1) = film
+         poly%cohort%leaf_surf_fliq(1)  = 1.0_wp
+         call hold_cohort_tissue_temps(poly%cohort, 1_ik)
+         e_before = poly%cohort%leaf_energy(1)
+         call check(e_before > 0.0_wp, 'shed_excess_tissue_water: the leafless store holds its film''s energy')
+         call clear_owed_rates(poly%patch, 1_ik)
+         call shed_excess_tissue_water(poly, cfg, w_shed)
+         call check(poly%cohort%leaf_surf_water(1) == 0.0_wp,                                              &
+                    'shed_excess_tissue_water: a leafless cohort keeps no leaf surface water')
+         call check(poly%cohort%leaf_energy(1) == 0.0_wp,                                                  &
+                    'shed_excess_tissue_water: the emptied leaf store keeps no energy')
+         call check_close(poly%patch%owed(1)%water_rate * cfg%dt_slow, nplant0 * film, 1.0e-12_wp,        &
+                          'shed_excess_tissue_water: the film goes to the ground (water)')
+         call check_close(poly%patch%owed(1)%enthalpy_rate * cfg%dt_slow, nplant0 * e_before, 1.0e-12_wp, &
+                          'shed_excess_tissue_water: the film goes to the ground with its energy')
+         call check_close(w_shed, nplant0 * film * patch_polygon_area(poly, 1_ik), 1.0e-12_wp,                      &
+                          'shed_excess_tissue_water: the declared shed is the film')
+         call check_close(poly%cohort%leaf_temp(1), poly%cohort%wood_temp(1), 1.0e-12_wp,                  &
+                          'shed_excess_tissue_water: the empty leaf store takes the wood''s temperature')
+
+         !--- (b) The vanishing film, with the store's energy and temperature already gone to zero.
+         call one_stand(poly, cfg, 1_ik, 0.3_wp, 16.0_wp)
+         poly%cohort%leaf_carbon(1)     = 0.0_wp
+         poly%cohort%leaf_water_mass(1) = 0.0_wp
+         poly%cohort%leaf_surf_water(1) = VANISHING
+         poly%cohort%leaf_energy(1)     = 0.0_wp
+         poly%cohort%leaf_temp(1)       = 0.0_wp
+         call shed_excess_tissue_water(poly, cfg, w_shed)
+         call check(poly%cohort%leaf_surf_water(1) == 0.0_wp,                                              &
+                    'shed_excess_tissue_water: a vanishing film is shed too')
+         call check(poly%cohort%leaf_temp(1) > 200.0_wp .and. poly%cohort%leaf_temp(1) < 400.0_wp,         &
+                    'shed_excess_tissue_water: the leafless store''s temperature is finite and sensible')
+
+         !--- (c) A cohort with leaves keeps its surface water: the rain on the canopy is the fast loop's.
+         call one_stand(poly, cfg, 1_ik, 0.3_wp, 16.0_wp)
+         film = 2.0e-3_wp
+         poly%cohort%leaf_surf_water(1) = film
+         poly%cohort%leaf_surf_fliq(1)  = 1.0_wp
+         call hold_cohort_tissue_temps(poly%cohort, 1_ik)
+         e_before = poly%cohort%leaf_energy(1)
+         call clear_owed_rates(poly%patch, 1_ik)
+         call shed_excess_tissue_water(poly, cfg, w_shed)
+         call check(poly%cohort%leaf_surf_water(1) == film,                                                &
+                    'shed_excess_tissue_water: a leafed cohort keeps its leaf surface water')
+         call check(poly%cohort%leaf_energy(1) == e_before,                                                &
+                    'shed_excess_tissue_water: a leafed cohort keeps its leaf energy')
+         call check(poly%patch%owed(1)%water_rate == 0.0_wp,                                               &
+                    'shed_excess_tissue_water: a leafed cohort owes the ground nothing')
+      end block
    end subroutine run_carbon_step
 
    !---~---
@@ -824,7 +891,7 @@ end module test_slow_state_carbon
 !---~---
 !   test_slow_state -- the daily and monthly steps of ed_slow_state (docs/science/order_of_processes.md
 ! §4): leaf phenology's wiring, thermal acclimation's wiring and the carbon step (the allocation,
-! growth water, shed water and the root-zone draw). One module per section.
+! growth water, shed water, the shed of excess tissue water and the root-zone draw). One module per section.
 !---~---
 program test_slow_state
    use test_slow_state_phenology, only : run_phenology_wiring

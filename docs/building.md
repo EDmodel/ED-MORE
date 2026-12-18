@@ -103,6 +103,13 @@ invisible to an ifx dev build:
   ALLOCATE of a garbage size, and a small program using the same pattern is an internal compiler
   error. Assign a default-initialised local that is never written, or reset through an
   `intent(out)` dummy.
+- **Do not rely on the start-up's underflow mode.** A number below the smallest normal real is
+  kept as a denormal (gradual underflow) or turned into zero (abrupt), and the start-up of an
+  ifx executable and a Python process loading `libedmore.so` differ. The model sets abrupt
+  underflow itself (`ed_float_mode`) at the executable's start, at each call into the library that
+  computes, and at the start of each unit of work of a parallel loop, because the mode belongs to
+  a thread. Code that needs it elsewhere calls `use_abrupt_underflow` rather than a compiler flag;
+  a divide-by-zero guard is not a substitute, since a vanishing number is zero in every run.
 
 ## Build kinds
 

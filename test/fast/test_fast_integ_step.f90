@@ -106,6 +106,7 @@ program test_fast_integ_step
       real(wp) :: th_min = 1.0e9_wp, th_max = -1.0e9_wp, theta_min = 1.0e9_wp
       real(wp) :: surf_water_peak = 0.0_wp, pond_peak = 0.0_wp, theta_peak = 0.0_wp, ood_peak = 0.0_wp
       real(wp) :: intercepted = 0.0_wp   ! [kg/m2] the day's net capture by the canopy's surface water
+      real(wp) :: dew_leaf    = 0.0_wp   ! [kg/m2] the dew the day formed on the leaves
       real(wp) :: precip_enth = 0.0_wp   ! [J/m2] the enthalpy the day's rain and snow carried in
       real(wp) :: wood_lag = 0.0_wp, worst_super = -1.0_wp
       real(wp) :: h_first = 0.0_wp, gah_first = 0.0_wp
@@ -124,6 +125,7 @@ program test_fast_integ_step
    call test_wet_day()
    call test_shed_water()
    call test_veg_surface_water()
+   call test_dew_needs_surface_water()
    call test_sealed_saturated()
    call test_free_drain_saturated()
    call test_aquifer()
@@ -243,6 +245,7 @@ contains
             d%theta_peak = max(d%theta_peak, maxval(dy%soil%theta(1:NSL)))
             d%surf_water_peak  = max(d%surf_water_peak, dy%leaf_surf_water(1) + dy%wood_surf_water(1))
             d%intercepted      = d%intercepted + col%out%report%exports%intercept_export
+            d%dew_leaf         = d%dew_leaf + col%out%report%exports%leaf_dew_export
             d%precip_enth      = d%precip_enth + col%out%report%exports%precip_enth_export
             d%pond_peak  = max(d%pond_peak, col%out%report%exports%free_water)
             d%ood_peak   = max(d%ood_peak, col%out%report%theta_ood_max)
@@ -520,7 +523,6 @@ contains
                          (total(q, 1) - total(q, 2)) / max(gross(q, 1), gross(q, 2), tiny(1.0_wp)))
       end do
       call ensure_output_capacity(col%out, n, .false.)
-      col%cfg%canopy_water_on = .false.
       col%cfg%rtol = rtol0
       call use_scheme(INTEG_ESDIRK2)
    end subroutine test_schemes_agree
@@ -678,8 +680,32 @@ contains
                       col%out%report%ledgers%whole_water%n_fail == 0_ik, real(col%out%report%ledgers%whole_water%n_fail, wp))
       call check_true('surface water: a snow day''s whole-column energy closes to round-off',                     &
                       col%out%report%ledgers%whole_energy%worst < 1.0e-3_wp, col%out%report%ledgers%whole_energy%worst)
-      col%cfg%canopy_water_on = .false.
    end subroutine test_veg_surface_water
+
+   !---~---
+   !   The dew on a dry leaf is a way to fill the canopy's surface water, so without that store
+   ! ([fast].canopy_water_on off) no dew forms: a humid night leaves the leaves' store empty and
+   ! the leaf dew flux zero, over the whole day's steps, and the whole column's water closes.
+   ! With the store, the same nights wet the leaves.
+   !---~---
+   subroutine test_dew_needs_surface_water()
+      real(wp), parameter :: SHV_HUMID = 0.020_wp   ! [kg/kg] air that the night's leaves cool below the dew point
+      type(day_t) :: d
+      print '(a)', 'test_dew_needs_surface_water:'
+      col%cfg%canopy_water_on = .false.
+      d = day_t(shv_air = SHV_HUMID)
+      call march_day(d)
+      call check('no dew: the leaves'' dew flux is zero without the surface-water store', d%dew_leaf, 0.0_wp, 0.0_wp)
+      call check('no dew: the leaves'' surface water stays empty', col%dynamic%leaf_surf_water(1), 0.0_wp, 0.0_wp)
+      call check('no dew: the peak surface water of the day is zero', d%surf_water_peak, 0.0_wp, 0.0_wp)
+      call check_true('no dew: the whole column''s water closes',                                                &
+                      col%out%report%ledgers%whole_water%n_fail == 0_ik, real(col%out%report%ledgers%whole_water%n_fail, wp))
+      col%cfg%canopy_water_on = .true.
+      d = day_t(shv_air = SHV_HUMID)
+      call march_day(d)
+      call check_true('with the store the same night forms dew on the leaves', d%dew_leaf > 0.0_wp, d%dew_leaf)
+      call check_true('and the dew is held as the leaves'' surface water', d%surf_water_peak > 0.0_wp, d%surf_water_peak)
+   end subroutine test_dew_needs_surface_water
 
    !---~---
    !   A sealed (bedrock) column seeded just below theta_sat under ~29 mm/h of rain, on both
@@ -1292,7 +1318,6 @@ contains
       call check_true('surface water: the wood''s surface water holds heat a capacity counting it would show',  &
                       heat_per_kelvin(0.0_wp, wood_surf_held) > 1.0e-6_wp * wood_own,                                    &
                       heat_per_kelvin(0.0_wp, wood_surf_held) / wood_own)
-      col%cfg%canopy_water_on = .false.
    end subroutine test_surface_water_outside_capacity
 
    !---~---

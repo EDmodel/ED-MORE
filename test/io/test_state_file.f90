@@ -16,7 +16,11 @@
 !      is refused (restart_file_slots, as region_open matches them): a site run (polygon 0) a
 !      region's file, a region a site's file;
 !   6. a v0.4.1 file, which holds the snow pack and the pond apart: its snow pack's one layer is
-!      the water layer, its pond joins that layer, and it holds no litter layer.
+!      the water layer, its pond joins that layer, and it holds no litter layer;
+!   7. a litter layer's depth is read as written: a file whose depth is one unit in the last place
+!      off its dry matter's quotient over the bulk density reads back that depth, not the quotient
+!      (a build that optimises across files rounds the quotient differently from the run that wrote
+!      the file, so a reader that divided again would not continue that run exactly).
 ! A store a restart drops comes back at its default: stomata reopened mid-drought, phenology
 ! reborn at flush 1 and shed 0, soil bone dry at 0 K. Section 1 catches it for every variable
 ! the file holds, and section 2 makes sure a new variable is stamped here before it counts.
@@ -115,6 +119,7 @@ program test_state_file
    call test_other_window()
    call test_refusals()
    call test_older_file()
+   call test_litter_depth_is_read()
 
    call test_report('test_state_file')
 
@@ -279,6 +284,33 @@ contains
          end associate
       end do
    end subroutine test_older_file
+
+   !--- 7. The litter layers' depths as the file holds them, one ulp off the quotient their matter gives.
+   subroutine test_litter_depth_is_read()
+      type(polygon_t) :: written
+      integer(ik)     :: ip
+      real(wp)        :: quotient
+      logical         :: all_off
+      print '(a)', '-- 7. a litter layer''s depth is read as written --'
+      written = poly
+      all_off = .true.
+      do ip = 1_ik, written%patch%n
+         associate (gs => written%patch%ground_surface(ip))
+            quotient = gs%depth(LITTER_LAYER)
+            gs%depth(LITTER_LAYER) = nearest(quotient, 1.0_wp)
+            all_off = all_off .and. gs%depth(LITTER_LAYER) /= quotient .and. quotient > 0.0_wp
+         end associate
+      end do
+      call check_true('the fixture: every litter depth is one ulp off its matter''s quotient', all_off)
+      call write_state(written, 'test_sf_a', .true., .true.)
+      call read_restart_file(back, cfg, FILE_A, rt, found, polygon=1_ik)
+      call check_true('the file is read', found)
+      do ip = 1_ik, back%patch%n
+         call check_true('the litter depth is the file''s, bit for bit',                                       &
+                         back%patch%ground_surface(ip)%depth(LITTER_LAYER) ==                                  &
+                         written%patch%ground_surface(ip)%depth(LITTER_LAYER))
+      end do
+   end subroutine test_litter_depth_is_read
 
    !---~---
    !   The fixture's state as a v0.4.1 file held it, at path, written as prefix: the surface-layer

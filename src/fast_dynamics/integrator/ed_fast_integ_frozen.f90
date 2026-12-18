@@ -896,11 +896,14 @@ contains
          plant%nplant(i)   = static%nplant(i)
          !---~---
          !   Surface-water evaporation conductances, from the boundary layers; none with the canopy
-         ! water store off.
+         ! water store off. The dew on the dry leaf is a way to fill that store, so without the store
+         ! the leaf's boundary layer carries no dew (the dew rule reads no conductance as no rule).
          !---~---
          if (cfg%canopy_water_on) then
             veg_surface%g_surf_leaf(i) = leaf_surface_evap_coeff(EFFAREA_EVAP, static%lai(i), aero%leaf_gbw(i))
             veg_surface%g_surf_wood(i) = leaf_surface_evap_coeff(EFFAREA_EVAP, static%wai(i), aero%wood_gbw(i))
+         else
+            tissue%g_bl_leaf(i)        = 0.0_wp
          end if
       end do
    end subroutine tissue_coefficients

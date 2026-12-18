@@ -29,7 +29,7 @@ module ed_init_restart
    use ed_netcdf_write,     only : define_var, put_global_text, define_polygon_axis, write_polygon_axis,             &
                                    define_site_statics, write_site_statics, RESTART_DEFLATE
    use ed_polygon_state_vars,           only : polygon_t, alloc_polygon, rebuild_patch_map, rebuild_cohort_map
-   use ed_patch_state_vars,             only : patch_block, set_surface_layer_depth, water_layer_ice, surface_layer_of, &
+   use ed_patch_state_vars,             only : patch_block, water_layer_ice, surface_layer_of, &
                                               ground_surface_state_t
    use ed_site_state_vars,              only : make_site_surface
    use ed_cohort_state_vars,            only : set_cohort_size_from_carbon, cohort_tissue_state
@@ -1162,7 +1162,7 @@ contains
    end subroutine read_snow_pack
 
    !---~---
-   !   4. AFTER THE READ: the geometry from the pools, the growth rings of another window
+   !   4. AFTER THE READ: the cohorts' geometry from their pools, the growth rings of another window
    !    length, and the maps and sort order
    !---~---
 
@@ -1173,12 +1173,14 @@ contains
       integer(ik) :: ncoh, nwin, i
       ncoh = poly%cohort%n
 
-      !--- The geometry from the pools, as the run derives it: each cohort's size, each litter layer's depth.
+      !---~---
+      !   Each cohort's size from its pools, as the run derives it: the file holds the carbon and
+      ! the SLA, not the diameter, height or areas. Nothing the file does hold is derived again: a
+      ! litter layer's depth is read as it was written, and not recomputed from its dry matter,
+      ! whose quotient another build of the same arithmetic may round differently.
+      !---~---
       do i = 1_ik, ncoh
          call set_cohort_size_from_carbon(poly%cohort, i)
-      end do
-      do i = 1_ik, poly%patch%n
-         call set_surface_layer_depth(poly%patch%ground_surface(i), cfg%ground_surface)
       end do
       !---~---
       !   The growth rings, when this run's window is another length than the file's: seeded

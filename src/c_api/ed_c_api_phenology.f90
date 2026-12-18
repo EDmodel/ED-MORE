@@ -10,6 +10,7 @@
 module ed_c_api_phenology
    use iso_c_binding,        only : c_double, c_int
    use ed_kinds,             only : wp, ik
+   use ed_float_mode,        only : float_mode_t, enter_model_float_mode, leave_model_float_mode
    use ed_plant_phenology,   only : pheno_env_t, pheno_state_t, pheno_out_t, phenology_kernel,  &
                                     leaf_turnover_step
    use ed_pft_params,        only : phenology_traits_t
@@ -67,7 +68,9 @@ contains
       type(phenology_traits_t) :: p
       type(pheno_state_t)  :: state
       type(pheno_out_t)    :: out
+      type(float_mode_t) :: caller_mode
 
+      call enter_model_float_mode(caller_mode)
       env%temp_day         = env_c%temp_day
       env%par_hours        = env_c%par_hours
       env%predawn_leaf_psi = env_c%predawn_leaf_psi
@@ -81,6 +84,7 @@ contains
       call state_to_c(state, state_c)
       out_c%leaf_flush_potential  = out%leaf_flush_potential
       out_c%leaf_shed_potential   = out%leaf_shed_potential
+      call leave_model_float_mode(caller_mode)
    end subroutine ed_phenology_step
 
    !---~---
@@ -112,7 +116,9 @@ contains
       type(pheno_out_t)    :: out
       real(wp)    :: c, sen, bg, cap, post
       integer(ik) :: ic, id
+      type(float_mode_t) :: caller_mode
 
+      call enter_model_float_mode(caller_mode)
       p = traits_from_c(p_c)
       env%hemis_north = hemis_north /= 0_c_int
       do ic = 1_ik, int(n_col, ik)
@@ -136,6 +142,7 @@ contains
          call state_to_c(state, state_c(ic))
          cover(ic) = c
       end do
+      call leave_model_float_mode(caller_mode)
    end subroutine ed_phenology_run
 
    !--- The kernel's PFT record from its C mirror.
