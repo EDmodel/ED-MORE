@@ -13,7 +13,7 @@ module ed_fast_integ_update
    use ed_config,             only : ed_config_t
    use ed_site_state_vars,    only : site_surface_t
    use ed_fast_integ_types,       only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
-                                         fast_output_t, step_report_t, frozen_t
+                                         fast_output_t, step_report_t, frozen_t, WORK_TISSUE_OVERFULL
    use ed_fast_integ_march,       only : march_state_t, boundary_flux_t, diagnose_soil_temps
    use ed_plant_energy,       only : commit_tissue_energy
    use ed_canopy_water,       only : check_surface_water
@@ -97,6 +97,7 @@ contains
                                   frozen%veg_surface%intercept_wood(1:n) * dt_fast, n)
       end if
       call unpack_column_state(y_out, n, nsl, dynamic)
+      out%report%work(WORK_TISSUE_OVERFULL) = count_overfull_cohorts(cfg, static, dynamic)
       !--- The capacities this step held, which the next step books its change from.
       dynamic%cas%air_mass_capacity  = frozen%cas%box%air_mass_capacity
       dynamic%cas%air_molar_capacity = frozen%cas%box%air_molar_capacity
@@ -278,6 +279,7 @@ contains
       report%exports%transp_export      = 0.0_wp
       if (allocated(acc%transp_coh)) report%exports%transp_export = sum(acc%transp_coh(1:n))
       report%exports%veg_surface_evap_export   = acc%veg_surface_evap
+      report%exports%leaf_dew_export           = acc%leaf_dew
       report%exports%ground_evap_export = frozen%ground%soil_evap * dt_fast                                       &
                                           + sum(acc%stores%vapour_out(N_SURFACE_STORE:1_ik:-1_ik))   ! top down
       report%exports%cond_export        = acc%whole_cond
@@ -372,6 +374,29 @@ contains
       rate = 0.0_wp
       if (nplant * leaf_area > tiny_num) rate = amount / dt / (nplant * leaf_area) / mmh2o
    end function transp_per_leaf_area
+
+   !---~---
+   !   The cohorts whose leaf or wood store holds more water than its saturated content, by more than
+   ! the water network's tolerance (water_atol, relative to the saturated water). No flow of the
+   ! network fills a store past saturation; the count is how a path that does is seen.
+   !---~---
+   function count_overfull_cohorts(cfg, static, dynamic) result(n_over)
+      type(ed_config_t),          intent(in) :: cfg
+      type(fast_static_state_t),  intent(in) :: static
+      type(fast_dynamic_state_t), intent(in) :: dynamic
+      integer(ik) :: n_over
+      real(wp)    :: leaf_sat, wood_sat   ! [kg/plant] the saturated water
+      integer(ik) :: i
+      n_over = 0_ik
+      do i = 1_ik, static%n
+         associate (hp => cfg%pft%hydraulics%pft(static%pft(i)))
+            leaf_sat = hp%leaf_curve%water_sat * static%bleaf(i)
+            wood_sat = hp%wood_curve%water_sat * static%bwood_water(i)
+            if (dynamic%leaf_water_mass(i) > leaf_sat * (1.0_wp + cfg%water_atol)                                 &
+                .or. dynamic%wood_water_mass(i) > wood_sat * (1.0_wp + cfg%water_atol)) n_over = n_over + 1_ik
+         end associate
+      end do
+   end function count_overfull_cohorts
 
    !---~---
    !   The plant water's and the canopy surface water's totals for the conservation ledgers [per m2

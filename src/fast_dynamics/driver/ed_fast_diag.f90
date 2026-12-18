@@ -24,7 +24,8 @@ module ed_fast_diag
                                        PA_PRECIP_ENTH, PA_OUTFLOW_ENTH, PA_HEAT_GAIN_SOIL,                       &
                                        PA_HEAT_GAIN_CANOPY, PA_HEAT_GAIN_SURFACE, PA_INTERCEPT,                  &
                                        PA_THROUGHFALL, PA_INFILTRATION, PA_ICE_MELT, PA_WATER_LAYER_EVAP,             &
-                                       PA_SHED_WATER, PA_VEG_SURFACE_DRIP, PA_WATER_STORE_GAIN,              &
+                                       PA_SHED_WATER, PA_VEG_SURFACE_DRIP, PA_WATER_STORE_GAIN,   &
+                                       PA_STOMATAL_UPTAKE, PA_LEAF_DEW,              &
                                        PA_VEG_SURFACE_WATER, PA_SOIL_WATER_TOTAL, PA_PLANT_WATER,                  &
                                        PA_CANOPY_SNOW, PA_CANOPY_SUBLIMATION, PA_CANOPY_UNLOAD,                  &
                                        PA_SW_UP, PA_SKIN_TEMP, PA_SOIL_TEMP_TOP, PA_CAS_VPD, PA_FREE_WATER,       &
@@ -353,6 +354,8 @@ contains
       row(PA_WATER_LAYER_EVAP) = exports%sublimation_export / dt
       row(PA_SHED_WATER)       = exports%shed_water_export / dt
       row(PA_VEG_SURFACE_DRIP) = exports%veg_surface_drip_export / dt
+      row(PA_STOMATAL_UPTAKE)  = exports%stomatal_uptake_export / dt
+      row(PA_LEAF_DEW)         = exports%leaf_dew_export / dt
       row(PA_WATER_STORE_GAIN) = exports%water_store_gain / dt
       row(PA_VEG_SURFACE_WATER)     = exports%veg_surface_water_store
       row(PA_SOIL_WATER_TOTAL) = exports%soil_water_store

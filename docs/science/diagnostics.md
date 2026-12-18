@@ -584,6 +584,7 @@ solved; each is a count per fast step, summed over the polygon's patches.
 | `mean_work_leaf_at_g0_py` | leaf solves whose stomata sat at the cuticular conductance `g0` (at night, and wherever the law falls below it) |
 | `mean_work_leaf_vpd_floor_py` | leaf solves of the Medlyn and Katul laws whose vapour deficit was raised to the floor `vpd_min` |
 | `mean_work_leaf_unconverged_py` | leaf solves whose Ci solve ended without meeting its tolerance (the retry at `g0` included) |
+| `mean_work_tissue_overfull_py` | cohorts whose leaf or wood store ended the step above its saturated water by more than the water network's tolerance (`[fast].water_atol`, relative to the saturated water); no flow of the network fills a store past saturation, so a count above zero names a path that does |
 | `mean_work_water_neg_read_py` | cohorts whose leaf or wood water, or a surface's water after the step's catch and its pass to the other surface, read below zero by more than round-off at the step's start, which the energy balance then read as zero |
 
 A nonzero count is a step the model took off its own equations, though the budgets still close. The
@@ -592,6 +593,7 @@ and soil-heat counts are of the ESDIRK2 march only.
 The surface water above a capacity drips to the ground at the next step's capture, with its own
 energy; `mean_veg_surface_drip_py` reports it. It is inside the throughfall, so the budgets above carry
 no term for it.
+The vapour the leaves take up through their stomata (a leaf cooler than the air takes vapour up while its water potential is below zero) is `mean_stomatal_uptake_py`, and the dew that forms on the leaves, on their wetted and dry parts alike, is `mean_leaf_dew_py`; both are positive amounts, and both are inside the canopy air's vapour budget, as the transpiration and the surface water's evaporation are.
 
 ### The slow rows
 

@@ -97,6 +97,7 @@ contains
       bf%stack_fallback = surf_tend%stack_fallback
       bf%stack_sweep_cap = surf_tend%stack_sweep_cap
       bf%veg_surface_evap     = sum(surf_tend%leaf_surface_evap) + sum(surf_tend%wood_surface_evap)
+      bf%leaf_dew             = -sum(min(surf_tend%leaf_surface_evap, 0.0_wp))
       bf%h_canopy      = surf_tend%h_canopy
       bf%h_ground      = surf_tend%h_ground
       bf%atm_heat_out  = gah*frozen%cas%cp*(cas_enthalpy_to_temp(y_stage%cas_enthalpy, y_stage%cas_shv)   &
@@ -296,6 +297,7 @@ contains
       acc%stack_sweep_cap = sum(s%stack_sweep_cap)
       acc%veg_surface_evap = (B1*s(1)%veg_surface_evap + B3*s(3)%veg_surface_evap + B4*s(4)%veg_surface_evap     &
                               + B6*s(6)%veg_surface_evap) * dt
+      acc%leaf_dew         = (B1*s(1)%leaf_dew + B3*s(3)%leaf_dew + B4*s(4)%leaf_dew + B6*s(6)%leaf_dew) * dt
       acc%h_canopy       = (B1*s(1)%h_canopy       + B3*s(3)%h_canopy       + B4*s(4)%h_canopy                 &
                             + B6*s(6)%h_canopy) * dt
       acc%h_ground       = (B1*s(1)%h_ground       + B3*s(3)%h_ground       + B4*s(4)%h_ground                 &

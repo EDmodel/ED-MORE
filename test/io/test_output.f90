@@ -755,7 +755,7 @@ contains
       type(output_registry_t) :: reg
       type(polygon_t)         :: poly
       type(diag_setup_t)      :: dp
-      character(len=40), parameter :: NAMES(21) = [character(len=40) ::  &
+      character(len=40), parameter :: NAMES(22) = [character(len=40) ::  &
             'mean_work_stage_unconverged_py',  &
             'mean_work_stage_singular_py',  &
             'mean_work_march_floor_error_py',  &
@@ -776,7 +776,8 @@ contains
             'mean_work_leaf_at_g0_py',  &
             'mean_work_leaf_vpd_floor_py',  &
             'mean_work_water_neg_read_py',  &
-            'mean_work_leaf_unconverged_py']
+            'mean_work_leaf_unconverged_py',  &
+            'mean_work_tissue_overfull_py']
       real(wp)    :: slab(64), scal
       logical     :: vslab(64)
       integer(ik) :: i, k, n_out
@@ -804,6 +805,7 @@ contains
       poly%work_leaf_vpd_floor = 19.0_wp
       poly%work_water_neg_read = 20.0_wp
       poly%work_leaf_unconverged = 21.0_wp
+      poly%work_tissue_overfull = 22.0_wp
       do i = 1_ik, size(NAMES, kind=ik)
          k = find_var_index(reg, trim(NAMES(i)))
          call check(k > 0_ik, trim(NAMES(i))//' registered')
@@ -813,6 +815,8 @@ contains
          call check_close(scal, real(i, wp) * reg%var(k)%scale, 1.0e-9_wp, trim(NAMES(i))//' reads its polygon field')
       end do
       call check(find_var_index(reg, 'mean_veg_surface_drip_py') > 0_ik, 'the surface water''s drip registered')
+      call check(find_var_index(reg, 'mean_stomatal_uptake_py') > 0_ik, 'the stomatal vapour uptake registered')
+      call check(find_var_index(reg, 'mean_leaf_dew_py') > 0_ik, 'the leaf dew registered')
       call free_polygon(poly)
    end subroutine test_work_counters
 

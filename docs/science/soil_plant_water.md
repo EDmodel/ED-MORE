@@ -142,6 +142,8 @@ with the corner rounded over 0.02 in $R$. $`R_{close}`$ is the leaf's symplastic
 
 $`E_{demand}`$ comes from the start-of-step surface solve, the one that also sets the leaf energy balance's coefficients. The leaf there pays the full vapour enthalpy of what it transpires and is credited the liquid enthalpy of the sapflow that replaces it. The credit is estimated from a first solve, as if the sapflow matched the transpiration, and the solve is repeated. Without the credit the leaf in that solve would be charged about 4.4×10⁵ J kg⁻¹ too much (the liquid datum) and run cooler.
 
+A demand below zero is an uptake: it is the stomata's flux from a saturated leaf surface to the evaporating sites, $`\rho g_s q_{sat}(h_L-1)`$, which is zero at $`\psi_L=0`$ and so fills the symplast toward that potential and no further ([leaf_gas_exchange](leaf_gas_exchange.md) §3.5); the dew the boundary layer carries beyond it wets the leaf's surface and does not reach the network.
+
 The evaporation of the leaves' and wood's surface water is held to what the surface holds by the energy stages' own limit on the wet pathway ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), The canopy's surface water), so it needs no cap between the two solves.
 
 The energy stages then **hold each cohort's transpiration at the network's** for the whole step, as they hold ground evaporation. The leaf's dry latent pathway takes slope 0 and reference flux $`h_{evap}E/(1-f_{wet})`$ (`transp_held`; $`h_{evap}`$ is the vapour enthalpy and $`f_{wet}`$ the leaf's wet fraction). The canopy air's vapour credit is then the leaf's water debit by construction. Within a step, transpiration does not follow the canopy air's changing humidity; the next step's surface solve restores the response.

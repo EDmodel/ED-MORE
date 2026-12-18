@@ -74,6 +74,7 @@ program test_plant_energy
    call test_commit()
    call test_commit_buried()
    call test_leaf_humidity()
+   call test_leaf_dew()
    call test_commit_heavy_surface_water()
    call test_commit_melt()
 
@@ -955,6 +956,127 @@ contains
                     RHO_AIR * 0.004_wp * (env%leaf_humidity(1) * qsat - Q_CAS), 1.0e-9_wp * scale)
       end do
    end subroutine test_leaf_humidity
+
+   !---~---
+   !   8. Dew on a dry leaf (docs/science/leaf_gas_exchange.md, "Dew on the dry leaf"). One dry leaf
+   ! (area index 1, boundary layer 10 mm/s, stomata 4 mm/s) held by a vast heat capacity at a
+   ! temperature at which the line of its saturation humidity lies below the canopy air's: the stomata
+   ! and the boundary layer in series would put its surface above saturation, so the surface is
+   ! saturated, the boundary layer carries the dew rho g_b (q_sat - q_cas) to it, the stomata carry
+   ! rho g_s (h q_sat - q_sat) on to the leaf's sites (Kelvin's humidity h), and the rest of the dew
+   ! wets the surface. The flux is continuous where the surface just reaches saturation; the leaf's
+   ! heat closes with its surface water's energy; and a leaf that is not saturated is the series.
+   !---~---
+   subroutine test_leaf_dew()
+      type(plant_energy_env_t) :: env
+      type(canopy_water_out_t) :: veg_surface
+      real(wp), parameter :: GB = 0.010_wp, GS = 0.004_wp
+      real(wp) :: tl(1), tw(1), tr(1), fl(1), fw(1), h, qw, transp, fe, rnet, lat(1), lw(1)
+      real(wp) :: qsat, slope, q_leaf, m_air, m_stom, dt_edge, g_tr, hk, tr_a, fl_a, tr_b, fl_b, u0
+      real(wp), parameter :: HK_NEG = 0.99_wp
+      integer(ik) :: k, held, wet
+      real(wp) :: worst
+      print '(a)', 'test_leaf_dew:'
+      qsat  = sat_specific_humidity(T_CAS, P_AIR)
+      slope = sat_specific_humidity_temp_deriv(T_CAS, P_AIR)
+      g_tr  = GB * GS / (GB + GS)
+      !--- A leaf 8 K below the canopy air, its water below zero potential (h < 1).
+      call dew_leaf(env, veg_surface, T_CAS - 8.0_wp, HK_NEG, 1.0e12_wp)
+      call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet, lat, lw)
+      q_leaf = qsat - 8.0_wp * slope
+      m_air  = RHO_AIR * GB * (q_leaf - Q_CAS)
+      m_stom = RHO_AIR * GS * (HK_NEG * q_leaf - q_leaf)
+      call check('a dry leaf below the dew point: the stomata take up Kelvin''s rho g_s (h q_sat - q_sat)', tr(1), m_stom,  &
+                 1.0e-9_wp * abs(m_air))
+      call check('and the surface takes the rest of the boundary layer''s dew', fl(1), m_air - m_stom, 1.0e-9_wp * abs(m_air))
+      call check_true('the dew wets the surface', fl(1) < 0.0_wp, fl(1))
+      call check_true('and the symplast gains almost nothing of it', abs(tr(1)) < 0.05_wp * abs(fl(1)), tr(1))
+      call check('the canopy air gives up what the boundary layer carries', tr(1) + fl(1), m_air, 1.0e-9_wp * abs(m_air))
+      !--- At potential zero the stomata carry nothing; above it, they carry the vapour back out.
+      call dew_leaf(env, veg_surface, T_CAS - 8.0_wp, 1.0_wp, 1.0e12_wp)
+      call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
+      call check('no stomatal flux at potential zero', tr(1), 0.0_wp, 1.0e-15_wp)
+      call dew_leaf(env, veg_surface, T_CAS - 8.0_wp, 1.01_wp, 1.0e12_wp)
+      call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
+      call check_true('above potential zero the stomata carry vapour out', tr(1) > 0.0_wp, tr(1))
+      call check('and the dew still arrives through the boundary layer', tr(1) + fl(1), m_air, 1.0e-9_wp * abs(m_air))
+      !--- The edge: where the series puts the surface just at saturation, the two flux laws agree.
+      hk = HK_NEG
+      dt_edge = -(g_tr * (hk * qsat - Q_CAS) - GB * (qsat - Q_CAS)) / (slope * (g_tr * hk - GB))
+      call dew_leaf(env, veg_surface, T_CAS + dt_edge - 1.0e-10_wp, hk, 1.0e12_wp)
+      call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
+      tr_a = tr(1)
+      fl_a = fl(1)
+      call dew_leaf(env, veg_surface, T_CAS + dt_edge + 1.0e-10_wp, hk, 1.0e12_wp)
+      call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
+      tr_b = tr(1)
+      fl_b = fl(1)
+      call check('the stomatal flux is continuous at the edge', tr_a, tr_b, 1.0e-12_wp)
+      call check('and so is the flux into the air', tr_a + fl_a, tr_b + fl_b, 1.0e-12_wp)
+      call check_true('and one side has no surface dew', min(abs(fl_a), abs(fl_b)) < 1.0e-12_wp, min(abs(fl_a), abs(fl_b)))
+      !--- Warmer than the edge, a leaf is the series.
+      call dew_leaf(env, veg_surface, T_CAS, hk, 1.0e12_wp)
+      call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
+      call check('a leaf that is not saturated transpires the series', tr(1), RHO_AIR * g_tr * (hk * qsat - Q_CAS), &
+                 1.0e-9_wp * RHO_AIR * g_tr * qsat)
+      call check('and has no surface dew', fl(1), 0.0_wp, 1.0e-15_wp)
+      !---~---
+      !   The heat closes for leaves with a heat store of their own, across the edge, with and without a
+      ! wetted share, and with the network's transpiration held or not: the net radiation is the sensible
+      ! heat, the vapour's enthalpy the canopy air takes, less the surface water's energy, and the heat the
+      ! leaf stores.
+      !---~---
+      worst = 0.0_wp
+      do k = 0_ik, 29_ik
+         do held = 0_ik, 1_ik
+            do wet = 0_ik, 1_ik
+               call dew_leaf(env, veg_surface, T_CAS - 12.0_wp + 0.5_wp * real(k, wp), HK_NEG, 4.0_wp + 20.0_wp * real(wet, wp))
+               env%abs_sw = 0.0_wp
+               env%abs_lw = -20.0_wp
+               env%h_coeff_leaf = 10.0_wp
+               veg_surface%f_wet_c = 0.3_wp * real(wet, wp)
+               veg_surface%g_surf_leaf = 0.02_wp
+               env%transp_held = held == 1_ik
+               env%transp_net  = -2.0e-8_wp
+               call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet, lat, lw)
+               u0 = env%leaf_surf_u0(1)
+               worst = max(worst, abs(rnet - (h + qw - (u0 * fl(1)) + lat(1)                                     &
+                                              + env%leaf_hcap_per_dt(1) * (tl(1) - env%t_leaf0(1)))))
+            end do
+         end do
+      end do
+      call check_true('leaves with a heat store: the heat closes along the whole sweep across the edge', worst < 1.0e-7_wp, worst)
+      !--- Transpiration held at the network's uptake: the surface gets the rest of the dew.
+      call dew_leaf(env, veg_surface, T_CAS - 8.0_wp, HK_NEG, 1.0e12_wp)
+      env%transp_held = .true.
+      env%transp_net  = 0.5_wp * m_stom
+      call run_canopy(env, veg_surface, tl, tw, tr, fl, fw, h, qw, transp, fe, rnet)
+      call check('held: the leaf keeps the network''s flux', tr(1), 0.5_wp * m_stom, 1.0e-15_wp)
+      call check('held: the surface gets the rest of the dew', fl(1), m_air - 0.5_wp * m_stom, 1.0e-9_wp * abs(m_air))
+   end subroutine test_leaf_dew
+
+   !--- One dry leaf of area index 1 for the dew test: the boundary layer 10 mm/s, the stomata 4 mm/s, humidity hk at its sites.
+   subroutine dew_leaf(env, veg_surface, t_leaf, hk, hcap_per_dt)
+      type(plant_energy_env_t), intent(out) :: env
+      type(canopy_water_out_t), intent(out) :: veg_surface
+      real(wp),                 intent(in)  :: t_leaf, hk, hcap_per_dt
+      call canopy_inputs(1_ik, env, veg_surface)
+      env%lai              = 1.0_wp
+      env%g_bl_leaf        = [0.010_wp]
+      env%g_st_leaf        = [0.004_wp]
+      env%g_transp_leaf    = 0.010_wp * 0.004_wp / 0.014_wp
+      env%leaf_hcap_per_dt = hcap_per_dt
+      env%leaf_humidity    = hk
+      env%t_leaf0          = t_leaf
+      env%leaf_surf_u0     = [internal_energy_liquid(t_leaf)]
+      env%wood_surf_u0     = [internal_energy_liquid(T_CAS)]
+      env%leaf_melt_room   = [0.0_wp]
+      env%leaf_freeze_room = [0.0_wp]
+      env%wood_melt_room   = [0.0_wp]
+      env%wood_freeze_room = [0.0_wp]
+      env%leaf_surf_fliq0  = [1.0_wp]
+      env%wood_surf_fliq0  = [1.0_wp]
+   end subroutine dew_leaf
 
    !---~---
    !   canopy_tissue_energy under the test canopy air. A test that gives no surface-water state has

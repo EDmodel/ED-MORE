@@ -36,7 +36,7 @@ module ed_fast_dynamics
                                            WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, &
                                            WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, &
                                            WORK_LEAF_UNCONVERGED, &
-                                           WORK_WATER_NEG_READ
+                                           WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL
    use ed_fast_integ_march,         only : surface_source_slopes_t
    use ed_fast_integ_stepper,          only : fast_step
    use ed_fast_state,           only : gather_patch, scatter_patch, accumulate_fast_to_slow,  &
@@ -384,6 +384,7 @@ contains
       poly%work_leaf_vpd_floor = 0.0_wp
       poly%work_water_neg_read = 0.0_wp
       poly%work_leaf_unconverged = 0.0_wp
+      poly%work_tissue_overfull = 0.0_wp
       do ip = 1_ik, npatch
          do isub = 1_ik, nsub
             associate (is_s => poly%patch%owner_site(ip))
@@ -420,6 +421,7 @@ contains
                poly%work_leaf_vpd_floor = poly%work_leaf_vpd_floor + w(WORK_LEAF_VPD_FLOOR)
                poly%work_water_neg_read = poly%work_water_neg_read + w(WORK_WATER_NEG_READ)
                poly%work_leaf_unconverged = poly%work_leaf_unconverged + w(WORK_LEAF_UNCONVERGED)
+               poly%work_tissue_overfull = poly%work_tissue_overfull + w(WORK_TISSUE_OVERFULL)
             end associate
          end do
       end do

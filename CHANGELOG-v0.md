@@ -503,7 +503,31 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   0.1 % (Toolik, -0.07 %), GPP not at all; the stack's Newton iterations rise by 0 to 50 %, the wall time by under
   2 %. (#125)
 
+- A leaf's surface holds no more vapour than saturation at its temperature. Where the stomata and the boundary
+  layer in series would put it above, the dry share of the leaf sits on a saturated surface: the boundary layer
+  carries the dew, the stomata carry rho g_s q_sat (h - 1) from the surface to the leaf's sites (Kelvin's humidity
+  h: an uptake while the water potential is below zero, nothing at zero, an outflow above it) and the rest of the
+  dew wets the surface, with its latent heat in the leaf's balance. The two fluxes agree where the surface just
+  reaches saturation, and the edge is rounded over a flux width so the canopy air's Newton solve meets no corner
+  (`leaf_gas_exchange.md` section 3.5). Before, a cold leaf in humid air got its dew only on its wetted share and
+  took the rest of the inward vapour through the stomata with no limit, so a grass leaf filled past saturation at
+  night, to water potentials of +0.26 MPa, and its wood after it. Four tower sites, 5 to 10 years, ifx, 8 threads:
+  the cohort-days with a leaf potential above zero fall from 409 (Tonzi) and 76 (Toolik) to 0 and 4 (none above
+  1e-3 MPa) and those of wood above 1e-3 MPa from 1536, 349 and 437 (Tonzi, Harvard, Toolik) to 0, at the
+  temperate site the wood's remaining potential being at most 5e-4 MPa; the tropical site's wood (up to 0.007 MPa,
+  leaf-independent) does not move. Leaf dew is 8.4, 4.4, 3.0 and 5.7 mm/yr (Tonzi, Harvard, Toolik, BCI) and the
+  stomata's uptake from it 0.007, 0.002, 0.65 and 0.002 mm/yr. Night transpiration into the leaf (negative
+  hours) falls from 7544 to 1114 hours at Tonzi. Mean LE moves by 0.17, 0.05, 0.16 and 0.00 %, GPP by -0.37, -0.01,
+  +0.52 and +0.01 % (Tonzi, Harvard, Toolik, BCI), the ledgers close as before (worst whole-energy residual
+  under 8e-6 J/m2 per check, no failure), and the water network's Newton iterations per fast step change by 0 %
+  (Harvard, BCI) to 4 % (Toolik). (#126)
+
 ### Added
+
+- `mean_work_tissue_overfull_py`, a count per fast step in the `numerics` group of the daily tier of the cohorts whose
+  leaf or wood store ends the step above saturation (beyond `water_atol`), and two fast-tier outputs in the
+  `water` group, `mean_stomatal_uptake_py` and `mean_leaf_dew_py` [kg/m2/s], the vapour the leaves take up
+  through their stomata and the dew that forms on them, wetted and dry share together. They change no result. (#126)
 
 - Nine counters in the `numerics` group of the daily tier, for the guards that no output observed:
 - The start-up log lists the keys a run reads and the options it chose leave without effect, one line per

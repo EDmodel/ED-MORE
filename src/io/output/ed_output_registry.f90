@@ -53,6 +53,7 @@ module ed_output_registry
                                      SRC_PY_WORK_AERO_COHORT_WIND_FLOOR, SRC_PY_WORK_AERO_GBH_FLOOR, &
                                      SRC_PY_WORK_LEAF_AT_G0, SRC_PY_WORK_LEAF_VPD_FLOOR,  &
                                      SRC_PY_WORK_WATER_NEG_READ, SRC_PY_WORK_LEAF_UNCONVERGED,  &
+                                     SRC_PY_WORK_TISSUE_OVERFULL,  &
                                      SRC_F_SOIL_WATER, SRC_F_SOIL_LAYER, SRC_F_PY0, SRC_F_PA0, SRC_F_COH_GPP,      &
                                      SRC_F_COH_HEIGHT, SRC_F_COH_NPP, SRC_F_CO0, FLD_C_DIAG0, FLD_P_DIAG0,         &
                                      FLD_PY_DIAG0, FLD_SI_DIAG0, FLD_SI_GROWTH_TEMP
@@ -86,6 +87,7 @@ module ed_output_registry
                                     PA_STEM_RESP, PA_ROOT_RESP, PA_RHET, PA_ET, PA_RUNOFF_SURF, PA_DRAINAGE,      &
                                     PA_RUNOFF, PA_INTERCEPT, PA_THROUGHFALL, PA_INFILTRATION, PA_ICE_MELT,        &
                                     PA_WATER_LAYER_EVAP, PA_SHED_WATER, PA_VEG_SURFACE_DRIP, PA_WATER_STORE_GAIN,  &
+                                    PA_STOMATAL_UPTAKE, PA_LEAF_DEW,  &
                                     PA_GROWTH_WATER,                                                              &
                                     PA_VEG_SURFACE_WATER, PA_SOIL_WATER_TOTAL, PA_PLANT_WATER, CO_WET_FRACTION,   &
                                     PA_CANOPY_SNOW, PA_CANOPY_SUBLIMATION, PA_CANOPY_UNLOAD
@@ -654,6 +656,9 @@ contains
       call add_variable(reg, 'mean_work_leaf_unconverged_py', &
                         'leaf solves whose Ci solve ended without meeting its tolerance, per fast step', '1', DIM_SCALAR, &
                         AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_LEAF_UNCONVERGED, scale=dt_fast)
+      call add_variable(reg, 'mean_work_tissue_overfull_py', &
+                        'cohorts whose leaf or wood store ended the step above its saturated water, per fast step', '1', &
+                        DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_TISSUE_OVERFULL, scale=dt_fast)
    end subroutine register_numerics
 
 
@@ -948,6 +953,10 @@ contains
       call add_variable(reg, 'mean_veg_surface_drip_py', 'leaf and wood surface water above capacity, dripped to the ground', &
                         'kg/m2/s', DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_VEG_SURFACE_DRIP,           &
                         flux=.true.)
+      call add_variable(reg, 'mean_stomatal_uptake_py', 'vapour the leaves took up through their stomata', 'kg/m2/s',        &
+                        DIM_SCALAR, AGG_TMEAN, GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_STOMATAL_UPTAKE, flux=.true.)
+      call add_variable(reg, 'mean_leaf_dew_py', 'dew formed on the leaves', 'kg/m2/s', DIM_SCALAR, AGG_TMEAN, GRP_WATER,   &
+                        DAY_MON_YR, FLD_P_DIAG0 + PA_LEAF_DEW, flux=.true.)
       call add_variable(reg, 'mean_water_store_gain_py', 'gain of every water store', 'kg/m2/s', DIM_SCALAR, AGG_TMEAN,     &
                         GRP_WATER, DAY_MON_YR, FLD_P_DIAG0 + PA_WATER_STORE_GAIN, flux=.true.)
       !--- water: the stores

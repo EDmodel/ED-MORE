@@ -43,7 +43,7 @@ module ed_fast_integ_types
              WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, &
              WORK_STACK_SWEEP_CAP, WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
              WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, &
-             WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ
+             WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
    public :: frozen_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
@@ -322,7 +322,13 @@ module ed_fast_integ_types
    integer(ik), parameter :: WORK_LEAF_VPD_FLOOR = 40_ik   ! leaf solves whose vapour deficit was raised to its floor
    integer(ik), parameter :: WORK_WATER_NEG_READ = 41_ik   ! cohorts whose tissue or surface water read negative
    integer(ik), parameter :: WORK_LEAF_UNCONVERGED = 42_ik   ! leaf solves whose Ci solve did not meet its tolerance
-   integer(ik), parameter :: N_WORK                 = 42_ik
+   !---~---
+   !   The cohorts that ended the step with a leaf or wood store above its saturated water by more
+   ! than the water network's tolerance. No path of the network fills a store past saturation, so
+   ! a count above zero is a path that does.
+   !---~---
+   integer(ik), parameter :: WORK_TISSUE_OVERFULL = 43_ik
+   integer(ik), parameter :: N_WORK                 = 43_ik
 
    !---~---
    !   The per-patch conservation ledgers. The per-kernel ledgers close by construction;
@@ -381,6 +387,8 @@ module ed_fast_integ_types
       real(wp)       :: shed_water_export   = 0.0_wp   ! [kg/m2] over this dt_fast
       real(wp)       :: veg_surface_drip_export = 0.0_wp        ! [kg/m2] over this dt_fast: surface water above capacity, dripped
       real(wp)       :: water_store_gain    = 0.0_wp   ! [kg/m2] over this dt_fast
+      real(wp)       :: stomatal_uptake_export = 0.0_wp   ! [kg/m2] over this dt_fast: vapour taken up through the stomata
+      real(wp)       :: leaf_dew_export        = 0.0_wp   ! [kg/m2] over this dt_fast: dew formed on the leaves
       real(wp)       :: veg_surface_water_store          = 0.0_wp   ! [kg/m2] at the step's end
       real(wp)       :: soil_water_store    = 0.0_wp   ! [kg/m2] at the step's end
       real(wp)       :: plant_water_store   = 0.0_wp   ! [kg/m2] at the step's end
