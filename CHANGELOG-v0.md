@@ -912,6 +912,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   and transpiration-limiter constants that had none say what they are and their source, or that no source was
   found (the ED2 effective areas of heat and evaporation, the circumference of the wood's exchange area).
   No value changes. (#129)
+- `[fast].canopy_water_on` defaults to true: the canopy intercepts rain and snow, holds them as surface water
+  and evaporates them, as the shipped examples already set. Upgrading: a configuration that relied on the
+  old default (the key absent) must now set `canopy_water_on = false` to keep its results; its interception,
+  throughfall, evapotranspiration and canopy temperatures differ otherwise. A moss PFT, which needs the
+  switch, no longer has to set it. (#130)
 
 ### Fixed
 
@@ -922,6 +927,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   surface water to the ground with the energy the leaf store holds, and the empty store takes the wood's
   temperature. Water and energy are conserved; only runs in which a leafless cohort held leaf surface water
   differ. (#130)
+- With `[fast].canopy_water_on = false`, the dew rule for a dry leaf still condensed vapour onto the leaves and
+  booked it in their surface water, which nothing then drained (interception, drip and evaporation are off
+  with the switch), so the store grew without limit while the ledgers stayed closed. The dew rule belongs to
+  the surface-water store and is now absent without it: no dew forms on the leaves. Runs with the switch on are
+  unchanged. (#130)
 - A water layer a sublimating pack left with round-off water, and so a meaningless temperature, no longer has that
   temperature read: the stage fuses it into its neighbour, or lets a lone one skip the compaction and grain growth
   that read it (a Debug build stopped on the overflow). Water and energy are conserved exactly; only runs that
