@@ -165,6 +165,7 @@ out = {
 }
 with open(os.path.join(HERE, "vital_rates.json"), "w") as fh:
     json.dump(out, fh, indent=1)
+    fh.write("\n")
 for k, p in enumerate(PFTS):
     print(f"PFT {p}: growth {np.round(laws['growth'][k], 4)}; gamma, alpha, beta "
           f"{np.round(laws['mortality'][k], 4)}; recruitment {np.round(laws['recruitment'][k], 4)}")
