@@ -197,6 +197,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   slow step gives new tissue (below, Fixed); switch it off in `[output].io_config`. The slow ledger's
   report has a tenth phase, growth water. (#115)
 - `mean_work_stack_vapour_held_py` is removed, and an IO configuration that names it stops the run: drop the name. (#125)
+- The calibration tools stop where they filled in a missing input. A u* threshold table that lacks a year of the
+  data (calibrate_fast) stops the run, naming the years, where the median filled it. The phenology step
+  (`edmore.plant.pheno`) needs `temp_day`, `par_hours` and `doy` and stops, naming what is missing, where it took
+  298.15 K and 12 h; only `predawn_leaf_psi` (0) and `hemis_north` (true) keep a default. calibrate_fast's CO2
+  over years outside the CO2 file takes the file's nearest end year, as the model holds the end values, where it
+  took the latest year of the file whenever no year matched. calibrate_phenology's undefined model value counts
+  as the named `UNDEFINED_RESIDUAL` (10). calibrate_fast's Priestley-Taylor evaporation reads the model's
+  saturation curve and its slope where it had its own Tetens formula, which moves the PET by about 1e-3 relative
+  and so can move a drought-window selection: rerun a selection you rely on. (#NNN)
 
 ### Answer changes
 
@@ -537,6 +546,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   (Harvard), -0.016 m/s at the savanna (Tonzi, where the night bias goes from -0.017 to -0.033 m/s) and not at
   the tundra (Toolik). The ledgers close as before, wall time does not change (alone on a node, 379 to 378 s at
   the tropical site), and the output is the same at 1 and 8 threads. (#127)
+- The water's specific energy has one definition (`ed_therm_lib`), where the surface stack held a copy beside its
+  callers, and the RK45 stage and the backward-Euler stage fill their canopy-air and surface ledger rates in one
+  routine (`canopy_air_bflux`). The results move at round-off under ifx and not under gfortran: in a 30-day run
+  at the temperate forest site (Harvard) the largest relative change is 1e-5 (GPP 7e-6, H 7e-6, LE 5e-7), and the
+  tundra, savanna and tropical forest sites and all four test scenarios, the default and RK45, with a zero plane
+  and without, are bit-identical. (#NNN)
 
 ### Added
 
@@ -742,6 +757,16 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   after the retry at the cuticular conductance. The batch kernel had dropped that flag; the counter is a count per
   fast step, listed in the reference IO configuration and in `docs/science/diagnostics.md`, and changes no
   result. (#125)
+- Tests for the dew rule's frost branch (a frosted leaf: the boundary-layer and stomatal fluxes and the heat
+  closure), a leaf with no humidity at its sites, the wet bulb from -20 to -3.5 degC against a supercooled-water
+  wet bulb made with Murphy and Koop (2005) (Stull's fit is of the ice bulb below 0 degC and lies up to 1.7 K
+  from it, so it is not the reference), Kelvin's humidity at a potential far below air-dry, and the regional
+  run's split of cells into regions. (#NNN)
+- `examples/example06_regional_run/run_regions.py` takes `--threads` as one value or one per region and splits the
+  cost in proportion to the threads, for nodes of different core counts; one value splits as before. (#NNN)
+- The science pages state the evidence for the night-time settings `zeta_max_stable`, `ustmin` and `ugbmin`
+  (`docs/science/canopy_aerodynamics.md`), and that carrying specific humidity unchanged to the reference
+  height neglects the surface layer's humidity gradient (`docs/science/forcing.md`). (#NNN)
 
 ### Changed
 
@@ -873,6 +898,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   clumping, the area vertical rain and snow meet: 0.53 for leaves at 45 +- 20 degrees clumped at 0.8,
   0.12 for wood (docs/science/vegetation_energy_dynamics.md). calibrate_fast computes it again when a
   fit moves a leaf angle. (#114)
+- The fixed constants of the C3 rate equations (4 and 8 of Farquhar et al. (1980), the 3 of the triose-phosphate
+  limit and the 0.5 of the second photosystem's light share) are named constants, and the leaf, wood, water-layer
+  and transpiration-limiter constants that had none say what they are and their source, or that no source was
+  found (the ED2 effective areas of heat and evaporation, the circumference of the wood's exchange area).
+  No value changes. (#NNN)
 
 ### Fixed
 
