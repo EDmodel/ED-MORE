@@ -102,6 +102,12 @@ foreach(t numerics therm_lib plant_hydr_lib soil_hydr_lib ground_surface_lib opt
 endforeach()
 target_link_libraries(test_optics_lib PRIVATE ed_config)
 ed_add_test(linear_algebra SOURCES share/test_linear_algebra.f90 LINK ed_share ed_testassert LABELS unit)
+#----- ed_float_mode: abrupt underflow on the main thread and on every thread of a parallel region,  #
+#      and the caller's mode handed back. The threads are the OpenMP build's.                        #
+ed_add_test(float_mode SOURCES share/test_float_mode.f90 LINK ed_share ed_testassert LABELS unit)
+if(ED_OPENMP_ACTIVE)
+   target_link_libraries(test_float_mode PRIVATE OpenMP::OpenMP_Fortran)
+endif()
 #----- ed_allometry_lib: the size laws, and the shipped [allometry] block equal to the library's    #
 #      initializers (the Python library's config-free values), which are Chave 2014 in carbon and   #
 #      ED2's leaf fit over C2B. ed_config only for the TOML reader.                                  #

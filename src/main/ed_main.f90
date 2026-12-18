@@ -16,6 +16,7 @@
 !---~---
 program ed_main
    use ed_kinds,              only : ik
+   use ed_float_mode,         only : use_abrupt_underflow
    use ed_config,             only : ed_config_t
    use ed_config_io,          only : load_ed_config
    use ed_output_types,       only : output_registry_t
@@ -30,6 +31,8 @@ program ed_main
    logical             :: ok
    character(len=256)  :: path
 
+   !--- The model's floating-point mode, set where the run begins (ed_float_mode).
+   call use_abrupt_underflow()
    path = 'ed_config_main.toml'
    if (command_argument_count() >= 1_ik) call get_command_argument(1, path)
 

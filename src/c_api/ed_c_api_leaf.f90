@@ -14,6 +14,7 @@
 module ed_c_api_leaf
    use iso_c_binding,          only : c_double, c_int
    use ed_kinds,               only : wp, ik
+   use ed_float_mode,        only : float_mode_t, enter_model_float_mode, leave_model_float_mode
    use ed_leaf_gas_exchange,   only : leaf_env_t, leaf_out_t
    use ed_pft_params,          only : leaf_photo_pft_t
    use ed_leaf_gas_exchange,   only : solve_leaf_gas_exchange
@@ -84,7 +85,9 @@ contains
       type(leaf_env_t)          :: env
       type(leaf_photo_pft_t)    :: p
       type(leaf_out_t)         :: flux
+      type(float_mode_t) :: caller_mode
 
+      call enter_model_float_mode(caller_mode)
       env = to_env(env_c)
       p = to_params(p_c)
 
@@ -99,6 +102,7 @@ contains
       flux_c%rd = flux%rd
       flux_c%limitation = int(flux%limitation, c_int)
       flux_c%converged = merge(1_c_int, 0_c_int, flux%converged)
+      call leave_model_float_mode(caller_mode)
    end subroutine ed_leaf_solve
 
    !---~---

@@ -9,6 +9,7 @@
 !---~---
 module ed_fast_dynamics
    use ed_kinds,                only : wp, ik, lk
+   use ed_float_mode,           only : use_abrupt_underflow
    use ed_numerics,             only : ascending_order
    use ed_config,               only : ed_config_t
    use ed_budget_check,         only : budget_t, budget_merge
@@ -314,6 +315,7 @@ contains
       !$omp    private(iv, ip, ith, isub, is_p, area, k, tick0, tick1, tick_rate, t_buried)
       do iv = 1_ik, npatch
          ip = visit(iv)
+         call use_abrupt_underflow()   ! the mode belongs to the thread (ed_float_mode)
          call system_clock(tick0, tick_rate)
          !--- This thread's step data; without OpenMP the `!$` line is a comment: slot 1.
          ith = 1_ik

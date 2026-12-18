@@ -22,6 +22,7 @@
 module ed_region
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,                    only : wp, ik
+   use ed_float_mode,               only : use_abrupt_underflow
    use ed_constants,                only : day_sec, yr_day
    use ed_numerics,                 only : ascending_order
    use ed_config,                   only : ed_config_t, INIT_RESTART,                                &
@@ -704,6 +705,7 @@ contains
       do k = 1_ik, npoly
          p = order(k)
          if (.not. was_running(p)) cycle
+         call use_abrupt_underflow()   ! the mode belongs to the thread (ed_float_mode)
          call system_clock(tick0, tick_rate)
          do s = 1_ik, nstep
             call polygon_step(cfg, reg%met_src, reg%out_files, reg%out_bufs(p), reg%poly(p), reg%run(p),  &

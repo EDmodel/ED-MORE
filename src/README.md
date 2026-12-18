@@ -18,7 +18,7 @@ src/
 │   │              constants, numerics (clamps, means, the conservation test),
 │   │              linear algebra (Thomas sweep, dense LU, arrowhead solve,
 │   │              matrix exponential), calendar time and the sun's
-│   │              position, budget checks
+│   │              position, budget checks, the floating-point mode
 │   └── functions/ stateless constitutive laws, one module per domain:
 │                  allometry, plant hydraulics, soil hydraulics,
 │                  thermodynamics (moist air and its lapse, with the
