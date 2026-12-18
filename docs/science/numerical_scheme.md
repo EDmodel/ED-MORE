@@ -124,10 +124,12 @@ most useful facts on this page:
 Selected by `[fast].time_integrator`. Both share the same physical kernels, the same frozen pre-pass,
 and the same conservation ledgers.
 
-> **Why there is no operator-split scheme.** An operator-split backward-Euler stepper, advancing the
-> stores one after another, is the obvious third option, and ED-MORE does not offer one. It converges to
-> a **different limit** than ESDIRK2 and RK45 (~0.45 K on canopy-air temperature), so a test anchored on
-> it is anchored on something that is not the answer. It cannot carry the coupled tissue heat store:
+> **Why the coupled stores are not operator-split.** An operator-split backward-Euler stepper, advancing
+> the canopy air, the tissues and the soil heat one after another, is the obvious third option, and
+> ED-MORE does not offer one (splitting the water out of the tableau, below, is another matter). It
+> converges to a **different limit** than ESDIRK2 and RK45 (~0.45 K on canopy-air temperature), so a
+> test anchored on it is anchored on something that is not the answer. It cannot carry the coupled
+> tissue heat store:
 > with correctly sized wood, `cap_wood/cap_cas ≈ 0.5` while `τ_wood ≪ dt_fast`, so tissue and canopy
 > air are a coupled stiff pair that needs a joint implicit solve. And a third scheme makes every
 > physics addition a three-way wiring exercise. A config asking for `"split"` is a hard error, not a
@@ -219,7 +221,8 @@ Both schemes judge a sub-step by the same weighted root-mean-square of their err
 = \sqrt{\frac{1}{N}\sum_{i=1}^{N}\left(\frac{\varepsilon_i}{a_{g(i)} + r_{g(i)}\,|y_i|}\right)^{2}} \qquad(3)
 ```
 
-$`a_g`$ is the group's absolute tolerance, times `atol_scale` (soil moisture's is `[fast].water_atol`);
+$`a_g`$ is the group's absolute tolerance, times `atol_scale`, over the groups the march counts: the
+canopy air's enthalpy, humidity and CO₂, and the soil layers' energy (`state_entry_rules`);
 $`r_g`$ is `[fast].rtol`, the same for every group. The canopy's surface water and the ground's surface layers carry
 no group: each layer's balance is solved within the stage (`surface_stack_balance`). A sub-step with $`\lVert\varepsilon\rVert\le 1`$ is accepted, and the next one is
 scaled by the integral controller:
@@ -332,7 +335,7 @@ you refine; a *bookkeeping* difference is a conservation defect.
 | canopy-air depth | tallest cohort + freeboard, slow-loop owned | same | unified |
 | soil water | the water network's, moved at its steady rate outside the tableau | the network's, at the same rate inside the tableau | unified — both commit the network's θ |
 | canopy-air condensation sink | per-stage rate | per-stage rate | unified |
-| adaptive error norm | one norm over the whole march state | same | unified |
+| adaptive error norm | one norm over the canopy air and the soil heat (eq. (3)) | same | unified |
 | stability clamps | none: the extrapolation base's evaluation point is formed in logarithms | every stage input (canopy air) | numerics |
 
 **There are no *physics* rows.** The two schemes solve the same equations; what remains is one
@@ -486,12 +489,11 @@ per-layer face check, or a temperature that stops being plausible, exposes it. T
 fluxes, infiltration, drainage and uptake from the water network, and committing the network's θ,
 makes that class impossible for water. The per-layer check is kept as a ledger of its own
 (`soil_face_mass`): summed over layers, the water each layer's θ moved against the water its faces
-were charged for. Both schemes check the network's own faces; RK45 also checks the faces its
-soil-energy equation advected on, over the interior layers only, because the water column's top face
-nets out ground evaporation, whose enthalpy is paid at the surface rather than advected, and its
-bottom face is the drainage; the whole-patch ledgers cover both. The same rule holds at the canopy
-air's boundary: each stage's exchange with the atmosphere is booked at the conductances that stage's
-tendency used, re-solved at its own state (§2), not at the step-start values.
+were charged for. It is checked once a step, on the faces the network hands on (`record_water_flows`),
+the same for both schemes, and a network sub-step taken unconverged counts as a failed check. The
+same rule holds at the canopy air's boundary: each stage's exchange with the atmosphere is booked at
+the conductances that stage's tendency used, re-solved at its own state (§2), not at the step-start
+values.
 
 **Within a step the stages move θ at the network's steady rate.** Holding θ at θⁿ through the
 stages would not do: the soil-energy stage carries the enthalpy of the water the faces move at those
@@ -622,8 +624,8 @@ debug_error         = false      # true = HALT on a non-closing budget. Use it w
                                  # change to any flux seam; leave it off for production.
 
 [output]
-# The work counters are ordinary output variables, off by default; for a numerics study select them in
-# the io config: "mean_work_*_py" = "D M Y"   (ed_config_io.toml, the numerics group)
+# The work counters are ordinary output variables of the numerics group, written daily, monthly and
+# yearly by default; the io config drops them with "mean_work_*_py" = false (ed_config_io.toml)
 ```
 
 **Three traps worth naming.**
@@ -650,7 +652,7 @@ build compiles the threading in (`-DED_OPENMP=OFF` leaves it out), and a run ask
 n_threads = 4                    # default 1. Ignored by a serial build.
 ```
 
-**The output is byte-identical at every thread count**, and that is a design requirement. Every site-level accumulator (ET, the daily-mean air temperature, the eight integrator
+**The output is byte-identical at every thread count**, and that is a design requirement. Every site-level accumulator (ET, the daily-mean air temperature, the integrator's
 work counters, the sub-daily output staging) is written into a per-`(sub-step, patch)` staging array
 and folded back **in patch order** after the loop. An OpenMP `reduction(+:)` would sum thread partials
 in *arrival* order, so the last bits of every site diagnostic would drift with the thread count. Folding
@@ -703,10 +705,10 @@ agreement of those aggregates in one realization is reassurance rather than a co
 
 1. **The per-step freeze biases a drought season, and a restart's first day is not scored.** The
    leaf and wood potentials converge in `dt_fast` at a wet site, but at 900 s Palo Verde's driest
-   months run GPP and ET 5.5–6 % high, linearly in `dt_fast` (§5a). The candidate fix is a
-   predictor–corrector: re-evaluate the gas exchange at the mid-step leaf potential and re-solve the
-   water network once, about one extra pre-pass per step. The start-up transient on the first day
-   after a restart has not been re-measured on the network.
+   months run GPP and ET 5.5–6 % high, linearly in `dt_fast` (§5a): the gas exchange reads the
+   step-start leaf potential, half a step behind the step's mean. A shorter `dt_fast` is the remedy
+   (§6). The start-up transient on the first day after a restart has not been measured with the
+   water network.
 
 2. **Light wind is no worse.** The feedback behind the oscillation is stability-dependent and its
    gain varies with wind, so light-to-moderate wind, the common band, is the one that matters. On a tropical
@@ -730,12 +732,12 @@ agreement of those aggregates in one realization is reassurance rather than a co
    checks of §5b run on a *sealed unit fixture* driven at 29 mm h⁻¹, far above typical temperate rain rates,
    because a forced temperate patch never saturates: a production-forced test suite is not a substitute
    for a fixture that deliberately visits the corner.
-6. **Three refinements are left out, to revisit with the scheme as a whole.**
+6. **Three refinements are left out.**
    - *An adaptive freeze cadence.* The coefficient pre-pass is 4–11 % of a step, so a cadence that
      adapts to the step's own stiffness would win at most that. It would also have to stay the same for
      every patch of a site, because the threaded patch loop shares the sub-step's forcing samples and
      output staging.
-   - *Soil water inside the ARK tableau.* Taking the soil water into the stages costs 14–26 % (more
+   - *Soil water inside the ESDIRK2 tableau.* Taking the soil water into the stages costs 14–26 % (more
      with few cohorts), to remove a split error of about 0.01 % of the column's water, dry or under 10
      mm h⁻¹ rain. It would not close the plant-uptake seam alone either: that needs a root sink that
      depends on the stage. The soil state and the fluxes the soil-heat stages use already come from one
@@ -776,10 +778,14 @@ uses. None of them passes an array-valued function result straight into a call, 
 miscompiles (`docs/building.md`).
 
 **The Thomas sweep** (`thomas_solve`) solves the tridiagonal Newton system of the soil heat column's
-backward-Euler step ([soil_biophysics](soil_biophysics.md) eq. (10)). It does not pivot: the storage
-term $`\Delta z/\Delta t`$ on the diagonal, with the faces' slopes over each layer's apparent heat
-capacity, makes that matrix diagonally dominant. Each pivot is kept at least `tiny_num` from zero with its sign, so a degenerate input gives a
-finite answer instead of a division by zero. For the matrices the model builds this never binds.
+backward-Euler step ([soil_biophysics](soil_biophysics.md) eq. (10)), and those of the ground's surface
+stack and of a block of the water network's eliminated nodes. It does not pivot: the systems are
+diagonally dominant (in the soil heat's, the storage term $`\Delta z/\Delta t`$ on the diagonal, with
+the faces' slopes over each layer's apparent heat capacity, makes it so). Each pivot is kept at least
+`tiny_num` from zero with its sign, so a degenerate input gives a finite answer instead of a division
+by zero, and the sweep reports it: that answer is no solution, and every caller refuses it (the soil
+heat keeps its iterate and counts the solve unconverged, the surface stack falls back to its sweeps,
+the water network's block takes no Newton step). For the matrices the model builds this never binds.
 
 **The dense LU** (`lu_factor`, `lu_solve`) is Gaussian elimination with partial pivoting, the
 multipliers stored below the diagonal. `lu_factor` reports a zero or NaN pivot instead of dividing by

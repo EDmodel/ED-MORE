@@ -39,20 +39,20 @@ with $`h_u`$ and $`h_l`$ the heads [m] at the half-cell's upper and lower ends a
 
 $\Phi$ is tabulated once per van Genuchten curve, the soil layers' once per site and the porous materials' at load (`build_kirchhoff_curve`). The table has 1024 cubic Hermite panels in $`\ln|h|`$ from $`10^{-6}`$ to $`10^{8}`$ m, a power-law tail beyond them and the wet-end line above; a read costs one logarithm and one exponential (`kirchhoff_state`). Campbell's $\Phi$ is closed form.
 
-**Why half-cells.** ED2 (`rk4_derivs`) gives a face the thickness-weighted geometric mean of its nodes' conductivities, $`K_k^{1-w}K_{k+1}^{w}`$ with $`w = \Delta z_k/(\Delta z_k+\Delta z_{k+1})`$. ED-MORE did the same until the litter became a node, and the mean failed in three ways:
+**Why half-cells.** ED2 (`rk4_derivs`) gives a face the thickness-weighted geometric mean of its nodes' conductivities, $`K_k^{1-w}K_{k+1}^{w}`$ with $`w = \Delta z_k/(\Delta z_k+\Delta z_{k+1})`$. With the litter a node of the column, that mean fails in three ways:
 
-- **Across a material boundary** the mean takes most of its $\ln K$ from the thinner node. A saturated 3 mm litter over a clay at $`\theta = 0.33`$ passed $`4\times10^{5}`$ mm h⁻¹ into it, against the 216 its two halves pass in series. The litter drained in milliseconds, and the solver forced sub-steps through.
-- **Within one clay**, against the exact steady flux (Warrick 1991), the mean let a front into a dry layer up to 1.85 times too fast and capillary rise into one up to six times too slowly.
-- **Not monotone:** across a steep change in conductivity, a wetter lower node could draw more water down.
+- **Across a material boundary** the mean takes most of its $\ln K$ from the thinner node. A saturated 3 mm litter over a clay at $`\theta = 0.33`$ passes $`4\times10^{5}`$ mm h⁻¹ into it under the mean, against the 216 its two halves pass in series. The litter drains in milliseconds, and the solver forces sub-steps through.
+- **Within one clay**, against the exact steady flux (Warrick 1991), the mean lets a front into a dry layer up to 1.85 times too fast and capillary rise into one up to six times too slowly.
+- **Not monotone:** across a steep change in conductivity, a wetter lower node can draw more water down.
 
-The parts of eq. (3) came in turn, each fixing one of these or what fixing them exposed:
+Each part of eq. (3) answers one of these, or a case the exact faces bring:
 
 - Half-cells in series fix the boundary (the Darcian means of Szymkiewicz & Helmig 2011).
 - Kirchhoff's form makes each half exact for steady flow, and monotone (Ross 2003).
-- The gravity term's span mean keeps hydrostatic equilibrium. $`K(h_u)`$ alone held water up, by as much as 13 cm of head over a 24 cm path.
+- The gravity term's span mean keeps hydrostatic equilibrium. $`K(h_u)`$ alone holds water up, by as much as 13 cm of head over a 24 cm path.
 - A frozen half's cap ("Frozen soil") keeps a face from conducting more than its nodes do.
 
-Exact faces exposed cases the mean had smoothed over; [soil_plant_water](soil_plant_water.md) §3, "Hard cases", lists them with what handles each.
+Exact faces expose cases the mean smooths over; [soil_plant_water](soil_plant_water.md) §3, "Hard cases", lists them with what handles each.
 
 Each layer is solved in its effective saturation on the dry side and its potential on the wet side. It stores water above saturation through a specific storage instead of being clipped, and as it dries its potential falls without bound towards $`\theta_{res}`$ and the conductivity of its faces falls with it, so no flow can empty it ([soil_plant_water](soil_plant_water.md) §2).
 
@@ -64,7 +64,7 @@ The **root sink** is the network's own: each cohort's uptake from each layer it 
 \frac{q_s - q_{air}}{r_{aero}} = \sum_{i:\,q_i > q_s} g_i\,(q_i - q_s), \qquad E_i = a_c\,\rho\,g_i\,(q_i - q_s)^+ ,
 ```
 
-summed over the columns store $i$ lies in, over the stores more humid than the node, found by taking them most humid first while each is more humid than the node of those before it. A store drier than the node takes nothing, so there is no dew, from the air or between the stores. With one store this is the series law $`E=\rho\,(q_1-q_{air})/(r_{aero}+r_{dry})`$; with several, the leg is counted once, so two equal stores evaporate as one of twice the conductance, not twice one.
+with $`E_i`$ summed over the columns store $i$ lies in. The balance's sum runs over the stores more humid than the node, found by taking them most humid first while each is more humid than the node of those before it. A store drier than the node takes nothing, so there is no dew, from the air or between the stores. With one store this is the series law $`E=\rho\,(q_1-q_{air})/(r_{aero}+r_{dry})`$; with several, the leg is counted once, so two equal stores evaporate as one of twice the conductance, not twice one.
 
 A store whose path is open ($`r_{dry}+r_{cover}=0`$, a wet top) sets the node's humidity. The water network takes every store's flux and its slopes in each store's unknown in its Jacobian.
 
@@ -204,12 +204,12 @@ Each layer has its own curve rather than the profile one fitted curve: the top l
 with the faces at the temperatures $`T_k(E_k^{n+1})`$ that the new energies give on the layers' freezing curves (§ Frozen soil):
 - the conduction $`hf_k=-\kappa_{k+1/2}\,(T_k-T_{k+1})/\Delta z_{k+1/2}`$ (positive up), whose face conductivity is the thickness-weighted harmonic mean of the layers' ice-aware $`\kappa(\theta,f_{liq})`$ (eq. (11)), held at the step's start;
 - the water's enthalpy $`qwf_k`$, upwind on the giving layer's temperature (§ Water–thermal coupling);
-- a top Neumann flux $`G_{top}`$, and the bottom boundary of § The bottom thermal boundary;
-- the sources $`q_{src,k}`$, the enthalpy that leaves each layer with root uptake, exfiltration and drainage.
+- a top Neumann flux $`G_{top}`$, which also carries the heat of the water crossing the top face (§ Water–thermal coupling), and the bottom boundary of § The bottom thermal boundary;
+- the sources $`q_{src,k}`$, the enthalpy that leaves each layer with root uptake, and the bottom layer with drainage.
 
 **Newton on the energies.** The step's Jacobian is tridiagonal: the faces' slopes in the temperatures, divided by each layer's apparent heat capacity $`dE/dT`$, plus $`\Delta z_k/\Delta t`$ on the diagonal. The apparent heat capacity is the sensible heat plus the latent heat of the liquid the freezing curve frees per kelvin, so the latent heat is inside each step's balance. A step that does not lower the worst residual is halved. The iteration stops when the worst residual, as the temperature change it would need, is under 10⁻⁸ K. A thawed column's balance is linear, so it takes one iteration; a column freezing from the top takes a few.
 
-The energies are then **committed** from the faces at the solution, $`E_k^{n+1} = E_k^n + \Delta t\,[(hf_k-hf_{k-1}) + (qwf_k-qwf_{k-1})]/\Delta z_k + \Delta t\,q_{src,k}`$, so the budget closes to round-off whatever Newton's residual. Temperature and liquid fraction are re-diagnosed from the committed energy. The closed residual is `energy_resid` $`=\Delta E - \Delta t\,(G_{top}-\text{bottom}-\sum\text{water\_heat\_out}+qwf_n-qwf_0)\approx0`$, where `water_heat_out` is the enthalpy leaving each layer with root uptake, exfiltration and drainage, and the infiltrating water's enthalpy $`qwf_0`$ is among the inputs.
+The energies are then **committed** from the faces at the solution, $`E_k^{n+1} = E_k^n + \Delta t\,[(hf_k-hf_{k-1}) + (qwf_k-qwf_{k-1})]/\Delta z_k + \Delta t\,q_{src,k}`$, so the budget closes to round-off whatever Newton's residual. Temperature and liquid fraction are re-diagnosed from the committed energy. The closed residual is `energy_resid` $`=\Delta E - \Delta t\,(G_{top}-\text{bottom}-\sum\text{water\_heat\_out}+qwf_n-qwf_0)\approx0`$, where `water_heat_out` is the enthalpy leaving each layer with root uptake and drainage, and $`qwf_0 = 0`$: the enthalpy of the water crossing the top is inside $`G_{top}`$.
 
 A sibling, `soil_energy_time_deriv`, exposes the same flux divergence as an explicit tendency (faces at $`T^n`$) for the Cash–Karp RK45 integrator; ESDIRK2's implicit stages take the backward-Euler step.
 
@@ -304,7 +304,7 @@ beside the liquid it starts with, $`\theta_{liq,0}=f_{liq}\,\theta`$ (`soil_ice_
 unless water is drawn out below that liquid. The water network then reads the layer as follows:
 - **The liquid's potential is the curve's at the liquid's content**, $`\psi(\theta-\theta_{ice})`$, on the full pore space. A frozen layer's liquid therefore sits at $`h_{frz}(T)`$, and it draws water from the wet soil beside it (cryosuction).
 - **The ice impedes the flow:** each node's conductivity is the liquid's times $`10^{-6\,\theta_{ice}/\theta_{sat}}`$ (CLM5; Swenson et al. 2012). Each half-cell of a face takes its own node's impedance (eq. (3)), so a face is its two halves in series and a frozen half limits it. That seals more than CLM5's face impedance, 10 to the mean of the two nodes' ice fractions. The pond face and the aquifer face lie inside the top and bottom layers, so each takes its layer's impedance in full: the pond conducts at $`K_{sat,1}`$ times the top layer's impedance, and the table at $`K_{sat,n}`$ times the bottom layer's.
-- **A frozen half-cell conducts as its node does.** Once the liquid fills the pores the ice leaves (below), the node's own conductivity stays at its value at the head the pores filled at. Above that head the half-cell's $\Phi$ rises at that conductivity (`node_kirchhoff`), not on the curve towards $`K_{sat}`$, so frozen ground takes what its impeded conductivity lets through. On the curve, a soil holding 0.10 of ice took in all of a 7 mm h⁻¹ storm, though its own conductivity was impeded 26-fold.
+- **A frozen half-cell conducts as its node does.** Once the liquid fills the pores the ice leaves (below), the node's own conductivity stays at its value at the head the pores filled at. Above that head the half-cell's $\Phi$ rises at that conductivity (`node_kirchhoff`), not on the curve towards $`K_{sat}`$, so frozen ground takes what its impeded conductivity lets through. On the curve, a soil holding 0.10 of ice would take in all of a 7 mm h⁻¹ storm, though its own conductivity is impeded 26-fold.
 - **Pores the ice leaves.** Once the liquid fills the pores the ice leaves, $`\theta_{liq}=\theta_{sat}-\theta_{ice}`$, the layer holds no more water. The liquid's head rises from the head the pores filled at (pressure in a gas-free frozen soil), and above zero the layer stores through the specific storage, as a thawed layer does. Cryosuction therefore fills a frozen layer to saturation and no further.
 - **Evaporation** reads the liquid. Philip's humidity is taken on the liquid's potential, with saturation over liquid: on the freezing curve the liquid's vapour pressure is the ice's, so blending in the ice's saturation as well would count the ice twice. The dry surface layer reads the liquid plus `[soil].dsl_theta_init` of the ice, so it forms below `dsl_theta_init` of the pores the ice leaves, which is CLM5's effective porosity.
 - **The ice supplies the water drawn out.** Water drawn below $`\theta_{liq,0}`$ (sublimation, drainage, root uptake) comes from the ice: the ice melts and the liquid stays at $`\theta_{liq,0}`$, at the freezing curve's potential and conductivity, until the ice is gone (the melt plateau); only then does the liquid fall below its start. In the solver's unknown the plateau spans what the ice's water would span on the liquid's curve at the start, so the layer's water keeps its slope where the ice takes over and Newton meets no break in it there; where the ice would reach below half the start's unknown, the plateau ends at that half instead (`MELT_DRY_SHARE`). A fixed half of the unknown would let a trace of ice at freeze-up store almost nothing on the plateau, and Newton would swing across its top. A frozen layer in equilibrium keeps its liquid on the freezing curve, so this is what it does. Drawn from the liquid alone, a steep curve could not supply a step: a peat of $`n`$ 3.3 holds a millionth of its pores as liquid above $`\theta_{res}`$ at −2 °C, about $`6\times10^{-5}`$ kg m⁻² in a 5 cm layer, against $`10^{-4}`$–$`10^{-3}`$ kg m⁻² of sublimation a step under dry winter air.
@@ -315,12 +315,12 @@ The energy step that follows sees the new water through $`\theta`$, so water dra
 
 The water and thermal stores are coupled by construction: the thermal step reads the just-updated soil moisture (for $`\kappa`$ and the freezing curve), and the water the network moves carries liquid enthalpy.
 - Across each face, water carries the enthalpy of the node it leaves.
-- Root uptake takes enthalpy out of each layer at that layer's own temperature (`root_heat`, per layer). Exfiltration to the pond, or to the litter, leaves the top layer in the same way (`water_heat_out`).
-- Infiltration crosses the top face at the temperature it leaves the ground's surface stack at: the free water's, or the litter's where it passes through one ([ground_surface_layers](ground_surface_layers.md) §3).
+- Root uptake takes enthalpy out of each layer at that layer's own temperature (`root_heat`, per layer). Exfiltration to the pond, or to the litter, leaves the top layer at the top soil node's temperature as the surface stack holds it, inside $`G_{top}`$.
+- Infiltration crosses the top face at the temperature it leaves the ground's surface stack at: the free water's, or the litter's where it passes through one ([ground_surface_layers](ground_surface_layers.md) §3), also inside $`G_{top}`$.
 - Drainage has no face term: its enthalpy leaves with the bottom layer's sink, `water_heat_out`, beside the root uptake.
 - Soil evaporation is not a face either: its water leaves as vapour, and its enthalpy (liquid plus latent) has already left in the ground's latent flux inside $`G_{top}`$.
 
-Every face, the top one included, is applied by one upwind rule at the time level of the conduction it sits beside ($`T^{n+1}`$ in the step, $`T^n`$ in the tendency). In the supercooled-liquid datum each face term is large, about 1 MJ per kg of water moved, so the heat the moving water delivers is a small difference of large numbers, and a face valued at another temperature would swamp it.
+Every face below the top is applied by one upwind rule at the time level of the conduction it sits beside ($`T^{n+1}`$ in the step, $`T^n`$ in the tendency); the top face's water is valued by the ground's surface stack, at its solution. In the supercooled-liquid datum each face term is large, about 1 MJ per kg of water moved, so the heat the moving water delivers is a small difference of large numbers, and a face valued at another temperature would swamp it.
 
 ## Canopy interception
 
@@ -354,6 +354,7 @@ The `[soil]` block ([configuration](../configuration.md) lists every key, and th
 | $k_{solid}$, $k_{dry}$, $C_{dry}$ | `solid_conductivity`, `dry_conductivity`, `dry_heat_capacity` | 3.0, 0.15 W m⁻¹ K⁻¹; 2.0×10⁶ J m⁻³ K⁻¹ | thermal texture, eqs. (9)–(11) |
 | $d_{max}$ | `dsl_dmax` | 0.015 m | greatest thickness of the dry surface layer |
 | | `dsl_theta_init` | 0.8 | top-layer $\theta/\theta_{sat}$ below which the dry surface layer forms |
+| | `albedo_vis_dry`, `albedo_nir_dry`, `albedo_vis_saturated`, `albedo_nir_saturated`; `albedo_moisture_offset`, `albedo_moisture_slope`; `ground_emissivity` | 0.26, 0.41, 0.15, 0.30; 0.11, 0.40; 0.96 | the bare soil's optics: its albedo by band, dry and saturated, rising as the top layer dries, and its emissivity ([canopy_radiation_transfer](canopy_radiation_transfer.md) eq. (14)) |
 | | `water_bottom_bc` | `"free_drain"` | `"free_drain"`, `"bedrock"` or `"aquifer"` |
 | $f$ | | 1.0 | drainage factor: 1 for `"free_drain"`, 0 for `"bedrock"`, the map's `f_leak` for a leaky base; no key of its own |
 | | `thermal_bottom_bc` | `"geothermal"` | `"geothermal"` or `"dirichlet"` |
@@ -368,7 +369,7 @@ Fixed in the code: the Mualem pore connectivity $L=-1$, the wet-end line over th
 |---|---|
 | soil water (the network) | `ed_fast_integ_water`: `water_step` ([soil_plant_water](soil_plant_water.md)); a layer's water relations: `ed_soil_hydr_lib`: `soil_water_relations` |
 | soil water faces, eqs. (3)–(4) | `ed_fast_integ_water_derivs`: `kirchhoff_face`, `half_gravity`, `half_cells`, `same_material`, `node_kirchhoff`, `pond_slack_head`; the tables `ed_soil_hydr_lib`: `kirchhoff_curve_t`, `build_kirchhoff_curve`, `kirchhoff_state` |
-| the base and the evaporation | `ed_soil_water`: `bottom_flux` (the aquifer face through `soil_water_flux`), `ground_evaporation_rate` (its per-step terms from `ground_evaporation_setup`); the water reaching the pond, `pond_inflow` |
+| the base and the evaporation | `ed_soil_water`: `bottom_flux` (the aquifer face through `soil_water_flux`), `ground_evaporation_rate` (its per-step terms from `ground_evaporation_setup`); the water reaching the pond, the water layer's free water (`ed_water_layer`: `water_layer_stage`; `ed_fast_integ_frozen`: `ground_stage`) |
 | soil layers and profile | `ed_soil_derive`: `SOIL_LAYER_TEMPLATE`, `soil_layer_grid`, `soil_layers`, `build_soil_profile`; the types `soil_params_t` (`[soil]`) and `soil_profile_t` (what the solvers read), in `ed_soil_params` |
 | retention curves (van Genuchten, Campbell), eq. (2) | `ed_soil_hydr_lib`, with the matric potential `soil_matric_potential` [MPa] and the wet-end line `wet_conductivity` |
 | hydraulic parameters from texture, eqs. (6)–(8) | `ed_soil_hydr_lib`: `soil_texture_to_hydraulics` |

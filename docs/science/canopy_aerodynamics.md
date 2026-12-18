@@ -30,9 +30,9 @@ sets the stress ratio $`\beta=u_*/u_h`$, and the wind profile it gives sets $d$ 
 set once per forcing window, from the cohorts' exposed areas and the pack at the window's start. The
 canopy stands on a **bed**: the pack's top, so a pack that buries the canopy's crowns lifts the displacement
 height to the pack's top and leaves the ground's roughness over it. The ground's roughness length $`z_{0g}`$ is the
-soil's, `soil_rough`, and the pack's, `snow_rough`, by the pack's cover of the ground at the window's
-start, in their logarithms, which is the roughness a surface of patches of two roughnesses has (a log
-profile averages the logarithms; Mason 1988). The height of the canopy is its tallest drag-bearing top,
+pack's, `snow_rough`, the litter's, `litter_roughness`, and the soil's, `soil_rough`, by their exposed shares
+of the ground at the window's start, in their logarithms, which is the roughness a surface of patches of
+several roughnesses has (a log profile averages the logarithms; Mason 1988). The height of the canopy is its tallest drag-bearing top,
 at least $`z_{0g}\,e^{\kappa/c_1}`$ above the bed, so a patch without cohorts has $`z_{0m}=z_{0g}\,e^{\psi_h}`$
 (1.21 $`z_{0g}`$) and $d$ at the bed. The pack is distinct from the water layer's cover of the ground
 ([ground_surface_layers](ground_surface_layers.md) eq. (11)), which the cover above uses. The height
@@ -267,7 +267,7 @@ the wakes of the plants) is the other: with $`a_K=0`$ and $`k_K=0.001`$ the air'
 integral alone, and a closed canopy shuts the ground off far more (the diffusivity there is small, and does not
 rise with $u_*$). The run stops unless one of them is positive. ED2 uses $`u_*\,\mathrm{temp1}`$ for the
 ground's conductance, the canopy air's own factor, which counts the surface layer twice
-([ED2 comparison](../ed2_comparison.md) §4.9).
+([ED2 comparison](../ed2_comparison.md) §2.2).
 
 The stability is a bulk Richardson number of the layer between the ground and the canopy top,
 
@@ -335,7 +335,7 @@ larger term, are sometimes fitted to transverse flow over plates and cylinders. 
 The kinematic viscosity $\nu$ and thermal diffusivity $\alpha_{th}$ are linear-in-temperature about a
 0 °C reference (`kin_visc0`, `dkin_visc`, `th_diff0`, `dth_diff`, `t_ref_air`): 1.52×10⁻⁵ and
 2.15×10⁻⁵ m² s⁻¹ at 20 °C. ED2 forms the Reynolds number with $\alpha_{th}$; ED-MORE uses $\nu$, its
-definition ([ED2 comparison](../ed2_comparison.md) §4.9). The floor is
+definition ([ED2 comparison](../ed2_comparison.md) §2.2). The floor is
 $`g_{bh,min}=`$ `gbhmos_min`. The vapour conductance is $`g_{bw}=1.075\,g_{bh}`$ (`gbh_2_gbw`).
 $g_{bh}$ is a velocity [m s⁻¹]; the energy kernel uses it directly, and the leaf gas exchange forms the
 molar $`g_{b,mol}=g_{bw}\,\rho_{mol}`$ with $`\rho_{mol}=p/(R\,T_{cas})`$, the molar density of the canopy
@@ -415,7 +415,7 @@ The `[aerodynamics]` block, held in `aero_params_t`; every key is optional.
 | $`c_1`$ | `stress_ratio_dense` | $`u_*/u_h`$ of a dense canopy (0.320, Massman 1997; ED2's `c1_m97`), eq. (13) |
 | $`c_3`$ | `stress_ratio_rate` | the drag's rate of closing $`u_*/u_h`$ onto $`c_1`$ (15.1; ED2's `c3_m97`), eq. (13) |
 | $`\psi_h`$ | `roughness_sublayer` | the roughness sublayer's influence function (0.193; ED2's `infunc`), eq. (15) |
-| $`C_d`$ | `[pft].drag_coefficient` | the drag coefficient of a PFT's leaves and wood (0.2 each; ED2's `cdrag0`), eq. (12) |
+| $`C_d`$ | `[pft].drag_coefficient` | the drag coefficient of a PFT's leaves and wood (0.2 each; ED2's `cdrag0`, its constant drag; ED2's `icanturb = 2` takes a drag that falls with the leaf area density, `cdrag1` + `cdrag2`/(1 + exp(`cdrag3`·LAD))), eq. (12) |
 | $`z_{0,snow}`$ | `snow_rough` | snow-surface roughness (0.001 m): the pack's share of the ground's roughness, §1 |
 | $`z_{0g}`$ | `soil_rough` | bare soil's roughness length (0.01 m, CLM's `zlnd`): the soil's share of the ground's roughness, the soil coefficient of eq. (7) and the length scale of the water layer's cover ([ground_surface_layers](ground_surface_layers.md) eq. (11)) |
 | none | `n_iter_mo` | the most Monin–Obukhov sweeps (20); they stop when $`u_*\cdot\mathrm{temp1}`$ settles to $`10^{-4}`$ |
@@ -474,8 +474,8 @@ The leaf width and branch diameter that set $\ell$, and the drag coefficient, ar
 - Businger et al. (1971); Paulson (1970): surface-layer flux–profile relations.
 - Zeng & Dickinson (1998), *J. Climate* 11:2628–2644: the bare-soil coefficient of eq. (7).
 - Zeng, X., et al. (2005), Treatment of undercanopy turbulence in land models, *J. Climate* 18,
-  5086–5094: the open-fraction blend of eq. (7); Sakaguchi, K., and X. Zeng (2009), *J. Geophys.
-  Res.* 114, D01107: its under-canopy stability factor.
+  5086–5094: the dense-canopy coefficient 0.004 (`ground_eddy_scale`) of eq. (7); Sakaguchi, K., and
+  X. Zeng (2009), *J. Geophys. Res.* 114, D01107: its under-canopy stability factor.
 - Oleson, K. W. et al. (2013), *Technical Description of version 4.5 of the Community Land Model (CLM)*, NCAR/TN-503+STR, doi:10.5065/D6RR1W7M, Table 2.2: the
   needleleaf trees' canopy bottom over top.
 - Lawrence, D. et al. (2018), *Technical Description of version 5.0 of the Community Land Model (CLM)*,

@@ -14,7 +14,7 @@ are compared in [numerical_scheme](numerical_scheme.md).
 - [soil_plant_water](soil_plant_water.md) — the pond, the porous layers, the soil layers and every
   cohort's wood and leaves, solved as one water network each fast step.
 - [vegetation_energy_dynamics](vegetation_energy_dynamics.md) — the leaf/wood tissue energy balance
-  (diagnostic and prognostic modes).
+  (one formulation: each tissue's heat store relaxes exactly over the step).
 - [ground_surface_layers](ground_surface_layers.md) — the layers on the soil, top down: water (snow, ice
   and ponded water) and litter.
 - [canopy_aerodynamics](canopy_aerodynamics.md) — the Monin-Obukhov surface layer and boundary-layer
@@ -42,9 +42,10 @@ are compared in [numerical_scheme](numerical_scheme.md).
    temperature at the triple point while the liquid fraction absorbs $`w\,L_f`$, and a wet soil layer
    lingers just below it as its curve gives up the liquid. Phase change needs no separate solver.
 2. **Closed-budget discipline.** Every store returns a residual that is the change in storage minus the
-   time-integral of its boundary fluxes, algebraically zero by construction and asserted to round-off in
-   Debug builds. A whole-patch ledger (`whole_energy` and `whole_water` in `step_report_t%ledgers`) catches cross-seam
-   leaks the per-kernel budgets would miss.
+   time-integral of its boundary fluxes, algebraically zero by construction and checked every step
+   against a tolerance that follows the boundary flux; `[fast].debug_error` stops the run on a breach
+   ([numerical_scheme](numerical_scheme.md) §5b). A whole-patch ledger (`whole_energy` and
+   `whole_water` in `step_report_t%ledgers`) catches cross-seam leaks the per-kernel budgets would miss.
 
 The **canopy air space (CAS)** is the shared coupling reservoir. It carries three implicit prognostic
 variables — enthalpy, specific humidity, CO₂ mixing ratio — each advanced from its surface sources and an
@@ -57,7 +58,7 @@ aerodynamics kernel. See [canopy_air_space_biophysics](canopy_air_space_biophysi
 
 `fast_step` (`ed_fast_integ_stepper`) advances one patch one `dt_fast` with one of two
 integrators (`[fast].time_integrator`); [numerical_scheme](numerical_scheme.md) §3 compares them and
-says why an operator-split stepper is not among them.
+says why a stepper that splits the coupled stores is not among them.
 
 Whichever runs, the step first builds the **frozen record** (`build_frozen`: aerodynamics; leaf gas
 exchange → GPP, $g_s$, $R_d$; stem, root and heterotrophic respiration; CAS capacities; and canopy
@@ -92,8 +93,9 @@ stepper (γ = 1 − 1/√2, the ARS(2,2,2) value). Each stage is a backward-Eule
 `cas_box_step_implicit` for the canopy air, `soil_energy_step_implicit` for the soil heat — over
 the side-effect-free surface tendencies of `ed_fast_integ_derivs` (`surface_derivs`). Within every
 stage the leaf↔CAS block is solved implicitly by a direct 2×2 Newton (`newton_surface_solve`). Soil
-water and plant water move at the water network's rates, and canopy surface water is operator-split
-out of the tableau; each is advanced once over the full step. The **conservation ledgers**
+water, plant water and canopy surface water are split out of the tableau: soil water moves at the
+water network's steady rate, and plant and surface water are advanced once over the full step. The
+**conservation ledgers**
 accumulate the $b$-weighted boundary-flux amounts.
 
 The ARS(2,2,2) tableau is usually presented as an IMEX (additive Runge–Kutta) pair, but this scheme is
@@ -203,7 +205,7 @@ both cold.
 | soil and plant water (one network) | `ed_fast_integ_water`: `water_step`; `ed_fast_integ_water_derivs`: `water_derivs`, `set_water_state`; `ed_fast_integ_frozen`: `record_water_flows` |
 | canopy interception, rain and snow | `ed_canopy_water`: `canopy_interception`, `intercept_cohort` |
 | soil thermal (implicit BE heat) | `ed_soil_heat`: `soil_energy_step_implicit` (tridiagonal solve: `thomas_solve`, `ed_linear_algebra`) |
-| leaf/wood energy | `ed_plant_energy`: `tissue_energy_balance` — one kernel for leaf and wood, diagnostic (`store_hcap_per_dt = 0`) or prognostic (`> 0`); every cohort, `canopy_tissue_energy` |
+| leaf/wood energy | `ed_plant_energy`: `tissue_energy_balance` — one kernel for leaf and wood, the exact relaxation of the tissue's heat store (`store_hcap_per_dt`), whose zero-capacity limit is the steady balance; every cohort, `canopy_tissue_energy` |
 | the ground's surface stack (water layer and litter over the soil top) and the bare soil's fluxes | `ed_surface`: `ground_surface_exchange`, `surface_stack_balance`, `surface_node_balance`, `ground_surface_fluxes` |
 | soil heterotrophic Rh | `ed_respiration`: `heterotrophic_respiration`; per patch and sub-step, `ed_fast_integ_frozen`: `patch_heterotrophic_respiration` |
 | the ground's stage, the water layer's mass, cover and commit | `ed_fast_integ_frozen`: `ground_stage`; `ed_water_layer`: `water_layer_stage`, `water_layer_cover_of`, `water_layer_commit`, `commit_surface_layer_exchange` |

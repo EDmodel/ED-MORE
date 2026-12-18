@@ -237,7 +237,8 @@ passes that repeat until none exceeds it (at most `n_cohort_fusion_iter`).
   split stays exact where the height is capped at `hgt_max`; a perturbed diameter would conserve
   the carbon only through the allometry's inverse.
 - Both daughters keep the parent's temperatures. The second takes a new identity.
-- A grass is not split: its halves would stand at one height, in one layer of the light profile.
+- A grass or a moss is not split: its halves would stand at one height, in one layer of the light
+  profile.
 
 ## 4. Patches
 
@@ -301,7 +302,7 @@ not deleted.
 
 | Operator | Conserves | Hands to the slow ledger |
 |---|---|---|
-| growth and mortality (§2) | each pool's change is its tendency's | the day's net carbon from the fast loop (in); the litter (out); the growth and storage respiration owed to the canopy air (out); the dying plants' water (out); the tissues' thermal mass |
+| growth and mortality (§2) | each pool's change is its tendency's | the day's net carbon from the fast loop (in); the litter (out); the growth respiration owed to the canopy air (out); a frozen stand's frozen growth carbon (out, §7); the dying plants' water (out); the tissues' thermal mass |
 | recruit pool (§2) | — | the seed rain (in) |
 | recruitment (§3) | — | the recruit's carbon beyond $`c_{\min}`$, heat and water (in) |
 | cohort fusion, fission (§3) | plant number, the four pools, biomass, leaf area: exact, asserted; the tissues' water and heat capacity | — |
@@ -394,7 +395,7 @@ of the phenology, soil water and soil temperature before a run starts.
 | treefall gaps, patch fusion, termination, eq. (10) | `ed_slow_update`: `apply_patch_disturbance`; `ed_slow_restructure_patches`: `fuse_patches`, `fuse_patch_into`, `terminate_patches`, `light_profile_of` |
 | the overtopping LAI, eq. (11) | `ed_slow_update`: `update_overtopping_lai`; `ed_numerics`: `equal_height_layers` |
 | the order of the operators | `ed_slow_dynamics`: `vegetation_dynamics`, `restructure_stand` |
-| the frozen stand (§7) | `ed_slow_state`: `hold_frozen_growth`; the growth memory in `ed_slow_update`: `update_cohort_derivatives` |
+| the frozen stand (§7) | `ed_slow_state`: `hold_frozen_growth`, `hold_unrecruited` (recruitment off); the growth memory in `ed_slow_update`: `update_cohort_derivatives` |
 | tests | `test/slow/test_demography.f90` (the laws), `test/slow/test_slow_update.f90` (the operators), `test/slow/test_slow_dynamics.f90` (the step) |
 
 ## References

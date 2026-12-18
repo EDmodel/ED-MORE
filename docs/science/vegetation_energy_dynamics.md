@@ -95,11 +95,11 @@ then differ from one.
 
 That holds in floating point only if every term is computed so that it vanishes with the area,
 rather than as the difference of two large numbers. The coupling and heat capacity are products, so
-they do. The absorbed radiation is the one term computed from fluxes of the whole column. When it was
-taken as the difference of the fluxes above and below a layer, a woodless grass cohort with leaves of
-an area index of 10⁻¹⁸ absorbed that difference's round-off, about 10⁻¹³ W m⁻² of either sign. That is
-a thousand times the leaves' coupling, and within a step it put them below absolute zero, where the
-emission slope's sign flips and the relaxation grows. The two-stream now takes each layer's absorption
+they do. The absorbed radiation is the one term computed from fluxes of the whole column. Taken as the
+difference of the fluxes above and below a layer, it would give a woodless grass cohort with leaves of
+an area index of 10⁻¹⁸ that difference's round-off, about 10⁻¹³ W m⁻² of either sign. That is
+a thousand times the leaves' coupling, and within a step it would put them below absolute zero, where the
+emission slope's sign flips and the relaxation grows. The two-stream therefore takes each layer's absorption
 from its own absorptances (canopy_radiation_transfer.md, eq. (13)), so it scales with the area like
 every other term, down to 10⁻²⁰ (tested). If a tissue ever reaches 0 K or NaN by some other path, the
 run stops at the next step that reads it and names the cohort, before the energy reaches the sap flow
@@ -185,9 +185,9 @@ leaf-and-wood bucket, filled tallest first and shared between leaf and wood by c
 update reaches both integrators as a constant rate whose Euler step over the fast step reproduces it.
 
 **The surface water evaporates no more than it holds.** The wet pathway's evaporation over the step is
-held to the water the surface has after the step's catch, $`S`$ [kg m⁻² s⁻¹ over the step], by a smooth
-law. With the demand $`d = f_{wet}\,\mathrm{ref}/h_v`$ of the pathway's evaporation, the flux that passes
-is
+held to the water the surface has after the step's catch, drip and unloading, $`S`$ [kg m⁻² s⁻¹ over the
+step], by a smooth law. With the demand $`d = f_{wet}\,\mathrm{ref}/h_v`$ of the pathway's evaporation,
+the flux that passes is
 
 ```math
 E = S\,(1 - e^{-d/S}),
@@ -238,7 +238,7 @@ water and no energy to a cut. Dew on a surface that is already full is the one s
 the catch itself is bounded by the room the capacity leaves. A capacity is a physical bound, a film can
 hold no more, so the drip is the water above it, `min(water, capacity)` kept. The water dripped over a
 step is reported as `mean_veg_surface_drip_py`; it is inside the throughfall, not a term of the water
-budget. A surface's evaporation never exceeds the water it holds after the step's catch (below), so it
+budget. A surface's evaporation never exceeds the water it holds after the step's capture (above), so it
 ends the step non-negative up to round-off; a surface that ends below zero by more than round-off stops the
 run, naming the cohort and its amounts.
 

@@ -69,8 +69,8 @@ Four details are load-bearing:
   $`f_{\mathrm{ag}}`$ = `aboveground_frac` scales it to the whole woody plant, so belowground structure
   respires in proportion. It is a per-PFT trait gathered per cohort — the same number demography and
   cohort fusion read — never a run-uniform constant.
-- **The woody gate.** A grass (`[pft].growth_form = "grass"`), which has no stem, returns exactly zero,
-  whatever the rates.
+- **The woody gate.** A grass or a moss (`[pft].growth_form = "grass"` or `"moss"`) has no diameter,
+  wood area or sapwood, so it returns exactly zero, whatever the rates.
 - **Surface or sapwood.** Maintenance respiration of stems is linear in sapwood (live-cell) volume in
   conifers (Ryan 1990; Ryan et al. 1995), while tropical stem efflux follows surface and volume both
   (Cavaleri et al. 2006; Rowland et al. 2018). The two bases spread a stand's stem respiration over
@@ -98,7 +98,8 @@ R_{\mathrm{root}} \;=\; r^{\mathrm{root}}_{25}\;\; B_{\mathrm{root}} \sum_k \phi
 with $`r^{\mathrm{root}}_{25}`$ = `root_resp_factor25` $`[\mathrm{\mu mol\,CO_2\,kgC^{-1}\,s^{-1}}]`$ at
 25 °C, $`B_{\mathrm{root}}`$ the cohort's fine-root carbon pool `fineroot_carbon`
 $`[\mathrm{kgC\,plant^{-1}}]`$, $`\phi_k`$ the patch's fine-root profile over the active layers
-(`root_frac`, summing to 1) and $`T_k`$ the layer's soil temperature. Unlike the stem limb, this one
+(`root_frac_patch`: the cohorts' fine roots by layer, each weighted by its fine-root carbon per m²,
+summing to 1) and $`T_k`$ the layer's soil temperature. Unlike the stem limb, this one
 tracks a **pool** directly: a cohort that sheds fine roots stops paying for them the same day.
 
 **Temperature driver.** The response is summed over the layers rather than taken at the
@@ -129,7 +130,8 @@ quoted at another datum (ED2 references stem and root respiration at 15 °C) is 
 PFT file is written**, never at runtime.
 
 Leaf $R_d$ reaches these functions through the dispatcher `temp_response(form, …)`, so its form follows the
-run's configured selection; stem and root call the same dispatcher, so all three tissues follow it.
+run's configured selection, `[leaf_physiology].temp_response_form` (`"arrhenius"` or `"peaked"`); stem and
+root call the same dispatcher, so all three tissues follow it.
 Every route ends in the same code, and that is the point: the temperature response (`ed_therm_lib`) sits
 in the shared library at the root of the dependency DAG precisely so leaf, stem and root cannot drift
 into three near-copies of an Arrhenius — a change to the deactivation normalisation or to the clamped
@@ -171,8 +173,9 @@ All four limbs reach the canopy air space as part of the biotic CO₂ source dri
 
 $`[\mathrm{\mu mol\,m^{-2}\,ground\,s^{-1}}]`$, positive toward the canopy air. The three fast-step limbs
 are exhaled in the very fast step that computes them. Growth respiration cannot be, because it is known
-only once per slow step, so the slow step's allocation driver commits the per-patch total as
-`slow_co2_rate`, a frozen rate the *next* fast window emits. That rate carries an opposite-signed starvation
+only once per slow step, so the slow step's allocation driver owes the per-patch total to the canopy
+air as the patch's CO₂ rate (`owed%co2_rate`, `add_owed_rates`), a frozen rate the *next* fast window
+emits as $`\dot{c}_{\mathrm{slow}}`$ (`slow_co2_rate`). That rate carries an opposite-signed starvation
 correction (`growth_resp - deficit`): when storage could not fund the maintenance the fast loop had already
 reported, the over-report is netted back here rather than by rewriting the previous step. Real maintenance
 respiration is limited by the substrate the plant has, so a maintenance flux no pool could pay is read as
@@ -203,7 +206,7 @@ Per-PFT traits the respiration consumes (PFT file, `[pft]`).
 
 | Symbol | Config key | Meaning |
 |---|---|---|
-| — | `growth_form` | `"grass"` has no diameter, wood area or sapwood, so its stem respiration is identically 0 |
+| — | `growth_form` | `"grass"` and `"moss"` have no diameter, wood area or sapwood, so their stem respiration is identically 0 |
 | $`r^{\mathrm{stem}}_{25}`$ | `stem_resp_factor25` | stem rate per surface $`[\mathrm{\mu mol\,CO_2\,m^{-2}\,stem\,s^{-1}}]`$ at 25 °C (shipped 0.06) |
 | $`r^{\mathrm{sap}}_{25}`$ | `stem_resp_sapwood25` | stem rate per sapwood volume $`[\mathrm{\mu mol\,CO_2\,m^{-3}\,sapwood\,s^{-1}}]`$ at 25 °C (optional, default 0) |
 | $`r^{\mathrm{root}}_{25}`$ | `root_resp_factor25` | fine-root baseline $`[\mathrm{\mu mol\,CO_2\,kgC^{-1}\,s^{-1}}]`$ at 25 °C (shipped 0.30) |
@@ -224,7 +227,7 @@ Per-PFT traits the respiration consumes (PFT file, `[pft]`).
 | fast step → slow step integration | `ed_fast_state`: `accumulate_fast_to_slow` → `leaf_resp_accum` / `stem_resp_accum` / `root_resp_accum` on the cohort SoA |
 | slow-step maintenance sum handed to the allocator | `ed_cohort_state_vars`: `cohort_carbon_supply` (`resp_maint`) |
 | growth respiration (eq. (6)) | `ed_plant_carbon_allocation`: `growth_respiration`, charged inside `fill_carbon_demand` / `plant_carbon_allocation` |
-| growth respiration → canopy air | `ed_slow_state`: `compute_carbon_allocation` → `patch%slow_co2_rate` → `ed_fast_integ_frozen` |
+| growth respiration → canopy air | `ed_slow_state`: `compute_carbon_allocation` → `patch%owed%co2_rate` (`ed_state_coupling`: `add_owed_rates`) → `ed_fast_state` (`slow_co2_rate`) → `ed_fast_integ_frozen` |
 | per-PFT traits + TOML loading | `ed_pft_params` (`pft_table_t`), `ed_config_io` (`[pft]` block; every key is required except `stem_resp_sapwood25`, §2) |
 | tests | `test/fast/test_respiration.f90` (the 25 °C identity, the layered root response, the sapwood term, the grass gate, `aboveground_frac` inverse scaling; the soil's heterotrophic respiration there too, [soil_carbon.md](soil_carbon.md)); growth respiration in `test/slow/test_plant_carbon_allocation.f90` |
 
