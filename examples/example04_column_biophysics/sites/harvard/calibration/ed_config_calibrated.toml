@@ -2,7 +2,8 @@
 # CALIBRATED by scripts/calibrate_fast from ed_config_eval.toml.
 # Every line is the base file's, comments included, except these keys the fit set
 # (calibrated value, the base file's value; EFFECTIVE: its value belongs to this model structure;
-# KATTGE & KNORR: fixed at the growth temperature's value, not fitted):
+# KATTGE & KNORR: fixed at the growth temperature's value, not fitted; DERIVED: computed from
+# the fitted values by scripts/prepare_input/pft_traits):
 #   leaf_physiology.ds_vcmax       648.076  (650)  KATTGE & KNORR
 #   leaf_physiology.ds_jmax        645.462  (640)  KATTGE & KNORR
 # and these settings of the calibration (calibration.toml [overrides], the variant, [calibrated]):
@@ -115,8 +116,8 @@ ea_rd     = 46390.0
 hd_vcmax  = 200000.0
 hd_jmax   = 200000.0
 hd_rd     = 200000.0
-ds_vcmax  = 648.076
-ds_jmax   = 645.462
+ds_vcmax  = 648.0764398852107
+ds_jmax   = 645.4615232840263
 ds_rd     = 490.0
 o2_mol_frac      = 0.209
 leaf_absorptance = 0.85

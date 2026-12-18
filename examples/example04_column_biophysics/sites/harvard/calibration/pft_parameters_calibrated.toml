@@ -1,35 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
 # CALIBRATED by scripts/calibrate_fast from pft_parameters.toml.
 # Every line is the base file's, comments included, except these keys the fit set
 # (calibrated value, the base file's value; EFFECTIVE: its value belongs to this model structure;
 # KATTGE & KNORR: fixed at the growth temperature's value, not fitted; DERIVED: computed from
 # the fitted values by scripts/prepare_input/pft_traits):
-#   pft.leaf_angle_mean            21.2385  (33.9)
-#   pft.vcmax25                    89.1378  (60)
-#   pft.vcmax25 (PFT 2)            20.199  (45)
-#   pft.capacity_low_temp (PFT 2)  275.235  (277.864)  EFFECTIVE
-#   pft.stomatal_g1                3.51564  (4.45)
-#   pft.stomatal_g1 (PFT 2)        2.34509  (2.35)
-#   pft.stomatal_g0                0.0011238  (0.01)
-#   pft.stomatal_g0 (PFT 2)        0.00115697  (0.01)
-#   pft.leaf_intercept_k           0.839787  (0.747065)  DERIVED
+#   pft.leaf_angle_mean            25.8617  (33.9)
+#   pft.vcmax25                    88.9542  (60)
+#   pft.vcmax25 (PFT 2)            19.4837  (45)
+#   pft.capacity_low_temp (PFT 2)  274.122  (277.864)  EFFECTIVE
+#   pft.stomatal_g1                4.12125  (4.45)
+#   pft.stomatal_g1 (PFT 2)        2.02292  (2.35)
+#   pft.stomatal_g0                0.000541779  (0.01)
+#   pft.stomatal_g0 (PFT 2)        0.00310084  (0.01)
+#   pft.drag_coefficient           0.260325  (0.2)  EFFECTIVE
+#   pft.drag_coefficient (PFT 2)   0.296165  (0.2)  EFFECTIVE
+#   pft.leaf_intercept_k           0.810503  (0.747065)  DERIVED
 #   pft.jmax_vcmax_ratio           1.92554  (1.8)  KATTGE & KNORR
 #   pft.jmax_vcmax_ratio (PFT 2)   1.92554  (1.7)  KATTGE & KNORR
-# The phenology calibration (scripts/calibrate_phenology) set these values in pft_parameters.toml:
-#   phenology.flush_degree_days[PFT 1] = 267.765
-#   phenology.flush_light_hours[PFT 1] = 12.1114
-#   phenology.flush_rate_max[PFT 1] = 0.148688
-#   phenology.shed_base_temp[PFT 1] = 291.85
-#   phenology.shed_degree_days[PFT 1] = 168.162
-#   phenology.shed_light_hours[PFT 1] = 9.36103
-#   phenology.shed_rate_max[PFT 1] = 0.272385
-#   phenology.flush_degree_days[PFT 2] = 487.804
-#   phenology.flush_light_hours[PFT 2] = 13.1943
-#   phenology.shed_degree_days[PFT 2] = 52.1115
-#   phenology.shed_light_hours[PFT 2] = 12.5894
-#   pft.leaf_turnover_rate_toc[PFT 2] = 0.00181946
-# From phenology.toml: 3 fit(s); see harvard_stand_runs/iterations.json.
-
-# SPDX-License-Identifier: Apache-2.0
 # The Harvard site's two PFTs: 1 the cold-deciduous broadleaves (red oak, red maple, birches, beech),
 # 2 the evergreen conifers (hemlock, red and white pine). Every key is the repository PFT file's
 # (ed_config_pft.toml), at its default unless a comment gives the source. harvard_traits.py prints the
@@ -44,6 +31,8 @@ mort_gamma         = [0.011448947829223977, 0.021881162848053196]   # [1/yr]
 mort_alpha         = [0.05655672702033209, 0.08477527209895015]     # [1/yr]
 mort_beta          = [18.167936301425534, 16.466529734492482]       # [yr/cm]
 leaf_width         = [0.04, 0.002]    # [m] a broad leaf; a needle (hemlock 2 mm, pine 1 mm)
+leaf_stomata_sides = [1, 2]           # [-] the broadleaf's stomata on its lower side; the conifer's needles carry them around the
+                                      #   needle (amphistomy: Drake et al. 2019, Plant Cell Environ., "Two sides to every leaf")
 branch_diameter    = [0.02, 0.02]     # [m]
 reproduction_investment_fraction = [0.3, 0.3]
 recruit_carbon_efficiency          = [1.0e-3, 1.0e-3]
@@ -52,18 +41,18 @@ include_pft        = [1, 1]
 min_recruit_height = 2.0              # [m]
 min_repro_height   = [13.9, 13.9]     # [m]
 photosynthetic_pathway = [1, 1]
-vcmax25            = [89.1378, 20.199]     # [umol/m2/s] the repository's PFT 1 and 2; the calibration fits it
-jmax_vcmax_ratio   = [1.92554, 1.92554]
+vcmax25            = [88.95423779435119, 19.48365795594122]     # [umol/m2/s] the repository's PFT 1 and 2; the calibration fits it
+jmax_vcmax_ratio   = [1.925537753254555, 1.925537753254555]
 tpu_vcmax_ratio    = [0.167, 0.167]
 rd_vcmax_ratio     = [0.015, 0.015]
 kp25               = [1.0e-9, 1.0e-9]
-stomatal_g0        = [0.0011238, 0.00115697]
-stomatal_g1        = [3.51564, 2.34509]     # Medlyn [kPa^0.5]: deciduous angiosperm trees and evergreen gymnosperms
+stomatal_g0        = [0.0005417792326178223, 0.003100837520361237]
+stomatal_g1        = [4.1212505496664305, 2.022921918625056]     # Medlyn [kPa^0.5]: deciduous angiosperm trees and evergreen gymnosperms
                                       #   (Lin et al. 2015, Nat. Clim. Change 5:459; CLM5's BDT and NET)
 stomatal_d0        = [1500.0, 1500.0]
 quantum_yield_c4   = [0.0, 0.0]
 theta_j            = [0.70, 0.70]
-capacity_low_temp       = [277.8637, 275.235]   # [K] the leaf temperature that halves Vcmax, Jmax and TPU
+capacity_low_temp       = [277.8637, 274.12180713995014]   # [K] the leaf temperature that halves Vcmax, Jmax and TPU
                                                  #   (ED2's; the calibration fits the conifers': calibration.toml)
 capacity_low_temp_slope = [0.4, 0.4]             # [1/K]
 theta_cj_c3        = [0.98, 0.98]
@@ -91,11 +80,11 @@ wood_emissivity    = [0.90, 0.90]
 # the 20 m patches already hold the gaps between crowns, so the clumping within a layer is near 1.
 leaf_clumping      = [0.956, 0.956]
 wood_clumping      = [1.0, 1.0]
-leaf_angle_mean    = [21.2385, 33.9]     # [deg]
+leaf_angle_mean    = [25.861654770528812, 33.9]     # [deg]
 leaf_angle_std     = [20.0, 20.0]
 wood_angle_mean    = [75.0, 75.0]     # [deg] the woody surface (unpublished TLS data: 72-76)
 wood_angle_std     = [20.0, 20.0]
-leaf_intercept_k   = [0.8397867474840279, 0.7470648649207475]   # [1/(m2/m2)] the rain and snow a unit of leaf area meets: clumping x G(1) (pft_traits.py)
+leaf_intercept_k   = [0.8105029996262743, 0.7470648649207475]   # [1/(m2/m2)] the rain and snow a unit of leaf area meets: clumping x G(1) (pft_traits.py)
 wood_intercept_k   = [0.2395658962632157, 0.2395658962632157]   # [1/(m2/m2)] the same, a unit of wood area
 storage_cushion    = [3.0, 3.0]       # the repository's: a deciduous canopy rebuilds itself from storage each spring
 growth_resp_factor = [0.3, 0.3]
@@ -111,6 +100,7 @@ f_labile_leaf          = [0.70, 0.60]
 f_labile_stem          = [0.05, 0.05]
 struct_lignin_frac     = [0.25, 0.30]
 
+drag_coefficient = [0.26032528909021224, 0.29616478385269174]   # set by calibrate_fast
 [allometry]
 # Example 07's Harvard allometry (its run_example.py, HARVARD_PFT; fit_allometry.py): height on Chave's
 # log-quadratic, each PFT fitted to the 3,400 trees NEON measured at HARV, capped at the lidar canopy top;

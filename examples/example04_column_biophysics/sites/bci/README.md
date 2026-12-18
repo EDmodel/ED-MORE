@@ -95,19 +95,19 @@ calendar month's hours of the day averaged over the years: [`evaluation.py`](../
 
 | | tower | target | default | calibrated |
 |---|---|---|---|---|
-| GPP [µmol m⁻² s⁻¹] | 7.64 | 8.56 | 10.72 | 9.16 |
-| LE [W m⁻²] | 76.7 | 76.7 | 77.7 | 64.7 |
-| H [W m⁻²] | 35.1 | 72.6 | 78.8 | 88.5 |
-| NEE [µmol m⁻² s⁻¹] | −4.42 | | −4.95 | −4.16 |
-| net radiation [W m⁻²] | 136.0 | | 139.6 | 138.5 |
+| GPP [µmol m⁻² s⁻¹] | 7.64 | 8.56 | 10.37 | 9.07 |
+| LE [W m⁻²] | 76.7 | 76.7 | 77.1 | 63.8 |
+| H [W m⁻²] | 35.1 | 72.6 | 77.5 | 88.8 |
+| NEE [µmol m⁻² s⁻¹] | −4.42 | | −4.64 | −4.08 |
+| net radiation [W m⁻²] | 136.0 | | 138.2 | 137.7 |
 
-- **Carbon:** the calibration brings GPP from 25 % above its target to 7 % above. Through the year the
+- **Carbon:** the calibration brings GPP from 21 % above its target to 6 % above. Through the year the
   model's GPP is highest in the dry season (March) and the tower's in the wet season (June–August).
 - **Energy:** the model's canopy still reflects more than the tower sees (daytime albedo 0.165–0.167
   against 0.131), but its net radiation, the leaves', the wood's and the ground's as their balances
-  book it, is within 4 W m⁻² of the tower's. The default's H is 8 % above the target; the calibrated
+  book it, is within 4 W m⁻² of the tower's. The default's H is 7 % above the target; the calibrated
   run's is 22 % above it.
-- **Water:** the calibration lowers LE to 64.7 W m⁻², below the tower's 76.7, although it improves LE
+- **Water:** the calibration lowers LE to 63.8 W m⁻², below the tower's 76.7, although it improves LE
   on the validation windows.
 - Whole-site energy and water close in both runs.
 
