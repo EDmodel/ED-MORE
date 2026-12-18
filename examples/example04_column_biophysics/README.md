@@ -36,18 +36,18 @@ is u\*-filtered), and a plain mean over its measured hours would be mostly a mea
 |---|---|---|---|---|
 | BCI, default | 7.64 / 10.72 | 76.7 / 77.7 | 35.1 / 78.8 | 136.0 / 139.6 |
 | BCI, calibrated | 7.64 / 9.16 | 76.7 / 64.7 | 35.1 / 88.5 | 136.0 / 138.5 |
-| Harvard, default | 4.56 / 4.82 | 41.1 / 52.5 | 25.2 / 45.5 | 87.3 / 88.0 |
-| Harvard, calibrated | 4.56 / 5.08 | 41.1 / 44.7 | 25.2 / 51.6 | 87.3 / 87.4 |
+| Harvard, default | 4.56 / 4.90 | 41.1 / 52.9 | 25.2 / 44.6 | 87.3 / 87.2 |
+| Harvard, calibrated | 4.56 / 5.16 | 41.1 / 45.9 | 25.2 / 49.5 | 87.3 / 86.3 |
 | Tonzi, default | 2.85 / 3.44 | 31.9 / 39.0 | 57.8 / 53.0 | 103.3 / 87.2 |
 | Tonzi, calibrated | 2.85 / 2.49 | 31.9 / 27.1 | 57.8 / 62.1 | 103.3 / 86.6 |
-| Toolik, default | 0.66 / 1.21 | – | – | 17.2 / 22.4 |
-| Toolik, calibrated | 0.66 / 0.76 | – | – | 17.2 / 22.2 |
+| Toolik, default | 0.66 / 1.19 | – | – | 17.2 / 22.6 |
+| Toolik, calibrated | 0.66 / 0.75 | – | – | 17.2 / 22.5 |
 
 BCI's and Harvard's towers close their energy balance to about 0.75 of the net radiation, and at both the
 calibration's attribution test gives the gap to H: most of the model's higher H is the tower's missing H.
 Tonzi's closes to 0.87 of the available energy; there the model's net radiation is short in summer. Toolik's
 tower measures too few LE and H hours in some months for a year's mean; against its closure-corrected summer
-the calibrated LE is 4 W m⁻² high and H 12, its stand absorbing too much sunlight, and in winter the
+the calibrated LE is 5 W m⁻² high and H 12, its stand absorbing too much sunlight, and in winter the
 snow takes too much heat from the air and sublimes too much. Each site's README has the figure and what it shows.
 
 ## The tools
