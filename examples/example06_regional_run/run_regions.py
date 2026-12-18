@@ -22,6 +22,9 @@ Usage:
   python run_regions.py --regions 2 --threads 128 --cost cell_hours.csv --submit "sbatch --exclusive"
   python run_regions.py --regions 1 --years 1 --threads 8      # a quick check, here
   python run_regions.py --regions 2 --threads 128 40 --submit "sbatch"   # nodes of 128 and 40 cores: 3.2 times the cost on the first
+  python run_regions.py --regions 2 --threads 40 64 --share 40 40 \
+      --submit "sbatch -p whole --exclusive" "sbatch -p shared --mem=64G"   # a whole node, and half of a shared one whose
+                                                                           # 64 threads are two to a core
 
 Needs numpy, netCDF4, a built edmore (--edmore, or EDMORE_MAIN; default ../../build-dev/edmore, the dev
 preset's build) and the data paths (--era5-archive, --soil-maps, --chave-e-map, or ERA5LAND_ARCHIVE, ED_SOIL_MAPS
@@ -114,13 +117,18 @@ def cell_costs(lat, lon, path):
     return np.where(np.isfinite(cost), cost, np.nanmedian(cost))
 
 
+def per_region(values, n_regions, option):
+    """An option's value for each region: one value is every region's; a list gives one per region."""
+    if len(values) == 1:
+        return [values[0]] * n_regions
+    if len(values) != n_regions:
+        raise SystemExit(f"ERROR: {option} gives {len(values)} values for {n_regions} regions: give one, or one per region")
+    return list(values)
+
+
 def region_threads(threads, n_regions):
-    """The threads of each region: one value is every region's; a list gives one per region."""
-    if len(threads) == 1:
-        return [threads[0]] * n_regions
-    if len(threads) != n_regions:
-        raise SystemExit(f"ERROR: --threads gives {len(threads)} values for {n_regions} regions: give one, or one per region")
-    return list(threads)
+    """The threads of each region."""
+    return per_region(threads, n_regions, "--threads")
 
 
 def split(lat, lon, cost, idx, weights):
@@ -142,11 +150,12 @@ def split(lat, lon, cost, idx, weights):
     return split(lat, lon, cost, idx[:cut], weights[:k1]) + split(lat, lon, cost, idx[cut:], weights[k1:])
 
 
-def make_regions(threads, years, pft, archive, maps, chave_e, cost_file):
-    """The regions' configs, one per entry of `threads` (each region's thread count, which also sets its share of the cost)."""
+def make_regions(threads, years, pft, archive, maps, chave_e, cost_file, shares=None):
+    """The regions' configs, one per entry of `threads` (each region's thread count). A region's share of the cost
+    follows `shares`, or its threads without them."""
     lat, lon = mask_cells()
     cost = cell_costs(lat, lon, cost_file)
-    groups = split(lat, lon, cost, np.arange(lat.size), threads)
+    groups = split(lat, lon, cost, np.arange(lat.size), list(shares) if shares else threads)
     base = open(os.path.join(PV, "ed_config_regrowth.toml")).read()
     for sec, key in FROM_CELLS:
         base = del_key(base, sec, key)
@@ -195,8 +204,13 @@ def main(argv=None):
                          "in which case each region's share of the cost follows its threads (nodes of different core counts)")
     ap.add_argument("--cost", default="", help="CSV of lat, lon, cost to balance the regions by (default: counts)")
     ap.add_argument("--stack", default="512M", help="OMP_STACKSIZE: each worker thread's stack")
-    ap.add_argument("--submit", default="", help='a batch command for each region, e.g. "sbatch --exclusive"; '
-                                                 'empty: run them here, one after another')
+    ap.add_argument("--share", type=float, nargs="+", default=None,
+                    help="each region's share of the cost, one value per region, when it does not follow its threads "
+                         "(a node whose threads are two to a core does less per thread than one with a core each)")
+    ap.add_argument("--submit", nargs="+", default=[""],
+                    help='a batch command for each region, e.g. "sbatch --exclusive": one for every region, or one per '
+                         'region (nodes in different partitions, or a shared node next to whole ones); '
+                         'empty: run them here, one after another')
     ap.add_argument("--edmore", default=os.environ.get("EDMORE_MAIN", os.path.join(ROOT, "build-dev", "edmore")),
                     help="the edmore each region runs (default: $EDMORE_MAIN, else build-dev/edmore)")
     ap.add_argument("--era5-archive", default=os.environ.get("ERA5LAND_ARCHIVE"), help="the ED_ERA5land archive")
@@ -211,16 +225,22 @@ def main(argv=None):
         raise SystemExit(f"ERROR: no {MASK}; run make_cell_mask.py first")
     os.makedirs(OUT, exist_ok=True)
     pft = make_pft()
+    submits = per_region(args.submit, args.regions, "--submit")
+    if any(submits) and not all(submits):
+        raise SystemExit("ERROR: --submit gives a batch command for some regions and none for others")
+    shares = per_region(args.share, args.regions, "--share") if args.share else None
+    if shares and min(shares) <= 0.0:
+        raise SystemExit("ERROR: --share takes positive values")
     configs = make_regions(region_threads(args.threads, args.regions), args.years, pft, args.era5_archive,
-                           args.soil_maps, args.chave_e_map, args.cost)
+                           args.soil_maps, args.chave_e_map, args.cost, shares)
     if args.setup_only:
         return
-    for name, rdir, path, threads in configs:
+    for (name, rdir, path, threads), submit in zip(configs, submits):
         cmd = f"export OMP_NUM_THREADS={threads} OMP_STACKSIZE={args.stack} OMP_PLACES=threads " \
               f"OMP_PROC_BIND=close; cd {shlex.quote(rdir)}; " \
               f"{shlex.quote(args.edmore)} config.toml > run.log 2>&1"
-        if args.submit:
-            sub = shlex.split(args.submit) + [f"--job-name=ex06_{name}", f"--output={rdir}/slurm_%j.log",
+        if submit:
+            sub = shlex.split(submit) + [f"--job-name=ex06_{name}", f"--output={rdir}/slurm_%j.log",
                                               f"--cpus-per-task={threads}", "--wrap", cmd]
             print("+", " ".join(shlex.quote(s) for s in sub), flush=True)
             subprocess.check_call(sub)

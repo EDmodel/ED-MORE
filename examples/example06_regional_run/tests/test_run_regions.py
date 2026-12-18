@@ -71,3 +71,21 @@ def test_one_thread_count_serves_every_region_and_a_list_must_match():
     assert run_regions.region_threads([128, 40], 2) == [128, 40]
     with pytest.raises(SystemExit, match="3 values for 2 regions"):
         run_regions.region_threads([128, 40, 40], 2)
+
+
+def test_one_value_of_an_option_serves_every_region_and_a_list_must_match():
+    assert run_regions.per_region(["sbatch"], 3, "--submit") == ["sbatch"] * 3
+    assert run_regions.per_region(["a", "b"], 2, "--submit") == ["a", "b"]
+    with pytest.raises(SystemExit, match="--submit gives 3 values for 2 regions"):
+        run_regions.per_region(["a", "b", "c"], 2, "--submit")
+
+
+def test_shares_set_the_cost_apart_from_the_threads():
+    rng = np.random.default_rng(3)
+    lat, lon = np.meshgrid(np.arange(20.0), np.arange(20.0))
+    lat, lon = lat.ravel(), lon.ravel()
+    cost = rng.uniform(1.0, 2.0, lat.size)
+    by_share = run_regions.split(lat, lon, cost, np.arange(lat.size), [40.0, 40.0])
+    by_threads = run_regions.split(lat, lon, cost, np.arange(lat.size), [40, 64])
+    assert abs(cost[by_share[0]].sum() / cost.sum() - 0.5) < 0.03
+    assert cost[by_threads[1]].sum() > cost[by_share[1]].sum()
