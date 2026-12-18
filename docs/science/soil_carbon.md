@@ -50,8 +50,8 @@ A pool is **active** when $`K_j>0`$. Under the default `DECOMP_SCHEME_ED2` (ED2 
 microbial and passive pools are inert, leaving three active pools: fast, structural and slow.
 `DECOMP_SCHEME_CENTURY5` activates all seven, the five-active CENTURY topology. The selector switches
 the topology and the temperature form, not the rate constants: those come from `[soil_carbon]` and
-default to the scheme 0–4 values. Dead wood has no pool of its own; it enters the structural pools
-through `f_labile_stem`, ED2's convention.
+default to ED2 scheme 2's values (schemes 0 and 1 decay the slow pool at 100.2 yr⁻¹). Dead wood has
+no pool of its own; it enters the structural pools through `f_labile_stem`, ED2's convention.
 
 The structural pools carry a **lignin sub-tracer**: `lignin(1)` above ground and `lignin(2)` below,
 bounded $`0\le L_s\le C_s`$. It is not an eighth pool. Its carbon is already counted inside the
@@ -96,7 +96,7 @@ $`[0,1]`$.
 
 ```math
 f_T = \begin{cases} q_{10}^{\,(T-T_{\mathrm{ref}})/10} & \text{scheme 5, UNCAPPED Q10}\\
-\min\!\big(1,\ \exp[a_T(T-T_{\mathrm{sat}})]\big) & \text{schemes 0--4, ED2 capped exp}\end{cases}
+\min\!\big(1,\ \exp[a_T(T-T_{\mathrm{sat}})]\big) & \text{default, ED2 scheme 0's capped exp}\end{cases}
 \qquad
 f_\theta = \begin{cases} \exp[(m-m_{\mathrm{opt}})\,b_{\mathrm{dry}}] & m \le m_{\mathrm{opt}}\\
 \exp[(m_{\mathrm{opt}}-m)\,b_{\mathrm{wet}}] & m > m_{\mathrm{opt}}\end{cases}
@@ -111,12 +111,16 @@ m = \frac{\theta-\theta_{\mathrm{dry}}}{\theta_{\mathrm{sat}}-\theta_{\mathrm{dr
 ```
 
 A one-sided exponential on each side of the optimum covers both moisture limbs: substrate diffusion on
-the dry side, anoxia on the wet side. The fast Rh kernel uses the same form, so the two timescales
-agree at matched inputs. In eq. (3) and eq. (4):
+the dry side, anoxia on the wet side. Both schemes take this moisture form, ED2 scheme 0's; ED2's
+scheme 2 has logistic dry and wet limbs instead, and its scheme 5 power laws of moisture and oxygen.
+The fast Rh kernel uses the same form, so the two timescales agree at matched inputs. In eq. (3) and
+eq. (4):
 - $`T_j`$ is the ground surface temperature for the above-ground pools (1, 3) and the root-weighted soil
   temperature for the rest (ED2's `A_decomp` / `B_decomp` split);
 - $\theta$ is the depth-weighted soil mean, $`\theta_{\mathrm{dry}}`$ and $`\theta_{\mathrm{sat}}`$ the
-  top layer's residual and saturated water contents;
+  top layer's residual and saturated water contents; where the patch has a litter layer, the
+  above-ground pools (1, 3) take the litter's own saturation above residual as their $m$
+  (`porous_layers_wetness`, [ground_surface_layers](ground_surface_layers.md) §7);
 - $`f_{\ell,j}=L_j/C_j`$ is the lignin fraction of structural pool $j$ (0 when the pool is empty),
   $`e_{\mathrm{lig}}`$ is `e_lignin`, $`q_{10}`$ is `rh_q10`, $`T_{\mathrm{ref}}`$ is `rh_t_ref`,
   $`a_T`$ is `resp_temp_increase`, $`T_{\mathrm{sat}}`$ is `resp_temp_ref`, $`m_{\mathrm{opt}}`$ is

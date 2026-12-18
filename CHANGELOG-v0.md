@@ -14,81 +14,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Upgrading
 
-- The reference output-selection file `ed_io_config.toml` is renamed `ed_config_io.toml`, to sit with
-  `ed_config_main.toml` and `ed_config_pft.toml`, and `edmore --dump-io-config` writes the new name. Rename
-  your own copy or point `[output].io_config` at it by its path; the keys are unchanged. The examples'
-  output-selection files follow the same pattern: `io_config_regeneration.toml`, `io_config_inventory.toml`,
-  `io_config_regrowth.toml` and `io_config_region.toml` are now `ed_config_io_<name>.toml`. (#124)
-- The Python floor is 3.11 (`requires-python` was `>=3.9`, which the code never ran on), and `tomli` is no
-  longer a dependency. `edmore.forcing.write_forcing_file` raises `ValueError`, not `SystemExit`, for a
-  missing value or a wrong humidity set; the command-line tools still exit with the message. Calibrated files
-  carry every digit of a fitted value (they were rounded to six), so a calibrated run reads the best trial's
-  value. A calibration on a directory queue stops, naming the queue, when no task has finished for longer
-  than the longest timeout plus a grace. (#124)
-- A forcing file that cannot drive the run stops it at open, naming the cause, where it was read as if it
-  could: a variable whose `units` attribute is missing or is not the unit the model reads (rain in mm/h, a
-  temperature in degC), a `time:calendar` other than standard, Gregorian or proleptic Gregorian, a `Snowf`
-  variable (`Rainf` is the total precipitation rate), and a run that ends after the file's last record (it
-  was held to the last record for the rest of the run). Add the attributes, convert the file, or shorten
-  the run. Files written by `forcing.write_forcing_file` carry the attributes. (#124)
-- An `[init].init_mode` that is not 0, 1 or 2, a `[pft]` `leaf_angle_mean` or `wood_angle_mean` outside 0.09 to
-  89.91 degrees (the beta fit moved it into that range), or a negative `growth_resp_factor` or
-  `fineroot_turnover_rate` or a `retained_carbon_fraction` outside [0, 1] (the allocation read each as the
-  nearest valid value) stops the run, naming the key and its value. Correct the value.
-  (#124)
-- State files record `state_format` (1). A file of a later format stops the run, and a file with none (written
-  by v0.4.1 or an earlier beta) is read as before, with a message saying it has none. (#124)
-- `[aerodynamics].z0m_ratio` and `d_ratio` are removed, and a configuration that sets either stops the run:
-  a canopy's roughness length and displacement height come from its drag (`ed_canopy_flow_lib`), not from
-  fixed shares of its height. Delete the two keys; a fitted `z0m_ratio` is not carried over, so refit the
-  canopy-air coupling through `[pft].drag_coefficient`. Every example configuration that set one has it
-  removed, and its committed results are not rerun. (#121)
-- `[pft].drag_coefficient` is a new optional key, the drag coefficient of a PFT's leaves and wood (default
-  0.2 each, ED2's `cdrag0`). `[aerodynamics].stress_ratio_dense` (0.320), `stress_ratio_rate` (15.1) and
-  `roughness_sublayer` (0.193) are new optional keys, Massman (1997)'s constants as ED2 holds them. (#121)
-- `[aerodynamics].cs_dense` is renamed `ground_eddy_scale` (0.004, the same value), and `ground_eddy_floor`
-  (0, in m2/s; ED2's `kvwake` is 0.001), `prandtl_turbulent` (0.74) and `litter_roughness` (default
-  `soil_rough`) are new optional keys. A configuration that sets `cs_dense` stops the run: rename the key.
-  The run also stops if `ground_eddy_scale` and `ground_eddy_floor` are both 0. (#121)
-- `[aerodynamics].snow_rough` and `soil_rough` mean the roughness of the ground the canopy stands on: the pack's
-  and the soil's, by the pack's cover of the ground. A deep pack no longer buries the canopy's roughness by a
-  burial fraction; the canopy stands on the pack's top. (#121)
-- `[forcing].precip_all_snow_temp`, `precip_all_rain_temp` and `precip_wet_bulb_weight` are new optional
-  keys for the rain/snow ramp; the defaults (272.16 K, 274.16 K, 0) are the values the code held, so
-  nothing changes unless you set them. (#120)
-- `[forcing].sw_partition = "logistic"` is a new choice, with the optional keys `kd_midpoint` (0.60) and
-  `kd_slope` (9.0); nothing changes unless you choose it. (#9)
-- `[pft].leaf_stomata_sides` is a new optional key, the leaf sides that carry stomata (1 to 2); the default, 1,
-  is the value the code held, so nothing changes unless you set it. (#120)
-- `[forcing].fpar_beam` and `fpar_diffuse` are new optional keys, the PAR shares of the beam and diffuse
-  shortwave for `sw_partition = "clearidx"` or `"logistic"`; the defaults, 0.43 and 0.52, are the values the code held, so
-  nothing changes unless you set them. They stop a run with another `sw_partition`. (#9)
-- A state file written with `[output].enabled` holds the diagnostics' open periods and the records closed
-  but not yet written, in groups named `output_<F|D|M|Y>_*`, and the files' time origin
-  (`output_time_origin`); the file of a run's last step holds only the origin. A state file without them
-  still loads, and a restart from it starts partial records as before. A run restarted from a state file
-  into the folder of the run it continues continues that run's files instead of stopping at them; a file
-  that cannot be continued still stops it, and the message names the condition that failed. Nothing needs
-  doing: a run that is not a restart is unchanged. (#119)
-- `[run].dt_slow` must be a whole number of days (`"1d"`, `"7d"`); a sub-daily value such as `"12h"`
-  stops the run. The calendar already advanced by whole days, so such a run was not what its
-  configuration said. (#118)
-- A state file holds the canopy air a start still owes its first window (`seed_canopy_air_py`), and
-  with `[run].slow_on = false` it records `restructure_pending = "none"`: nothing runs a
-  restructuring, so none is raised. A state file without `seed_canopy_air_py` still loads. (#118)
-- State files gain the calendar day in progress and the last completed one: `day_open_seconds_py`,
-  `tair_day_sum_si`, `tair_day_n_si`, and per cohort `light_hours_accum_co`, `pheno_temp_accum_co`,
-  `light_hours_day_co`, `pheno_temp_day_co` and `predawn_psi_leaf_co`; a state file without them still
-  loads (the last window's `dmax_psi_leaf_accum_co` becomes the predawn value, and the other sums start
-  empty). A state file written at midnight holds an empty `dmax_psi_leaf_accum_co`. (#118)
-- The diagnostic files gain the fast step's numerics counters (`mean_work_stage_unconverged_py` and
-  ten more) and `mean_veg_surface_clamp_cut_py` / `_fill_py`; no existing variable changes. A copy
-  of `ed_io_config.toml` made before this needs the new lines to set their tiers. (#117)
 - `[output.<tier>].file_chunk = "run"` is now `"all"`, one file for all of the run's records; `"run"`
   stops the run. A monthly file can no longer be a day long, nor an annual one shorter than a year.
+  (#55)
 - A run stops before its first step if a diagnostic file it would write exists: remove the old files,
-  or give `[output].dir` or `prefix` another value. In Python, `RunConfig.remove_diagnostics()`
-  removes a configuration's files, as the examples' scripts now do before they run again. (#55)
+  give `[output].dir` or `prefix` another value, or set the new `[output].overwrite = true` (default
+  `false`) to replace them, as the examples' configs and scripts do. (#55)
 - The daily, monthly and yearly files carry about thirty more polygon variables by default: the
   water and energy budgets' terms and `mean_reco_py`. To write the files as before, switch them off
   in `[output].io_config`; `ed_io_config.toml` lists each with its default. (#56)
@@ -112,10 +43,6 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   capacity budget terms `mean_budget_cas_cap_{energy,water,co2}_py`; switch them off in
   `[output].io_config`. State files gain `cas_air_mass_capacity_pa` and `cas_air_molar_capacity_pa`;
   a state file without them still loads. (#66)
-- `[demography].demography_on = false` now freezes the whole stand: no growth in size and no mortality,
-  as well as no recruitment or restructuring. For growth and mortality without restructuring, set
-  `demography_on = true` with `recruitment_on`, `cohort_fusion_on`, `cohort_fission_on`,
-  `patch_disturbance_on` and `patch_fusion_on` false, as example 05's inventory run now does. (#87)
 - Every PFT file needs `[pft].wood_angle_mean` and `wood_angle_std`, the inclination of the wood
   surface [deg]. The shipped files use 75 and 20; giving the wood the PFT's leaf angles keeps a run's
   earlier light to round-off, unless equally tall cohorts of PFTs with different leaf angles share a
@@ -123,6 +50,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `sqrt(mean (90 - mean))`, is refused, for the leaves too. (#84)
 - The C API's `ed_canopy_two_stream` takes one more output array, `coh_incid_vis` (hours by cohorts),
   after `coh_leaf_vis`; `edmore.canopy` passes it. (#85)
+- `[demography].demography_on = false` now freezes the whole stand: no growth in size and no mortality,
+  as well as no recruitment or restructuring. For growth and mortality without restructuring, set
+  `demography_on = true` with `recruitment_on`, `cohort_fusion_on`, `cohort_fission_on`,
+  `patch_disturbance_on` and `patch_fusion_on` false, as example 05's inventory run now does. (#87)
 - Example 04 holds one folder per site: BCI's files are in `examples/example04_column_biophysics/sites/bci/`,
   and its `run_example.py` is `run_site.py` there. (#91)
 - `[hydraulics]` has a new required key, `leaf_kmax` [mmol m⁻² s⁻¹ MPa⁻¹]: the leaves' hydraulic
@@ -196,6 +127,76 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - The daily, monthly and yearly files carry `mean_growth_water_py` by default, the soil water the
   slow step gives new tissue (below, Fixed); switch it off in `[output].io_config`. The slow ledger's
   report has a tenth phase, growth water. (#115)
+- The diagnostic files gain the fast step's numerics counters (`mean_work_stage_unconverged_py` and
+  ten more) and `mean_veg_surface_clamp_cut_py` / `_fill_py`; no existing variable changes. A copy
+  of `ed_io_config.toml` made before this needs the new lines to set their tiers. (#117)
+- `[run].dt_slow` must be a whole number of days (`"1d"`, `"7d"`); a sub-daily value such as `"12h"`
+  stops the run. The calendar already advanced by whole days, so such a run was not what its
+  configuration said. (#118)
+- A state file holds the canopy air a start still owes its first window (`seed_canopy_air_py`), and
+  with `[run].slow_on = false` it records `restructure_pending = "none"`: nothing runs a
+  restructuring, so none is raised. A state file without `seed_canopy_air_py` still loads. (#118)
+- State files gain the calendar day in progress and the last completed one: `day_open_seconds_py`,
+  `tair_day_sum_si`, `tair_day_n_si`, and per cohort `light_hours_accum_co`, `pheno_temp_accum_co`,
+  `light_hours_day_co`, `pheno_temp_day_co` and `predawn_psi_leaf_co`; a state file without them still
+  loads (the last window's `dmax_psi_leaf_accum_co` becomes the predawn value, and the other sums start
+  empty). A state file written at midnight holds an empty `dmax_psi_leaf_accum_co`. (#118)
+- A state file written with `[output].enabled` holds the diagnostics' open periods and the records closed
+  but not yet written, in groups named `output_<F|D|M|Y>_*`, and the files' time origin
+  (`output_time_origin`); the file of a run's last step holds only the origin. A state file without them
+  still loads, and a restart from it starts partial records as before. A run restarted from a state file
+  into the folder of the run it continues continues that run's files instead of stopping at them; a file
+  that cannot be continued still stops it, and the message names the condition that failed. Nothing needs
+  doing: a run that is not a restart is unchanged. (#119)
+- `[forcing].precip_all_snow_temp`, `precip_all_rain_temp` and `precip_wet_bulb_weight` are new optional
+  keys for the rain/snow ramp; the defaults (272.16 K, 274.16 K, 0) are the values the code held, so
+  nothing changes unless you set them. (#120)
+- `[forcing].sw_partition = "logistic"` is a new choice, with the optional keys `kd_midpoint` (0.60) and
+  `kd_slope` (9.0); nothing changes unless you choose it. (#120)
+- `[pft].leaf_stomata_sides` is a new optional key, the leaf sides that carry stomata (1 to 2); the default, 1,
+  is the value the code held, so nothing changes unless you set it. (#120)
+- `[forcing].fpar_beam` and `fpar_diffuse` are new optional keys, the PAR shares of the beam and diffuse
+  shortwave for `sw_partition = "clearidx"` or `"logistic"`; the defaults, 0.43 and 0.52, are the values the code held, so
+  nothing changes unless you set them. They stop a run with another `sw_partition`. (#120)
+- `[aerodynamics].z0m_ratio` and `d_ratio` are removed, and a configuration that sets either stops the run:
+  a canopy's roughness length and displacement height come from its drag (`ed_canopy_flow_lib`), not from
+  fixed shares of its height. Delete the two keys; a fitted `z0m_ratio` is not carried over, so refit the
+  canopy-air coupling through `[pft].drag_coefficient`. Every example configuration that set one has it
+  removed, and its committed results are not rerun. (#121)
+- `[pft].drag_coefficient` is a new optional key, the drag coefficient of a PFT's leaves and wood (default
+  0.2 each, ED2's `cdrag0`). `[aerodynamics].stress_ratio_dense` (0.320), `stress_ratio_rate` (15.1) and
+  `roughness_sublayer` (0.193) are new optional keys, Massman (1997)'s constants as ED2 holds them. (#121)
+- `[aerodynamics].cs_dense` is renamed `ground_eddy_scale` (0.004, the same value), and `ground_eddy_floor`
+  (0, in m2/s; ED2's `kvwake` is 0.001), `prandtl_turbulent` (0.74) and `litter_roughness` (default
+  `soil_rough`) are new optional keys. A configuration that sets `cs_dense` stops the run: rename the key.
+  The run also stops if `ground_eddy_scale` and `ground_eddy_floor` are both 0. (#121)
+- `[aerodynamics].snow_rough` and `soil_rough` mean the roughness of the ground the canopy stands on: the pack's
+  and the soil's, by the pack's cover of the ground. A deep pack no longer buries the canopy's roughness by a
+  burial fraction; the canopy stands on the pack's top. (#121)
+- The reference output-selection file `ed_io_config.toml` is renamed `ed_config_io.toml`, to sit with
+  `ed_config_main.toml` and `ed_config_pft.toml`, and `edmore --dump-io-config` writes the new name. Rename
+  your own copy or point `[output].io_config` at it by its path; the keys are unchanged. The examples'
+  output-selection files follow the same pattern: `io_config_regeneration.toml`, `io_config_inventory.toml`,
+  `io_config_regrowth.toml` and `io_config_region.toml` are now `ed_config_io_<name>.toml`. (#124)
+- The Python floor is 3.11 (`requires-python` was `>=3.9`, which the code never ran on), and `tomli` is no
+  longer a dependency. `edmore.forcing.write_forcing_file` raises `ValueError`, not `SystemExit`, for a
+  missing value or a wrong humidity set; the command-line tools still exit with the message. Calibrated files
+  carry every digit of a fitted value (they were rounded to six), so a calibrated run reads the best trial's
+  value. A calibration on a directory queue stops, naming the queue, when no task has finished for longer
+  than the longest timeout plus a grace. (#124)
+- A forcing file that cannot drive the run stops it at open, naming the cause, where it was read as if it
+  could: a variable whose `units` attribute is missing or is not the unit the model reads (rain in mm/h, a
+  temperature in degC), a `time:calendar` other than standard, Gregorian or proleptic Gregorian, a `Snowf`
+  variable (`Rainf` is the total precipitation rate), and a run that ends after the file's last record (it
+  was held to the last record for the rest of the run). Add the attributes, convert the file, or shorten
+  the run. Files written by `forcing.write_forcing_file` carry the attributes. (#124)
+- An `[init].init_mode` that is not 0, 1 or 2, a `[pft]` `leaf_angle_mean` or `wood_angle_mean` outside 0.09 to
+  89.91 degrees (the beta fit moved it into that range), or a negative `growth_resp_factor` or
+  `fineroot_turnover_rate` or a `retained_carbon_fraction` outside [0, 1] (the allocation read each as the
+  nearest valid value) stops the run, naming the key and its value. Correct the value.
+  (#124)
+- State files record `state_format` (1). A file of a later format stops the run, and a file with none (written
+  by v0.4.1 or an earlier beta) is read as before, with a message saying it has none. (#124)
 - `mean_work_stack_vapour_held_py` is removed, and an IO configuration that names it stops the run: drop the name. (#125)
 - The calibration tools stop where they filled in a missing input. A u* threshold table that lacks a year of the
   data (calibrate_fast) stops the run, naming the years, where the median filled it. The phenology step
@@ -209,129 +210,6 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
-- Stem and fine-root maintenance respiration follow `[leaf_physiology].temp_response_form`, as leaf
-  respiration does: with `"arrhenius"` they now use the Arrhenius response where they used the peaked one.
-  Under the default `"peaked"` nothing changes. (#124)
-- The line search of the canopy air's stage Newton judges a step by the two residuals each over its
-  tolerance, not in their own units. The enthalpy residual (W/m2) outweighed the humidity's (kg/m2/s) by about six
-  orders, so a step that moved the humidity toward its balance was refused for the enthalpy's round-off and the
-  solve stopped at its cap of evaluations with the humidity unsolved: every unconverged stage of the temperate
-  site's calibrated run was a humidity one. The supply-limited evaporation had raised their number by half; with
-  the scaled merit that rise is gone and the base's own count falls by a third. No tolerance or cap changes. (#123)
-
-- A surface-water pathway's evaporation over the step is the supply-limited law applied to the demand's line at
-  the step's mean temperature, not to its tangent at the canopy air's, which left the supply by the line's
-  curvature and drove the surface water below zero, 0.15 mm per year of water filled in at the tropical forest site and
-  0.02 at the temperate one. The surface water now ends the step non-negative up to round-off, so the update's
-  fill is removed and a surface below zero by more than round-off stops the run, naming the cohort and its
-  amounts (`check_surface_water`); `mean_veg_surface_clamp_fill_py` and the water and enthalpy terms it
-  carried in the whole-column budgets are removed. Upgrading: drop `mean_veg_surface_clamp_fill_py` from an IO
-  configuration. (#123)
-
-- The surface water above a capacity drips to the ground and no longer leaves the column. The update used
-  to cut what dew left above the capacities and book it as water and energy exported by the whole
-  column, 1.4 to 2.1 mm per year at the forest sites; the water now stays on its surface to the step's end and drips
-  at the next step's capture, the drip law already there (`intercept_cohort`), carrying the energy its tissue
-  holds for it, so the whole-water and whole-energy budgets carry no term for it. `mean_veg_surface_overflow_py` and
-  `mean_veg_surface_clamp_cut_py` are replaced by `mean_veg_surface_drip_py`, the water that dripped, which is
-  inside the throughfall and not a budget term. Upgrading: rename the two removed names in an IO
-  configuration to the new one. (#123)
-
-- A node of the ground surface stack gives its live vapour as the saturating flux of the water it holds
-  over the step, $E = S(1 - e^{-d/S})$ (`supply_limit`), instead of the full saturation flux cut at the
-  water that empties it, so the vapour goes to zero smoothly as the node empties and its slope enters the stack's
-  Jacobian. The closed-form test of a cold pack's root asserts the limited linearisation. (#123)
-
-- ESDIRK2's third stage is evaluated at the canopy air extrapolated in the logarithm of the humidity and of
-  the temperature instead of a straight line clamped to a physical range, so the extrapolation is
-  positive by construction. It equals the straight line to second order in the stage's relative change, so
-  results move by that second-order term, a median of 5e-7 in a variable's relative change over a week of the
-  synthetic test run and at most 1e-3; `mean_work_clamp_stage_py` counts, for ESDIRK2, the evaluations with no
-  logarithm to form. RK45's stage clamp is unchanged. (#123)
-
-- The evaporation of the leaves' and wood's surface water is held to the water the surface holds by a
-  smooth law, $E = S(1 - e^{-d/S})$ for a demand $d$ and a supply $S$ (`supply_limit`), applied to the wet
-  latent pathway inside the energy balance, so the tissue's temperature and the canopy air's Newton
-  solve see the limited flux and its slope. It replaces the cap that scaled the surface-water
-  conductance between the two solves of the step. It has no parameter. The cut-and-fill clamp stays as the guard for
-  what the step's dew and catch put above capacity, and for the shortfall the linearised flux still leaves;
-  the shortfall falls by 87 to 99.8 % at the four tower sites (see the report of the numerical sweep), the cut does not move. (#123)
-
-- The surface layer solves each patch from its own displacement to the forcing's heights, $z_m - d$ for the
-  wind and $z_T - d$ for the temperature and humidity, instead of from the patch's canopy-air top: an
-  open-terrain wind is taken at its blending height with the gridded temperature and humidity (potential
-  temperature and humidity conserved), a tower's sensor stays at its own height for every patch, and a
-  sensor below a patch's canopy-air top is moved up to it along the neutral log profile. The canopy-air top
-  stays the capacity and the temperature reference, and the wind the snow laws read is still the one at it.
-  (#121)
-
-- The ground's conductance to the canopy air is one equation for any canopy, in series: the ground's sublayer
-  (CLM5's soil coefficient, summed over the pack, litter and soil by their exposed shares, each over its own
-  roughness), then the air above it, under an eddy diffusivity that follows the canopy's wind and has a floor.
-  It replaces the blend of the bare-soil and dense-canopy values by the open fraction exp(-(LAI + WAI)), which
-  is removed; the stability factor acts on the air's resistance alone. Bare ground, and a vanishing plant
-  area, keep CLM5's bare-soil conductance. In the harness run (one cohort, three June days) the ground
-  conductance doubles (0.0106 to 0.0228 m/s), the ground's evaporation rises 44 %, LE +5.9 %, H -18 %, the
-  ground's sensible heat goes from +1.4 to -3.7 W m-2 and the ground's top is 0.19 K cooler. (#121)
-
-- A canopy's roughness length, displacement height and in-canopy winds come from its drag, as ED2's
-  `icanturb = 2` takes them (Massman 1997): each cohort's drag coefficient times its leaf and wood area,
-  spread over its crown, gives the stress ratio u*/u_h, and the wind profile it gives sets the displacement
-  and the roughness. They replace the fixed 0.13 h and 0.63 h and the per-layer exponential extinction. The
-  canopy stands on the pack's top, in place of the burial fraction that blended its roughness toward the snow's;
-  a patch without plants has the roughness 1.21 z0g, with the displacement at the pack's top. In the
-  harness run (a one-cohort stand, three June days, gfortran): u* -0.5 %, H +22 % (22.3 to 27.1 W m-2), LE
-  -4.8 %, GPP +0.14 %, the ground's sensible heat -8.8 %, canopy-air temperature +0.03 K, ground top
-  temperature +0.02 K. (#121)
-- With `[leaf_physiology].use_boundary_layer = true`, the stomatal laws read the vapour deficit at the leaf
-  surface, D_s = D g_b / (g_s + g_b), in place of the canopy air's: Leuning's and Medlyn's deficit, and
-  Katul's water cost. Stomatal laws are defined on leaf-surface conditions, as the CO2 they read already
-  was. The explicit laws find g_s from the deficit it sets (a bracketed solve inside each trial of the
-  leaf's Ci solve); with the boundary layer off, every result is bit for bit. No shipped configuration
-  turns it on. What moves is stated in the pull request. (#120)
-- Every leaf's evaporating sites hold Kelvin's humidity, h_L = exp(g psi_L / (R_v T_L)) of saturation, in the
-  energy balance's dry latent pathway (transpiration through the stomata): the leaf's transpiration demand
-  falls as its potential does, by 1.4 % at -2 MPa and 2.8 % at -4 MPa of the saturation vapour pressure,
-  and a leaf drier than the air takes vapour up. Only a leaf without stomata, a moss, held it before.
-  Water on the leaf's surface still evaporates at saturation, and the stomatal laws still read the
-  deficit on e_sat, whose fitted g1 and D0 it would re-tune. A moss's results are bit for bit.
-  There is no switch. (#109)
-
-- `[demography].recruitment_on = false` no longer lets the recruit pool grow. The carbon the parents
-  give their recruits leaves the stand as frozen growth carbon, the way a frozen stand's does
-  (`demography_on = false`), the seed rain is not credited, and the pool stays as it was; before, the
-  pool filled for ever and the carbon sat in it. The trees, the fluxes and the soil do not change (nothing
-  read the pool), and with `recruitment_on = true` every result is bit for bit. What moves in a run with
-  it off, example 05's inventory run: the recruitment density flux (`mean_nplant_recruit_*`, zero now), the frozen
-  growth carbon (`mean_frozen_growth_carbon_*`, the recruits' share now), the state file's
-  `recruit_pool_pa` (constant) and the slow ledger's carbon out. (#118)
-- The phenology and the thermal acclimation read calendar days. The fast loop closes the day at each
-  UTC midnight, whatever `dt_slow` is, and the slow step reads the last completed day: a one-day step
-  reads the day its own window completed, a longer step the mean temperature and light of the days
-  each cohort saw complete (a cohort born mid-step, the days after its birth) and the latest predawn
-  leaf potential, a sub-daily step the last day completed. A PFT with a water cue
-  (`CUE_WATER` in its phenology masks) used to read the predawn potential of the window before the
-  step; it reads its own window's, one day earlier. With `dt_slow = "1d"` and no water cue every
-  result is bit for bit (the harness: 2926 variables identical, 0 differing, apart from the state
-  files' empty `dmax_psi_leaf_accum_co`, which holds the running maximum of the day in progress, and
-  an empty one at midnight). In a six-day run of the synthetic-forcing test with every PFT given a
-  water cue and a turgor-loss point near 0, the shed tendency of day 6 is 0.00589 against 0.00559,
-  the flush tendency, GPP and the energy fluxes agree to the fifth digit and net ecosystem exchange
-  differs by 0.015 % on day 3. (#118)
-- With `[leaf_physiology].thermal_acclimation = true`, the site growth temperature
-  (`t_growth_avg`, in the output and the state file) is one step earlier: it takes a step's daily
-  mean air temperature at that step's end, and used to take it at the next step's start. The
-  trajectory is bit for bit. A restart of such a run now continues exactly as the run that wrote
-  its state; it used to start its first window on the un-acclimated leaf table and miss one update
-  of the running mean, a difference that decayed over the acclimation window. (#118)
-- A run with `[run].slow_on = false` does not repeat the last slow step's growth respiration and shed
-  water every window: what a state file owes is dropped when the run starts, and the fast loop's own
-  tissue-water settle is still delivered. Net ecosystem exchange in such runs (the `calibrate_fast`
-  trials) falls by the growth respiration the state file carried, 0.14 to 2.5 umol m-2 s-1 in the
-  state files of 151 calibration chains; the shed water was at most 0.004 mm/day, and latent heat,
-  sensible heat and GPP barely move. Runs with both tiers on, and with the fast loop off, are bit for
-  bit.
-  (#118)
 - The latent heat flux (`mean_le_pa`, `mean_le_py`) rises by 13 % on average (January 2021: 16.6 to
   18.8 W/m2), and by at most 3.2 W/m2 on a day, in the region test's synthetic January-February
   2021 run, where the canopy air is mostly below freezing and the vapour takes the latent heat of
@@ -504,6 +382,118 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   by 0.18 % and LE by 0.01 W/m2. BCI's root uptake falls to its transpiration (1.8751 to 1.8725
   mm/d), its new tissue taking 0.98 kg/m2 a year from the soil; its fluxes, Harvard's and Tonzi's
   move by under 0.01 %. (#115)
+- `[demography].recruitment_on = false` no longer lets the recruit pool grow. The carbon the parents
+  give their recruits leaves the stand as frozen growth carbon, the way a frozen stand's does
+  (`demography_on = false`), the seed rain is not credited, and the pool stays as it was; before, the
+  pool filled for ever and the carbon sat in it. The trees, the fluxes and the soil do not change (nothing
+  read the pool), and with `recruitment_on = true` every result is bit for bit. What moves in a run with
+  it off, example 05's inventory run: the recruitment density flux (`mean_nplant_recruit_*`, zero now), the frozen
+  growth carbon (`mean_frozen_growth_carbon_*`, the recruits' share now), the state file's
+  `recruit_pool_pa` (constant) and the slow ledger's carbon out. (#118)
+- The phenology and the thermal acclimation read calendar days. The fast loop closes the day at each
+  UTC midnight, whatever `dt_slow` is, and the slow step reads the last completed day: a one-day step
+  reads the day its own window completed, a longer step the mean temperature and light of the days
+  each cohort saw complete (a cohort born mid-step, the days after its birth) and the latest predawn
+  leaf potential. A PFT with a water cue
+  (`CUE_WATER` in its phenology masks) used to read the predawn potential of the window before the
+  step; it reads its own window's, one day earlier. With `dt_slow = "1d"` and no water cue every
+  result is bit for bit (the harness: 2926 variables identical, 0 differing, apart from the state
+  files' empty `dmax_psi_leaf_accum_co`, which holds the running maximum of the day in progress, and
+  an empty one at midnight). In a six-day run of the synthetic-forcing test with every PFT given a
+  water cue and a turgor-loss point near 0, the shed tendency of day 6 is 0.00589 against 0.00559,
+  the flush tendency, GPP and the energy fluxes agree to the fifth digit and net ecosystem exchange
+  differs by 0.015 % on day 3. (#118)
+- With `[leaf_physiology].thermal_acclimation = true`, the site growth temperature
+  (`t_growth_avg`, in the output and the state file) is one step earlier: it takes a step's daily
+  mean air temperature at that step's end, and used to take it at the next step's start. The
+  trajectory is bit for bit. A restart of such a run now continues exactly as the run that wrote
+  its state; it used to start its first window on the un-acclimated leaf table and miss one update
+  of the running mean, a difference that decayed over the acclimation window. (#118)
+- A run with `[run].slow_on = false` does not repeat the last slow step's growth respiration and shed
+  water every window: what a state file owes is dropped when the run starts, and the fast loop's own
+  tissue-water settle is still delivered. Net ecosystem exchange in such runs (the `calibrate_fast`
+  trials) falls by the growth respiration the state file carried, 0.14 to 2.5 umol m-2 s-1 in the
+  state files of 151 calibration chains; the shed water was at most 0.004 mm/day, and latent heat,
+  sensible heat and GPP barely move. Runs with both tiers on, and with the fast loop off, are bit for
+  bit.
+  (#118)
+- With `[leaf_physiology].use_boundary_layer = true`, the stomatal laws read the vapour deficit at the leaf
+  surface, D_s = D g_b / (g_s + g_b), in place of the canopy air's: Leuning's and Medlyn's deficit, and
+  Katul's water cost. Stomatal laws are defined on leaf-surface conditions, as the CO2 they read already
+  was. The explicit laws find g_s from the deficit it sets (a bracketed solve inside each trial of the
+  leaf's Ci solve); with the boundary layer off, every result is bit for bit. No shipped configuration
+  turns it on. What moves is stated in the pull request. (#120)
+- Every leaf's evaporating sites hold Kelvin's humidity, h_L = exp(g psi_L / (R_v T_L)) of saturation, in the
+  energy balance's dry latent pathway (transpiration through the stomata): the leaf's transpiration demand
+  falls as its potential does, by 1.4 % at -2 MPa and 2.8 % at -4 MPa of the saturation vapour pressure,
+  and a leaf drier than the air takes vapour up. Only a leaf without stomata, a moss, held it before.
+  Water on the leaf's surface still evaporates at saturation, and the stomatal laws still read the
+  deficit on e_sat, whose fitted g1 and D0 it would re-tune. A moss's results are bit for bit.
+  There is no switch. (#120)
+- The surface layer solves each patch from its own displacement to the forcing's heights, $z_m - d$ for the
+  wind and $z_T - d$ for the temperature and humidity, instead of from the patch's canopy-air top: an
+  open-terrain wind is taken at its blending height with the gridded temperature and humidity (potential
+  temperature and humidity conserved), a tower's sensor stays at its own height for every patch, and a
+  sensor below a patch's canopy-air top is moved up to it along the neutral log profile. The canopy-air top
+  stays the capacity and the temperature reference, and the wind the snow laws read is still the one at it.
+  (#121)
+- The ground's conductance to the canopy air is one equation for any canopy, in series: the ground's sublayer
+  (CLM5's soil coefficient, summed over the pack, litter and soil by their exposed shares, each over its own
+  roughness), then the air above it, under an eddy diffusivity that follows the canopy's wind and has a floor.
+  It replaces the blend of the bare-soil and dense-canopy values by the open fraction exp(-(LAI + WAI)), which
+  is removed; the stability factor acts on the air's resistance alone. Bare ground, and a vanishing plant
+  area, keep CLM5's bare-soil conductance. In the harness run (one cohort, three June days) the ground
+  conductance doubles (0.0106 to 0.0228 m/s), the ground's evaporation rises 44 %, LE +5.9 %, H -18 %, the
+  ground's sensible heat goes from +1.4 to -3.7 W m-2 and the ground's top is 0.19 K cooler. (#121)
+- A canopy's roughness length, displacement height and in-canopy winds come from its drag, as ED2's
+  `icanturb = 2` takes them (Massman 1997): each cohort's drag coefficient times its leaf and wood area,
+  spread over its crown, gives the stress ratio u*/u_h, and the wind profile it gives sets the displacement
+  and the roughness. They replace the fixed 0.13 h and 0.63 h and the per-layer exponential extinction. The
+  canopy stands on the pack's top, in place of the burial fraction that blended its roughness toward the snow's;
+  a patch without plants has the roughness 1.21 z0g, with the displacement at the pack's top. In the
+  harness run (a one-cohort stand, three June days, gfortran): u* -0.5 %, H +22 % (22.3 to 27.1 W m-2), LE
+  -4.8 %, GPP +0.14 %, the ground's sensible heat -8.8 %, canopy-air temperature +0.03 K, ground top
+  temperature +0.02 K. (#121)
+- The evaporation of the leaves' and wood's surface water is held to the water the surface holds by a
+  smooth law, $E = S(1 - e^{-d/S})$ for a demand $d$ and a supply $S$ (`supply_limit`), applied to the wet
+  latent pathway inside the energy balance, so the tissue's temperature and the canopy air's Newton
+  solve see the limited flux and its slope. It replaces the cap that scaled the surface-water
+  conductance between the two solves of the step. It has no parameter. (#123)
+- A surface-water pathway's evaporation over the step is the supply-limited law applied to the demand's line at
+  the step's mean temperature, not to its tangent at the canopy air's, which left the supply by the line's
+  curvature and drove the surface water below zero, 0.15 mm per year of water filled in at the tropical forest site and
+  0.02 at the temperate one. The surface water now ends the step non-negative up to round-off, so the update's
+  fill is removed and a surface below zero by more than round-off stops the run, naming the cohort and its
+  amounts (`check_surface_water`); `mean_veg_surface_clamp_fill_py` and the water and enthalpy terms it
+  carried in the whole-column budgets are removed. Upgrading: drop `mean_veg_surface_clamp_fill_py` from an IO
+  configuration. (#123)
+- The surface water above a capacity drips to the ground and no longer leaves the column. The update used
+  to cut what dew left above the capacities and book it as water and energy exported by the whole
+  column, 1.4 to 2.1 mm per year at the forest sites; the water now stays on its surface to the step's end and drips
+  at the next step's capture, the drip law already there (`intercept_cohort`), carrying the energy its tissue
+  holds for it, so the whole-water and whole-energy budgets carry no term for it. `mean_veg_surface_overflow_py` and
+  `mean_veg_surface_clamp_cut_py` are replaced by `mean_veg_surface_drip_py`, the water that dripped, which is
+  inside the throughfall and not a budget term. Upgrading: rename the two removed names in an IO
+  configuration to the new one. (#123)
+- A node of the ground surface stack gives its live vapour as the saturating flux of the water it holds
+  over the step, $E = S(1 - e^{-d/S})$ (`supply_limit`), instead of the full saturation flux cut at the
+  water that empties it, so the vapour goes to zero smoothly as the node empties and its slope enters the stack's
+  Jacobian. The closed-form test of a cold pack's root asserts the limited linearisation. (#123)
+- ESDIRK2's third stage is evaluated at the canopy air extrapolated in the logarithm of the humidity and of
+  the temperature instead of a straight line clamped to a physical range, so the extrapolation is
+  positive by construction. It equals the straight line to second order in the stage's relative change, so
+  results move by that second-order term, a median of 5e-7 in a variable's relative change over a week of the
+  synthetic test run and at most 1e-3; `mean_work_clamp_stage_py` counts, for ESDIRK2, the evaluations with no
+  logarithm to form. RK45's stage clamp is unchanged. (#123)
+- The line search of the canopy air's stage Newton judges a step by the two residuals each over its
+  tolerance, not in their own units. The enthalpy residual (W/m2) outweighed the humidity's (kg/m2/s) by about six
+  orders, so a step that moved the humidity toward its balance was refused for the enthalpy's round-off and the
+  solve stopped at its cap of evaluations with the humidity unsolved: every unconverged stage of the temperate
+  site's calibrated run was a humidity one. The supply-limited evaporation had raised their number by half; with
+  the scaled merit that rise is gone and the base's own count falls by a third. No tolerance or cap changes. (#123)
+- Stem and fine-root maintenance respiration follow `[leaf_physiology].temp_response_form`, as leaf
+  respiration does: with `"arrhenius"` they now use the Arrhenius response where they used the peaked one.
+  Under the default `"peaked"` nothing changes. (#124)
 - The ground stack's live vapour is solved on its supply curve, not on its tangent at the start temperature: where
   Newton ends, each tangent is compared with the curve and retaken there until they agree, so the vapour never
   passes the water a node holds and the hold that cut it there (`mean_work_stack_vapour_held_py`, removed) is
@@ -511,7 +501,6 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   sites, 5 to 10 years: the hold fired 170 to 490 times a year and the fallbacks stay at 0; mean LE moves by under
   0.1 % (Toolik, -0.07 %), GPP not at all; the stack's Newton iterations rise by 0 to 50 %, the wall time by under
   2 %. (#125)
-
 - A leaf's surface holds no more vapour than saturation at its temperature. Where the stomata and the boundary
   layer in series would put it above, the dry share of the leaf sits on a saturated surface: the boundary layer
   carries the dew, the stomata carry rho g_s q_sat (h - 1) from the surface to the leaf's sites (Kelvin's humidity
@@ -530,7 +519,6 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   +0.52 and +0.01 % (Tonzi, Harvard, Toolik, BCI), the ledgers close as before (worst whole-energy residual
   under 8e-6 J/m2 per check, no failure), and the water network's Newton iterations per fast step change by 0 %
   (Harvard, BCI) to 4 % (Toolik). (#126)
-
 - A flux tower's sensor (`[forcing].height_above = "ground"`) stands a fixed height above the site's mean zero
   plane, and every patch takes the measured wind, temperature and humidity at that offset above its own zero
   plane, as `"zero_plane"` heights always did, so a patch much taller than the site's mean no longer takes the
@@ -546,6 +534,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   (Harvard), -0.016 m/s at the savanna (Tonzi, where the night bias goes from -0.017 to -0.033 m/s) and not at
   the tundra (Toolik). The ledgers close as before, wall time does not change (alone on a node, 379 to 378 s at
   the tropical site), and the output is the same at 1 and 8 threads. (#127)
+- Example 04's Harvard and Toolik sites are refitted on the v0.5 physics. Harvard's conifers take
+  `leaf_stomata_sides = 2` and its fit takes `drag_coefficient` where it took the roughness ratio. Calibrated
+  GPP, LE and H at Harvard: 5.16, 45.9 and 49.5 (were 5.08, 44.7 and 51.6); Toolik's calibrated GPP is 0.75
+  (was 0.76). BCI's and Tonzi's refits are not adopted (BCI's fails its validation; Tonzi's summer GPP is 1.6
+  times the tower's), so both keep their earlier fits. `calibrate_fast` now finds the model's default of a
+  per-PFT key the PFT file leaves out and writes it for every PFT. (#128)
 - The water's specific energy has one definition (`ed_therm_lib`), where the surface stack held a copy beside its
   callers, and the RK45 stage and the backward-Euler stage fill their canopy-air and surface ledger rates in one
   routine (`canopy_air_bflux`). The results move at round-off under ifx and not under gfortran: in a 30-day run
@@ -553,63 +547,8 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   tundra, savanna and tropical forest sites and all four test scenarios, the default and RK45, with a zero plane
   and without, are bit-identical. (#129)
 
-- Example 04's Harvard and Toolik sites are refitted on the v0.5 physics. Harvard's conifers take
-  `leaf_stomata_sides = 2` and its fit takes `drag_coefficient` where it took the roughness ratio. Calibrated
-  GPP, LE and H at Harvard: 5.16, 45.9 and 49.5 (were 5.08, 44.7 and 51.6); Toolik's calibrated GPP is 0.75
-  (was 0.76). BCI's and Tonzi's refits are not adopted (BCI's fails its validation; Tonzi's summer GPP is 1.6
-  times the tower's), so both keep their earlier fits. `calibrate_fast` now finds the model's default of a
-  per-PFT key the PFT file leaves out and writes it for every PFT. (#128)
-
 ### Added
 
-- `mean_work_tissue_overfull_py`, a count per fast step in the `numerics` group of the daily tier of the cohorts whose
-  leaf or wood store ends the step above saturation (beyond `water_atol`), and two fast-tier outputs in the
-  `water` group, `mean_stomatal_uptake_py` and `mean_leaf_dew_py` [kg/m2/s], the vapour the leaves take up
-  through their stomata and the dew that forms on them, wetted and dry share together. They change no result. (#126)
-
-- Nine counters in the `numerics` group of the daily tier, for the guards that no output observed:
-- The start-up log lists the keys a run reads and the options it chose leave without effect, one line per
-  switch (`leaf_physiology.temp_response_form = arrhenius` with its `hd_*` and `ds_*` keys, the stomatal law
-  with the other laws' keys, `colimitation = min`, the demography switches with their settings). Every key
-  stays required; the list is `INERT_KEYS` in `src/config/ed_config_inert.f90`, and a test holds it to keys
-  the references list. Results are unchanged. (#124)
-- Ten counters in the `numerics` group of the daily tier, for the guards that no output observed:
-  `mean_work_aero_ustar_floor_py`, `_aero_zeta_held_py`, `_aero_wind_floor_py`, `_aero_stab_cap_py`,
-  `_aero_coh_wind_floor_py` and `_aero_gbh_floor_py` (the surface layer's friction-velocity, stability and
-  wind floors and caps, and the boundary-layer conductance floor), `_leaf_at_g0_py` and `_leaf_vpd_floor_py`
-  (the leaf solve's cuticular conductance and vapour-deficit floor) and `_water_neg_read_py` (tissue or surface
-  water read negative and taken as zero). Each is a count per fast step, listed in the reference IO configuration and in
-  `docs/science/diagnostics.md`; the counters change no result. (#123)
-
-- The rain/snow split is one equation with three `[forcing]` keys: `precip_all_snow_temp` and
-  `precip_all_rain_temp` [K], the temperatures at and below and at and above which all precipitation is
-  snow or rain, and `precip_wet_bulb_weight` in [0, 1], the weight of the wet-bulb temperature against the
-  air's in the temperature the ramp follows (0 is the air's). The defaults, the triple point minus and plus
-  1 K and 0, are the ramp the model used, bit for bit; another published ramp is another pair of
-  temperatures, and a wet-bulb method is weight 1. The wet bulb comes from `wet_bulb_temperature`
-  (`ed_therm_lib`), solved only when the weight is above 0. (#120)
-- The leaf sides that carry stomata are a PFT trait, `[pft].leaf_stomata_sides` (1 to 2, optional, 1 where it is
-  absent): the leaf's gases cross that many boundary layers in parallel, in the leaf solve and in the energy
-  balance, while the stomatal conductance stays the whole leaf's. It was a constant of 1; the
-  shipped and example PFT files do not set it, so every result is bit for bit. The PFT parameter CSV a run
-  writes gains a `leaf_stomata_sides` column after `capacity_low_temp_slope`. (#120)
-- The diffuse fraction of shortwave can be one logistic of the clearness index, `sw_partition =
-  "logistic"`, its midpoint and slope the keys `kd_midpoint` and `kd_slope` (0.60 and 9.0, a fit to hourly
-  records of seven SURFRAD stations, where the Erbs correlation is 6 % low in diffuse). The Erbs
-  correlation stays the default: bit for bit. (#9)
-- The PAR shares of shortwave, 0.43 of the beam and 0.52 of the diffuse, are the `[forcing]` keys
-  `fpar_beam` and `fpar_diffuse` (each in (0, 1)), with the same defaults: bit for bit. (#9)
-- A run restarted on any slow-step boundary writes the diagnostic files the continuous run writes, bit for
-  bit, `time`, `time_bnds` and the calendar companions included. A state file written inside a period
-  holds each tier's open period (the sums, weights and counts of every variable, slot and diel bin), the
-  closed records not yet written, the month's cohort order and the files' time origin
-  (docs/science/diagnostics.md §4, Restarting); a restart whose `[output]` settings differ from the state's
-  says so, drops that tier's period and starts a partial record with its true span. State file sizes are in
-  the pull request. (#119)
-- A run started from a state file continues the existing diagnostic file that holds its first record of a tier
-  (one with the layout the run writes, whose last record ends where that record begins), counting `time`
-  from the file's own origin, and refuses any other existing file with the failed condition named.
-  `[output].overwrite` replaces files as before. (#119)
 - Four output variables split evapotranspiration by where the vapour comes from:
   `mean_transp_py` (transpiration), `mean_veg_surface_evap_py` (evaporation of the water on the
   leaves' and wood's surfaces), `mean_ground_evap_py` (bare soil and snow) and `mean_dew_py`
@@ -635,23 +574,21 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   new `diel` axis with the coordinate `diel_hour`. New key `[output].diel_interval`: `"1 hour"`
   (default) to `"4 hours"`. Off by default; results are bit for bit (docs/science/diagnostics.md §4,
   The mean diel cycle). (#57)
-  give `[output].dir` or `prefix` another value, or set the new `[output].overwrite = true` (default
-  `false`) to replace them, as the examples' configs and scripts now do. (#55)
 - Per-patch ET sources and budget residuals, off by default: `mean_transp_pa`,
   `mean_veg_surface_evap_pa`, `mean_ground_evap_pa`, `mean_dew_pa`, `mean_resid_energy_pa` and
   `mean_resid_water_pa`. (#60)
 - The canopy air's content change when its capacity (density times depth) moves between fast steps
   is booked as a budget term, `mean_budget_cas_cap_{energy,water,co2}_py` and `_pa`, so its stored
   amounts add up across steps. H, LE, NEE and the model state are unchanged. (#66)
-- A frozen stand (`[demography].demography_on = false`): the leaves follow the season on a fixed stand,
-  for flux-tower biophysics or a spin-up. The wood and recruits the stand cannot build leave it as
-  frozen growth carbon (`mean_frozen_growth_carbon_py`, `_co`, on request), and a census start is
-  restructured whatever `demography_on` is (docs/science/demography.md §7). (#87)
 - `edmore.canopy.Canopy.radiation` also returns `cohort_incid_vis`, the downwelling VIS at the top of
   each cohort's layer, what an upward-facing sensor there reads. (#85)
 - Example 07, canopy radiation against NEON's PAR sensors at six heights and on the floor at Harvard
   Forest, leaf-off and leaf-on, with stands from the ForestGEO census and the foliage optics calibrated
   to the light below the crowns in 2019 and tested on 2021. (#85)
+- A frozen stand (`[demography].demography_on = false`): the leaves follow the season on a fixed stand,
+  for flux-tower biophysics or a spin-up. The wood and recruits the stand cannot build leave it as
+  frozen growth carbon (`mean_frozen_growth_carbon_py`, `_co`, on request), and a census start is
+  restructured whatever `demography_on` is (docs/science/demography.md §7). (#87)
 - Each cohort's phenology cues as output, off by default: `mean_pheno_temp_co` [K], the daily-mean
   canopy air around it, and `mean_pheno_light_hours_co` [h/day], the hours of PAR at its top above
   `par_min`. (#88)
@@ -679,6 +616,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   through its leaves alone. A census gives its rows dbh 0. Its cohorts are not split at the LAI cap,
   and a patch's grass of one PFT fuses into one cohort. It runs in a frozen stand only
   (`demography_on = false`) until its growth in number, mortality and recruitment are written. (#95)
+- A `[soil]` texture per layer: each texture key (`theta_sat`, `theta_res`, `ksat`, `curve_par_a`,
+  `curve_par_n` and the three thermal ones) may be a list with one value per layer, top down, for a site
+  whose soil changes with depth; each layer then starts at its own field capacity, as with the soil
+  maps, and `[init].soil_theta` is refused. (#96)
+- `calibrate_phenology` fits the WATER cue, the turgor-loss point derived from the leaf's pressure-volume
+  curve as in the model, and when its fits do not settle it keeps the values whose own coupled run scored
+  best. (#96)
 - Example 04's Tonzi Ranch site (prototype): the blue-oak savanna tower AmeriFlux US-Ton, 2010–2019, the
   oaks at the field survey's size distributions over a C3 annual grass, against the tower, MODIS
   leaf area and the clip LAI, with ten April days at hourly resolution under the oaks and in the open.
@@ -687,13 +631,6 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   fitted to their measured midday leaf water potential), over 1 m of loam on weathered rock, the ground's
   albedo from MODIS; it is calibrated with H and LE as measured. Example 02's part 3 fits the stand's
   phenology, the oaks' and the grass's. (#97)
-- A `[soil]` texture per layer: each texture key (`theta_sat`, `theta_res`, `ksat`, `curve_par_a`,
-  `curve_par_n` and the three thermal ones) may be a list with one value per layer, top down, for a site
-  whose soil changes with depth; each layer then starts at its own field capacity, as with the soil
-  maps, and `[init].soil_theta` is refused. (#96)
-- `calibrate_phenology` fits the WATER cue, the turgor-loss point derived from the leaf's pressure-volume
-  curve as in the model, and when its fits do not settle it keeps the values whose own coupled run scored
-  best. (#96)
 - `[allometry].diameter_height` [m]: the height a PFT's stem diameter is measured at, one value or one per
   PFT; 1.3 m (breast height) by default, results unchanged; 0 (the root collar) for a shrub. A tree's lies in
   [0, `hgt_max`) and `"chave2014"` needs 1.3 m or more. `make_census.py` takes the table's measuring height
@@ -735,13 +672,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   the rain's law up to `[pft].leaf_surf_snow_max` and `wood_surf_snow_max` (6 kg/m2, CLM5's); it
   sublimates, the wind unloads it (`[fast].canopy_snow_unload_length`) and it lends the crowns its
   optics (`surf_snow_*`; docs/science/vegetation_energy_dynamics.md). (#112)
-
 - `calibrate_fast`: `[fit].groups` fits each per-PFT key once for PFTs the tower cannot tell apart,
   as one factor on their PFT-file values (a log key scales them, a linear key shifts them), their
   priors taken as one piece of evidence; the report lists each PFT's value at the MAP. The report
   also gives each key's posterior/prior sd ratio with the other keys held: a key informed alone but
   not jointly trades with others. (#116)
-
 - Eleven output variables count where the fast step's numerics settle for an answer that is not
   solved. They are in the `numerics` group, written daily, monthly and yearly by default, as counts per fast
   step. `mean_work_stage_unconverged_py` and `mean_work_stage_singular_py` count the ESDIRK2 stages
@@ -755,15 +690,60 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   network's forced sub-steps. Two water variables, `mean_veg_surface_clamp_cut_py` and
   `mean_veg_surface_clamp_fill_py`, give the two parts of the surface-water clamp whose net is
   `mean_veg_surface_overflow_py`. Results are bit for bit. (#117)
+- A run restarted on any slow-step boundary writes the diagnostic files the continuous run writes, bit for
+  bit, `time`, `time_bnds` and the calendar companions included. A state file written inside a period
+  holds each tier's open period (the sums, weights and counts of every variable, slot and diel bin), the
+  closed records not yet written, the month's cohort order and the files' time origin
+  (docs/science/diagnostics.md §4, Restarting); a restart whose `[output]` settings differ from the state's
+  says so, drops that tier's period and starts a partial record with its true span. State file sizes are in
+  the pull request. (#119)
+- A run started from a state file continues the existing diagnostic file that holds its first record of a tier
+  (one with the layout the run writes, whose last record ends where that record begins), counting `time`
+  from the file's own origin, and refuses any other existing file with the failed condition named.
+  `[output].overwrite` replaces files as before. (#119)
+- The rain/snow split is one equation with three `[forcing]` keys: `precip_all_snow_temp` and
+  `precip_all_rain_temp` [K], the temperatures at and below and at and above which all precipitation is
+  snow or rain, and `precip_wet_bulb_weight` in [0, 1], the weight of the wet-bulb temperature against the
+  air's in the temperature the ramp follows (0 is the air's). The defaults, the triple point minus and plus
+  1 K and 0, are the ramp the model used, bit for bit; another published ramp is another pair of
+  temperatures, and a wet-bulb method is weight 1. The wet bulb comes from `wet_bulb_temperature`
+  (`ed_therm_lib`), solved only when the weight is above 0. (#120)
+- The leaf sides that carry stomata are a PFT trait, `[pft].leaf_stomata_sides` (1 to 2, optional, 1 where it is
+  absent): the leaf's gases cross that many boundary layers in parallel, in the leaf solve and in the energy
+  balance, while the stomatal conductance stays the whole leaf's. It was a constant of 1; the
+  shipped and example PFT files do not set it, so every result is bit for bit. The PFT parameter CSV a run
+  writes gains a `leaf_stomata_sides` column after `capacity_low_temp_slope`. (#120)
+- The diffuse fraction of shortwave can be one logistic of the clearness index, `sw_partition =
+  "logistic"`, its midpoint and slope the keys `kd_midpoint` and `kd_slope` (0.60 and 9.0, a fit to hourly
+  records of seven SURFRAD stations, where the Erbs correlation is 6 % low in diffuse). The Erbs
+  correlation stays the default: bit for bit. (#120)
+- The PAR shares of shortwave, 0.43 of the beam and 0.52 of the diffuse, are the `[forcing]` keys
+  `fpar_beam` and `fpar_diffuse` (each in (0, 1)), with the same defaults: bit for bit. (#120)
 - `ed_canopy_flow_lib`: the laws of the wind through a canopy of arbitrary structure (Massman 1997), their
   tests and a docs section, and the surface layer's separate heights for the wind and for the temperature
   and humidity (both the canopy-air top for now). Results are bit for bit. (#121)
 - `canopy_flow_geometry` sets a window's stress ratio, displacement, roughness and each cohort's wind share
   from the cohorts' drag over the pack's top (`set_canopy_flow` in `ed_fast_state`). (#121)
+- Ten counters in the `numerics` group of the daily tier, for the guards that no output observed:
+  `mean_work_aero_ustar_floor_py`, `_aero_zeta_held_py`, `_aero_wind_floor_py`, `_aero_stab_cap_py`,
+  `_aero_coh_wind_floor_py` and `_aero_gbh_floor_py` (the surface layer's friction-velocity, stability and
+  wind floors and caps, and the boundary-layer conductance floor), `_leaf_at_g0_py` and `_leaf_vpd_floor_py`
+  (the leaf solve's cuticular conductance and vapour-deficit floor) and `_water_neg_read_py` (tissue or surface
+  water read negative and taken as zero). Each is a count per fast step, listed in the reference IO configuration and in
+  `docs/science/diagnostics.md`; the counters change no result. (#123)
+- The start-up log lists the keys a run reads and the options it chose leave without effect, one line per
+  switch (`leaf_physiology.temp_response_form = arrhenius` with its `hd_*` and `ds_*` keys, the stomatal law
+  with the other laws' keys, `colimitation = min`, the demography switches with their settings). Every key
+  stays required; the list is `INERT_KEYS` in `src/config/ed_config_inert.f90`, and a test holds it to keys
+  the references list. Results are unchanged. (#124)
 - `mean_work_leaf_unconverged_py` counts the leaf solves whose Ci solve ended without meeting its tolerance,
   after the retry at the cuticular conductance. The batch kernel had dropped that flag; the counter is a count per
   fast step, listed in the reference IO configuration and in `docs/science/diagnostics.md`, and changes no
   result. (#125)
+- `mean_work_tissue_overfull_py`, a count per fast step in the `numerics` group of the daily tier of the cohorts whose
+  leaf or wood store ends the step above saturation (beyond `water_atol`), and two fast-tier outputs in the
+  `water` group, `mean_stomatal_uptake_py` and `mean_leaf_dew_py` [kg/m2/s], the vapour the leaves take up
+  through their stomata and the dew that forms on them, wetted and dry share together. They change no result. (#126)
 - Tests for the dew rule's frost branch (a frosted leaf: the boundary-layer and stomatal fluxes and the heat
   closure), a leaf with no humidity at its sites, the wet bulb from -20 to -3.5 degC against a supercooled-water
   wet bulb made with Murphy and Koop (2005) (Stull's fit is of the ice bulb below 0 degC and lies up to 1.7 K
@@ -779,78 +759,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Changed
 
-- The `n_threads` comment in the reference configuration and its documentation say that threads beyond the
-  number of patches are idle (a site of three patches gains nothing from a fourth thread). (#125)
-- Dead code is removed with no change to a result: six procedures nothing called (`freq_tier_index`,
-  `liquid_energy_to_temp` and the diagnostics' `free_cohort_diag`, `free_patch_diag`, `copy_patch_diag`,
-  `clear_patch_diag`), four fields nothing read (`water_drive_t%t_soil`, `march_tend_t%uptake_rate`,
-  `integ_buffer_t%var_id`, `pending_record_t%used`), the stem kernel's `is_woody` gate (a stemless plant has
-  no sapwood, so it already gave zero), two clamps that cannot bind (the water layer's cover and the
-  diffuse-fraction fit's), and the unused locals and imports the compiler reports. `snowfac` is renamed
-  `water_cover`. A new test, `cohort_lockstep`, fails when a per-cohort array is missing from one of
-  the routines that allocate, free, expand, move, reorder or copy cohorts. (#124)
-- The large modules are split along their seams, with no change to a result: the surface water layers
-  (`ed_water_layer`) and the ground's optics (`ed_ground_optics`) leave `ed_surface`; the integrator's stage
-  (`ed_fast_integ_stage`), water derivatives (`ed_fast_integ_water_derivs`), march types (`ed_fast_integ_march`)
-  and water network types (`ed_fast_integ_water_types`) leave their modules, and `ed_fast_integ_backward_euler`
-  is renamed `ed_fast_integ_water` (its test `fast_integ_water`); the cohorts' and the patches' resolution
-  leave `ed_slow_update` for `ed_slow_restructure_cohorts` and `ed_slow_restructure_patches`; the spatial
-  reductions move from `ed_output_reduce` to `ed_state_reduce`, since state owns them. (#124)
-- The surface-water pathway's iteration in the tissue energy balance stops when the tangent is on the curve, and
-  does not run at all for a dry surface, one with no water to give, or a demand that is small or below zero
-  (dew). The iteration took one relaxation more than it needed, to confirm the last change, and ran for every wet
-  surface: on the tropical site's first four months an evaporating surface took 2.8 relaxations and now takes 1.5,
-  and a surface with a demand of zero or below took 1.6 and now 0.5. It reaches the same fixed point, to 1e-10 K
-  of the balance's coupling: the mean latent heat flux over the tropical site's six years is 65.761 W/m2 both
-  before and after. (#123)
-
-- A tridiagonal solve whose pivot had to be replaced to stay finite is refused instead of used. The
-  surface stack takes its Gauss-Seidel sweeps, the soil-heat solve is reported unconverged
-  (`mean_work_soil_heat_fail_py`), and the water network's block solve takes no Newton step from it
-  (`thomas_solve` reports the replacement through `floored`). Runs that never replace a pivot are
-  bit-for-bit unchanged. (#123)
-
-- What crosses a boundary between the tiers and the steps is stated in one place, `ed_state_coupling`,
-  with the rules for each kind (an owed amount crosses one boundary, is restart state, is cleared on
-  delivery and delivered only when both tiers run; a step accumulator is filled and read within a
-  step; a deferred flag is restart state; a derived table is rebuilt) and what fusion keeps and
-  blends. The patch holds its owed rates as one record, `owed`, and the polygon holds its deferred
-  flags as one, `deferred` (the restructuring owed and the canopy air a start owes its first
-  window); the growth ring buffer's clock advances in one routine, used by the slow step and the C
-  API. Results are bit for bit, and the state file keeps its names for the owed rates
-  (`shed_water_rate_pa`, `shed_water_enth_pa`, `slow_co2_rate_pa`). New tests check that a patch
-  fusion and a treefall gap conserve each owed channel and that the survivor of a cohort fusion keeps
-  what the rules say. (#118)
-- The calendar day is one clock in the fast loop (`plan_day_closes`, `close_cohort_day`): the day's
-  hours of light, canopy-air temperature, the sites' air temperature and the running maximum of the
-  leaf potential close at each midnight, and the slow phenology, the stomata and the acclimation read
-  the closed day. A day open at a state write is restart state. Thermal acclimation advances only when
-  a day completed, weighted by the days. (#118)
-- One routine, `open_step`, empties every accumulator the fast loop fills and the slow step reads
-  (the cohorts' GPP and respiration, the patches' decomposition scalars and litter, the step's count
-  of completed days) at the start of every step; the stepper and the C API's slow step call it. It replaces the reset at the
-  fast window's open, the one at its end, the litter clear at the slow step's end and the C API's
-  own. The step records how many seconds the fast loop covered (`fast_seconds`), and the stand-ins
-  for an absent window (`gpp_ref`, `spinup_xi`) and the phenology and acclimation gates read that,
-  not a config switch or a temperature count. The accumulators' fusion rule is one routine
-  (`fuse_step_accumulators`). Results are bit for bit. The C API's slow step reads the stand-ins
-  whatever the config's fast switch says, as no window ran. (#118)
-- The test suite is consolidated and its gaps for a biophysics release are closed; no model result
-  changes. The fatal `check_close` fails on a NaN. The ground-exchange tests run on the shipped
-  layered snow pack as well as on one layer, with tests of conduction between layers, of water
-  moving through them and of a split and a fuse; the interception cascade, the cap on surface
-  evaporation and the surface-water clamp have unit tests; `restart_exact` has a cold case whose
-  restart and whose 4-thread run pass through a layered pack and crown snow; `example_configs_load`
-  reads every shipped example configuration. `test/slow` mirrors `src/slow_dynamics/driver`
-  (`test_slow_state`, `test_slow_dynamics`, `test_slow_update`, `test_slow_ledger`), the
-  water-network test is split by source file (`test_fast_integ_derivs`,
-  `test_fast_integ_backward_euler`, `test_linear_algebra`), and the C API's phenology shim has its
-  own test. Duplicate cases are removed (two refusal launches, the `output_closure` run, two cull
-  fixtures), and shared helpers (`fd_agrees`, `one_stand`, a forcing writer) replace copies. (#117)
-
 - The Fortran sources use one comment format: `!--- text` for a comment line, a comment of
   several lines between two `!---~---` lines, and a plain `! text` after a statement. Results are
   bit for bit; only comments change. (#48)
+- Saturation vapour pressure, over liquid water and over ice, is Ambaum's (2020) closed form of
+  the Clausius-Clapeyron equation, built on the model's latent heat, so its slope with temperature
+  is Clausius-Clapeyron by definition and both phases meet at the triple point. It replaces the
+  empirical Bolton and Magnus forms with no option; it is within 0.25 % of Murphy and Koop (2005)
+  from -30 to 40 C. The flux-tower tools use it too, with its ice branch and liquid-fraction
+  blend, and `ambaum` is the first of their saturation curves, with `bolton` kept. (#51)
 - The Python tools and the phenology example use pandas' `day_of_year`, not its deprecated
   `dayofyear`, which pandas 4 warns about and will remove. Results are bit for bit. (#52)
 - Each tier's `file_chunk` is honoured as written. A tier with a cohort or patch variable used to be
@@ -870,12 +787,6 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - The water the leaves and wood hold on their surfaces is called surface water throughout the code
   and the docs (it was a "film"), as its state, keys and outputs already were; no key, state-file
   variable or output changes. Bit for bit. (#59)
-- Saturation vapour pressure, over liquid water and over ice, is Ambaum's (2020) closed form of
-  the Clausius-Clapeyron equation, built on the model's latent heat, so its slope with temperature
-  is Clausius-Clapeyron by definition and both phases meet at the triple point. It replaces the
-  empirical Bolton and Magnus forms with no option; it is within 0.25 % of Murphy and Koop (2005)
-  from -30 to 40 C. The flux-tower tools use it too, with its ice branch and liquid-fraction
-  blend, and `ambaum` is the first of their saturation curves, with `bolton` kept. (#51)
 - Region runs and threaded site runs built with ifx hand out their polygons and patches costliest
   first, as intended: the loops now ask OpenMP for a monotonic schedule, which ifx's runtime needs
   to follow the order. Bit for bit; example 06's region 02 runs about 11 % faster on 40 threads,
@@ -907,11 +818,112 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   clumping, the area vertical rain and snow meet: 0.53 for leaves at 45 +- 20 degrees clumped at 0.8,
   0.12 for wood (docs/science/vegetation_energy_dynamics.md). calibrate_fast computes it again when a
   fit moves a leaf angle. (#114)
+- The test suite is consolidated and its gaps for a biophysics release are closed; no model result
+  changes. The fatal `check_close` fails on a NaN. The ground-exchange tests run on the shipped
+  layered snow pack as well as on one layer, with tests of conduction between layers, of water
+  moving through them and of a split and a fuse; the interception cascade, the cap on surface
+  evaporation and the surface-water clamp have unit tests; `restart_exact` has a cold case whose
+  restart and whose 4-thread run pass through a layered pack and crown snow; `example_configs_load`
+  reads every shipped example configuration. `test/slow` mirrors `src/slow_dynamics/driver`
+  (`test_slow_state`, `test_slow_dynamics`, `test_slow_update`, `test_slow_ledger`), the
+  water-network test is split by source file (`test_fast_integ_derivs`,
+  `test_fast_integ_backward_euler`, `test_linear_algebra`), and the C API's phenology shim has its
+  own test. Duplicate cases are removed (two refusal launches, the `output_closure` run, two cull
+  fixtures), and shared helpers (`fd_agrees`, `one_stand`, a forcing writer) replace copies. (#117)
+- What crosses a boundary between the tiers and the steps is stated in one place, `ed_state_coupling`,
+  with the rules for each kind (an owed amount crosses one boundary, is restart state, is cleared on
+  delivery and delivered only when both tiers run; a step accumulator is filled and read within a
+  step; a deferred flag is restart state; a derived table is rebuilt) and what fusion keeps and
+  blends. The patch holds its owed rates as one record, `owed`, and the polygon holds its deferred
+  flags as one, `deferred` (the restructuring owed and the canopy air a start owes its first
+  window); the growth ring buffer's clock advances in one routine, used by the slow step and the C
+  API. Results are bit for bit, and the state file keeps its names for the owed rates
+  (`shed_water_rate_pa`, `shed_water_enth_pa`, `slow_co2_rate_pa`). New tests check that a patch
+  fusion and a treefall gap conserve each owed channel and that the survivor of a cohort fusion keeps
+  what the rules say. (#118)
+- The calendar day is one clock in the fast loop (`plan_day_closes`, `close_cohort_day`): the day's
+  hours of light, canopy-air temperature, the sites' air temperature and the running maximum of the
+  leaf potential close at each midnight, and the slow phenology, the stomata and the acclimation read
+  the closed day. A day open at a state write is restart state. Thermal acclimation advances only when
+  a day completed, weighted by the days. (#118)
+- One routine, `open_step`, empties every accumulator the fast loop fills and the slow step reads
+  (the cohorts' GPP and respiration, the patches' decomposition scalars and litter, the step's count
+  of completed days) at the start of every step; the stepper and the C API's slow step call it. It replaces the reset at the
+  fast window's open, the one at its end, the litter clear at the slow step's end and the C API's
+  own. The step records how many seconds the fast loop covered (`fast_seconds`), and the stand-ins
+  for an absent window (`gpp_ref`, `spinup_xi`) and the phenology and acclimation gates read that,
+  not a config switch or a temperature count. The accumulators' fusion rule is one routine
+  (`fuse_step_accumulators`). Results are bit for bit. The C API's slow step reads the stand-ins
+  whatever the config's fast switch says, as no window ran. (#118)
+- The surface-water pathway's iteration in the tissue energy balance stops when the tangent is on the curve, and
+  does not run at all for a dry surface, one with no water to give, or a demand that is small or below zero
+  (dew). The iteration took one relaxation more than it needed, to confirm the last change, and ran for every wet
+  surface: on the tropical site's first four months an evaporating surface took 2.8 relaxations and now takes 1.5,
+  and a surface with a demand of zero or below took 1.6 and now 0.5. It reaches the same fixed point, to 1e-10 K
+  of the balance's coupling: the mean latent heat flux over the tropical site's six years is 65.761 W/m2 both
+  before and after. (#123)
+- A tridiagonal solve whose pivot had to be replaced to stay finite is refused instead of used. The
+  surface stack takes its Gauss-Seidel sweeps, the soil-heat solve is reported unconverged
+  (`mean_work_soil_heat_fail_py`), and the water network's block solve takes no Newton step from it
+  (`thomas_solve` reports the replacement through `floored`). Runs that never replace a pivot are
+  bit-for-bit unchanged. (#123)
+- Dead code is removed with no change to a result: six procedures nothing called (`freq_tier_index`,
+  `liquid_energy_to_temp` and the diagnostics' `free_cohort_diag`, `free_patch_diag`, `copy_patch_diag`,
+  `clear_patch_diag`), four fields nothing read (`water_drive_t%t_soil`, `march_tend_t%uptake_rate`,
+  `integ_buffer_t%var_id`, `pending_record_t%used`), the stem kernel's `is_woody` gate (a stemless plant has
+  no sapwood, so it already gave zero), two clamps that cannot bind (the water layer's cover and the
+  diffuse-fraction fit's), and the unused locals and imports the compiler reports. `snowfac` is renamed
+  `water_cover`. A new test, `cohort_lockstep`, fails when a per-cohort array is missing from one of
+  the routines that allocate, free, expand, move, reorder or copy cohorts. (#124)
+- The large modules are split along their seams, with no change to a result: the surface water layers
+  (`ed_water_layer`) and the ground's optics (`ed_ground_optics`) leave `ed_surface`; the integrator's stage
+  (`ed_fast_integ_stage`), water derivatives (`ed_fast_integ_water_derivs`), march types (`ed_fast_integ_march`)
+  and water network types (`ed_fast_integ_water_types`) leave their modules, and `ed_fast_integ_backward_euler`
+  is renamed `ed_fast_integ_water` (its test `fast_integ_water`); the cohorts' and the patches' resolution
+  leave `ed_slow_update` for `ed_slow_restructure_cohorts` and `ed_slow_restructure_patches`; the spatial
+  reductions move from `ed_output_reduce` to `ed_state_reduce`, since state owns them. (#124)
+- The `n_threads` comment in the reference configuration and its documentation say that threads beyond the
+  number of patches are idle (a site of three patches gains nothing from a fourth thread). (#125)
 - The fixed constants of the C3 rate equations (4 and 8 of Farquhar et al. (1980), the 3 of the triose-phosphate
   limit and the 0.5 of the second photosystem's light share) are named constants, and the leaf, wood, water-layer
   and transpiration-limiter constants that had none say what they are and their source, or that no source was
   found (the ED2 effective areas of heat and evaporation, the circumference of the wood's exchange area).
   No value changes. (#129)
+- `docs/ed2_comparison.md` is rewritten process by process, each process rated against ED2 (equal, better,
+  different by design or ED2 only), with the settings that give ED2's choices, what ED2 has that ED-MORE does
+  not, and an ED2 day-length defect. The science and configuration pages are checked against the code: the
+  oxygen fraction 20.9 %, the dew and interception laws, the ground's roughness with its litter, the rain/snow
+  ramp against ED2's, the forcing heights, the work counters written by default, the state file's format and
+  the stale names and section links. No result changes. (#131)
+
+### Fixed
+
+- The latent heat of vaporisation depends on temperature (Kirchhoff's law), as in ED2, instead of
+  being a constant, and the latent heat of sublimation for the ice share of the water that
+  vaporises. The reported latent heat flux and the energy budget's outflows use it at the canopy
+  air's temperature, so latent heat is no longer evapotranspiration times a constant: both are
+  reported (`mean_et_py`, `mean_et_pa`). (#49)
+- Cohort output under daily growth: the stand is re-sorted every day, so a monthly cohort record could
+  average two cohorts in one slot. Every record of a month is now written in the month's end order,
+  keyed by cohort id, and a fast-loop row reduced to a coarser axis pairs each cohort with the weight
+  the fast loop used (docs/science/diagnostics.md §3). Model state is bit for bit. (#55)
+- Example 03: `prepare_census.py` stops and lists any species code without a wood density, instead
+  of putting its trees in PFT 3 and dropping their biomass. The wood-density table gains the three
+  codes of the current Dryad download (`ingaun`, `sipacr`, `tremsp`). (#63)
+- Example 04: `run_example.py` runs to its end. `plot_window.py` looked for the window's daily output
+  as `window-D-*.nc`, while the example writes it as one file, `window-D.nc`. (#78)
+- `make_census.py`'s steady-state litter counts a deciduous PFT's yearly leaf fall and the share it
+  resorbs: Harvard Forest's leaf litter rises from 0.055 to 0.168 kgC m⁻² yr⁻¹; BCI's is unchanged. (#91)
+- The flux-tower forcing reads a declared FLUXNET column's own `_QC` flags, so the provider's fills of
+  `TA_F_MDS` or `SW_IN_F_MDS` count as fills, not observations. (#91)
+- `calibrate_fast.py check` rebuilds its trials from the values the prior trial ran with, so a key
+  whose transform does not round-trip exactly no longer stops it. (#91)
+- `calibrate_fast` with `[closure].shares = "none"` no longer stops at the closure alternative: with H and LE
+  scored as measured there is no closure factor, and the alternative is skipped with that reason. (#96)
+- `calibrate_fast` runs its trials again after the model is rebuilt: it named its trials, chains and
+  parameter record by the configs alone, so a run after a rebuild reused the old build's results. Each
+  name now hashes the model's compiled code too, and `calibrate_fast.py check` finds the trials it ran.
+  (#100)
 - `[fast].canopy_water_on` defaults to true: the canopy intercepts rain and snow, holds them as surface water
   and evaporates them, as the shipped examples already set. Upgrading: a configuration that relied on the
   old default (the key absent) must now set `canopy_water_on = false` to keep its results; its interception,
@@ -980,51 +992,6 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - `calibrate_fast`'s `[fit].keys`, `add`, `remove` and `[priors]` take `<key>_pft1` for PFT 1 alone. Its
   key has the registry's plain name, which means every PFT's copy, so a fit of several PFTs could not name
   PFT 1's by itself. (#102)
-- Growth diluted each wood store, its carbon rising and its water not, and new leaves drew on it; the
-  next fast step refilled it from the soil in one stiff burst (#73), which a store relaxing in
-  microseconds (a sedge's roots over wet soil) left unconverged. Growth's and recruits' water now
-  comes from the soil layers the roots reach, by each layer's liquid above air-dry, with its
-  enthalpy: the store keeps its potential, and new leaves fill to it less the crown's head. (#115)
-- Under a leafless canopy a snow pack exchanged with the canopy air as on a neutral day: only the
-  dense-canopy share of the ground's conductance was damped by the stable air under the canopy, read
-  from the soil beneath the pack. The damping now acts on the whole conductance, from the surface the
-  canopy air meets, over the canopy's height above the pack, and the in-canopy wind slows through the
-  wood as through the leaves (canopy_aerodynamics eqs. (7)-(9)). (#113)
-- ESDIRK2's second stage is evaluated at its extrapolated base clamped to a physical range, but its
-  stores start from the base itself, so the step's fluxes account for its whole change. The clamped
-  base was also the stores' start, so a canopy air the extrapolation drew below dry kept the water
-  the clamp gave it: 5 g/m2 once in six years at the tundra site, when snow off buried shrubs made a
-  thin layer whose frost took more vapour than the canopy air held. (#112)
-- The water solve no longer filters a sub-step's error through a factorisation it never made: a
-  sub-step whose start balances once a group of nodes is detached, at its first iteration, took no
-  Newton step, so its error is zero. It read a stale matrix, or stopped the run when there was none.
-  (#108)
-- `calibrate_fast` with `[closure].shares = "none"` no longer stops at the closure alternative: with H and LE
-  scored as measured there is no closure factor, and the alternative is skipped with that reason. (#96)
-- Cohort output under daily growth: the stand is re-sorted every day, so a monthly cohort record could
-  average two cohorts in one slot. Every record of a month is now written in the month's end order,
-  keyed by cohort id, and a fast-loop row reduced to a coarser axis pairs each cohort with the weight
-  the fast loop used (docs/science/diagnostics.md §3). Model state is bit for bit. (#55)
-- The latent heat of vaporisation depends on temperature (Kirchhoff's law), as in ED2, instead of
-  being a constant, and the latent heat of sublimation for the ice share of the water that
-  vaporises. The reported latent heat flux and the energy budget's outflows use it at the canopy
-  air's temperature, so latent heat is no longer evapotranspiration times a constant: both are
-  reported (`mean_et_py`, `mean_et_pa`). (#49)
-- Example 03: `prepare_census.py` stops and lists any species code without a wood density, instead
-  of putting its trees in PFT 3 and dropping their biomass. The wood-density table gains the three
-  codes of the current Dryad download (`ingaun`, `sipacr`, `tremsp`). (#63)
-- Example 04: `run_example.py` runs to its end. `plot_window.py` looked for the window's daily output
-  as `window-D-*.nc`, while the example writes it as one file, `window-D.nc`. (#78)
-- `make_census.py`'s steady-state litter counts a deciduous PFT's yearly leaf fall and the share it
-  resorbs: Harvard Forest's leaf litter rises from 0.055 to 0.168 kgC m⁻² yr⁻¹; BCI's is unchanged. (#91)
-- The flux-tower forcing reads a declared FLUXNET column's own `_QC` flags, so the provider's fills of
-  `TA_F_MDS` or `SW_IN_F_MDS` count as fills, not observations. (#91)
-- `calibrate_fast.py check` rebuilds its trials from the values the prior trial ran with, so a key
-  whose transform does not round-trip exactly no longer stops it. (#91)
-- `calibrate_fast` runs its trials again after the model is rebuilt: it named its trials, chains and
-  parameter record by the configs alone, so a run after a rebuild reused the old build's results. Each
-  name now hashes the model's compiled code too, and `calibrate_fast.py check` finds the trials it ran.
-  (#100)
 - A cohort whose leaves have decayed to round-off no longer takes the two-stream's round-off as its
   absorbed light. Each layer's absorption now comes from its own absorptances, so it scales with the
   area like every other term, down to an area index of 10⁻²⁰. A grass cohort at Tonzi, at 10⁻¹⁸, had
@@ -1034,6 +1001,48 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - Example 02's `fetch_phenology_data.py` downloads the two Harvard Forest files part 2 reads, HF003's
   spring record and HF069's LAI-2000 surveys; from a fresh download part 2 stopped in
   `prepare_observations.py`. (#104)
+- The water solve no longer filters a sub-step's error through a factorisation it never made: a
+  sub-step whose start balances once a group of nodes is detached, at its first iteration, took no
+  Newton step, so its error is zero. It read a stale matrix, or stopped the run when there was none.
+  (#108)
+- ESDIRK2's second stage is evaluated at its extrapolated base clamped to a physical range, but its
+  stores start from the base itself, so the step's fluxes account for its whole change. The clamped
+  base was also the stores' start, so a canopy air the extrapolation drew below dry kept the water
+  the clamp gave it: 5 g/m2 once in six years at the tundra site, when snow off buried shrubs made a
+  thin layer whose frost took more vapour than the canopy air held. (#112)
+- Under a leafless canopy a snow pack exchanged with the canopy air as on a neutral day: only the
+  dense-canopy share of the ground's conductance was damped by the stable air under the canopy, read
+  from the soil beneath the pack. The damping now acts on the whole conductance, from the surface the
+  canopy air meets, over the canopy's height above the pack, and the in-canopy wind slows through the
+  wood as through the leaves (canopy_aerodynamics eqs. (7)-(9)). (#113)
+- Growth diluted each wood store, its carbon rising and its water not, and new leaves drew on it; the
+  next fast step refilled it from the soil in one stiff burst (#73), which a store relaxing in
+  microseconds (a sedge's roots over wet soil) left unconverged. Growth's and recruits' water now
+  comes from the soil layers the roots reach, by each layer's liquid above air-dry, with its
+  enthalpy: the store keeps its potential, and new leaves fill to it less the crown's head. (#115)
+- A restart is exact with thermal acclimation on: the thermal acclimation runs after the fast loop
+  of its step, and the state file's growth temperature rebuilds each site's leaf table when the
+  file is read. `test_restart_exact` has a case with acclimation on. (#118)
+- The rates the slow step owes the next fast window (shed tissue water, its heat, growth respiration)
+  are cleared once a window has delivered them, by one writer (`add_owed_rates`), and are blended in
+  `blend_patch_stores` at a fusion; they were overwritten each slow step and, without one, stale. The
+  C API's slow step drops them, as there is no fast loop to deliver them. Results are bit for bit with
+  both tiers on and with the fast loop off. (#118)
+- The negative-water-read counter (`mean_work_water_neg_read_py`) counts a surface whose water is below zero by
+  more than round-off. A cohort whose leaf has no area hands all its surface water to its wood, and the leaf's
+  water after that pass is zero to round-off (about 5e-20 kg/m2 against 5e-4 held), which the counter had read
+  as negative: every count at the temperate, savanna and tundra sites was of this kind, and no store was read
+  negative by more than round-off. (#123)
+- The slow conservation ledger reported "every phase closes" for a NaN residual, because its test was
+  "residual above tolerance". It now fails on any residual that is not a number; the end-of-step check
+  stops the run on a non-finite slow-ledger sum or soil-carbon seam check (the fast ledgers were already
+  checked); a run of many polygons prints each polygon's slow-ledger failures; and the soil-heat debug
+  check and the per-layer face check read a NaN as a failure. Bit-for-bit for every run whose residuals are
+  finite. (#123)
+- A water layer a sublimating pack left with round-off water, and so a meaningless temperature, no longer has that
+  temperature read: the stage fuses it into its neighbour, or lets a lone one skip the compaction and grain growth
+  that read it (a Debug build stopped on the overflow). Water and energy are conserved exactly; only runs that
+  leave such a layer differ, at round-off. (#125)
 
 ## [0.4.1] - 2026-10-26
 
