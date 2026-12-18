@@ -921,7 +921,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   The daily shed of excess tissue water now sends a leafless cohort's leaf
   surface water to the ground with the energy the leaf store holds, and the empty store takes the wood's
   temperature. Water and energy are conserved; only runs in which a leafless cohort held leaf surface water
-  differ. (#NNN)
+  differ. (#130)
 - A water layer a sublimating pack left with round-off water, and so a meaningless temperature, no longer has that
   temperature read: the stage fuses it into its neighbour, or lets a lone one skip the compaction and grain growth
   that read it (a Debug build stopped on the overflow). Water and energy are conserved exactly; only runs that
