@@ -13,6 +13,8 @@ mort_gamma         = [0.011448947829223977, 0.021881162848053196]   # [1/yr]
 mort_alpha         = [0.05655672702033209, 0.08477527209895015]     # [1/yr]
 mort_beta          = [18.167936301425534, 16.466529734492482]       # [yr/cm]
 leaf_width         = [0.04, 0.002]    # [m] a broad leaf; a needle (hemlock 2 mm, pine 1 mm)
+leaf_stomata_sides = [1, 2]           # [-] the broadleaf's stomata on its lower side; the conifer's needles carry them around the
+                                      #   needle (amphistomy: Drake et al. 2019, Plant Cell Environ., "Two sides to every leaf")
 branch_diameter    = [0.02, 0.02]     # [m]
 reproduction_investment_fraction = [0.3, 0.3]
 recruit_carbon_efficiency          = [1.0e-3, 1.0e-3]

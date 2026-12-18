@@ -33,6 +33,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import json
 import os
@@ -96,17 +97,37 @@ def open_work(args, log_name):
     return cal, work, log, workers
 
 
+def pft_table_record(path) -> dict:
+    """The model's per-PFT table (the `<prefix>_pft_parameters.csv` a run writes with its state) as
+    parameter-record entries {("pft", "pft.<column>", pft): (False, value)}. The record lists a key only
+    when the model reads it, so a per-PFT key the PFT file leaves out (drag_coefficient) is in the table
+    alone, at the model's default."""
+    out = {}
+    with open(path, newline="") as fh:
+        for row in csv.DictReader(fh):
+            for col, text in row.items():
+                try:
+                    out[("pft", f"pft.{col}", int(row["pft"]))] = (False, float(text))
+                except ValueError:
+                    pass
+    return out
+
+
 def base_record(cal, work, workers, runner, log):
     """Run one day at the base configs to read the model's parameter record: the defaults of keys the
-    base files leave to the model (cal.record). One record per build of the model."""
+    base files leave to the model (cal.record), and its per-PFT table for the per-PFT keys the record
+    does not list. One record per build of the model."""
     rdir = work / f"record-{trials.model_identity(runner)[:12]}"
-    csv = rdir / "out" / f"{trials.PREFIX}_parameters.csv"
-    if not csv.exists():
+    csv_path = rdir / "out" / f"{trials.PREFIX}_parameters.csv"
+    pft_csv = rdir / "out" / f"{trials.PREFIX}_pft_parameters.csv"
+    if not (csv_path.exists() and pft_csv.exists()):
         cfg = trials.with_keys(cal.base, [], [], cal.overrides)
         #--- a restart continues from its state's date, so a base that restarts runs its own first day
         start = chains.restart_start(cfg) or cal.windows[0].start
         for k, v in {"run.start_time": trials.stamp(start), "run.end_time": trials.stamp(start + dt.timedelta(days=1)),
-                     "run.slow_on": False, "run.n_threads": 1, "output.state_write": False, "output.enabled": True,
+                     "run.slow_on": False, "run.n_threads": 1, "output.state_write": True,
+                     "output.state_file_dir": str(rdir / "out"), "output.state_file_prefix": trials.PREFIX,
+                     "output.state_interval": "1000 years", "output.enabled": True,
                      "output.dir": str(rdir / "out"), "output.prefix": trials.PREFIX, "output.daily.enabled": False,
                      "output.fast.enabled": False, "output.monthly.enabled": False,
                      "output.annual.enabled": False}.items():
@@ -116,9 +137,10 @@ def base_record(cal, work, workers, runner, log):
         log("reading the parameter record from a one-day base run")
         status = workers.run([Task("record", trials.command(runner, main), str(rdir), str(rdir / "run.log"),
                                    trials.timeout_for(1, cal.fit_settings["timeout_per_day"]))])["record"][0]
-        if status != "ok" or not csv.exists():
+        if status != "ok" or not (csv_path.exists() and pft_csv.exists()):
             raise trials.TrialError(f"the one-day base run failed: {status}\n{trials.log_tail(rdir / 'run.log')}")
-    cal.record = read_record(csv, {rdir / "main.toml": "main", rdir / "pft.toml": "pft"})
+    table = pft_table_record(pft_csv)
+    cal.record = {**table, **read_record(csv_path, {rdir / "main.toml": "main", rdir / "pft.toml": "pft"})}
     return cal.record
 
 

@@ -112,10 +112,10 @@ years take about 20 minutes on 4 threads with the dev build; the fit takes about
   ([`docs/science/ground_surface_layers.md`](../../../../docs/science/ground_surface_layers.md#1-the-layers-and-their-state)),
   and it buries the plants from their crowns' base up
   ([§6](../../../../docs/science/ground_surface_layers.md#6-burial-by-snow)).
-- **The roughness is 0.076 of the canopy height,** fitted: the patches' roughness, blended at the tower
-  (Mason 1988), gives the tower's near-neutral roughness in June–August, 0.0076 m. The plants are sparse and
-  the moss shows between them; the model's default, 0.13, is a dense canopy's and would make the blend
-  0.013 m.
+- **The roughness comes from the plants' drag,** at the default drag coefficient (0.2, held in the fit): the
+  patches' roughness, blended at the tower (Mason 1988), averages 0.011 m in June–August and 0.0013 m in
+  December–February. The tower's near-neutral roughness is 0.0076 m in June–August (u\* over the log law at 8.9 m,
+  |z/L| < 0.05, 2019–2024) and 0.0019 m over snow.
 - **The spin-up** runs 30.5 years from 2 July 1988 on the six tower years, recycled. It starts from the
   census in midsummer, when its full leaf is the stand's own, and NEON's soil temperatures of 1–2 July 2019;
   the soil carbon starts at its steady state with the stand's litter. Its state on 2 January 2019 starts the
@@ -156,18 +156,18 @@ stomatal key takes that up by turning H into LE:
 |---|---|---|---|
 | `stomatal_g1` and `stomatal_g0` | g1 to 7.5, 3.1 prior sd above its centre | 3,875 | 58 W m⁻² |
 | `stomatal_g0` | g0 to 0.067, 3.2 prior sd above its centre | 3,699 | 54 W m⁻² |
-| neither (adopted) | – | 3,307 | 50 W m⁻² |
+| neither (adopted) | – | 3,473 (default 8,389) | – |
 
-(The first two rows here, and the per-type fits above, ran on an earlier pass of the phenology fit, where the
-adopted fit's cost was 3,296.)
+(The first two rows here, and the per-type fits above, were not rerun on the current physics; the adopted row
+is its fit.)
 
-**The result.** Validation passed: GPP's RMSE falls by 58 % and LE's by 11 %, and H's stays.
-- **`vcmax25` falls to 0.51 of the leaf-level values** (68 % interval 0.47–0.54): 34.8, 31.2 and 39.4 µmol m⁻² s⁻¹
+**The result.** Validation passed: GPP's RMSE falls by 57 % and LE's by 5 %, and H's by 2 %.
+- **`vcmax25` falls to 0.50 of the leaf-level values** (68 % interval 0.47–0.54): 34.6, 31.0 and 39.1 µmol m⁻² s⁻¹
   for the sedge, the evergreens and the deciduous shrubs. It is an effective capacity, not a leaf's. The factor
   depends more on which of the tower's records count than on its formal error: it is 0.76 with only the GPP of
   windier records (u\* ≥ 0.35 m s⁻¹), and 0.42 with the stomata free.
-- **The moss's conductance goes to 0.095,** near its upper bound (0.1), and the tower barely informs it.
-- **`kappa` is 0.85:** the fit reads the tower's GPP with its respiration 1.18 times larger.
+- **The moss's conductance goes to 0.095,** against its upper bound (0.1), and the tower barely informs it.
+- **`kappa` is 0.85:** the fit reads the tower's GPP with its respiration 1.17 times larger.
 
 ## 3. Against the tower
 
@@ -180,20 +180,20 @@ the closure gap shared by the Bowen ratio). December–February: the mean differ
 
 | | June–August tower | default | calibrated | December–February bias, default / calibrated |
 |---|---|---|---|---|
-| GPP [µmol m⁻² s⁻¹] | 2.43 | 4.27 | 2.69 | −0.06 / −0.06 |
-| NEE [µmol m⁻² s⁻¹] | −0.89 | −2.32 | −1.14 | +0.21 / +0.19 |
-| LE [W m⁻²] | 46.9 | 54.3 | 50.9 | +4.4 / +4.4 |
-| H [W m⁻²] | 35.0 | 45.2 | 47.4 | −16.9 / −16.8 |
-| net radiation [W m⁻²] | 98.6 | 109.4 | 108.9 | +0.1 / +0.1 |
+| GPP [µmol m⁻² s⁻¹] | 2.43 | 4.23 | 2.66 | −0.05 / −0.05 |
+| NEE [µmol m⁻² s⁻¹] | −0.89 | −2.30 | −1.13 | +0.21 / +0.18 |
+| LE [W m⁻²] | 46.9 | 55.0 | 51.9 | +4.4 / +4.4 |
+| H [W m⁻²] | 35.0 | 45.1 | 47.0 | −16.9 / −16.9 |
+| net radiation [W m⁻²] | 98.6 | 110.1 | 109.6 | +0.1 / +0.1 |
 
-- **The calibrated summer follows the tower's carbon,** GPP 11 % over it and NEE 0.25 µmol m⁻² s⁻¹ more
-  negative; the default's GPP is 1.8 times the tower's. Of the calibrated vascular GPP the evergreens make
+- **The calibrated summer follows the tower's carbon,** GPP 10 % over it and NEE 0.24 µmol m⁻² s⁻¹ more
+  negative; the default's GPP is 1.7 times the tower's. Of the calibrated vascular GPP the evergreens make
   58 %, the sedge 22 % and the deciduous shrubs 20 %, shares the one factor leaves as the leaf area sets them.
-- **The model gives the summer air too much heat and vapour.** Over the 5,999 June–August hours with every term
-  measured, the default's H + LE is 38 W m⁻² above the tower's: 27 of it is the tower's own energy gap
-  (its H + LE is 0.73 of its net radiation less its ground heat) and 12 the model's larger net radiation. The
-  heat into the soil is right (section 4). Against the closure-corrected tower the calibrated LE is 4 W m⁻²
-  high and H 12.
+- **The model gives the summer air too much heat and vapour.** Over the 4,257 June–August hours with every term
+  measured, the default's H + LE is 40 W m⁻² above the tower's: 30 of it is the tower's own energy gap
+  (its H + LE is 0.73 of its net radiation less its ground heat) and 13 the model's larger net radiation, less
+  the 4 W m⁻² more that it puts into the soil (section 4). Against the closure-corrected tower the calibrated LE
+  is 5 W m⁻² high and H 12.
 - **The summer stand is too dark.** Its albedo is 0.13 against the tower's 0.22 over 2021–2024, so it absorbs
   15 W m⁻² more sunlight, part of which it radiates away. The moss reflects little (0.07 of the visible and 0.33
   of the near infrared, measured on Sphagnum from Imnavait Creek) and covers the ground between the plants;
@@ -203,13 +203,13 @@ the closure gap shared by the Bowen ratio). December–February: the mean differ
 
   | W m⁻², tower / default run | October–November | December–February | March–April |
   |---|---|---|---|
-  | LE | 2.5 / 8.3 | 1.6 / 4.4 | 1.6 / 9.3 |
-  | H | −11.8 / −18.9 | −15.4 / −31.5 | −6.0 / −20.5 |
+  | LE | 3.0 / 9.7 | 1.9 / 5.1 | 1.9 / 10.3 |
+  | H | −13.4 / −18.9 | −16.4 / −32.8 | −7.2 / −21.0 |
 
   The open-path towers at Imnavait Creek, 12 km east, measure an LE of 1.5–3.6 W m⁻² in the same seasons. The
   snow's surface temperature is right, within 0.7 °C of the tower's radiometer in each season, and so is the
   forcing's humidity (the tower's probe, its eddy-covariance analyser and its profile analyser agree). A bulk
-  formula fed only the tower's own surface temperature, humidity, u\* and stability gives at least as much LE
+  formula fed only the tower's own surface temperature, humidity, u\* and stability gives about as much LE
   as the model (10, 5 and 11 W m⁻²), and at Toolik and all three Imnavait towers too much downward H: the bulk
   exchange is too strong over a cold, stable surface.
 
@@ -224,16 +224,16 @@ default run's daily soil temperature against those sensors (FLUXNET's TS_F_MDS_1
 
 | °C | 2 cm, tower / ED-MORE | 26 cm | 56 cm |
 |---|---|---|---|
-| annual mean | −0.6 / −0.4 | −1.3 / −1.8 | −1.5 / −1.9 |
-| June–August | 7.7 / 9.2 | 1.7 / 2.3 | −0.2 / 0.7 |
-| December–February | −4.7 / −5.3 | −2.7 / −4.2 | −1.6 / −3.3 |
-| maximum | 19.4 / 17.2 | 5.5 / 6.2 | 1.1 / 3.7 |
+| annual mean | −0.6 / −0.6 | −1.3 / −2.0 | −1.5 / −2.1 |
+| June–August | 7.7 / 9.0 | 1.7 / 2.2 | −0.2 / 0.5 |
+| December–February | −4.7 / −5.6 | −2.6 / −4.5 | −1.6 / −3.5 |
+| maximum | 19.6 / 17.1 | 5.5 / 6.3 | 1.1 / 3.4 |
 
-- **The ground's year is right, its swing too large.** The annual means are within 0.5 °C at the three depths;
-  June–August is 0.6–1.5 °C too warm and December–February 0.6–1.7 °C too cold.
-- **The heat into the soil is right in summer:** 15.1 W m⁻² over June–August against the plates' 14.0. In
-  December–February the soil loses 8.7 W m⁻², twice the plates' 4.3.
-- **The thaw goes too deep,** to 0.9 m in most years and 1.2 m in 2019, against CALM's 45 cm on the moist
+- **The ground's year is right, its swing too large.** The annual means are within 0.7 °C at the three depths;
+  June–August is 0.5–1.3 °C too warm and December–February 0.9–1.9 °C too cold.
+- **The heat into the soil is a little high in summer:** 17.7 W m⁻² over June–August against the plates' 14.2. In
+  December–February the soil loses 8.2 W m⁻², 1.9 times the plates' 4.3.
+- **The thaw goes too deep,** to 0.8 m in most years and 1.0 m in 2019 (the deepest layer above 0 °C), against CALM's 45 cm on the moist
   acidic tundra plots; NEON's 56 cm sensor peaks at 1.1 °C. The ice-rich permafrost holds it there: the layers
   from 0.9 to 2.4 m hold 0.3–0.4 m³ m⁻³ of ice. The Cg above them holds little ice (its residual water of 0.153
   stays liquid when frozen), so little heat thaws it.
@@ -266,8 +266,9 @@ default run's daily soil temperature against those sensors (FLUXNET's TS_F_MDS_1
 8. **The evergreens are upright shoots.** The height law is for erect stems, whose height is their length;
    Toolik's evergreens creep, their stems longer than the canopy is tall, so at 8 cm the stand holds 5,830
    stems m⁻² of 0.89 mm.
-9. **The roughness is fitted, not computed.** z0/h depends on the canopy's density; Raupach (1994) gives it
-   from the plant area, which would let it follow the leaves and the snow through the year.
+9. **The roughness is the drag's, not the tower's.** The model's June–August roughness is 0.011 m against the
+   tower's near-neutral 0.0076 m (all June–August hours for the model, near-neutral hours for the tower); the
+   drag coefficient is held at its default.
 
 ## Files
 

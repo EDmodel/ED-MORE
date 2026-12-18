@@ -4,10 +4,10 @@
 # (calibrated value, the base file's value; EFFECTIVE: its value belongs to this model structure;
 # KATTGE & KNORR: fixed at the growth temperature's value, not fitted; DERIVED: computed from
 # the fitted values by scripts/prepare_input/pft_traits):
-#   pft.vcmax25                    34.8173  (68.9)
-#   pft.vcmax25 (PFT 2)            31.1789  (61.7)
-#   pft.vcmax25 (PFT 3)            39.4158  (78)
-#   pft.stomatal_g0 (PFT 4)        0.095348  (0.05)
+#   pft.vcmax25                    34.5779  (68.9)
+#   pft.vcmax25 (PFT 2)            30.9645  (61.7)
+#   pft.vcmax25 (PFT 3)            39.1448  (78)
+#   pft.stomatal_g0 (PFT 4)        0.0948616  (0.05)
 #   pft.jmax_vcmax_ratio           2.28212  (2.33)  KATTGE & KNORR
 #   pft.jmax_vcmax_ratio (PFT 2)   2.28212  (2.53)  KATTGE & KNORR
 #   pft.jmax_vcmax_ratio (PFT 3)   2.28212  (2.53)  KATTGE & KNORR
@@ -100,16 +100,16 @@ include_pft        = [1, 1, 1, 1]
 min_recruit_height = [0.05, 0.05, 0.05, 0.02]                   # [m] below every PFT's height
 min_repro_height   = [0.146, 0.08, 0.20, 0.03]    # [m] each PFT's height: the stand is frozen
 photosynthetic_pathway = [1, 1, 1, 1]
-vcmax25            = [34.8173, 31.1789, 39.4158, 14.4]     # [umol/m2/s] the sedge: Toolik-ecotype E. vaginatum, 68.9 (S18, Table 4);
+vcmax25            = [34.57790537394653, 30.96453935518869, 39.144798536543234, 14.4]     # [umol/m2/s] the sedge: Toolik-ecotype E. vaginatum, 68.9 (S18, Table 4);
                                             #   the evergreens: no measurement was found, CLM4.5's broadleaf evergreen
                                             #   shrub (CLM45); the deciduous shrubs: B. nana in MAT, about 50 at 20 C
                                             #   (vW13, Fig. 3, read off the figure), at 25 C on ea_vcmax
-jmax_vcmax_ratio   = [2.28212, 2.28212, 2.28212, 2.28212]     # the sedge: S18's 160.3 / 68.9; the shrubs: Arctic Alaska's species mean
+jmax_vcmax_ratio   = [2.2821165539469677, 2.2821165539469677, 2.2821165539469677, 2.2821165539469677]     # the sedge: S18's 160.3 / 68.9; the shrubs: Arctic Alaska's species mean
                                             #   (R17, 2.53 at 25 C)
 tpu_vcmax_ratio    = [0.167, 0.167, 0.167, 0.167]
 rd_vcmax_ratio     = [0.015, 0.015, 0.015, 0.015]
 kp25               = [1.0e-9, 1.0e-9, 1.0e-9, 1.0e-9]
-stomatal_g0        = [0.01, 0.01, 0.01, 0.095348]
+stomatal_g0        = [0.01, 0.01, 0.01, 0.09486164331699214]
 stomatal_g1        = [2.22, 2.22, 2.22, 2.22]     # Medlyn [kPa^0.5]: the Arctic's (L15, Fig. 2: 162 measurements in
                                             #   Arctic Alaska); the calibration holds it (calibration.toml)
 stomatal_d0        = [1500.0, 1500.0, 1500.0, 1500.0]

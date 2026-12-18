@@ -538,6 +538,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   the tundra (Toolik). The ledgers close as before, wall time does not change (alone on a node, 379 to 378 s at
   the tropical site), and the output is the same at 1 and 8 threads. (#127)
 
+- Example 04's Harvard and Toolik sites are refitted on the v0.5 physics. Harvard's conifers take
+  `leaf_stomata_sides = 2` and its fit takes `drag_coefficient` where it took the roughness ratio. Calibrated
+  GPP, LE and H at Harvard: 5.16, 45.9 and 49.5 (were 5.08, 44.7 and 51.6); Toolik's calibrated GPP is 0.75
+  (was 0.76). BCI's and Tonzi's refits are not adopted (BCI's fails its validation; Tonzi's summer GPP is 1.6
+  times the tower's), so both keep their earlier fits. `calibrate_fast` now finds the model's default of a
+  per-PFT key the PFT file leaves out and writes it for every PFT. (#128)
+
 ### Added
 
 - `mean_work_tissue_overfull_py`, a count per fast step in the `numerics` group of the daily tier of the cohorts whose
