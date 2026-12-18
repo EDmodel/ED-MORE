@@ -29,7 +29,7 @@ import pandas as pd
 
 # The model's own saturation curve, over liquid water: the flux-tower tool's copy is the one copy.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prepare_input" / "flux_tower"))
-from tower_conversions import sat_vapor_pressure, sat_vapor_pressure_temp_deriv  # noqa: E402
+from tower_conversions import sat_vapor_pressure_temp_deriv  # noqa: E402
 
 DRIVERS = {"gpp": "par", "le": "rnet", "h": "rnet"}
 #: kept records with rain in them or the record before sample the wet canopy
