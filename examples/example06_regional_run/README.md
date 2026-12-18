@@ -62,10 +62,12 @@ until there is one box per region. Three things decide where it cuts.
   this count. `run_regions.py` prints each region's cells, cost and the share of its threads that count
   keeps busy.
 
-What follows for choosing the regions: more, smaller regions do not make the run proportionally faster.
-A region with several cells per thread keeps its threads busy; one with a cell or two per thread waits on
-its costliest cells, and a wet region of 40 to 80 cells on 40 threads is the worst case. Fewer threads than
-cells by a wide margin, or as many threads as cells, both waste less than a few cells more than threads.
+What follows for choosing the regions: a region's month takes as long as its costliest cell, however many
+threads it has, once it has about as many threads as cells. Measured on the wettest region (43 cells of
+closed forest on 40 threads, two months), the month's wall time was exactly its costliest cell's, the count
+above predicted it to within 1 %, the threads were 77 % busy, and 43 or 86 threads were no faster than 40.
+More, smaller regions therefore stop paying once each has a cell or two per thread; a region with several
+cells per thread keeps its threads busy.
 
 **Each cell** runs example 05's Palo Verde configuration, with its own location's inputs:
 
