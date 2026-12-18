@@ -894,7 +894,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   not, and an ED2 day-length defect. The science and configuration pages are checked against the code: the
   oxygen fraction 20.9 %, the dew and interception laws, the ground's roughness with its litter, the rain/snow
   ramp against ED2's, the forcing heights, the work counters written by default, the state file's format and
-  the stale names and section links. No result changes. (#NNN)
+  the stale names and section links. No result changes. (#131)
 
 ### Fixed
 
