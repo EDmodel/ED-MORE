@@ -195,15 +195,28 @@ class Day:
     background: float              # [-] leaf cover lost to background turnover today
 
 
-_ENV_DEFAULTS = dict(temp_day=298.15, par_hours=12.0, predawn_leaf_psi=0.0, doy=1, hemis_north=True)
+#   The drivers every call must give, and the two that have a stated default: a wet soil (predawn potential 0)
+# and the northern hemisphere.
+_ENV_REQUIRED = ("temp_day", "par_hours", "doy")
+_ENV_DEFAULTS = dict(predawn_leaf_psi=0.0, hemis_north=True)
+
+
+def _complete_env(env) -> dict:
+    """The step's environment with the defaults filled in; a call that leaves out a required driver is refused."""
+    env = dict(env)
+    missing = [k for k in _ENV_REQUIRED if k not in env]
+    if missing:
+        raise ValueError(f"the phenology step needs {', '.join(_ENV_REQUIRED)}; missing {', '.join(missing)}")
+    return {**_ENV_DEFAULTS, **env}
 
 
 def step(env, params, state, dt=1.0):
-    """Low-level one-step call. `env` is a dict (missing keys default), `params`/`state` are Params/
+    """Low-level one-step call. `env` is a dict (temp_day, par_hours and doy are required; predawn_leaf_psi
+    defaults to 0 and hemis_north to True), `params`/`state` are Params/
     State (or dicts). Returns (Out, new_State); `state` is NOT mutated -- feed new_State back."""
     p = asdict(params) if isinstance(params, Params) else dict(params)
     s = asdict(state) if isinstance(state, State) else dict(state)
-    env_c = _make(_EnvC, {**_ENV_DEFAULTS, **dict(env)})
+    env_c = _make(_EnvC, _complete_env(env))
     params_c = _make(_ParamsC, p)
     state_c = _make(_StateC, s)
     out_c = _OutC()
@@ -319,9 +332,9 @@ class Phenology:
         return State(**{n: getattr(self._state_c, n) for n, _ in _STATE_FIELDS})
 
     def step(self, dt: float = 1.0, **env) -> Day:
-        """Advance one step: the cues (env keys as in pheno_env_t; missing keys take their
-        defaults), then the leaf rule."""
-        for name, value in {**_ENV_DEFAULTS, **env}.items():
+        """Advance one step: the cues (env keys as in pheno_env_t; temp_day, par_hours and doy are required,
+        predawn_leaf_psi defaults to 0 and hemis_north to True), then the leaf rule."""
+        for name, value in _complete_env(env).items():
             setattr(self._env_c, name, value)
         st, p = self._state_c, self.params
         self._lib.ed_phenology_step(byref(self._env_c), byref(self._params_c), float(dt),
@@ -403,7 +416,7 @@ def self_test() -> None:
     short-day autumn; an evergreen floor stops the same senescence at min_leaf_cover."""
     none = Phenology(Params())
     for doy in range(1, 30):
-        day = none.step(temp_day=298.15, doy=doy)
+        day = none.step(temp_day=298.15, par_hours=12.0, doy=doy)
     assert abs(day.leaf_cover - 1.0) < 1e-12 and day.senescence == 0.0, "no cues should hold full"
 
     autumn = dict(temp_day=275.0, par_hours=1.0)                    # cold, and few hours of light

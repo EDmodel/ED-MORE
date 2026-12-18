@@ -9,6 +9,11 @@ import numpy as np
 import pandas as pd
 
 
+#: The residual, in units of `sigma`, of a model value that is undefined (a year with no leaf, say): such a trial
+#: counts as this far off, so the fit moves away from it. A stated default with no source.
+UNDEFINED_RESIDUAL = 10.0
+
+
 class TargetError(ValueError):
     pass
 
@@ -123,7 +128,7 @@ class Target:
 
     def residuals(self, cover: np.ndarray, loss: np.ndarray) -> np.ndarray:
         r = (self.model(cover, loss) - self.obs) / self.t["sigma"]
-        return np.where(np.isfinite(r), r, 10.0)       # an undefined model value (an empty year) counts as far off
+        return np.where(np.isfinite(r), r, UNDEFINED_RESIDUAL)
 
     def score(self, cover: np.ndarray, loss: np.ndarray) -> float:
         return float(self.t["weight"] * np.mean(self.residuals(cover, loss) ** 2))

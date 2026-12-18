@@ -43,6 +43,8 @@ LATENT_HEAT_VAP_3PLE = 2.501e6    # [J kg-1]
 LATENT_HEAT_FUSION = 3.34e5       # [J kg-1]
 LNEXP_LIMIT = 38.0         # exp() arguments are held to +-this (ed_constants: lnexp_min, lnexp_max)
 SOLAR_CONSTANT = 1361.0    # [W m-2] at the mean Earth-Sun distance; earth_sun_distance_factor scales it to the day
+PAR_PER_SW = 2.1           # [umol J-1] PAR photons per joule of total shortwave; ed_constants' par_w_2_umol (4.6) times the
+                           # visible share of the shortwave; no source found for the 2.1
 COSZ_MIN = 1.0e-3          # below this cos z it is night
 COSZ_BAR_MIN = 1.0e-3      # a window whose mean cos z is at most this is a night window
 N_COSZ_SUB = 10            # sub-samples of the window mean
