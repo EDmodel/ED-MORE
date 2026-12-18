@@ -985,14 +985,17 @@ contains
    !   Tissue water above the capacity a cohort's biomass now allows goes to the ground, down the
    ! turnover shed's channel (patch%shed_water_rate). An operator that shrinks a store without
    ! touching its water (an SLA rise, a fusion or split) can leave it above saturation; the
-   ! caller declares the water shed (docs/science/soil_plant_water.md §2).
+   ! caller declares the water shed (docs/science/soil_plant_water.md §2). A cohort without leaves
+   ! has no surface to hold water on: what its leaves carried goes the same way, with all the
+   ! energy the leaf store still holds, and the leaf store is then empty and takes the wood's
+   ! temperature.
    !---~---
    subroutine shed_excess_tissue_water(poly, cfg, water_shed)
       type(polygon_t),     intent(inout) :: poly
       type(ed_config_t), intent(in)      :: cfg
       real(wp),            intent(out)   :: water_shed     ! [kg/m2 site] the water shed
       type(water_curve_t) :: leaf_curve, wood_curve
-      real(wp)    :: leaf_kept, wood_kept, excess, excess_enth
+      real(wp)    :: leaf_kept, wood_kept, excess, excess_enth, surf_shed
       integer(ik) :: i, ip
 
       water_shed = 0.0_wp
@@ -1004,12 +1007,22 @@ contains
             wood_kept = tissue_capped_water(cohort%wood_water_mass(i), wood_curve,                &
                            cohort_wood_store_carbon(cohort%sapwood_carbon(i), cohort%fineroot_carbon(i)))
             excess = (cohort%leaf_water_mass(i) - leaf_kept) + (cohort%wood_water_mass(i) - wood_kept)
-            if (excess <= 0.0_wp) cycle
+            surf_shed = 0.0_wp
+            if (cohort%leaf_carbon(i) <= 0.0_wp) surf_shed = cohort%leaf_surf_water(i)
+            if (excess <= 0.0_wp .and. surf_shed <= 0.0_wp) cycle
             excess_enth = (cohort%leaf_water_mass(i) - leaf_kept) * internal_energy_liquid(cohort%leaf_temp(i)) &
                         + (cohort%wood_water_mass(i) - wood_kept) * internal_energy_liquid(cohort%wood_temp(i))
             cohort%leaf_water_mass(i) = leaf_kept
             cohort%wood_water_mass(i) = wood_kept
             call hold_cohort_tissue_temps(cohort, i)          ! the excess leaves at the tissue's temperature
+            if (surf_shed > 0.0_wp) then
+               !--- The leafless cohort's leaf store holds this water alone: its energy goes with it.
+               excess      = excess + surf_shed
+               excess_enth = excess_enth + cohort%leaf_energy(i)
+               cohort%leaf_surf_water(i) = 0.0_wp
+               cohort%leaf_energy(i)     = 0.0_wp
+               call set_cohort_tissue_temps(cohort, i)
+            end if
             ip = cohort%owner_patch(i)
             call add_shed_water(patch, ip, cohort%nplant(i) * excess, cohort%nplant(i) * excess_enth,  &
                                 cfg%dt_slow)
