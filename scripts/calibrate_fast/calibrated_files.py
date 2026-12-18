@@ -18,6 +18,8 @@ import pft_traits                    # noqa: E402  (the PFT keys derived from ot
 
 
 def format_value(x) -> str:
+    if isinstance(x, (list, tuple)):
+        return "[" + ", ".join(format_value(v) for v in x) + "]"
     if isinstance(x, str):
         return '"' + x + '"'
     if isinstance(x, bool):
@@ -62,6 +64,12 @@ def set_toml_text(text: str, key: str, value, index=None) -> str:
         else:
             lines.insert(sec_end, entry)
     return "\n".join(lines) + "\n"
+
+
+def has_key(text: str, key: str) -> bool:
+    """Whether the TOML text sets the dotted key."""
+    section, name = key.rsplit(".", 1)
+    return name in tomllib.loads(text).get(section, {})
 
 
 def pft_element(table: dict, key: str, pft: int):
@@ -113,6 +121,9 @@ def write(cal, keys, values, out_dir: Path):
     for p, v in zip(keys, values):
         if p.file == "obs" or abs(v - p.default) <= 1e-12 * max(1.0, abs(p.default)):
             continue
+        if p.file == "pft" and cal.base.get(p.key, "pft") is not None and not has_key(text["pft"], p.key):
+            #--- a per-PFT key the file leaves to the model's default: listed for every PFT first
+            text["pft"] = set_toml_text(text["pft"], p.key, cal.base.get(p.key, "pft"))
         for (pft, x), (_, x0) in zip(p.writes(v), p.writes(p.default)):
             text[p.file] = set_toml_text(text[p.file], p.key, x, index=pft - 1 if p.file == "pft" else None)
             changed[p.file].append((label(p.key, p.file, pft), x, x0, "EFFECTIVE" if p.kind == "effective" else ""))
