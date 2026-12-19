@@ -390,7 +390,7 @@ shortwave is diffuse, and `kd_slope` $`b`$ (9.0). The defaults are a fit to the 
 and eq. (7a) within 1 %, with nearly the same scatter (root-mean-square error 37 % and 35 %); solar
 elevation or water vapour as a further predictor gains nothing out of sample. Above $`k_t`$ of 0.85 the
 logistic falls below the measured fraction of about 0.2, and two tropical records disagree in sign, so
-eq. (7) stays the default.
+the shipped configs take eq. (7) (the key has no default).
 
 **`sw_partition = "weiss_norman"`** — the band-specific Weiss & Norman (1985) scheme, after ED2's
 `short_bdown_weissnorman`. It builds *potential* (clear-sky) band fluxes from air-mass optical depth, with
@@ -507,14 +507,17 @@ Three keys of `[forcing]` set it: `precip_all_snow_temp` $`T_{snow}`$ [K], at an
 precipitation is snow; `precip_all_rain_temp` $`T_{rain}`$ [K], at and above which all is rain
 ($`T_{snow} < T_{rain}`$); and `precip_wet_bulb_weight` $`w`$ in [0, 1], the weight of the wet-bulb
 temperature $T_{wb}$ against the air's ($w=0$ is the air's temperature alone). The defaults, the triple point
-$`T_3`$ minus and plus 1 K and $w=0$, are a simplified form of ED2's Jin et al.
-(1999) ramp, without the wet bulb. Observed rain/snow thresholds vary with place and humidity: the 50 %
-threshold at stations across the Northern Hemisphere is about 1 °C on average, 0.7 °C in the most humid
-air and 4.5 °C in the driest, and a humidity-aware predictor predicts the phase best (Jennings et al. 2018). A
-different published ramp is a different pair of temperatures, and a wet-bulb method is $w=1$; the model
+$`T_3`$ minus and plus 1 K and $w=0$, centre one linear ramp in the air's temperature on the triple point.
+ED2's ramp, after Jin et al. (1999), runs in the air's temperature from all snow at $`T_3`$ to all rain at
+$`T_3`$ + 2.5 K with a change of slope at $`T_3`$ + 2 K; $`T_{snow} = T_3`$ and $`T_{rain} = T_3`$ + 2.5 K
+keep its two ends but not that change of slope. Observed rain/snow thresholds vary with place and
+humidity: the 50 % threshold at stations across the Northern Hemisphere is about 1 °C on average,
+0.7 °C in the most humid air and 4.5 °C in the driest, and a humidity-aware predictor predicts the
+phase best (Jennings et al. 2018). A different published ramp is a different pair of temperatures,
+and a wet-bulb method is $w=1$; the model
 refuses no value inside those limits, and the choice of values for a site or a region is the user's (the
 thresholds are not fitted to any observation here). The code is `precip_phase` in `ed_therm_lib`
-($`f_{liq}=1-f_{snow}`$ is the form it evaluates, so the defaults are the old ramp bit for bit).
+($`f_{liq}=1-f_{snow}`$ is the form it evaluates).
 
 **The wet bulb** is solved only when $w>0$, from the air's temperature, specific humidity and pressure at
 the patch's canopy-air top, as the thermodynamic wet bulb: the temperature $T_{wb}$ the air cools to by
@@ -669,10 +672,10 @@ aerodynamics](canopy_aerodynamics.md) §2). Humidity[^qlift], radiation, total p
 unchanged, and $`\rho_{air}`$ is re-derived, so the record
 at $`z_c`$ is one parcel of air. Its pressure is the one the patch uses: the canopy air's, the leaves'
 and the ground's. The rain/snow split, eq. (12), is made at $`T(z_c)`$: precipitation enters the
-canopy there, and its enthalpy is valued there too (rain as liquid and snow as ice at that
-temperature, `precip_enthalpy`), so phase and enthalpy come from the same air. The canopy-air
-top is the air's temperature and pressure reference and its capacity; the surface layer's heights are the
-forcing's own (below).
+canopy there, and its enthalpy is valued there too (rain as liquid at that temperature and snow as ice
+at it but no warmer than $`T_3`$, `precip_enthalpy`), so phase and enthalpy come from the same air.
+The canopy-air top is the air's temperature and pressure reference and its capacity; the surface
+layer's heights are the forcing's own (below).
 
 **The reference heights.** The aerodynamics solves each patch's surface layer from its own displacement
 $d$ and roughness $`z_0`$ up to the forcing's heights: $`z_m-d`$ for the wind and $`z_T-d`$ for the
@@ -995,13 +998,14 @@ each option requires are in the reference config `ed_config_main.toml` and in
 | apparent solar time, zenith | `ed_time`: `solar_cosz_utc` over `solar_cosz`, with `utc_to_solar_seconds` and the private `equation_of_time`; the window mean `mean_solar_cosz`; `solar_declination`, `daylength` |
 | SW disaggregation | `ed_met`: `cosz_reconstruct_factor`, `disaggregate_sw` |
 | Earth–Sun distance factor, §6 | `ed_time`: `earth_sun_distance_factor`, called by `ed_met` and `ed_fast_forcing` with the day of year |
-| SW partition | `ed_radiation_lib`: `partition_shortwave`, `erbs_diffuse_fraction`, `weiss_norman_partition` |
+| SW partition | `ed_radiation_lib`: `partition_shortwave`, `erbs_diffuse_fraction`, `logistic_diffuse_fraction`, `weiss_norman_partition` |
 | humidity, precip phase | `ed_therm_lib`: `sat_specific_humidity` (at the dewpoint), `rh_to_specific_humidity`, `vapor_pressure_to_specific_humidity`, `specific_humidity_to_vapor_pressure`, `precip_phase`, `wet_bulb_temperature`; `ed_met`: `record_specific_humidity` (each form, held to saturation) and the pressure it uses, `tq_height_pressure` |
 | longwave synthesis | `ed_radiation_lib`: `clearness_index`, `clear_sky_emissivity`, `synthesize_lwdown`; `ed_met`: `remember_clearness` (the night's $`k_t`$) |
 | the grid and its cells | `ed_met_grid`: `select_site_cell`, `select_box_cells`, `keep_cells`, `same_grid`, `great_circle_distance`, `nearest_grid_index`; the archive's grid, `ed_met_era5land`: `era5land_grid` |
 | terrain lapse (§8, Step 1) | the laws: `ed_therm_lib`: `lapse_air_temperature`, `lapse_pressure`, `moist_gas_constant`, `lapse_specific_humidity`; `ed_radiation_lib`: `lapse_longwave`; applied by `terrain_lapse` (`ed_met`) in `read_record` and `met_at_site` |
 | each site (§8) | `ed_met`: `met_at_site`, with `slope_incidence_cosz` (`ed_time`) and `slope_beam_factor` (`ed_radiation_lib`) |
-| canopy-air top (§8, Step 2) | `ed_met`: `cas_top_wind_factor`, `met_to_cas_top`; `ed_therm_lib`: `dry_adiabat_temperature`, `dry_adiabat_pressure`, `moist_gas_constant`; `canopy_roughness` (`ed_canopy_aerodynamics`); called per patch by `ed_fast_forcing` |
+| canopy-air top (§8, Step 2) | `ed_met`: `cas_top_wind_factor`, `met_to_cas_top`; `ed_therm_lib`: `dry_adiabat_temperature`, `dry_adiabat_pressure`, `moist_gas_constant`; the patch's roughness and displacement from `canopy_flow_geometry` (`ed_canopy_aerodynamics`); called per patch by `patch_forcing` (`ed_fast_forcing`) |
+| the reference heights (§8) | `ed_met`: `declared_offset`, `forcing_reference`, `reference_floor_binds`; the site's mean displacement `site_mean_displacement` (`ed_fast_forcing`) |
 | the reader | `ed_met`: `met_open`, `met_cursor_init`, `met_prefetch`, `met_read_ahead`, `met_advance`, `met_instant`, `met_close`; the one ingest `read_record`, `assert_finite` |
 | the two file sources | `ed_met_default`: `default_file_open`, `default_file_record`, `read_series`, `detect_humidity`; `ed_met_era5land`: `era5land_open`, `era5land_prefetch`, `era5land_read_ahead`, `era5land_record`, `open_archive`, `month_of_step`, `load_axis_month`, `locate_record`, `keep_window_head` |
 | the archive's files | `ed_met_era5land`: `era5land_path`, `era5land_month_hours`, `era5land_load_month` (with `open_month_variable`, `read_month_hours` and the longwave's `centre_longwave`) |
@@ -1016,6 +1020,7 @@ each option requires are in the reference config `ed_config_main.toml` and in
 ## References
 
 - Erbs, Klein & Duffie (1982), *Solar Energy* 28:293: diffuse fraction vs the clearness index.
+- Boland, Ridley & Brown (2008), *Renewable Energy* 33:575: the logistic diffuse fraction of eq. (7a).
 - Weiss & Norman (1985), *Agric. For. Meteorol.* 34:205: band-specific direct/diffuse partitioning;
   ED2 `ED/src/utils/radiate_utils.f90` (`short_bdown_weissnorman`).
 - Ambaum (2020), *Q. J. R. Meteorol. Soc.* 146:4252, doi:10.1002/qj.3899: saturation vapour pressure.

@@ -257,7 +257,7 @@ the litter is the unresorbed share of the shed, $`(1-f_r)(\ell_{\mathrm{leaf}}+\
 allometry and the phenology's leaf turnover (no `polygon_t`, no config, no PFT table). Everything is
 passed as plain scalars (and the sink limit its PFT's allometry), so the **driver**
 (`ed_slow_state`: `compute_carbon_allocation`) is the single place that assembles the inputs and
-disposes of the outputs, calling the kernel once per cohort as an `elemental` sweep over the cohort
+disposes of the outputs, calling the `elemental` kernel once per cohort in a loop over the cohort
 Structure-of-Arrays. This is the only plant-flux call on the slow carbon path.
 
 **Inputs the driver gathers per cohort:**
@@ -277,7 +277,7 @@ Structure-of-Arrays. This is the only plant-flux call on the slow carbon path.
 |---|---|
 | per-pool growth `growth_{leaf,fineroot,wood,repro}`, `npp_store` | the driver forms the net per-pool change `growth − shed` in the step record `slow_step_data_t` (`ed_slow_state`; the net pool change, not the gross NPP the `CO_NPP_*` diagnostics report), which `commit_vegetation_step` (`ed_slow_update`) hands to `update_cohort_derivatives`, the `wood_carbon → diameter` flip (`carbon_to_structure`) and `update_cohort_states` |
 | `growth_resp` | autotrophic-respiration accounting (with maintenance respiration) |
-| `deficit` | netted, with the opposite sign, into the patch's `slow_co2_rate` ([`plant_respiration.md`](plant_respiration.md) §6); no tissue is destroyed. A deficit larger than the cohort's leaf carbon means it has no leaves and no storage, and it dies (§2) |
+| `deficit` | netted, with the opposite sign, into the CO₂ rate the patch owes the canopy air (`owed%co2_rate`, [`plant_respiration.md`](plant_respiration.md) §6); no tissue is destroyed. A deficit larger than the cohort's leaf carbon means it has no leaves and no storage, and it dies (§2) |
 | leaf + fine-root **litter** (`shed`) | the resorbed share to storage, the rest to the patch's litter (`add_necromass`); the exudate to `labile_soil` |
 
 `growth_respiration` lives in `ed_plant_carbon_allocation` beside the allocation kernel. The kernel is
@@ -316,7 +316,7 @@ The flush and senescence rates, `min_leaf_cover` and `bare_leaf_cover` are pheno
 | turnover-first carbon demand per cohort | `ed_plant_carbon_allocation`: `cohort_carbon_demand` |
 | the step's GPP and maintenance respiration | `ed_cohort_state_vars`: `cohort_carbon_supply` |
 | size allometry, pool targets | `ed_allometry_lib`: `size_to_leaf_carbon`, `size_to_wood_carbon`, `storage_carbon_target`, `wood_to_diameter` |
-| per-cohort orchestration (slow step) | `ed_slow_state`: `compute_carbon_allocation` (shed first, then the flush-capped demands, one elemental call, then the net change and litter) |
+| per-cohort orchestration (slow step) | `ed_slow_state`: `compute_carbon_allocation` (shed first, then the flush-capped demands, one kernel call per cohort, then the net change and litter) |
 | geometry flip (wood_carbon → diameter) | `ed_slow_update`: `update_cohort_derivatives`; `ed_allometry_lib`: `carbon_to_structure` |
 
 ## References

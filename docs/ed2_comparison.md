@@ -1,35 +1,37 @@
 # ED-MORE for people who use ED2
 
 ED-MORE is a ground-up reimplementation of [ED2](https://github.com/EDmodel/ED2) in Fortran 2018. This page
-is for ED2 users: it goes process by process, keyed to the `ED2IN` option you know, and says what ED-MORE
-does instead, where it is configured and where the science is written up.
+is for ED2 users. It goes process by process: what ED2 does, what ED-MORE does, where ED-MORE configures and
+documents it, and how the two compare.
 
-**The main differences, in brief.** *Science.* ED-MORE couples carbon, energy and water more tightly
-than ED2's defaults. Plant hydraulics is always on, and the pond, the soil layers and every cohort's wood
-and leaves are solved as one implicit water network. Water stress acts on the leaf water potential through
-two limbs, photosynthetic capacity and the stomata, instead of ED2's supply–demand factor. Leaf and wood
-each carry their own energy, and the soil is carried as internal energy, so freezing needs no option.
-Photosynthesis is Farquhar–von Caemmerer–Berry with explicit Jmax and TPU, under a choice of three stomatal
-models. Phenology is one rate-based cue kernel whose per-PFT cues let deciduous habits coexist, allocation
-follows FATES's PARTEH, mortality is one growth-based hazard, and soil carbon is the CENTURY network written
-as a carbon matrix. The scope is narrower: no fire, land use, nitrogen or MPI; the patches of a site
-share a soil design but not a soil state; one snow layer. *Engineering.* The default integrator is an
-L-stable ESDIRK2 with adaptive sub-steps, not ED2's RK4. Most processes have one implementation instead of a scheme selector. Every model parameter is
-read from TOML, with no built-in PFT defaults, and an unknown key stops the run. Output is netCDF, with
-each variable selectable per timescale. The state is passed as arguments, not held globally; each module
-has unit tests; every fast step closes water and energy ledgers; and output is identical at any thread
-count. Sections 1–4 give the detail.
+**The aim.** ED-MORE's biophysics is meant to do all that ED2's does, and more where the science allows:
+radiation, canopy aerodynamics, the canopy air, leaf gas exchange, tissue energy and intercepted water, the
+ground's surface, snow, soil heat and water, and plant hydraulics (§2). Plant ecophysiology (phenology,
+respiration, allocation), demography, disturbance and soil biogeochemistry run in ED-MORE with schemes of
+their own. Matching ED2 there is the work of later releases; §3 says where each stands.
 
-**Reference points.** ED2 mainline at commit `125f814d` (ED-2.2, Longo et al. 2019). ED2 options are
-named by their `ED2IN` namelist key, and "ED2 default" is the value in the shipped `ED/run/ED2IN`. ED-MORE
-keys are written `[block].key` and live in the main config, `ed_config_main.toml`, or the PFT config,
-`ed_config_pft.toml` ([configuration](configuration.md)).
+**How each process is rated.**
+
+- **Equal**: the same law with the same constants, at the shipped values or at a setting (§1.2).
+- **Better**: ED-MORE does what ED2 does and more, or does it more exactly; the row says in what.
+- **Different by design**: a different law, chosen on purpose; no setting gives ED2's.
+- **ED2 only**: ED2 has it and ED-MORE does not. For plant ecophysiology, demography, disturbance and soil
+  biogeochemistry, the later release of that area owns it.
+
+A setting that reproduces an ED2 choice is an option ED-MORE offers; §1.2 lists them.
+
+**Reference points.** ED2 is the mainline ED-2.2 code (Longo et al. 2019), read in its source and its
+shipped `ED/run/ED2IN`: an ED2 option is named by its `ED2IN` key and "ED2's default" is the value in that
+file; an ED2 routine is named as in the source. ED2's behaviour was read in the source, not found by running
+ED2. ED-MORE keys are written `[block].key` and live in the main config, `ed_config_main.toml`, or the PFT
+config, `ed_config_pft.toml` ([configuration](configuration.md)). Each ED-MORE claim names its key or the
+section of its science page.
 
 **ED-MORE has not been benchmarked against ED2.** No EDTS-style regression suite and no flux-for-flux
 comparison exists. The examples fit and evaluate parts of ED-MORE against observations (their READMEs
 report how well); what is verified across the whole code is internal: unit tests on several compilers,
-per-step conservation ledgers and thread-invariant output. Treat the numbers an ED-MORE run produces as a
-working model's numbers.
+per-step conservation ledgers, an exact restart and thread-invariant output. Treat the numbers an ED-MORE
+run produces as a working model's numbers.
 
 ---
 
@@ -38,526 +40,478 @@ working model's numbers.
 **What is the same.** An ecosystem is a size- and age-structured demographic hierarchy advanced on two
 coupled timescales. Cohorts are plants of one plant functional type (PFT) in one size class; patches are
 land sharing a disturbance history; fusion and fission keep resolution bounded. Underneath runs a
-sub-daily biophysics loop (the fast loop): two-stream canopy radiative transfer, a prognostic canopy air
-space, Monin–Obukhov aerodynamics, leaf photosynthesis with stomatal coupling, and soil carried as
-internal energy. It feeds the slow dynamics, run once per slow step (a day by default): growth, mortality,
-recruitment and disturbance. Many algorithms are ED2's: the `ICANRAD = 2` two-stream solver, the Nusselt
-leaf boundary-layer coefficients (forced and free convection combined as Churchill 1977), the CENTURY
-decomposition pools, the `IALLOM = 3` pan-tropical height curve, ED2's negative-*z* soil geometry and Chambers et al. (2004) stem respiration.
+sub-daily biophysics loop (the fast loop): a multi-layer two-stream canopy radiative transfer, a prognostic
+canopy air space, Monin–Obukhov aerodynamics, leaf photosynthesis with stomatal coupling, and a soil carried
+as internal energy. It feeds the slow dynamics, run once per slow step (a day in the shipped configs):
+growth, mortality, recruitment and disturbance.
 
-**What is different.**
+### 1.1 Process by process
 
-- **Scope is narrower.** One soil design per site (depth, layers, texture and bottom boundaries; every
-  patch of the site has its own soil water, soil heat and snow), no fire, no land use or harvest, no
-  nitrogen, no MPI.
-  The hierarchy is polygon › site › patch › cohort: a site run is one polygon, optionally split into
-  several sites; a region is many polygons, one per ERA5-Land cell, each with one site
-  ([configuration](configuration.md), "Several sites" and "Regional runs").
-- **Options are decisions, not switches.** ED2 exposes about 40 scheme selectors, many with legacy and
-  beta branches. ED-MORE implements one path for most processes, usually ED2's default or best-supported
-  alternative, and deletes the rest. A choice stays where both branches are defensible.
-- **Some defaults differ from ED2's.** Plant hydraulics is always on (ED2 default `PLANT_HYDRO_SCHEME = 0`
-  has none). Soil and plant water are solved together as one implicit network, with van Genuchten
-  retention by default (ED2's default is Campbell with Cosby's pedotransfer function, inside its RK4).
-  Phenology has no switch and is rate-based, with per-PFT cues.
-- **Some parts are simpler.** Soil freeze/thaw is inherent to a column carried in
-  internal energy, not an option.
-- **Configuration and output are rebuilt.** TOML instead of `ED2IN` plus XML. netCDF instead of HDF5, with
-  every variable switchable per timescale.
-- **The code is unit-tested and thread-deterministic.** Output is byte-identical at any OpenMP thread count.
+| Process | Status | In short |
+|---|---|---|
+| Radiation (§2.1) | equal; better | ED2's `ICANRAD = 2` two-stream for every band. Better: leaf and wood each with their own angle distribution and clumping, snow in the crowns, crowns buried in part, ED2's defects avoided (§9). ED2 only: horizontal shading, finite crowns, big leaf, shortwave into the snow pack, a soil-colour map |
+| Canopy aerodynamics (§2.2) | equal; different by design | ED2's Massman closure with ED2's constants. Different: a constant drag coefficient, CLM5's surface layer and ground sublayer, the leaf boundary layer's Reynolds number and Churchill's combination |
+| Canopy air space (§2.3) | equal; different by design | the same three prognostic variables and capacity bookkeeping. Different: its depth and a condensation sink |
+| Leaf gas exchange (§2.4) | different by design; better | Farquhar–von Caemmerer–Berry with TPU; two water-stress limbs on the leaf water potential. Equal at a setting: Leuning stomata with the leaf boundary layer, two-sided conifer leaves, the tropical cold limit. Better: Medlyn stomata, Kelvin humidity, thermal acclimation |
+| Tissue energy, intercepted water (§2.5) | better | separate leaf and wood energies relaxed exactly; per-PFT catch, liquid and snow capacities, unloading, a supply limit on evaporation. Interception is on by default and a setting turns it off. ED2 only: dew on dry wood |
+| Ground surface (§2.6) | better; different by design | a litter layer ED2 does not have. Different: the pond inside the water solve; the ground's evaporation |
+| Snow (§2.7) | better; equal | up to 12 layers, compaction, drift, grain albedo, partial burial. Equal: cover fraction and liquid holding. ED2 only: shortwave into the pack |
+| Soil heat and water (§2.8) | different by design; better | implicit Richards on exact faces; ice-aware heat conduction. Equal: retention curves, three of four bottom boundaries. ED2 only: Cosby's pedotransfer, slope drainage, a peat class |
+| Plant hydraulics (§2.9) | better; different by design | always on; nonlinear pressure–volume curves, solved implicitly with the soil. No setting turns it off as ED2's default does |
+| Phenology (§3.1) | different by design | one cue kernel with per-PFT masks. ED2 only: prescribed phenology, chill days, a soil-water cue |
+| Respiration (§3.2) | different by design | one temperature response for all tissues at 25 °C. ED2 only: storage respiration |
+| Allocation (§3.3) | different by design | FATES PARTEH's daily ladder in place of `growth_balive` and `structural_growth` |
+| Demography (§3.4) | different by design; equal | one growth-based mortality hazard; ED2's fusion and fission. ED2 only: frost and hydraulic mortality, seeds shared among patches, a curated PFT set |
+| Disturbance (§3.5) | equal; ED2 only | ED2's treefall gaps. ED2 only: survivorship of the understory below one, fire, land use and harvest |
+| Soil carbon (§3.6) | different by design; better | the CENTURY network as a carbon matrix with a steady-state spin-up. ED2 only: its shipped response forms, nitrogen |
+| Numerics (§4) | better; equal at a setting | L-stable ESDIRK2 by default; ED2's Cash–Karp pair as an option; more conservation ledgers |
+| Forcing (§5) | better; equal at a setting | terrain lapse, measurement heights, longwave synthesis. ED2's diffuse fraction and Weiss–Norman split as options. Different: the rain/snow ramp |
+| Output, state files, restart (§6) | different by design; better | netCDF with every variable selectable per timescale; a restart that continues its files |
+| Parallel runs and regions (§7) | different by design | OpenMP, byte-identical at any thread count; sites that differ in terrain. ED2 only: MPI |
 
-**Who should use it.** If you need fire, land use, a nitrogen cycle or ED2's curated PFT parameterisations,
-stay on ED2. If you work on plant hydraulics, canopy biophysics, sub-daily carbon–water coupling or
-numerics, ED-MORE is a much smaller codebase with its conservation and determinism properties spelled out.
+### 1.2 Settings that give ED2's choice
+
+| ED2's choice | ED-MORE setting | Read |
+|---|---|---|
+| canopy interception, always on (`LEAF_MAXWHC`) | `[fast].canopy_water_on = true` (the default) | [vegetation_energy_dynamics](science/vegetation_energy_dynamics.md), "The canopy's surface water" |
+| Leuning stomata with the leaf boundary layer resolved (`ISTOMATA_SCHEME = 0`) | `[leaf_physiology].stomatal_model = "leuning"`, `use_boundary_layer = true` | [leaf_gas_exchange](science/leaf_gas_exchange.md) §3, §3.1 |
+| Katul stomata (`ISTOMATA_SCHEME = 1`) | `stomatal_model = "katul"` | [leaf_gas_exchange](science/leaf_gas_exchange.md) §3.3 |
+| conifer leaves transpiring from both sides (`effarea_transp = 2`) | `[pft].leaf_stomata_sides = 2` | [leaf_gas_exchange](science/leaf_gas_exchange.md), Parameters |
+| tropical PFTs' cold limit of capacity at 10 °C (`Vm_low_temp`) | `[pft].capacity_low_temp = 283.15` | [leaf_gas_exchange](science/leaf_gas_exchange.md) eq. (3b) |
+| the Cash–Karp Runge–Kutta pair (`INTEGRATION_SCHEME = 1`) | `[fast].time_integrator = "rk45"` (the soil water stays outside it, §4) | [numerical_scheme](science/numerical_scheme.md) §3 |
+| Campbell retention | `[soil].retention = "campbell"`, with its parameters | [soil_biophysics](science/soil_biophysics.md) eq. (2) |
+| van Genuchten from texture (`SOIL_HYDRO_SCHEME = 2`) | the `[maps]` soil maps | [soil_biophysics](science/soil_biophysics.md), "The column from the soil maps" |
+| bedrock, free drainage, aquifer (`ISOILBC` 0, 1, 3) | `[soil].water_bottom_bc = "bedrock"`, `"free_drain"`, `"aquifer"` | [soil_biophysics](science/soil_biophysics.md), "Boundary conditions" |
+| the bulk-wind floor (`UBMIN = 1.0`) | `[aerodynamics].ubmin = 1.0` | [canopy_aerodynamics](science/canopy_aerodynamics.md), Parameters |
+| the eddy diffusivity under the canopy, with the plants' wakes (`kvwake`) | `[aerodynamics].ground_eddy_floor = 0.001`, `ground_eddy_scale = 0`, `gamma_g = 0`: ED2's form of the diffusivity (the ground's sublayer and the integral's limits stay ED-MORE's) | [canopy_aerodynamics](science/canopy_aerodynamics.md) §3 |
+| the diffuse fraction of `IMETRAD = 5` | `[forcing].sw_partition = "logistic"`, `kd_midpoint = 0.5816`, `kd_slope = 8.6025` | [forcing](science/forcing.md) §6, eq. (7a) |
+| the Weiss–Norman split (`IMETRAD = 2`) | `sw_partition = "weiss_norman"` | [forcing](science/forcing.md) §6 |
+| the end points of ED2's rain/snow ramp | `[forcing].precip_all_snow_temp = 273.16`, `precip_all_rain_temp = 275.66` | [forcing](science/forcing.md) §7 |
+| `INITIAL_CO2 = 410` | `[forcing].co2_source = "const"`, `co2_const = 410` | [forcing](science/forcing.md) §12 |
+| `TREEFALL_DISTURBANCE_RATE = 0.0125` | `[demography].patch_disturbance_rate = 0.0125` | [demography](science/demography.md) §1 |
+| no vegetation dynamics (`IVEGT_DYNAMICS = 0`) | `[demography].demography_on = false` (what still runs differs, §3.4) | [demography](science/demography.md) §7 |
+
+The logistic and rain/snow rows give ED2's law only in part: §5 says how far.
+
+### 1.3 What ED2 has that ED-MORE does not
+
+- Fire (`INCLUDE_FIRE`), land use and logging (`IANTH_DISTURB`, `SL_*`, `CL_*`), nitrogen (`N_PLANT_LIM`,
+  `N_DECOMP_LIM`).
+- Horizontal shading (`IHRZRAD`), finite crowns (`CROWN_MOD`), the big-leaf mode (`IBIGLEAF`).
+- Shortwave absorbed through the snow pack's layers; a soil-colour map (`SLCOL_DATABASE`) and the peat class.
+- A drag coefficient that falls with leaf area density (`ICANTURB = 2`).
+- Dew and frost on dry wood.
+- Cosby's pedotransfer functions for Campbell's curve; slope-reduced drainage (`ISOILBC = 2`, `SLDRAIN`).
+- A PAR share of shortwave that follows the clearness index (`IMETRAD = 5`); instantaneous and centred
+  forcing records (`IMETAVG` 0 and 3).
+- Prescribed phenology (`IPHEN_SCHEME = 1`), chill days, a soil-water drought cue.
+- Storage respiration (`STORAGE_RESP_SCHEME`).
+- Frost mortality, hydraulic mortality, carbon-balance mortality (`CBR_SCHEME`), seed exchange among a
+  polygon's patches (`REPRO_SCHEME = 2`), understory survivorship of treefall below one.
+- Vegetation, land-use and thermal-sum map databases (`VEG_DATABASE`, `LU_DATABASE`, `THSUMS_DATABASE`).
+- ED2's 17-PFT parameter set, MPI, coupling to an atmospheric model (BRAMS), and any published
+  benchmarking of ED-MORE against ED2.
+
+**Who should use which.** If you need fire, land use, a nitrogen cycle, MPI or ED2's PFT parameter set,
+stay on ED2. If you work on canopy biophysics, plant hydraulics, snow, sub-daily carbon–water coupling or
+numerics, ED-MORE is a smaller codebase with its conservation and determinism properties spelled out.
 
 ---
 
-## 2. Processes
+## 2. Biophysics
 
-Each table lists the ED2 option or options, what ED-MORE does, the keys that configure it and the page that
-documents it. Rows without an `ED2IN` option are ED-MORE features ED2 does not have.
+### 2.1 Radiation
 
-### 2.1 Structure and demography
-
-| ED2 (`ED2IN`; ED2 default) | ED-MORE | Configured in | Read |
+| | ED2 | ED-MORE | Status |
 |---|---|---|---|
-| grid › polygon › site › patch › cohort | Polygon › site › patch › cohort, no grid level. State is a flat site-wide structure of arrays with a patch map, not nested ragged arrays; no module holds global state | `[run].mode`, `[[sites]]`, `[region]` | [configuration](configuration.md), [demography](science/demography.md) |
-| 17 hard-coded PFTs in `ed_params.f90`, XML overrides (`IEDCNFGF`); `INCLUDE_THESE_PFT` | The PFT count is the length of `[pft].wood_density`; every trait comes from the PFT file and a missing required key is a hard error. `[pft].include_pft` says which PFTs may recruit | `ed_config_pft.toml` | [configuration](configuration.md), "The PFT file" |
-| `IALLOM` 0–4; 3 | Biomass is Chave et al. (2014) eq. 4 in carbon (ED2 uses its own refit). Height is the `IALLOM = 3` power law or Chave's log-quadratic curve, per PFT. Leaf area is ED2's BAAD fit divided by `C2B`, as ED2 applies it. AGB is inverted to diameter for fusion and for the carbon-to-size step | `[allometry]` | [plant_carbon_allocation](science/plant_carbon_allocation.md) §2 |
-| `MAXCOHORT`, `fuse_fiss_utils.f90` | Cohorts of one PFT fuse by height similarity and an LAI cap; fission splits a cohort above the cap. Fusion conserves plant number and the four carbon pools, re-derives diameter, and asserts conservation or stops the run | `[demography].max_cohort`, `cohort_*`, `conservation_tol` | [demography](science/demography.md) §3 |
-| `IFUSION` 0/1, `MAXPATCH` | Patches of one site and the same disturbance type fuse when their cumulative-LAI light profiles are alike (ED2's criterion) | `[demography].max_patch`, `patch_light_*` | [demography](science/demography.md) §4 |
-| `TREEFALL_DISTURBANCE_RATE`; 0.0125 | Yearly: a fraction of every patch opens one age-0 gap per site. Cohorts at or above a height die; shorter ones survive into the gap | `[demography].patch_disturbance_rate`, `disturbance_survive_height` | [demography](science/demography.md) §4 |
-| (none) | Each restructuring operator has its own switch; the cull and patch termination always run | `[demography].demography_on`, `*_on` | [demography](science/demography.md) |
-| `REPRO_SCHEME` 0–3; 2 (seeds exchanged among a polygon's patches) | Reproduction carbon becomes recruits in the parent patch, plus a per-PFT external seed rain. Recruits pool until a minimum size, then found a cohort. No seed dispersal between patches | `[pft].reproduction_investment_fraction`, `recruit_*`, `seed_rain_recruits`; `[demography].min_recruit_size` | [demography](science/demography.md) §1, §3 |
-| `INCLUDE_FIRE` 0–3, `SM_FIRE` | Absent | | |
-| `IANTH_DISTURB`, `SL_*`, `CL_*`, agriculture and pasture PFTs | Absent | | |
-| (none) | Persistent cohort and patch ids, never reused, survive every sort, fusion and compaction, so a reader can follow a cohort through the output | | [diagnostics](science/diagnostics.md) §3 |
+| Canopy solver | `ICANRAD = 2`: a multi-layer two-stream, one layer per cohort (`sw_two_stream`, `lw_two_stream`) | the same two-stream for every band (visible, near infrared, thermal), one layer per cohort, by an O(N) adding method in absolute W m⁻² ([canopy_radiation_transfer](science/canopy_radiation_transfer.md) §3) | equal |
+| Leaf and wood angles, clumping | one orientation factor per PFT for leaf and wood together; clumping on the leaves only | a Beta angle distribution each for leaf and wood with the exact Ross G (`[pft].leaf_angle_*`, `wood_angle_*`); `leaf_clumping` and `wood_clumping` (§1–§2) | better: the wood has its own angles and clumping |
+| Sunlit and shaded leaves | none: each cohort's mean light | none | equal |
+| Snow on the crowns | no optics of its own | the crowns' snow reflects and transmits on its cover (`[fast].surf_snow_reflect_*`, `surf_snow_transmit_*`) | better |
+| Bare soil | CLM's dry and saturated albedos by colour class (`ISOILCOL`), brightening as the top layer dries; a colour map; a peat branch | the same law, its class's albedos set per site (`[soil].albedo_*`; CLM5 class 9 by default) (§4) | equal; ED2 only: the map and the peat branch |
+| Shortwave in the snow pack | penetrates the layers, falling as exp(−20 d) over the depth (`sfcrad_ed`) | the pack's top layer absorbs it all ([ground_surface_layers](science/ground_surface_layers.md) §3) | ED2 only |
+| Horizontal shading, finite crowns, big leaf | `IHRZRAD`, `CROWN_MOD`, `IBIGLEAF` (none is the default) | none | ED2 only |
 
-### 2.2 Plant physiology
+ED2's own surface-water albedo and its two-stream carry defects that ED-MORE's port avoids (§9). How the
+code maps onto ED2's is in §9 too.
 
-| ED2 (`ED2IN`; ED2 default) | ED-MORE | Configured in | Read |
+### 2.2 Canopy aerodynamics
+
+| | ED2 | ED-MORE | Status |
 |---|---|---|---|
-| `IPHYSIOL` 0–3; 2 (Collatz Q10 with Moorcroft corrections) | Farquhar–von Caemmerer–Berry (C3) with Rubisco, RuBP-regeneration and triose-phosphate-use limits; Collatz (C4). Structure is closest to `IPHYSIOL = 3` (explicit Jmax and TPU), with the temperature response chosen separately. C3 and C4 carry their own co-limitation curvatures | `[leaf_physiology].temp_response_form`, `colimitation`; `[pft].theta_*`, `vcmax25` … | [leaf_gas_exchange](science/leaf_gas_exchange.md) §2 |
-| (none; `IPHYSIOL` has no acclimation) | Thermal acclimation (Kattge and Knorr 2007) of the entropy terms and Jmax:Vcmax to a running-mean growth temperature. Off by default; peaked response only | `[leaf_physiology].thermal_acclimation`, `acclim_*` | [leaf_gas_exchange](science/leaf_gas_exchange.md) §2 |
-| `ISTOMATA_SCHEME` 0 Leuning, 1 Katul; 0 | Leuning (1995), Medlyn et al. (2011) or Katul et al. (2010), one equation in the intercellular CO₂ for all three, solved on a bracket by the Illinois method. The shipped choice is Medlyn | `[leaf_physiology].stomatal_model` | [leaf_gas_exchange](science/leaf_gas_exchange.md) §3, §5 |
-| `H2O_PLANT_LIM` 0–5; 2 (supply/demand `fsw` from rooting-zone water) | Two always-on limbs, no switch: a fast capacity limb (a ramp on Vcmax, Jmax and TPU in the current leaf water potential) and a slow stomatal limb (Sabot et al. 2022, on the predawn potential). This is the lineage of `H2O_PLANT_LIM = 4` (Xu et al. 2016), with different forms. No `fsw` | `[pft].wstress_*`, `stomata_psi_onset` | [leaf_gas_exchange](science/leaf_gas_exchange.md) §4 |
-| `PLANT_HYDRO_SCHEME` 0–2; 0 (off) | Always on. Two stores per cohort (leaf, wood) with nonlinear pressure–volume curves, Kirchhoff-integrated xylem conductance and per-layer Gardner soil-to-root conductance, solved with the soil as one network. Roots reach a depth set by height; sapwood conductivity follows wood density. No hydraulic redistribution | `[hydraulics]` in the PFT file | [plant_hydraulics](science/plant_hydraulics.md), [soil_plant_water](science/soil_plant_water.md) |
-| `TRAIT_PLASTICITY_SCHEME` −2…3; 0 | Light acclimation of SLA, Vcmax25, Rd25 and leaf turnover rate, relaxing each slow step at the rate leaves are replaced; closest to option 3. Off by default | `[trait_dynamics].trait_plasticity_on`, `[pft].kplastic_*` | [plant_traits](science/plant_traits.md) |
-| `IPHEN_SCHEME` −1…4; 2 | One cue kernel. Daily cues set a smoothed flush tendency and a smoothed shed tendency. Per-PFT masks choose which of three cues drive each side: temperature (degree-day sums), hours of light, water (predawn leaf potential against the turgor-loss point). Evergreen is a leaf-cover floor, not a flag. ED2's scheme numbers become cue masks, so deciduous habits coexist in one run. Prescribed phenology (`IPHEN_SCHEME = 1`, `PHENPATH`) has no equivalent. See §2.2a | `[phenology]` in the PFT file (absent: always flushing) | [plant_phenology](science/plant_phenology.md) |
-| `ISTRUCT_GROWTH_SCHEME` 0/1; 1 | FATES PARTEH hypothesis 1: four pools (leaf, fine root, wood, non-structural), allometric targets, a priority ladder each slow step, wood as the residual. It replaces `growth_balive` and `structural_growth` with one update per slow step. Growth respiration is charged on realized growth. A fraction of leaf and fine-root loss returns to storage (resorption, default 0.3) | `[pft].growth_resp_factor`, `storage_cushion`, `retained_carbon_fraction` | [plant_carbon_allocation](science/plant_carbon_allocation.md) |
-| `GROWTH_RESP_SCHEME`, `STORAGE_RESP_SCHEME` 1, `ISTEM_RESPIRATION_SCHEME` 1 (Chambers) | Leaf (from the gas-exchange solve), stem (Chambers et al. 2004, surface-area based, optional sapwood-volume term) and fine-root (per layer, with the temperature response applied per layer) maintenance respiration. No storage-pool maintenance | `[pft].stem_resp_*`, `root_resp_factor25` | [plant_respiration](science/plant_respiration.md) |
-| `CARBON_MORTALITY_SCHEME` 0–2; 0, `IDDMORT_SCHEME`, `CBR_SCHEME`, `HYDRAULIC_MORTALITY_SCHEME` 0 | One hazard: Camac et al. (2018), `gamma + alpha·exp(−beta·growth)`, on a moving-average diameter growth rate, plus treefall. Closest to `CARBON_MORTALITY_SCHEME = 2`. ED2 also adds ageing, frost and hydraulic-failure terms; ED-MORE has none, and growth dependence carries them. A cohort with no leaves and no storage dies down to the density floor. The carbon leaving by background hazard, cull and treefall is reported separately | `[pft].mort_*`; `[demography].growth_memory_days` | [demography](science/demography.md) §1 |
+| Roughness, displacement, wind in the crowns | `ICANTURB = 2`: Massman (1997) from the canopy's drag profile, with `c1_m97`, `c3_m97`, `infunc` | the same closure over the cohorts' crowns, exact with no layer grid, with ED2's constants (`stress_ratio_dense`, `stress_ratio_rate`, `roughness_sublayer`) ([canopy_aerodynamics](science/canopy_aerodynamics.md) §5) | equal |
+| Drag coefficient | falls with the leaf area density, `cdrag1 + cdrag2/(1 + exp(cdrag3·LAD))` | constant per PFT, `[pft].drag_coefficient` (0.2, ED2's `cdrag0`) | different by design |
+| Surface layer | `ISFCLYRM = 3`: Beljaars–Holtslag, `RIBMAX = 0.5`; one roughness for heat and momentum | CLM5's Monin–Obukhov functions (`zeta_m`, `zeta_t`, `zeta_max_stable` 0.5); one roughness for heat and momentum (§2) | different by design |
+| Floors | `UBMIN` 1.0, `UGBMIN` 0.25, `USTMIN` 0.10 m s⁻¹ | `ubmin` 0.65, `ugbmin` 0.25, `ustmin` 0.10 | equal at a setting (`ubmin = 1.0`) |
+| Ground to canopy air | a bare-ground term in series with the integral of the canopy's eddy diffusivity, ED2's `kvwake` plus a term following the wind, `tprandtl` 0.74 | CLM5's soil sublayer over the pack, litter and soil by their exposed shares, in series with the same integral (`prandtl_turbulent` 0.74), its floor `ground_eddy_scale` (0.004) and `ground_eddy_floor` (0), times a stability factor `gamma_g` (§3, eq. (7)) | different by design; ED2's form of the diffusivity at a setting |
+| Leaf and wood boundary layers | flat-plate and cylinder Nusselt numbers, forced and free added; Re formed with the thermal diffusivity | ED2's coefficients; Re with the kinematic viscosity (1.42 times ED2's); forced and free combined as Churchill (1977) (§4) | different by design |
+| Conductances within a step | re-solved at each integrator stage (`canopy_turbulence8`) | re-solved at each stage (§2, "Re-solved at every integrator stage") | equal |
 
-### 2.2a Caveats on what is selectable
+ED2's bare-ground conductance is $`u_*\,\mathrm{temp1}`$, the canopy air's own factor to the atmosphere, so
+bare ground crosses the surface layer twice. ED-MORE takes CLM5's soil coefficient,
+$`\kappa u_*/(0.13\,(z_{0g}u_*/\nu)^{0.45})`$, which spans only the layer between the ground and its
+roughness height, so bare ground's resistance to the reference height is CLM5's. The ground's roughness is
+the log mean of `snow_rough`, `litter_roughness` and `soil_rough` by their exposed shares (§1). With
+`ground_eddy_scale = 0`, `ground_eddy_floor = 0.001` and `gamma_g = 0` the air's diffusivity takes ED2's
+form, the wind-following term plus `kvwake`; its integral runs from the ground's roughness height to the
+canopy air's level, and its stability is the CLM5 surface layer's. The leaf boundary layer's Reynolds
+number is $`u\ell/\nu`$, its definition, where ED2 forms $`u\ell/\alpha`$, so a laminar leaf's forced
+conductance is 1.19 times ED2's; the cube root of the sum of cubes is below the sum wherever both terms are
+non-zero.
 
-**Phenology is selectable and self-consistent; the coupled model is not validated.** Its thresholds are
-site- and biome-specific: a bright-hours senescence trigger set for a tropical dry season, used at a
-temperate site, strips the canopy every summer. Fit the cues to your site, as
+### 2.3 Canopy air space
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| State | enthalpy, specific humidity and CO₂, in the integrator's state | the same three, implicit in each stage's exchange with the atmosphere ([canopy_air_space_biophysics](science/canopy_air_space_biophysics.md), "The canopy air's three variables") | equal |
+| Depth | the canopy cohorts' mean height weighted by basal area, at least 5 m (`update_patch_derived_props`) | the tallest cohort plus `[aerodynamics].canopy_freeboard` (5 m), at least `min_canopy_depth` (5 m) | different by design |
+| Change of depth | the air's capacity change booked in the budgets | the same, `cas_capacity_change`, written as `mean_budget_cas_cap_*_py` ("The capacity between steps") | equal |
+| Saturated air | `supersat_ok = .false.`: evaporation into saturated air stops; no sink | supersaturated air condenses through a sink of time scale 300 s (`cas_condensation`); the condensate joins the ground's water layer | different by design |
+
+### 2.4 Leaf gas exchange
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Photosynthesis | `IPHYSIOL = 2`: Collatz et al. (1991) with Q10 responses | Farquhar–von Caemmerer–Berry with Rubisco, RuBP-regeneration and triose-phosphate limits; Collatz C4; Arrhenius or peaked responses (`[leaf_physiology].temp_response_form`) ([leaf_gas_exchange](science/leaf_gas_exchange.md) §2) | different by design; closest to `IPHYSIOL = 3` |
+| Cold limit of capacity | `Vm_low_temp` 4.7137 °C, 10 °C for tropical PFTs | `[pft].capacity_low_temp` 277.8637 K (4.7137 °C), slope `capacity_low_temp_slope` 0.4 (eq. (3b)) | equal; tropical at a setting |
+| Stomata | `ISTOMATA_SCHEME`: Leuning (default) or Katul | `[leaf_physiology].stomatal_model`: Leuning, Medlyn (the reference config's) or Katul, one Cᵢ solver for the three (§3, §5) | better: Medlyn added; equal at a setting |
+| Leaf boundary layer in the solve | always: the leaf-surface CO₂ and vapour deficit | with `use_boundary_layer = true`: the leaf-surface CO₂ and deficit $`D_s`$ (eq. (5a)); without it the canopy air's | equal at a setting |
+| Stomata on both sides | conifers (`effarea_transp = 2`) | `[pft].leaf_stomata_sides` (1 by default, 2 for both sides) | equal at a setting |
+| Water stress | `H2O_PLANT_LIM = 2`: a supply–demand factor from the rooting zone's water | two limbs on the leaf water potential: capacity on the current, stomata on the predawn (`[pft].wstress_*`, `stomata_psi_onset`) (§4, §4.3) | different by design |
+| Humidity in the leaf | saturated | Kelvin's humidity of the leaf's water, which lets a moss dry and rewet (§3.4) | better |
+| Thermal acclimation | none | Kattge and Knorr (2007), `[leaf_physiology].thermal_acclimation`, off by default (§2, "Thermal acclimation") | better (an option) |
+
+The C4 initial slope: ED2 sets `kp = klowco2·vm`, so it inherits Vcmax's temperature response, its
+high-temperature deactivation included; ED-MORE gives `kp25` Vcmax's activation and deactivation set, as it
+does TPU. The leaf water potential the stomata read is the step's start, held through the stages, as ED2
+holds it through `DTLSM`.
+
+### 2.5 Tissue energy and intercepted water
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Leaf and wood energy | `IBRANCH_THERMO = 1`: branches and leaves as one pool | separate leaf and wood energies per cohort, each relaxed exactly over the step ([vegetation_energy_dynamics](science/vegetation_energy_dynamics.md), "One formulation: the tissue relaxes exactly") | better: as `IBRANCH_THERMO = 2`, exact |
+| Heat capacity | the leaves plus a share of the branches (`calc_veg_hcap`) | the leaves; the whole wood with the water it holds ("The store is ON, and how its capacity is sized") | different by design |
+| Interception | always on: the catch scaled by the closed-canopy fraction, one capacity (`LEAF_MAXWHC` 0.11) | with `[fast].canopy_water_on = true` (the default): a Beer catch per cohort (`[pft].leaf_intercept_k`, `wood_intercept_k`), drip to the cohort below, liquid and snow capacities (`*_surf_water_max` 0.1, `*_surf_snow_max` 6 kg m⁻²), the wind unloading snow (`canopy_snow_unload_length`) ("The canopy's surface water") | better; equal at a setting |
+| Evaporation of the caught water | from the wet fraction, $`(W/W_{max})^{2/3}`$; capped by the water held only in the hybrid integrator | from the wet fraction, the same power (`[fast].surf_water_cover_exponent`), at most the water held and caught in the step: a supply limit with no parameter ("The canopy's surface water") | better: the supply limit on every integrator |
+| Dew and frost | on the whole leaf and wood area (`rk4_derivs`) | the leaves' on their wet share and, through the stomatal pathway, on their dry share ([leaf_gas_exchange](science/leaf_gas_exchange.md) §3.5); the wood's on its wet share only | leaves equal; ED2 only: dew on dry wood |
+| Heat of rain and snow | rain at max(T₃, T), snow at min(T₃, T) | rain at the canopy-air top's temperature, snow no warmer than T₃ ([forcing](science/forcing.md) §8, Step 2) | snow equal; rain different by design |
+| Buried plants | a cohort no taller than the pack is buried whole, at the snow's temperature (`initp2modelp`) | the pack buries a crown from its base (`[allometry].crown_base_fraction`, `snow_bending`) ("Buried tissue"; [ground_surface_layers](science/ground_surface_layers.md) §6) | better |
+
+### 2.6 Ground surface
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Litter | none on the ground (litter is soil carbon only) | a porous layer of the litter's mass that insulates, holds and evaporates water and carries its own energy (`[ground_surface_layer.litter]`; [ground_surface_layers](science/ground_surface_layers.md) §1, §3, §4) | better |
+| Ponded water, infiltration, runoff | temporary surface-water layers; `IPERCOL = 0`; runoff after `RUNOFF_TIME` (3600 s) | the pond is the water layer's free water, a node of the soil–plant water solve; above `[ground_surface_layer.water].pond_capacity` (5 kg m⁻²) it runs off (§4) | different by design |
+| Ground evaporation | `IED_GRNDVAP = 0`: a modified Lee–Pielke factor | Philip's humidity of the pores through a dry surface layer (`[soil].dsl_dmax`, `dsl_theta_init`); the litter and the soil evaporate as separate stores ([soil_biophysics](science/soil_biophysics.md), "The soil water column") | different by design |
+
+### 2.7 Snow
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Layers | up to `NZS` (4) | up to 12, CLM5's layering, five at the default `[ground_surface_layer.water].layer_bottoms` ([ground_surface_layers](science/ground_surface_layers.md) §2) | better |
+| Density | no compaction | fresh snow's density from the air temperature and the wind; compaction; wind drift (§2) | better |
+| Albedo | 0.518 visible, 0.435 near infrared, blended with the damp soil's by the liquid fraction (reversed, §9) | from the grains' radius, which grows; liquid, ice and firn albedos (`albedo_*_liquid`, `albedo_*_ice`) (§3, "The ground's radiation") | better |
+| Cover of the ground | Niu and Yang (2007), capped at 0.99 | the same law and constants (eq. (11)) | equal |
+| Liquid held in the pack | a tenth of its mass | `liquid_holding_frac` 0.10 | equal |
+| Shortwave inside the pack | penetrates the layers | absorbed by the top layer | ED2 only |
+
+### 2.8 Soil heat and water
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Water flow | explicit in the integrator's state; a face takes the thickness-weighted geometric mean of its nodes' conductivities | implicit mixed-form Richards on adaptive sub-steps, one network with the pond and the plants; faces of Kirchhoff half-cells in series ([soil_biophysics](science/soil_biophysics.md), "Why half-cells"; [soil_plant_water](science/soil_plant_water.md) §3) | different by design |
+| Retention | `SOIL_HYDRO_SCHEME = 0`: Campbell with Cosby's pedotransfer; `= 2`: van Genuchten after Hodnett and Tomasella (2002) | `[soil].retention`: van Genuchten or Campbell from parameters; with the `[maps]` soil maps, Hodnett and Tomasella with Ottoni et al. (2019) conductivity ("Hydraulic parameters from soil texture") | equal; ED2 only: Cosby's pedotransfer |
+| Frozen soil | ice impedes the flow | ice impedes each half-cell, $`10^{-6\,\theta_{ice}/\theta_{sat}}`$ (CLM5); cryosuction ("Frozen soil") | different by design |
+| Bottom | `ISOILBC`: bedrock, free drainage, slope drainage (`SLDRAIN`), aquifer | `[soil].water_bottom_bc`: `"bedrock"`, `"free_drain"`, `"aquifer"`; a leaky base only from the soil maps ("Boundary conditions") | equal for 0, 1, 3; ED2 only: slope drainage |
+| Heat | in the integrator's state; conductivity counts liquid water only | implicit backward Euler on internal energy, ice-aware conductivity (eqs. (9)–(11)); a no-flux base or an anchor below the column (`thermal_bottom_bc`, `deep_temp`, `deep_depth`) ("The soil thermal column") | better: ice in the conductivity |
+| Organic soil | a peat texture class | per-layer values; the maps' organic carbon enters the saturated water content | ED2 only: the peat class |
+
+Freezing needs no option in either model: both carry the soil as internal energy. The residual water content
+is floored as ED2 floors it and the pore connectivity −1 is ED2's. The aquifer face keeps ED2's mean
+conductivity.
+
+### 2.9 Plant hydraulics
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| On or off | `PLANT_HYDRO_SCHEME` 0 (off, the default), 1, 2 | always on ([plant_hydraulics](science/plant_hydraulics.md)) | different by design: no setting turns it off |
+| Stores | leaf and wood with constant capacitance, outside the integrator (`plant_hydro`) | leaf and wood with nonlinear pressure–volume curves (§2) | better |
+| Conductance | xylem vulnerability | Kirchhoff-integrated xylem conductance (§3), the leaf's conductance in series (`leaf_kmax`), a Gardner soil-to-root conductance per layer (§4) | better |
+| Solve | once per step, explicit | implicit with the soil water, one network ([soil_plant_water](science/soil_plant_water.md) §3) | better |
+| Redistribution | none | none: a layer drier than the wood gives and takes nothing (§4) | equal |
+
+The sapwood conductivity against wood density is Xu et al. (2016) as ED2 codes it (`PLANT_HYDRO_SCHEME = 2`),
+computed outside the model by `scripts/prepare_input/pft_traits`. Rooting depth follows height. Growing tissue
+takes its water from the rooted soil, with its enthalpy ([conservation](science/conservation.md) §3).
+
+---
+
+## 3. Ecophysiology, demography and soil carbon
+
+ED-MORE runs each of these with a scheme of its own. Parity with ED2 is the work of later releases: plant
+ecophysiology (phenology, respiration, allocation), demography, disturbance and soil biogeochemistry.
+
+### 3.1 Phenology and leaf traits
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Leaf phenology | `IPHEN_SCHEME` −1…4 (2 shipped), one scheme per run | one cue kernel: daily cues set smoothed flush and shed tendencies; per-PFT masks choose temperature (degree days), hours of light and water (the predawn leaf potential against the turgor-loss point); evergreen is a leaf-cover floor (`[phenology]` in the PFT file; [plant_phenology](science/plant_phenology.md) §1–§6) | different by design; deciduous habits coexist in one run |
+| Prescribed phenology, chill days, a soil-water cue | `IPHEN_SCHEME = 1` (`PHENPATH`); chill days; soil water | none | ED2 only |
+| Leaf traits in shade | `TRAIT_PLASTICITY_SCHEME` (0 shipped) | SLA, Vcmax25, Rd25 and leaf turnover acclimate to the leaf area above, `[trait_dynamics].trait_plasticity_on`, off by default ([plant_traits](science/plant_traits.md)) | closest to option 3; it ports `update_cohort_plastic_trait` |
+
+Phenology's thresholds are site- and biome-specific: a bright-hours senescence trigger set for a tropical
+dry season, used at a temperate site, strips the canopy every summer. Fit the cues to the site, as
 [example 02](../examples/example02_canopy_phenology/README.md) does.
 
-**Thermal acclimation and trait plasticity ship off.** Each moves the numbers substantially; turning
-either on is a decision to leave the shipped baseline.
+### 3.2 Respiration
 
-### 2.3 Biophysics
-
-| ED2 (`ED2IN`; ED2 default) | ED-MORE | Configured in | Read |
+| | ED2 | ED-MORE | Status |
 |---|---|---|---|
-| `ICANRAD` 1/2; 2 (Liou two-stream) | Ported from `twostream_rad.f90`: multi-layer two-stream, one solver for every band (visible, near-infrared, thermal longwave), a Beta leaf-angle distribution, absolute W m⁻² throughout. No horizontal shading (`IHRZRAD`), no finite crown radius (`CROWN_MOD`), no big-leaf mode (`IBIGLEAF`). §5a lists the ED2 defects found in the port | PFT optics keys | [canopy_radiation_transfer](science/canopy_radiation_transfer.md) |
-| `ICANTURB` 0–4; 2 (Massman), `ISFCLYRM` 1–4; 3 (Beljaars–Holtslag) | CLM5 Monin–Obukhov surface layer, per-cohort exponential wind extinction, ED2's Nusselt leaf and wood boundary-layer coefficients, forced and free convection combined as Churchill (1977), and a CLM ground conductance. Closest to `ICANTURB = 4` and `ISFCLYRM = 4`, not to ED2's defaults | `[aerodynamics]` | [canopy_aerodynamics](science/canopy_aerodynamics.md) |
-| prognostic canopy air in the RK4 state | Prognostic temperature, humidity and CO₂ in one box. Its depth is the tallest cohort plus a freeboard | `[aerodynamics].canopy_freeboard` | [canopy_air_space_biophysics](science/canopy_air_space_biophysics.md) |
-| `IBRANCH_THERMO` 0–2; 1 (branch and leaf as one pool) | Closest to option 2: leaf and wood are separate pools. Each cohort's leaf and wood energy [J per plant] is its state and temperatures are derived from it. Each step relaxes them exactly, because the tissue equation is linear under the frozen coefficients. Tissue water stays liquid below 0 °C | | [vegetation_energy_dynamics](science/vegetation_energy_dynamics.md) |
-| `SOIL_HYDRO_SCHEME` 0–2; 0 (Campbell, Cosby PTF) | Mixed-form Richards equation, implicit Euler with Newton on adaptive sub-steps, solved with the pond and the plants' water. Faces of Kirchhoff half-cells, each its own node's material, in series between two materials (ED2: the thickness-weighted geometric mean of the two nodes' conductivities); no saturation clip. van Genuchten (default) or Campbell | `[soil].retention`, `theta_*`, `ksat`, `curve_par_*` | [soil_biophysics](science/soil_biophysics.md), [soil_plant_water](science/soil_plant_water.md) |
-| `SOIL_DATABASE`, `SOILDEPTH_DB`, texture classes, pedotransfer functions | Without maps, the column's hydraulic and thermal parameters are given directly. With the `[maps]` soil maps, each layer's curve is Hodnett and Tomasella's (2002) van Genuchten fit (ED2's `SOIL_HYDRO_SCHEME = 2`) with Ottoni et al. (2019) conductivity, from texture and chemistry. Layers follow the SoilGrids depths | `[soil]`, `[maps]` | [soil_biophysics](science/soil_biophysics.md), "Hydraulic parameters from soil texture" |
-| `ISOILBC` 0–3; 1, `SLDRAIN` | Drainage `q = f·K` (free drainage `f = 1`, bedrock `f = 0`, a soil map's leaky base at its `f_leak`) or an aquifer, a head-driven two-way boundary. No slope-scaled lateral drainage | `[soil].water_bottom_bc` | [soil_biophysics](science/soil_biophysics.md) |
-| soil heat in the RK4 state | Implicit backward-Euler heat diffusion on internal energy; freeze/thaw and ice-aware conductivity and heat capacity always on. The bottom is no-flux (`geothermal`) or an optional Dirichlet anchor below the column. A shallow column reflects the annual wave off a no-flux base; the anchor is the alternative to deepening it | `[soil].thermal_bottom_bc`, `deep_temp`, `deep_depth` | [soil_biophysics](science/soil_biophysics.md), "The bottom thermal boundary" |
-| `NZS` (4), `IPERCOL` | A pack of up to 12 layers in CLM5's layering, five at the defaults: Niu–Yang cover fraction, new snow's density in the air temperature and the wind, settling and wind drift, grain growth and an albedo from the grains' radius, meltwater percolation through the layers, surface balance | `[ground_surface_layer.water]` | [ground_surface_layers](science/ground_surface_layers.md) |
-| `therm_lib8` saturation vapour pressure (Murphy–Koop family) | Ambaum (2020) over liquid and over ice, blended on the liquid fraction; its slope is Clausius–Clapeyron with the model's latent heat | | [ground_surface_layers](science/ground_surface_layers.md), "Vapour saturates over ice" |
-| `IED_GRNDVAP` 0–5; 0 (modified Lee–Pielke) | Dry-surface-layer resistance | `[soil].dsl_dmax`, `dsl_theta_init` | [soil_biophysics](science/soil_biophysics.md) |
-| `LEAF_MAXWHC` | Optional canopy interception into surface water with a Beer-law catch and a per-PFT storage capacity. Off by default | `[fast].canopy_water_on`, `intercept_alpha`; `[pft].*_intercept_k`, `*_surf_water_max` | [vegetation_energy_dynamics](science/vegetation_energy_dynamics.md) |
-| `DECOMP_SCHEME` 0–5; 2 | A seven-pool CENTURY carbon matrix (metabolic and structural litter above and below ground, microbial, slow, passive; lignin tracer). `"ed2"` has the topology of ED2's schemes 0–4 (three active pools) and the capped temperature and moisture responses of ED2's default; `"century5"` is ED2's scheme 5 (five active pools). Daily forward-Euler or matrix-exponential step; an optional semi-analytic steady-state spin-up that ED2 does not have. On by default | `[soil_carbon]` | [soil_carbon](science/soil_carbon.md) |
-| `N_PLANT_LIM`, `N_DECOMP_LIM` | Not implemented (carbon only) | | |
+| Maintenance | Q10 at 15 °C with logistic limits; stem after Chambers et al. (2004) (`ISTEM_RESPIRATION_SCHEME = 1`); root at the soil temperature over each cohort's rooting depth | one temperature response for leaf, stem and root, at 25 °C (`temp_response_form`); stem after Chambers et al. (2004), surface-based, with an optional sapwood term (`stem_resp_sapwood25`); root per soil layer on the patch's root profile ([plant_respiration](science/plant_respiration.md) §2–§4) | different by design |
+| Growth respiration | a tax on GPP at `growth_resp_factor`, split among the tissues by `GROWTH_RESP_SCHEME = 1` | on realized growth, emitted to the canopy air over the next day's fast steps (`[pft].growth_resp_factor`; §5–§6) | different by design |
+| Storage respiration | a flux to the canopy air, split among the tissues by `STORAGE_RESP_SCHEME = 1` | none (§7) | ED2 only |
+
+A rate taken from ED2 or from Chambers et al. is converted once from 15 °C to 25 °C, when the PFT parameters
+are written.
+
+### 3.3 Allocation and allometry
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Allocation | `growth_balive` daily, `structural_growth` monthly (`ISTRUCT_GROWTH_SCHEME = 1`) | FATES PARTEH hypothesis 1: four pools with allometric targets, a priority ladder each slow step, wood the residual; resorption of shed leaves and roots ([plant_carbon_allocation](science/plant_carbon_allocation.md) §1–§2) | different by design |
+| Allometry | `IALLOM = 3` | biomass after Chave et al. (2014) eq. 4; height `IALLOM = 3`'s power law or Chave's curve, per PFT (`[allometry]`; "The size allometry") | height equal; biomass different by design |
+
+The leaf-area coefficient `lai_b1` = 0.4677/2 comes from ED2's `size2bl` leaf fit,
+bleaf = `c14f15_bl_xx(1)`/(SLA·C2B)·(D²H)^0.6410495: SLA·bleaf, the leaf area, does not depend on SLA, so
+ED-MORE uses it directly. The wood area index is ED2's `wai` form, b1·D^b2, and the sapwood fraction ED2's
+`dbh2sf`. `root_to_leaf_ratio` is ED2's `q`.
+
+### 3.4 Demography
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Mortality | `CARBON_MORTALITY_SCHEME = 0`, a density-independent rate, frost mortality, treefall; `HYDRAULIC_MORTALITY_SCHEME` (off) | one hazard, Camac et al. (2018), on the moving-average diameter growth, plus treefall; a cohort with no leaves and no storage dies (`[pft].mort_*`; [demography](science/demography.md) §1) | different by design, closest to `CARBON_MORTALITY_SCHEME = 2`; ED2 only: frost and hydraulic mortality |
+| Recruitment | `REPRO_SCHEME = 2`: seeds shared among the polygon's patches | recruits in the parent patch plus a per-PFT seed rain (`seed_rain_recruits`) (§1, Recruitment) | ED2 only: seeds shared among patches |
+| Fusion and fission | `fuse_fiss_utils`; `MAXCOHORT` 80, `MAXPATCH` 30 | ED2's criteria: cohorts by height, patches by cumulative-LAI light profiles (`max_cohort` 60, `max_patch` 12) (§3, §4) | equal |
+| A frozen stand | `IVEGT_DYNAMICS = 0`: the initial state is kept | `[demography].demography_on = false`: no growth in size, mortality, recruitment or restructuring; phenology, allocation, storage and soil carbon run, and the growth the stand cannot take leaves it as frozen growth carbon (§7) | different by design |
+| Growth forms | trees, grasses, lianas | `[pft].growth_form`: tree, grass, moss; a grass or moss runs only in a frozen stand ([configuration](configuration.md), "The PFT file") | different by design |
+
+Each restructuring operator has its own switch under `demography_on` (`recruitment_on`, `cohort_fusion_on`,
+`cohort_fission_on`, `patch_disturbance_on`, `patch_fusion_on`); the cull and patch termination run whenever
+`demography_on` does. Cohort and patch ids are never reused, so a reader can follow a cohort through the
+output ([diagnostics](science/diagnostics.md) §3).
+
+### 3.5 Disturbance
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Treefall | `TREEFALL_DISTURBANCE_RATE` 0.0125 yr⁻¹; plants of 10 m or more die (`treefall_hite_threshold`), shorter ones survive with a probability of 0.10 (0.25 for grasses, `treefall_s_ltht`) | `[demography].patch_disturbance_rate` 0.014 yr⁻¹; plants of `disturbance_survive_height` (10 m) or more die, shorter ones all survive ([demography](science/demography.md) §1, §4) | equal form, rate at a setting; ED2 only: understory mortality |
+| Fire | `INCLUDE_FIRE` | none | ED2 only |
+| Land use, harvest | `IANTH_DISTURB` | none | ED2 only |
+
+### 3.6 Soil carbon
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Pools | `DECOMP_SCHEME` 0–5 (2 shipped): CENTURY pools, three active (0–4) or five (5) | a seven-pool CENTURY carbon matrix with a lignin tracer; `"ed2"` has the topology of schemes 0–4, `"century5"` of scheme 5 ([soil_carbon](science/soil_carbon.md) §2) | equal topology |
+| Rates | by scheme | `[soil_carbon]` keys, scheme 2's by default | equal to scheme 2 |
+| Temperature and moisture | scheme 2: logistic limbs; scheme 5: power laws | scheme 0's capped exponential in temperature and its exponential moisture limbs (§4) | different by design: the shipped scheme's forms are not offered |
+| Steady state | none | a semi-analytic spin-up (§8) | better |
+| Nitrogen | `N_PLANT_LIM`, `N_DECOMP_LIM` | none | ED2 only |
 
 ---
 
-## 3. Numerics
+## 4. Numerics
 
-ED-MORE differs from ED2 most deliberately here. The reference is
-[numerical_scheme](science/numerical_scheme.md); this section gives what an ED2 user needs first.
+The reference is [numerical_scheme](science/numerical_scheme.md); this section gives what an ED2 user needs
+first.
 
-### 3.1 What is frozen
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Integrator | `INTEGRATION_SCHEME = 1`, named fourth-order Runge–Kutta: the Cash–Karp 5(4) pair, committing the fifth order (`rk4_coms`); Euler and Heun deprecated, a hybrid under development | `[fast].time_integrator = "esdirk2"`: two stages, second order, L-stable, the leaf and canopy air solved by a 2×2 Newton in every stage (§3) | better: stable on stiff steps |
+| Explicit option | the same | `"rk45"`: the same Cash–Karp tableau; a step it cannot finish is redone on ESDIRK2 (`mean_work_rk45_rescue_py`) | equal tableau at a setting |
+| Tolerance | `RK4_TOLERANCE` 0.01, a maximum over the state | `[fast].rtol` (2×10⁻³; at most 10⁻⁴ for `"rk45"`), a weighted RMS over the canopy air and the soil heat (eq. (3)) | different by design |
+| Soil water | in the integrator's state | the soil–plant water network, once per step, on both integrators ([soil_plant_water](science/soil_plant_water.md) §3) | different by design |
+| Frozen coefficients | photosynthesis and plant hydraulics once per step, before the integrator | the same (`build_frozen`, §2) | equal |
+| Fast step | `DTLSM` (600 s) | `[fast].dt_fast`, required (900 s in the shipped configs), an accuracy setting (§5a) | equal |
+| Budgets | energy, water, CO₂ and carbon every step, relative tolerances; a breach stops the run | seven ledgers every fast step (the canopy air's energy, water and CO₂; the soil's energy and water; the whole patch's energy and water), the soil faces' water, and a slow-step ledger; a breach is reported, and stops the run with `[fast].debug_error = true` (§5b; [conservation](science/conservation.md)) | better: more ledgers, the slow step's too |
+| Work counters | error tallies (not compared) | `mean_work_*_py` outputs, written by default ([diagnostics](science/diagnostics.md) §4, "The numerics counters") | better |
+| Vapour pressure | Murphy and Koop (2005); latent heat linear in temperature | Ambaum (2020) over liquid and ice, blended on the liquid fraction; latent heat linear in temperature | different by design |
 
-Both models make the same semi-discretisation choice. Photosynthesis, stomatal conductance, dark
-respiration, canopy radiative transfer, plant hydraulic fluxes and aerodynamic conductances are computed
-once per fast step and held fixed while the integrator advances the state. ED2 calls `plant_hydro_driver`
-and `canopy_photosynthesis` before its integrator and the RK stages only read the results; ED-MORE's
-`build_frozen` does the same, for the same reason. Two consequences:
+**What is frozen.** Both models make the same semi-discretisation choice: photosynthesis, stomatal
+conductance, dark respiration, canopy radiative transfer and plant hydraulic fluxes are computed once per
+fast step and held while the integrator advances the state. Refining the step refines the freeze and the
+discretisation together, so a more accurate integrator at a given step eventually stops helping. The
+canopy-air to atmosphere conductances are not frozen: both models re-solve them at every stage. Freezing them
+gave a sustained period-2 oscillation in canopy-air temperature while every budget closed: conservation is
+not stability.
 
-- Refining the step refines the freeze and the discretisation together, so a more accurate integrator at a
-  fixed step eventually stops helping: the freeze error is the floor.
-- One coefficient is deliberately not frozen. The canopy-air to atmosphere conductances are re-solved at
-  every integrator stage against that stage's canopy-air state, as ED2 does (`canopy_turbulence8`).
-  Freezing them gave a sustained period-2 oscillation in canopy-air temperature while every conservation
-  budget closed. Conservation is not stability.
-
-### 3.2 Integrators
-
-| | ED-MORE | ED2 |
-|---|---|---|
-| Default | `esdirk2`: a two-stage, second-order, L-stable ESDIRK scheme with an embedded error estimate and adaptive sub-steps in each fast step | `INTEGRATION_SCHEME = 1`: adaptive fourth-order Runge–Kutta, `RK4_TOLERANCE = 0.01` |
-| Alternative | `rk45`: adaptive explicit Cash–Karp 5(4) over the whole state, the closest analogue of ED2's RK4. When it cannot resolve a step (a cold night under a closed canopy) it discards the step and redoes that fast step on `esdirk2` | `0` Euler (`NSUB_EULER`), `2` Heun, `3` hybrid (implicit canopy, explicit rest) |
-| Selected by | `[fast].time_integrator`; tolerance `[fast].rtol` | `INTEGRATION_SCHEME`, `RK4_TOLERANCE` |
-| Soil water | Advanced once per step by the soil–plant water network, on both schemes | Inside the RK4 state |
-| Leaf and canopy air | Solved implicitly within every `esdirk2` stage by a 2×2 Newton | Explicit within the stages (except scheme 3) |
-| Fast step | `[fast].dt_fast`, required | `DTLSM`, default 600 s |
-
-The ARS(2,2,2) tableau is usually presented as an IMEX pair, but this scheme is not IMEX: the explicit
-tableau is empty and it reduces to a plain two-solve ESDIRK2, which is what the config name means.
-
-### 3.3 Step size
-
-`dt_fast` in ED-MORE is an accuracy setting, not a stability boundary, because the conductances are
-re-solved at every stage. How the errors scale with the step, the converged leaf water potential and when
-a shorter step is advised (dry-season leaf-habit timing) are in
-[numerical_scheme](science/numerical_scheme.md) §5a and §6.
-
-### 3.4 Conservation
-
-ED2 checks energy, water, CO₂ and carbon budgets every photosynthesis step against relative tolerances
-(`tol_subday_budget`, `tol_carbon_budget` in `utils/budget_utils.f90`). ED-MORE closes whole-patch water and
-energy ledgers every fast step and a slow-step ledger for every slow operator, and `[fast].debug_error`
-turns a breach into a hard stop ([conservation](science/conservation.md)). Two cautions carry over to any
-model with this structure:
-
-- A whole-column ledger cannot see enthalpy placed in the wrong layer. ED-MORE also checks, per soil layer,
-  the mass the energy equation was charged for against the mass the water actually moved.
-- A closed budget shows the bookkeeping is right, not that the trajectory is physical.
-
-### 3.5 Parallelism and determinism
-
-With OpenMP (on by default at build time, requested with `[run].n_threads`), a site run threads over its
-patches and a region threads over its polygons, one polygon per thread. The output is byte-identical at
-any thread count: site accumulators are staged per sub-step and patch and folded in patch order instead of
-by `reduction(+:)`. There is no GPU build (offload measured slower than the CPU) and no MPI; a larger
-domain is split into regions run as separate jobs. See [building](building.md), "Parallel builds".
-
-### 3.6 Known limitations
-
-The numerical limitations and open questions are listed in
-[numerical_scheme](science/numerical_scheme.md) §7.
+**The run loop.** ED2's `ed_model` is one time loop at `DTLSM`: each step the canopy radiation and the
+integrator advance every site, the step that ends a day calls `veg_dynamics_driver`, with the month's and
+year's operators at their boundaries, and the output is written at its intervals. ED-MORE's loop is the slow
+step, with the fast loop nested in it (`polygon_step`, `advance_one_step`); a month's or year's
+restructuring is marked owed at the boundary and done at the start of the next slow step
+([order_of_processes](science/order_of_processes.md) §1–§2, §5). The energy-to-temperature inverter is ED2's `uextcm2tl` and `uint2tl`.
 
 ---
 
-## 4. Running them
+## 5. Forcing
 
-### 4.1 Configuration
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Format | HDF5 drivers listed in `ED_MET_DRIVER_HEADER` | `[forcing].format`: `"default"` (time series at a list of points) or `"ERA5land"` (one netCDF file per variable per month on the 0.1° grid; a region requires it) ([forcing](science/forcing.md) §1) | different by design |
+| Gaps | — | none filled: a NaN in a required field stops the run (§10) | — |
+| Record averaging | `IMETAVG` 0–3 (instantaneous, ending, beginning, centred) | `[forcing].avg_convention`: `"end"` or `"begin"`; sub-daily shortwave conserves the interval mean on the model sun (§3, §5) | equal for 1 and 2; ED2 only: 0 and 3 |
+| Shortwave partition | `IMETRAD` 0–5; 5 shipped: a logistic diffuse fraction of the clearness index (`short_bdown_clearidx`) with a PAR share that follows it (Tsubo and Walker 2005) | `[forcing].sw_partition` (required): `"clearidx"` (Erbs et al. 1982), `"logistic"`, `"weiss_norman"` (ED2's `short_bdown_weissnorman`) or `"passthrough"`; PAR shares `fpar_beam`, `fpar_diffuse` (ED2's constants) (§6) | equal at a setting for the diffuse fraction and Weiss–Norman; ED2 only: the varying PAR share |
+| Longwave | required in the driver | from the file, or synthesized (`lwdown_source = "synthesize"`, `lw_clear_form` Brutsaert or Idso, a cloud correction) (§11) | better |
+| Rain and snow | Jin et al. (1999): liquid share 0.2 (T − T₃) up to T₃ + 2 K, then all rain by T₃ + 2.5 K | linear between `precip_all_snow_temp` and `precip_all_rain_temp` (T₃ ∓ 1 K by default), optionally on the wet bulb (`precip_wet_bulb_weight`) (§7) | different by design; ED2's end points at a setting |
+| Heights | one reference height | `tq_height`, `wind_height`, `height_above` (`"zero_plane"` or `"ground"`); a reanalysis's open-terrain wind brought to the canopy (`wind_exposure`); each patch's surface layer from its own displacement (§8) | better |
+| Terrain | `calc_met_lapse` exists but is bypassed | temperature, pressure, humidity and longwave lapsed from the forcing cell's elevation to each site's; each site's slope and aspect on the direct beam (§8, Step 1) | better |
+| CO₂ | `INITIAL_CO2` or the driver | `[forcing].co2_source`: a constant (`co2_const`) or a series (`co2_file`) read on model time (§12) | equal |
+| Recycling | `METCYC1`, `METCYCF` | `recycle`, `recycle_start`, `recycle_end`, day-of-year exact (§9) | equal |
 
-| | ED-MORE | ED2 |
-|---|---|---|
-| Format | Two TOML files: the main file and the PFT file it names in `[init].pft_config` | `ED2IN` namelist, optional XML (`IEDCNFGF`), `EVENT_FILE` |
-| Missing and unknown keys | A required key that is missing, or any key ED-MORE does not read, stops the run and is named. There are no built-in PFT defaults | Defaults in `ed_params.f90`; XML overrides |
-| Scheme selectors | Few; most processes have one implementation | About 40 `I*` flags, many with legacy and beta branches |
-| Derived parameters | `derive_config`; fitted PFT traits are computed outside the model by `scripts/prepare_input/pft_traits` | `ed_params.f90` |
-| Provenance | The per-PFT table a run used is written to `<prefix>_pft_parameters.csv` | `ATTACH_METADATA` |
-
-The no-defaults rule is the biggest practical difference in setting up a run. A config fully determines the
-simulation and cannot silently inherit a parameterisation you did not read; but you must supply every
-trait.
-
-### 4.2 Initialization
-
-| | ED-MORE | ED2 |
-|---|---|---|
-| Modes | `[init].init_mode`: 0 near-bare ground, 1 a cohort census (inventory), 2 a state file | `IED_INIT_MODE` −1…7: bare, near-bare, ED-1.0 to ED-2.1 histories, multi-file nearest-neighbour, lidar-compatible |
-| Soil state | `[init].soil_temp`, `soil_theta` | `ISOILSTATEINIT`, `SOILSTATE_DB` |
-| Site properties | `[site]` and `[soil]`; for a region, per cell from the `[maps]` maps on the forcing grid: soil depth, texture, chemistry, bottom boundary, deep temperature and Chave's E | Map databases: `VEG_DATABASE`, `SOIL_DATABASE`, `SLCOL_DATABASE`, `SOILDEPTH_DB`, `LU_DATABASE`, `THSUMS_DATABASE` |
-
-ED-MORE reads no vegetation database. A near-bare start's `[pft].nbg_init_density` is ED2's `init_density`:
-each patch gets one cohort of every PFT whose density is above zero, at its `min_recruit_height` (ED2's `hgt_min`).
-
-### 4.3 Meteorological forcing
-
-| | ED-MORE | ED2 |
-|---|---|---|
-| Format | `[forcing].format`: `"default"` (an ED-MORE forcing file of time series at a list of points) or `"ERA5land"` (the ED_ERA5land archive, one netCDF file per variable per month on the 0.1° grid; a region requires it). With `forcing_on` false, a constant reference climate | `ED_MET_DRIVER_HEADER` pointing at HDF5 files, `IMETTYPE` |
-| Gap filling | None: a NaN in a required field is a hard error | |
-| Shortwave partition | `[forcing].sw_partition`: `"clearidx"` (the Erbs et al. 1982 clearness-index correlation, default), `"weiss_norman"` or `"passthrough"` (pre-split streams in the file) | `IMETRAD` 0–5: as-is, Sellers, Weiss–Norman, all diffuse, all direct, Bendix clearness index |
-| Averaging convention | `[forcing].avg_convention`: a record is the mean of the interval ending (`"end"`) or beginning (`"begin"`) at its stamp; sub-daily shortwave is reconstructed conserving the interval mean on the model sun | `IMETAVG` 0–3 |
-| Multi-year cycling | Declared calendar recycling window (`recycle*`), day-of-year exact, 29 February reconciled | `METCYC1`, `METCYCF`, `ISHUFFLE` |
-| Downwelling longwave | From the file, or synthesized (Brutsaert clear sky with a cloud correction) | Required in the driver |
-| CO₂ | `[forcing].co2_source`: a constant (`co2_const`) or a prescribed series (`co2_file`) read on model time, never from the met file | `INITIAL_CO2` or the driver |
-| Terrain | A lapse from the forcing cell's elevation to each site's, and each site's slope and aspect on the direct beam | |
-| Preparation | `scripts/prepare_input/era5/` | Community drivers in ED2 format |
-
-The no-gap-filling policy is deliberate and rejects forcing files ED2 would run. Synthesized longwave is a
-fallback for forcing without it, not a substitute for a measured series
-([forcing](science/forcing.md) §11).
-
-What the forcing code in `src/io/met` takes from ED2:
-
-- **The sample a step reads** is ED2's `cgrid%metinput`, held in `met_forcing_t` and passed by the driver,
-  not kept as a global. A region's polygon keeps its cell's latitude and longitude, as an ED2 polygon does.
-- **Wind** interpolates as a squared speed, conserving kinetic energy, as ED2's `vels` does.
-- **The Weiss–Norman partition** follows ED2's `short_bdown_weissnorman` (`radiate_utils.f90`). ED-MORE keeps
-  ED2's visible diffuse term, which scales the beam it subtracts by cos z once more than other
-  implementations of WN85 eq. 3, and ED2's behaviour just above the grazing cutoff (cos z ≈ 0.0175–0.029),
-  where the NIR diffuse stream can go slightly negative while the four streams still sum to the total
-  ([forcing](science/forcing.md) §6).
-- **The rain/snow split** is a simplified form of ED2's Jin (1999) ramp.
-- **The grid match**: `great_circle_distance` ports ED2's `dist_gc` (`great_circle.f90`), and
-  `nearest_grid_index` the argmin loop of `match_poly_grid`.
-- **Recycling** maps a model year into the window as ED2's `year_use` substitution does, anchored on the
-  window's declared start rather than on 1 January; 29 February becomes 28 February in a non-leap file
-  year, as ED2's `read_ol_file` repeats 28 February.
-- **The temperature lapse** is ED2's `calc_met_lapse`.
-
-### 4.4 Output
-
-The output is the largest usability difference ([diagnostics](science/diagnostics.md)).
-
-| | ED-MORE | ED2 |
-|---|---|---|
-| Format | netCDF through the C library (no netCDF-Fortran dependency, so it builds under ifx and nvfortran) | HDF5 |
-| Statistics | A `mean_<x>` variable is the time mean over its record's period; `<x>` is a state's value at the period's end; `diel_<x>` is the mean diel cycle of `mean_<x>` (`[output].diel_interval`) | Means; `IQOUTPUT` adds a mean diurnal cycle |
-| Variable selection | Every variable is selectable per timescale, by name or pattern (`"*_co" = false`, `"mean_*_py" = "M Y"`): registry defaults, then the `[output].io_config` lines, the most specific winning | A fixed schema per file type, gated by `IFOUTPUT`, `IDOUTPUT`, `IMOUTPUT`, `IQOUTPUT`, `IYOUTPUT`, `ITOUTPUT`, `IOOUTPUT` and `IADD_{SITE,PATCH,COHORT}_MEANS` |
-| Timescales | Four tiers, each enabled and chunked on its own: sub-daily (F), daily (D), monthly (M), annual (Y) | Per-file-type frequencies plus `FRQFAST`, `FRQSTATE` |
-| Axes | polygon, site, patch, cohort, soil layer, PFT, diameter size class, and patch × soil layer | polygon, site, patch, cohort |
-| Aggregation | Declared as data on each variable (a weight and mean versus sum), so one registry line emits a field's patch, site, PFT and size-class rollups | Hard-coded per variable |
-| Discovering variables | `edmore --dump-io-config` lists every variable by group with its default and possible tiers | Read the source or the wiki |
-| Empty sets | A mean over an empty set is `_FillValue`; a sum is a true 0 | |
-| State files | A separate stream, `[output].state_write`, every `state_interval` days, months or years: the raw prognostic state at an instant | `ISOUTPUT`, `FRQSTATE`, HDF5 histories |
-| Post-processing | the examples' plotting scripts: example 03's for its stand file, example 05's `plot_pft_size.py` for the diagnostic files | Community scripts |
-
-Variable names follow `[mean_]<quantity>[_<breakdown>]_<level>` ([diagnostics](science/diagnostics.md) §3). Three
-conventions matter for analysis code. Sub-daily variables share a name with
-their coarse namesakes, and putting a variable on a tier it has no value for is rejected at start-up
-instead of writing fill. Cohort and patch axes are forbidden on the annual tier, because a window longer
-than a month would straddle the disturbance restructuring. And **the cohort order of the output is the
-month's, not the day's**: ED2 changes its plants' size (structural growth) and number (mortality) once a
-month, so its stand keeps one order through the month, while ED-MORE changes them every slow step and
-re-sorts the stand each day.
-Every record of a month is written in the month's end order, keyed by cohort id, so a slot holds one
-cohort through the month, and the first cohort of a patch is the tallest at the month's end, not on every
-day ([diagnostics](science/diagnostics.md) §3, The cohort order of a month's records).
-
-What the output code in `src/io/output` takes from ED2:
-
-- **The temporal reduction** follows ED2's `integrate_` / `normalize_` / `zero_` family: a variable is
-  folded into its window each step, normalized when the window closes, and re-seeded (`integrate_scalar`,
-  `integrate_slab`, `normalize_scalar`, `normalize_slab`, `reset_buffer`).
-- **The diameter size classes** are ED2's (DBH classes): a cohort lands whole in the class of its mean diameter, never split,
-  which makes `mean_nplant_size_py` a stem-density distribution comparable to a forest inventory.
-- **The relative saturation** `soil_wetness`, (θ − θr)/(θs − θr), carries ED2's name.
-
-### 4.5 Build, test, scale
-
-| | ED-MORE | ED2 |
-|---|---|---|
-| Build | CMake ≥ 3.20 resolves Fortran module dependencies | `make` with per-platform `include.mk`; the "run make six times" pattern |
-| Compilers | ifx, gfortran and nvfortran ([building](building.md), "Compilers") | gfortran, ifort, others |
-| Dependencies | netCDF-C | HDF5, optionally MPI |
-| Tests | CTest, one test per module in a tree mirroring `src/`; Release and Debug | `EDTS` regression suite on whole-model output |
-| Parallelism | OpenMP over patches (site) or polygons (region), bit-identical at any thread count | MPI over polygons plus OpenMP within a rank |
-| Scale | One site, or a region of polygons in one process | Single points, regional grids, or coupled to BRAMS |
-
-ED-MORE has no equivalent of EDTS. That is the gap behind the "not benchmarked" caveat above.
-
-### 4.6 Model state
-
-ED-MORE's state files, `src/state/ed_{cohort,patch,site,polygon}_state_vars.f90`, do the job of ED2's
-`memory/ed_state_vars.F90` and are named after it: they define the cohort, patch, site and polygon types
-and the routines that allocate, copy and reorder them. Three differences:
-
-- **No global state.** ED2 holds the model's state in the module-level `edgrid_g`. ED-MORE's modules define the
-  types and the routines on them only; the state is passed as an argument.
-- **One list per operation.** ED2 copies or packs each cohort array in every routine that moves cohorts,
-  which is where its "forgot to reallocate one array" bugs come from. ED-MORE lists every cohort field once
-  in each of a few lockstep routines (allocate, free, grow, move, reorder, copy), all in one section order,
-  and every sort, fusion and compaction goes through them.
-- **Rates are not state.** ED2 keeps `ddiameter_dt`, `dagb_dt` and `mort_rate` in the cohort type, so every copy
-  carries them. ED-MORE computes the tendencies into a separate bundle each step and applies them at once; the
-  output reads them from the slow diagnostic block.
-
-The fast-to-slow maintenance-respiration accumulators (`leaf_resp_accum`, `stem_resp_accum`,
-`root_resp_accum`) mirror ED2's `today_leaf_resp`, `today_stem_resp` and `today_root_resp`, kept apart from
-gross GPP as ED2 keeps them.
-
-### 4.7 Where the shared functions come from
-
-The curves in `src/share/functions` state ED-MORE's own rationale in their comments and their science pages;
-what they take from ED2 is listed here.
-
-- **Allometry** (`ed_allometry_lib`). The pan-tropical curves are ED2's `iallom = 3` (`ed_params.f90`,
-  `utils/allometry.f90`). The shipped config gives every PFT one coefficient set; a PFT file may give each
-  PFT its own curve and coefficients. The leaf-area coefficient `lai_b1` = 0.4677/2 comes from ED2's
-  `size2bl` leaf fit, bleaf = `c14f15_bl_xx(1)`/(SLA·C2B)·(D²H)^0.6410495: SLA·bleaf, the leaf area, does
-  not depend on SLA, so ED-MORE uses it directly. The wood area index is ED2's `cpatch%wai` form, b1·D^b2, and
-  the sapwood fraction ED2's `dbh2sf`.
-- **Plant hydraulics** (`ed_plant_hydr_lib`). The sapwood conductivity against wood density is Xu et al.
-  (2016) as ED2 codes it (`plant_hydro_scheme = 2`), with wood density held to ED2's 0.35–0.95 g cm⁻³; it
-  is computed outside the model, by `scripts/prepare_input/pft_traits`. The root profile is ED2's cumulative exponential;
-  over the rooting depth it sums to 1 − β, and ED-MORE divides by that so the fractions sum to one.
-- **Soil water** (`ed_soil_hydr_lib`). The van Genuchten parameters follow Hodnett and Tomasella (2002)
-  and the saturated conductivity Ottoni et al. (2019), as ED2's `soil_hydro_scheme = 2` uses them; the
-  residual water content is floored as ED2 floors it; the pore connectivity −1 is ED2's
-  ([soil_biophysics](science/soil_biophysics.md)).
-- **Thermodynamics** (`ed_therm_lib`). The energy-to-temperature inverter is ED2's `uextcm2tl` and
-  `uint2tl`. ED2's saturated soil conductivity counts liquid water only; ED-MORE's counts the ice in a frozen
-  layer.
-- **Calendar** (`ed_time`). ED2's daylength takes the polar-day branch at arg ≤ 1, which is wrong; ED-MORE
-  takes it at arg ≤ −1. A month step clamps the day into the target month, as ED2's does.
-- **Temperature response** (`ed_therm_lib`). The peaked form is Medlyn et al. (2002)'s, as FATES also
-  uses it.
-
-### 4.8 Where the configuration defaults come from
-
-The reference config, `ed_config_main.toml`, gives each key's default and meaning; what the defaults take
-from ED2 and the models ED2 builds on is listed here.
-
-- **Snow** (`[ground_surface_layer.water]`). `[ground_surface_layer].min_depth`, the depth from which water is a layer, stands in for ED2's `tiny_sfcwater_mass`. The liquid-holding fraction 0.10 is LEAF-3's 1:9 ratio
-  of liquid to ice.
-- **Canopy aerodynamics** (`[aerodynamics]`). The roughness and displacement come from the canopy's drag as in
-  ED2's `icanturb = 2` (Massman 1997), with ED2's constants (`stress_ratio_dense`, `stress_ratio_rate`,
-  `roughness_sublayer`, `[pft].drag_coefficient`); the Monin–Obukhov constants and the convective velocity scale `wc` are CLM5's, and the
-  ground conductance's stability factor (`gamma_g`) and its dense-canopy scale (`ground_eddy_scale`) CLM4's
-  ([canopy_aerodynamics](science/canopy_aerodynamics.md)). The flat-plate (leaf) and cylinder (wood) Nusselt
-  coefficients keep ED2's and CLM's values in `aero_params_t`, with no key.
-- **Soil carbon** (`[soil_carbon]`). Every default is ED2's (`decomp_coms.f90`, `ed_params.f90`), from its
-  schemes 0–4: the decay rates `k_fast` … `k_pass` are `decay_rate_fsc`, `_stsc`, `_msc`, `_ssc` and `_psc`
-  (ED2's `decay_rate_ssc` depends on the scheme; ED-MORE takes 0.2), the respired fractions `er_*` are ED2's
-  `r_fsc`, `r_stsc_o`, `r_stsc_l`, `r_ssc`, `r_psc` and `r_msc_int`/`_slp` (respired is 1 − transferred),
-  and the capped temperature and water responses are ED2's. `"ed2"` carries the topology of ED2's
-  `DECOMP_SCHEME` 0–4 and `"century5"` that of scheme 5; the default `"euler"` step is ED2's forward Euler
-  ([soil_carbon](science/soil_carbon.md)).
-- **PFT traits** (`ed_config_pft.toml`). `root_to_leaf_ratio` is ED2's `q`, and `nbg_init_density` ED2's
-  `init_density`.
-- **The soil column.** Depths are negative downward, interface elevations ≤ 0, as ED2's `slz`.
-
-### 4.9 Where the fast loop's forms come from
-
-The fast-loop kernels in `src/fast_dynamics` state ED-MORE's own rationale in their comments and their science
-pages. What they take from ED2, beyond the frozen coefficients, the per-stage turbulence and the
-integrators of §3.1–3.2 and the biophysics of §2.3, is listed here.
-
-- **Leaf gas exchange** (`ed_leaf_gas_exchange`). ED2 sets the C4 initial slope `kp = klowco2·vm`, so it
-  inherits Vcmax's temperature response, high-temperature deactivation included; ED-MORE gives `kp25` Vcmax's
-  activation and deactivation set, as it does TPU. The leaf water potential that drives the stomata is
-  diagnosed once per fast step from the step-start leaf water and held through the stages, as ED2 holds it
-  through `DTLSM`.
-- **Roots** (`ed_plant_hydraulics`). The rooting depth `root_depth_b1·H^root_depth_b2` is ED2's height
-  allometry `IALLOM = 1`: 5 m for a 35 m tree.
-- **Maintenance respiration** (`ed_respiration`). The stem term is Chambers et al. (2004)'s surface-area
-  form on the stem (a cylinder plus the branch area from the WAI), scaled by the aboveground structural
-  fraction, as ED2 codes it; the fine-root term is ED2's per-`broot` form, a per-kgC baseline times the
-  layer-summed temperature scale times the fine-root carbon. ED2 references both at 15 °C and ED-MORE at 25 °C,
-  so a value taken from ED2 or Chambers is converted once, when the PFT parameters are set.
-- **Leaf and wood boundary layers** (`ed_canopy_aerodynamics`). The Nusselt kernel and its coefficients are
-  ED2's, as are the air's viscosity and thermal diffusivity, linear in temperature about 0 °C. ED2 forms the
-  Reynolds number with the thermal diffusivity, $`u\ell/\alpha`$; ED-MORE uses the kinematic viscosity,
-  $`u\ell/\nu`$, so its Re is 1.42 times ED2's and a laminar leaf's forced conductance 1.19 times. ED2
-  adds the forced and free Nusselt numbers; ED-MORE combines them as the cube root of the sum of their
-  cubes, Churchill (1977)'s correlation for mixed convection, which is below the sum wherever both are
-  non-zero.
-- **The ground's coupling to the canopy air** (`ed_canopy_aerodynamics`). ED2's bare-ground conductance is
-  $`u_*\,\mathrm{temp1}`$, the canopy air's own factor to the atmosphere, so bare ground crosses the
-  surface layer twice. ED-MORE takes CLM5's soil coefficient,
-  $`\kappa u_*/(0.13\,(z_{0g}u_*/\nu)^{0.45})`$, which spans only the layer between the soil and its
-  roughness height, so bare ground's resistance to the reference height is CLM5's. A patch without cohorts
-  has ED2's bare roughness, `soil_rough` 0.01 m, times $`e^{\psi_h}`$. The ground's air is in series with the
-  sublayer, under ED2's eddy diffusivity of the canopy (`kvwake` and the wind-following term, with ED2's
-  `tprandtl`), plus CLM4's dense-canopy scale; Sakaguchi and Zeng's stability factor, which CLM puts on the
-  dense-canopy term alone, lowers that air's resistance, over the canopy's height above the snow pack
-  ([canopy_aerodynamics](science/canopy_aerodynamics.md) eq. (7b)).
-- **Tissue and soil energy** (`ed_fast_integ_derivs`, `ed_fast_integ_frozen`, `ed_soil_heat`). The leaf
-  pays the full vapour enthalpy of what it transpires and the soil the liquid internal energy of what the
-  roots draw, each once, as ED2's `rk4_derivs` charges `tq2enthalpy(T_leaf)` and `uint_water`. The
-  advected-enthalpy names are ED2's: `qwflux_wl` is the sap flow's enthalpy into the leaf, `qloss_frozen` is
-  ED2's `qloss` (the root water's enthalpy leaving the soil), and `q_wood_net` is `qloss − qwflux_wl`. The
-  soil water-enthalpy faces take the upward-positive sign of ED2's `qw_flux_g`.
-- **Soil water** (`ed_fast_integ_water_derivs`). Not ED2's thickness-weighted geometric mean of the two nodes'
-  conductivities: each side of a face is a half-cell of its node's material, exact for steady flow in the
-  material's Kirchhoff potential, the two halves in series between two materials. Across a material
-  boundary the mean takes most of its conductivity from the thinner node, a thin litter's over a clay.
-  The aquifer face keeps ED2's mean.
-- **Canopy air** (`ed_fast_integ_stage`). Neither model clamps the canopy-air humidity at
-  saturation: transient supersaturation is relaxed by a condensation sink, not cut off.
-- **Carbon bookkeeping** (`ed_fast_state`). Gross GPP and the maintenance losses are summed apart over the
-  day and netted by the daily allocator, as ED2 does.
-
-### 4.10 Where the slow dynamics' forms come from
-
-The slow-loop code in `src/slow_dynamics` states ED-MORE's own rationale in its comments and its science pages.
-What it takes from ED2 is listed here.
-
-- **The slow driver.** `ed_slow_dynamics` plays the part of ED2's `veg_dynamics_driver`. Leaf phenology
-  runs inside the slow dynamics, as ED2's `phenology_driv` runs inside its vegetation dynamics.
-- **Allocation** (`ed_plant_carbon_allocation`). It covers ED2's `growth_balive` and `structural_growth` in
-  one update per slow step, and follows FATES's PARTEH hypothesis 1 ("allometrically guided, carbon only"): every pool
-  has an allometric target, and the residual builds wood.
-- **Soil carbon** (`ed_soil_carbon`).
-  - The seven pools are ED2's CENTURY set, and the network is ED2's `update_C_and_N_pools`, reorganized as a
-    carbon matrix.
-  - The `euler` step is ED2's forward Euler.
-  - The above-ground pools take the surface temperature and the below-ground ones the active layer's, as
-    ED2's `A_decomp` and `B_decomp`.
-- **Cohort and patch fusion and fission** (`ed_slow_restructure_cohorts`, `ed_slow_restructure_patches`).
-  - They are ED2's `fuse_fiss_utils`; `fuse_cohorts` and `fuse_patches` keep ED2's names.
-  - Patch fusion compares ED2's cumulative-LAI light profiles (`patch_light_profile`).
-- **Treefall disturbance** (`apply_patch_disturbance`). The survivorship is ED2's treefall: cohorts at or
-  above the survival height die in the gap, and the understory survives into it.
-- **Light plasticity** (`ed_plant_traits`). It ports ED2's `update_cohort_plastic_trait` (Lloyd et al. 2010).
-
-### 4.11 Where the run loop's form comes from
-
-- **ED2.** `edmain` calls `ed_driver`, which initializes the run and calls `ed_model`, one time loop at the
-  integration step (`DTLSM`): each step the canopy radiation and the integrator advance every site, a new day
-  calls `veg_dynamics_driver`, a new month reads the meteorological drivers, and the output is written at its
-  intervals.
-- **ED-MORE.** `edmore` drives `ed_region`: `region_open` builds the run, `region_step_month` steps it a
-  month at a time, and `region_finalize` closes it. Each slow step of each polygon is `polygon_step`, and
-  `ed_stepper`'s `advance_one_step` runs the fast loop's sub-steps inside it, then the slow dynamics
-  ([order_of_processes](science/order_of_processes.md) §1–§2). The loop is the slow step, with the fast loop
-  nested in it, where ED2's is the fast step with the dynamics called on the calendar. The forcing is loaded,
-  and the output written, between the steps of every polygon rather than inside them; a region reads its
-  next month on one thread while its polygons step, outside any polygon's step.
+What the forcing code takes from ED2: the sample a step reads is ED2's `cgrid%metinput`, passed as an
+argument; wind is interpolated as a squared speed, as ED2's `vels`; the Weiss–Norman split keeps ED2's visible
+diffuse term and its behaviour just above the grazing cutoff (§6); `great_circle_distance` ports ED2's
+`dist_gc` and `nearest_grid_index` the loop of `match_poly_grid`; a recycled year maps into its window as
+ED2's `year_use` does, with 29 February becoming 28 February in a non-leap file year. With ED2's logistic
+coefficients the clearness index still differs a little: ED2 divides by 1353.3 W m⁻² times cos z, and
+ED-MORE's extraterrestrial irradiance carries the Earth–Sun distance factor (§6).
 
 ---
 
-## 5. Quick checklist: what an ED2 user will find missing
+## 6. Output, state files and restart
 
-- Fire (`INCLUDE_FIRE`), land use and logging (`IANTH_DISTURB`, `SL_*`, `CL_*`)
-- Nitrogen limitation (`N_PLANT_LIM`, `N_DECOMP_LIM`)
-- MPI, and polygons that share seeds or area (a polygon's sites do not exchange area or seeds)
-- Vegetation, land-use and thermal-sum map databases (`VEG_DATABASE`, `LU_DATABASE`, `THSUMS_DATABASE`)
-- Prescribed phenology from files (`IPHEN_SCHEME = 1`)
-- Frost mortality, explicit hydraulic-failure mortality and a separate carbon-starvation term
-- Seed dispersal between patches (`REPRO_SCHEME = 2`)
-- Big-leaf mode (`IBIGLEAF`), horizontal shading (`IHRZRAD`), finite crown radius (`CROWN_MOD`)
-- Multi-layer snow (`NZS` > 1)
-- ED2's 17-PFT parameter set: ED-MORE ships no PFT defaults
-- Any published benchmarking against ED2
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Format | HDF5 | netCDF through the C library | different by design |
+| Statistics | means; `IQOUTPUT` adds a mean diurnal cycle | `mean_<x>`, the period's mean; `<x>`, the state at its end; `diel_<x>`, the mean diel cycle (`[output].diel_interval`) ([diagnostics](science/diagnostics.md) §4) | equal |
+| Selection | a schema per file type (`IFOUTPUT`, `IDOUTPUT`, `IMOUTPUT`, `IQOUTPUT`, `IYOUTPUT`, `ITOUTPUT`) | each variable selectable per tier by name or pattern in `[output].io_config`; four tiers, sub-daily, daily, monthly, annual (§5) | better |
+| Axes | polygon, site, patch, cohort | also soil layer, PFT, diameter class, and patch × soil layer (§3) | better |
+| Discovering variables | the source | `edmore --dump-io-config` | better |
+| State files | `ISOUTPUT`, `FRQSTATE` | `[output].state_write`, `state_interval`, and one at the end; a `state_format` attribute ([order_of_processes](science/order_of_processes.md) §6, "The state file") | equal |
+| Restart | `RUNTYPE = 'HISTORY'` | `[init].init_mode = 2`; the run continues the output files its first record belongs to; the restart is exact (the test `restart_exact`) ([configuration](configuration.md), "Output") | better: tested exact |
 
-## 5a. ED2 two-stream defects found during the port
+Three conventions matter for analysis code. Sub-daily variables share a name with their coarse namesakes, and
+a variable put on a tier it has no value for is rejected at start-up. Cohort and patch axes are forbidden on
+the annual tier, because a window longer than a month would straddle the disturbance restructuring. And
+**the cohort order of the output is the month's, not the day's**: ED2 changes its plants' size and number
+once a month, so its stand keeps one order through the month, while ED-MORE changes them every slow step;
+every record of a month is written in the month's end order, keyed by cohort id
+([diagnostics](science/diagnostics.md) §3, "The cohort order of a month's records").
 
-Six defects in ED2's `icanrad = 2` canopy radiative transfer, found while porting it and verified against
-the longwave sibling routine, `old_twostream_rad.f90`, `multiple_scatter.f90`, and the CLM, Sellers (1985)
-and SCOPE references. They are recorded here because two of them are the reason ED-MORE's radiative transfer
-is structured as it is.
+What the output takes from ED2: the temporal reduction follows ED2's `integrate_` / `normalize_` / `zero_`
+family; the diameter size classes are ED2's, a cohort landing whole in the class of its diameter; the relative
+saturation `soil_wetness`, (θ − θr)/(θs − θr), carries ED2's name. The fast-to-slow maintenance-respiration
+accumulators mirror ED2's `today_leaf_resp`, `today_stem_resp` and `today_root_resp`, kept apart from gross
+GPP.
 
-ED-MORE targets `icanrad = 2`: `icanrad` is namelist-restricted to `{1,2}`, so the old two-stream is
-unreachable dead code. That option forbids `crown_mod = 1`, so the crown area index is identically 1, and
-ED-MORE implements that closed-crown path, which is ED2's own supported configuration.
+---
+
+## 7. Parallel runs and regions
+
+| | ED2 | ED-MORE | Status |
+|---|---|---|---|
+| Parallelism | MPI over polygons, OpenMP within a rank | OpenMP over a site's patches or a region's polygons (`[run].n_threads`), costliest first; output byte-identical at any thread count ([numerical_scheme](science/numerical_scheme.md) §6a) | different by design; ED2 only: MPI |
+| Regions | grids of polygons | `[run].mode = "region"`: every selected ERA5-Land cell of `[region].box_nwse` its own polygon, its soil and site properties from the `[maps]` maps; with more than one polygon, one thread reads the next month's forcing while the polygons step ([configuration](configuration.md), "Regional runs") | different by design |
+| Sites of a polygon | at the default `IED_INIT_MODE = 6`, sites differ in soil only; mode 3 reads elevation, slope and aspect per site | `[[sites]]`: each its `area_fraction`, soil column, `elevation`, `slope`, `aspect` and `census_site_id`; a region refuses `[[sites]]` ("Several sites") | better at ED2's default |
+| Coupling | BRAMS | none | ED2 only |
+
+A larger domain is split into regions run as separate jobs.
+
+---
+
+## 8. Configuration, initialization and the code
+
+| | ED2 | ED-MORE |
+|---|---|---|
+| Format | `ED2IN` namelist, optional XML (`IEDCNFGF`), `EVENT_FILE` | two TOML files: the main file and the PFT file it names in `[init].pft_config` |
+| Keys | defaults in `ed_params.f90`, XML overrides | most keys required; optional keys (solver settings, switches, whole blocks, optional PFT traits) take the default the reference configs list. Missing, unknown and inapplicable keys are collected and the run stops naming them all ([configuration](configuration.md), "The parameter philosophy") |
+| Scheme selectors | about 40 `I*` flags | few; a choice stays where both branches are defensible |
+| Derived traits | `ed_params.f90` | computed outside the model by `scripts/prepare_input/pft_traits` and written into the PFT file |
+| Provenance | `ATTACH_METADATA` | every key the run read, its value and whether the file set it, in `<prefix>_parameters.csv` beside the output (and beside the state files); the PFT table in `<state_file_prefix>_pft_parameters.csv` beside the state files |
+| Starts | `IED_INIT_MODE` −1…7 | `[init].init_mode`: 0 near-bare ground, 1 a cohort census, 2 a state file ([configuration](configuration.md), "How a run starts") |
+| Site properties | `VEG_DATABASE`, `SOIL_DATABASE`, `SLCOL_DATABASE`, `SOILDEPTH_DB`, `LU_DATABASE`, `THSUMS_DATABASE` | `[site]` and `[soil]`; for a region, per cell from the `[maps]` maps on the forcing grid: soil depth, texture, chemistry, bottom boundary, deep temperature, Chave's E ("Input maps") |
+| Build | `make` with per-platform `include.mk` | CMake; ifx, gfortran and nvfortran ([building](building.md)) |
+| Dependencies | HDF5, optionally MPI | netCDF-C |
+| Tests | the EDTS regression suite on whole-model output | CTest, one test per module in a tree mirroring `src/`, Release and Debug; no EDTS equivalent |
+
+A near-bare start's `[pft].nbg_init_density` is ED2's `init_density`: each patch gets one cohort of every PFT
+whose density is above zero, at its `min_recruit_height` (ED2's `hgt_min`). ED-MORE reads no vegetation
+database.
+
+**The model state.** ED-MORE's `src/state/ed_{cohort,patch,site,polygon}_state_vars.f90` do the job of ED2's
+`memory/ed_state_vars.F90` and are named after it. No module holds the state: it is passed as an argument,
+where ED2 holds it in `edgrid_g`. Every cohort field is listed once in each of a few lockstep routines
+(allocate, free, grow, move, reorder, copy), and every sort, fusion and compaction goes through them. Rates are
+not state: the tendencies are computed into a separate bundle each step and applied at once, where ED2 keeps
+`ddiameter_dt`, `dagb_dt` and `mort_rate` in the cohort type.
+
+---
+
+## 9. ED2 defects found during the port
+
+Defects in ED2's radiation code, found while porting it and checked against the sibling routines
+(`lw_two_stream`, `old_twostream_rad.f90`, `multiple_scatter.f90`) and the CLM, Sellers (1985) and SCOPE
+references, and one in its phenology (D1). ED-MORE targets `ICANRAD = 2`: `ICANRAD` is namelist-restricted
+to 1 or 2, and option 2 forbids `CROWN_MOD = 1`, so the crown area index is identically 1, and ED-MORE
+implements that closed-crown path. Each was read in the source; none was confirmed by running ED2.
 
 | # | ED2 location | Severity | What | ED-MORE |
 |---|---|---|---|---|
-| **B1** | `twostream_rad.f90:652-665` | high | In `sw_two_stream`'s `diffuseloop`, `ipft` is never assigned in the loop: it keeps `pft(ncoh)` from the earlier `directloop`, so every cohort's diffuse ω and β use the canopy-top cohort's PFT. Area weights are per-cohort and the direct beam is fine; the LW solver and both siblings index correctly. Wrong diffuse PAR and NIR, sub-canopy light and albedo on any patch with two or more PFTs of differing optics | Impossible by construction: ED-MORE gathers per-cohort optics into arrays, so no reusable scalar index goes stale. Guarded by `test_canopy_radiation`'s multi-PFT case |
-| **B6** | `radiate_driver.f90:639` | high (narrow) | The bedrock branch self-assigns an uninitialised local (`albedo_damp_nir = albedo_damp_nir`); it should be `albedo_soil_nir`. Bites on bedrock top-soil with snow or surface water | Implemented correctly in `ground_optics` |
-| **B7** | `radiate_driver.f90:1103-1109, 1215-1221` | low | The longwave leaf/wood absorption split omits the `clumping_factor` that the SW split and the solver's own `elai`/`etai` weighting use. Total LW is conserved; only the leaf/wood partition shifts | Impossible by construction: ED-MORE derives the split from the same clumping-corrected `elai`/`ewai` and `(1-ω)` the solver used, one formula for all bands |
-| **B5** | `radiate_driver.f90:1653-1664` | low (diagnostic) | The fast-mean albedo is accumulated with no daytime guard, though its daily-mean sibling has one, so night-time soil albedo biases it | Avoided: ED-MORE emits top-of-canopy incident and upwelling fluxes per band, so the reader forms Σ up / Σ down over any period, with no night-time 0/0 |
-| **B2/B3** | `twostream_rad.f90:590, 164` | low (latent) | SW diffuse μ drops the `cai` factor that LW μ and the beam μ0 carry; and a contested `cai`-weighted LW blackbody source. Reachable only at `cai < 1`, which `icanrad = 2` forbids: no impact in any valid ED2 run | Moot at `cai = 1`; the SCOPE formulation supersedes both expressions. Revisit only with finite crowns |
+| B1 | `twostream_rad.f90`, `sw_two_stream` | high | In the `diffuseloop`, `ipft` is never assigned: it keeps `pft(ncoh)` from the earlier `directloop`, so every cohort's diffuse ω and β use the canopy-top cohort's PFT. Area weights are per cohort and the direct beam is right; the longwave solver and both siblings index correctly. Wrong diffuse PAR and NIR, sub-canopy light and albedo on any patch with two or more PFTs of differing optics | Impossible by construction: the per-cohort optics are gathered into arrays, so no reused scalar index goes stale. `test_canopy_radiation`'s multi-PFT case guards it |
+| B6 | `radiate_driver.f90`, the bedrock branch of the ground albedo | high (narrow) | It self-assigns an uninitialised local (`albedo_damp_nir = albedo_damp_nir`); it should be `albedo_soil_nir`. Bites on bedrock top soil under snow or surface water | No bedrock branch: the bare soil's albedo follows its colour class and its top layer's water |
+| B8 | `radiate_driver.f90`, the surface water's albedo | high where snow lies | The surface water's albedo blends from the damp soil's to the snow's by the top layer's liquid fraction, the reverse of its comment: an all-ice layer takes the damp soil's albedo and an all-liquid one the snow's | The pack's albedo comes from its grains, and liquid water and ice have their own albedos |
+| B7 | `radiate_driver.f90`, the longwave leaf/wood split | low | The longwave leaf/wood absorption split omits the clumping factor that the shortwave split and the solver's own `elai`/`etai` weighting use. Total longwave is conserved; only the leaf/wood partition shifts | Impossible by construction: one formula for every band, from the same clumping-corrected areas and (1 − ω) the solver used |
+| B5 | `radiate_driver.f90`, the fast-mean albedo | low (diagnostic) | The fast-mean albedo is accumulated with no daytime guard, though its daily-mean sibling has one, so night-time soil albedo biases it | Avoided: the output gives the incident and upwelling fluxes per band, so a reader forms Σ up / Σ down over any period |
+| B2/B3 | `twostream_rad.f90` | low (latent) | The shortwave diffuse μ drops the `cai` factor that the longwave μ and the beam μ0 carry; and a contested `cai`-weighted longwave blackbody source. Reachable only at `cai < 1`, which `ICANRAD = 2` forbids | Moot at `cai = 1`; revisit only with finite crowns |
+| D1 | `phenology_aux.f90`, `daylength` | high where day length is read | The polar-day branch tests `arg <= 1` where it should test `arg <= -1`, so every day is 0 or 24 hours long and the general branch is never reached; `phenology_driv` reads it | `ed_time`'s `daylength` takes the polar-day branch at `arg <= -1` |
 
-Four suspected defects were rejected as non-bugs and are recorded so they are not re-investigated: the
-`etai = 0` division (resolvable cohorts have positive area), the `rlong` zero-guard (downwelling LW is
-always > 0 at the surface), the unused `fvis_*_def` fallback fractions, and the backscatter and μ̄
-singularities (reachable only through out-of-range XML overrides). ED-MORE validates inputs at construction to
-keep these unreachable.
+Four suspected defects were rejected as non-bugs, so they are not investigated again: the `etai = 0` division
+(resolvable cohorts have positive area), the `rlong` zero guard (downwelling longwave is always positive at the
+surface), the unused `fvis_*_def` fallback fractions, and the backscatter and μ̄ singularities (reachable only
+through out-of-range XML overrides). ED-MORE checks its inputs when the run starts, which keeps these
+unreachable.
 
-### How the ED-MORE radiative transfer maps onto ED2's
-
-ED-MORE keeps ED2's multi-layer vertical structure (one radiation layer per cohort, the interface-continuity
-two-stream) and replaces the SW/LW duplication and the CLM leaf-angle optics.
+**How the radiative transfer maps onto ED2's.** ED-MORE keeps ED2's multi-layer vertical structure (one
+radiation layer per cohort, the interface-continuity two-stream) and replaces the shortwave and longwave
+duplication and the CLM leaf-angle optics.
 
 | ED-MORE | ED2 | Mapping |
 |---|---|---|
-| `ed_canopy_radiation` (`canopy_radiation`) | `radiate_driver.f90` `sfcrad_ed` | Per-patch orchestration: per-cohort optics, band loop, leaf/wood split, absorbed radiation and albedo. State-free (arrays in, `rad_out_t` out), not mutating `csite` |
-| `solve_band`, `layer_rt` | `sw_two_stream` and `lw_two_stream` | Unified: ED2's two roughly 600-line routines collapse to one, since SW is beam without emission, LW is emission without beam, and the diffuse operator is identical. Absolute W m⁻², dropping ED2's normalise-to-unit-incidence. An O(N) adding method in place of the dense `lisys_solver8` |
-| `ed_pft_derive` (`derive_rad_optics`) | `init_can_rad_params` and the scatter/backscatter block | ED2/CLM's `(1+χ)²` backscatter fit becomes SCOPE/4SAIL: a Beta leaf-angle distribution gives `bf`, an exact Ross `G(μ)`, and `β = ½(1 + bf(ρ−τ)/ω)`. This fixes the fit's near-horizontal-leaf inaccuracy |
-| `ground_optics` | `sfcrad_ed` ground-albedo block | Per-band albedo and thermal emission, B6-correct |
-| `ed_canopy_radiation` (its argument records) | `canopy_radiation_coms.f90` | ED2's mutable module globals become explicit derived types passed as arguments |
+| `ed_canopy_radiation` (`canopy_radiation`) | `radiate_driver.f90` `sfcrad_ed` | per-patch orchestration: per-cohort optics, band loop, leaf/wood split, absorbed radiation and albedo; arrays in and a result record out, changing no site state |
+| `solve_band`, `layer_rt` | `sw_two_stream` and `lw_two_stream` | one routine for both: shortwave is beam without emission, longwave emission without beam, and the diffuse operator is the same. Absolute W m⁻², not ED2's normalised incidence; an O(N) adding method in place of the dense `lisys_solver8` |
+| `ed_pft_derive` (`derive_rad_optics`) | `init_can_rad_params` | ED2's and CLM's `(1+χ)²` backscatter fit becomes SCOPE's: a Beta angle distribution gives `bf`, an exact Ross `G(μ)`, and `β = ½(1 + bf(ρ−τ)/ω)`, exact for near-horizontal leaves |
+| `ground_optics`, `ed_ground_optics` | `sfcrad_ed`'s ground-albedo block | per-band albedo and thermal emission of the soil, litter and pack |
+| the argument records of `ed_canopy_radiation` | `canopy_radiation_coms.f90` | ED2's module globals become derived types passed as arguments |
 
 ---
 
-## 6. Where to look
+## 10. Where to look
 
 | Topic | ED-MORE | ED2 |
 |---|---|---|
-| Time integration | `src/fast_dynamics/integrator/`; [numerical_scheme](science/numerical_scheme.md) | `dynamics/rk4_*.f90`, `euler_driver.f90`, `heun_driver.f90`, `hybrid_driver.f90`, `bdf2_solver.f90` |
-| Photosynthesis | `src/fast_dynamics/processes/ed_leaf_gas_exchange.f90`; [leaf_gas_exchange](science/leaf_gas_exchange.md) | `farq_leuning.f90`, `farq_katul.f90`, `photosyn_driv.f90` |
-| Radiation | `src/fast_dynamics/processes/ed_canopy_radiation.f90`; [canopy_radiation_transfer](science/canopy_radiation_transfer.md) | `twostream_rad.f90`, `radiate_driver.f90` |
-| Turbulence | `src/fast_dynamics/processes/ed_canopy_aerodynamics.f90`; [canopy_aerodynamics](science/canopy_aerodynamics.md) | `canopy_struct_dynamics.f90` |
-| Hydraulics | `src/fast_dynamics/processes/ed_plant_hydraulics.f90`; [plant_hydraulics](science/plant_hydraulics.md), [soil_plant_water](science/soil_plant_water.md) | `plant_hydro.f90` |
-| Soil | `src/fast_dynamics/processes/ed_soil_{water,heat}.f90`; [soil_biophysics](science/soil_biophysics.md) | `rk4_misc.f90`, `lsm_hyd.f90`, `soil_coms.F90` |
-| Snow | `src/fast_dynamics/processes/ed_surface.f90`; [ground_surface_layers](science/ground_surface_layers.md) | `rk4_derivs.f90` (temporary surface water) |
-| Allocation and growth | `src/slow_dynamics/processes/ed_plant_carbon_allocation.f90`; [plant_carbon_allocation](science/plant_carbon_allocation.md) | `growth_balive.f90`, `structural_growth.f90` |
-| Decomposition | `src/slow_dynamics/processes/ed_soil_carbon.f90`; [soil_carbon](science/soil_carbon.md) | `soil_respiration.f90`, `decomp_coms.f90` |
-| Respiration | `src/fast_dynamics/processes/ed_respiration.f90`; [plant_respiration](science/plant_respiration.md) | `stem_resp_driv.f90` |
-| Phenology | `src/slow_dynamics/processes/ed_plant_phenology.f90`; [plant_phenology](science/plant_phenology.md) | `phenology_driv.f90`, `phenology_aux.f90` |
-| Trait plasticity | `src/slow_dynamics/processes/ed_plant_traits.f90`; [plant_traits](science/plant_traits.md) | `update_cohort_plastic_trait` |
-| Mortality and recruitment | `src/slow_dynamics/processes/ed_demography.f90`; [demography](science/demography.md) | `mortality.f90`, `reproduction.f90` |
-| Disturbance, fusion and fission | `src/slow_dynamics/driver/ed_slow_update.f90`, `ed_slow_restructure_cohorts.f90`, `ed_slow_restructure_patches.f90`; [demography](science/demography.md) | `disturbance.f90`, `fuse_fiss_utils.f90`, `fire.f90`, `forestry.f90` |
-| Forcing | `src/io/met/`; [forcing](science/forcing.md) | `ed_met_driver.f90` |
-| Parameters | `src/config/` ([configuration](configuration.md)) | `ed_params.f90`, the `*_coms` modules, `ED2IN` |
-| State | `src/state/ed_{cohort,patch,site,polygon}_state_vars.f90` | `memory/ed_state_vars.F90` |
+| Time integration | `src/fast_dynamics/integrator/`; [numerical_scheme](science/numerical_scheme.md) | `rk4_driver.F90`, `rk4_integ_utils.f90`, `rk4_derivs.f90`, `euler_driver.f90`, `heun_driver.f90`, `hybrid_driver.f90` |
+| Radiation | `ed_canopy_radiation`, `ed_ground_optics`; [canopy_radiation_transfer](science/canopy_radiation_transfer.md) | `twostream_rad.f90`, `radiate_driver.f90` |
+| Aerodynamics | `ed_canopy_aerodynamics`; [canopy_aerodynamics](science/canopy_aerodynamics.md) | `canopy_struct_dynamics.f90` |
+| Canopy air | `ed_canopy_air_space`; [canopy_air_space_biophysics](science/canopy_air_space_biophysics.md) | `rk4_derivs.f90`, `update_derived_utils.f90` |
+| Photosynthesis | `ed_leaf_gas_exchange`; [leaf_gas_exchange](science/leaf_gas_exchange.md) | `farq_leuning.f90`, `farq_katul.f90`, `photosyn_driv.f90` |
+| Tissue energy, canopy water | `ed_plant_energy`, `ed_canopy_water`; [vegetation_energy_dynamics](science/vegetation_energy_dynamics.md) | `rk4_derivs.f90` |
+| Ground surface, snow | `ed_surface`, `ed_water_layer`, `ed_snow_physics`; [ground_surface_layers](science/ground_surface_layers.md) | `rk4_misc.f90`, `radiate_driver.f90` |
+| Soil | `ed_soil_water`, `ed_soil_heat`, `ed_fast_integ_water`; [soil_biophysics](science/soil_biophysics.md), [soil_plant_water](science/soil_plant_water.md) | `rk4_derivs.f90`, `rk4_misc.f90`, `soil_coms.F90` |
+| Hydraulics | `ed_plant_hydraulics`; [plant_hydraulics](science/plant_hydraulics.md) | `plant_hydro.f90` |
+| Phenology, traits | `ed_plant_phenology`, `ed_plant_traits`; [plant_phenology](science/plant_phenology.md), [plant_traits](science/plant_traits.md) | `phenology_driv.f90`, `phenology_aux.f90` |
+| Respiration | `ed_respiration`; [plant_respiration](science/plant_respiration.md) | `stem_resp_driv.f90` |
+| Allocation | `ed_plant_carbon_allocation`; [plant_carbon_allocation](science/plant_carbon_allocation.md) | `growth_balive.f90`, `structural_growth.f90` |
+| Demography | `ed_demography`, `ed_slow_update`, `ed_slow_restructure_cohorts`, `ed_slow_restructure_patches`; [demography](science/demography.md) | `mortality.f90`, `reproduction.f90`, `disturbance.f90`, `fuse_fiss_utils.f90` |
+| Soil carbon | `ed_soil_carbon`; [soil_carbon](science/soil_carbon.md) | `soil_respiration.f90`, `decomp_coms.f90` |
+| Forcing | `src/io/met/`; [forcing](science/forcing.md) | `ed_met_driver.f90`, `radiate_utils.f90` |
+| Parameters | `src/config/`; [configuration](configuration.md) | `ed_params.f90`, the `*_coms` modules, `ED2IN` |
+| State | `src/state/` | `memory/ed_state_vars.F90` |
 | Output | `src/io/output/`; [diagnostics](science/diagnostics.md) | `io/` |
+| Run loop | `ed_region`, `ed_polygon`, `ed_stepper`; [order_of_processes](science/order_of_processes.md) | `ed_model.F90`, `vegetation_dynamics.f90` |
 
 Background reading for both: Moorcroft et al. 2001 (*Ecol. Monogr.*), Medvigy et al. 2009 (*JGR*), and
 Longo et al. 2019 (*GMD* 12:4309), the ED-2.2 technical description, whose Supporting Information is the

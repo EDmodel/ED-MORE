@@ -14,24 +14,26 @@ drive senescence, and the habit follows from the parameters: there is no evergre
 phenology scheme switch. An evergreen is a PFT whose senescence stops at a **leaf-cover floor**
 (`min_leaf_cover`), not a different model (§6).
 
-**Timescale and inputs.** The cue kernel runs once per slow step (`[run].dt_slow`, a day by default),
-at the start of the vegetation phase, before trait acclimation and carbon allocation
+**Timescale and inputs.** The cue kernel runs once per slow step (`[run].dt_slow`, a whole number of
+days, one by default), at the start of the vegetation phase, before trait acclimation and carbon allocation
 (`ed_slow_dynamics`: `vegetation_dynamics`; [`order_of_processes.md`](order_of_processes.md)). Its
 drivers are the fast loop's last **completed calendar day** (see Drivers, below): the mean temperature
 of the canopy air around each cohort, each cohort's hours of light and its predawn leaf water potential.
 Each cue is what the cohort itself feels where it stands. The loop closes the day at each UTC midnight,
 whatever `dt_slow` is: a one-day step reads the day its own window completed, a longer step the mean
 temperature and light of the days it completed (per cohort: a cohort born mid-step averages the days
-it saw) and the latest predawn potential (a cohort that has seen no completed day waits for one). A slow step with no fast loop does not
-advance the memory. The carbon layer (`leaf_turnover_step`) runs in the
-same slow step, inside the carbon allocation ([`plant_carbon_allocation.md`](plant_carbon_allocation.md)).
+it saw) and the latest predawn potential (a cohort that has seen no completed day waits for one). A
+slow step with no fast loop does not advance the memory. The carbon layer (`leaf_turnover_step`) runs
+in the same slow step, inside the carbon allocation
+([`plant_carbon_allocation.md`](plant_carbon_allocation.md)).
 Phenology never reads soil data.
 
 ## 1. The contract: cues → two tendencies → two potential rates
 
-Each step (of length $dt$ days, the slow step) the kernel (i) accumulates the cue memory (§2), (ii) passes each cue through a switch, (iii)
-combines the switches into a flush signal $`S_{\mathrm{fl}}`$ and a shed signal $`S_{\mathrm{sh}}`$ (§3),
-and (iv) smooths each signal into its tendency (§4). The potential relative rates are
+Each step (of length $dt$ days, the slow step) the kernel (i) accumulates the cue memory (§2), (ii)
+passes each cue through a switch, (iii) combines the switches into a flush signal $`S_{\mathrm{fl}}`$
+and a shed signal $`S_{\mathrm{sh}}`$ (§3), and (iv) smooths each signal into its tendency (§4). The
+potential relative rates are
 
 ```math
 r_{\mathrm{fl}} = k_{\mathrm{fl}}\, f, \qquad r_{\mathrm{sh}} = k_{\mathrm{sh}}\, s \qquad(1)
@@ -62,18 +64,19 @@ C \mathrel{+}= \max(0,\ T_{\mathrm{sh}} - T)\,dt \ \ \text{(from midsummer on)} 
 
 The warmth sum $W$ (`growing_degree_days`, base `flush_base_temp`) counts all year; the cold sum $C$
 (`cold_degree_days`, base `shed_base_temp`) counts only once days shorten, from the summer solstice.
-Both restart at midwinter (the first step of the northern-equivalent year). In the southern hemisphere the calendar is shifted by half a year
-(`doy_effective`), so the same parameters describe the same seasons. There is no chilling
-requirement: the light gate (below; at a low `par_min`, the photoperiod) does the work chilling was
-meant to do, holding the flush until days are long enough (§7).
+Both restart at midwinter (the first step of the northern-equivalent year). In the southern hemisphere
+the calendar is shifted by half a year (`doy_effective`), so the same parameters describe the same
+seasons. There is no chilling requirement: the light gate (below; at a low `par_min`, the photoperiod)
+does the work chilling was meant to do, holding the flush until days are long enough (§7).
 
 The temperature is the canopy air's, not the leaf's: a deciduous cohort has no leaves while its buds
 sum the spring warmth, and the canopy air is the air its buds and twigs sit in. A patch has one canopy
 air space, which its cohorts share. It differs from the air above the canopy at the reference height
 by the canopy's own warming and cooling (a closed canopy's shaded air on a sunny day, the radiative
 cooling of a clear night), so cohorts of one PFT in an open and a closed patch keep different
-calendars; within a patch, the cohorts' calendars differ through their light. A crown the snow pack buries
-sits, for its buried share, at the ground's surface under the pack instead ([canopy_aerodynamics](canopy_aerodynamics.md), "Snow on the canopy"), so a buried bud sums no warmth
+calendars; within a patch, the cohorts' calendars differ through their light. A crown the snow pack
+buries sits, for its buried share, at the ground's surface under the pack instead
+([canopy_aerodynamics](canopy_aerodynamics.md), "Snow on the canopy"), so a buried bud sums no warmth
 until the melt.
 
 **Light (`CUE_LIGHT`).** The hours of light $H$ [h day⁻¹]: the time each day the PAR reaching the
@@ -183,10 +186,11 @@ S = \min\!\Big(k_{\mathrm{sh}}\, s\, L\, dt,\ \max\big(0,\ L - B - c_{\min} L_{\
   drops nothing.
 - **Senescence** $S$ at the shed potential, which stops where the leaf cover reaches
   $`c_{\min}`$ = `min_leaf_cover`. The two losses add.
-- **Flush cap** $`\Delta_{\mathrm{fl}}`$: the leaf growth demand is $`\min(L_{\mathrm{full}} - L_{\mathrm{post}},\ \Delta_{\mathrm{fl}})`$
-  against the post-loss pool $`L_{\mathrm{post}} = L - B - S`$, funded from NPP and then storage by the
-  allocation ladder ([`plant_carbon_allocation.md`](plant_carbon_allocation.md)). Fine roots regrow toward `root_to_leaf_ratio` of
-  the full canopy under the same cap.
+- **Flush cap** $`\Delta_{\mathrm{fl}}`$: the leaf growth demand is
+  $`\min(L_{\mathrm{full}} - L_{\mathrm{post}},\ \Delta_{\mathrm{fl}})`$ against the post-loss pool
+  $`L_{\mathrm{post}} = L - B - S`$, funded from NPP and then storage by the allocation ladder
+  ([`plant_carbon_allocation.md`](plant_carbon_allocation.md)). Fine roots regrow toward
+  `root_to_leaf_ratio` of the full canopy under the same cap.
 - **Dormancy and the snap to bare**: a dormant canopy (flush rate $`k_{\mathrm{fl}} f \le 10^{-6}`$
   day⁻¹) does not flush: a bare canopy stays bare until its flush starts, instead of growing leaves
   too few to count. One whose senescence would leave it below $`c_{\mathrm{bare}}`$ = `bare_leaf_cover`

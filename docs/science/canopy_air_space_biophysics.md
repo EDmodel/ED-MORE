@@ -119,8 +119,8 @@ with $\mathcal{C}$ the capacity ($`W_{cap}`$ for the enthalpy and the humidity, 
 $`X^n`$ the canopy air's state at the step's start (`cas_capacity_change`). The patch keeps the last
 step's capacities, in its state file too. A step with none to compare against books nothing: the
 first after a start, the first after a restart from a state file that lacks them, and a fused patch
-whose parts did not both have them. The output reports the term as `mean_budget_cas_cap_energy`,
-`_water` and `_co2` ([diagnostics](diagnostics.md) §4, The budgets).
+whose parts did not both have them. The output reports the term as `mean_budget_cas_cap_energy_py`,
+`_water_py` and `_co2_py`, and per patch `_pa` ([diagnostics](diagnostics.md) §4, The budgets).
 
 It is a budget term, not a flux: the reported H, LE and NEE leave it out. The step's storage, the
 capacity times the change of state, is the storage a flux tower counts; this term makes the stored

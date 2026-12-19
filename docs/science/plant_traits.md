@@ -80,8 +80,8 @@ k_{\mathrm{SLA}} = -k_{V}\,\tfrac{1.18}{1.10}, \qquad k_{\gamma} = \min\!\Big(0,
 
 $`R_\mathrm{d}`$ has its own slope key (the same value as $`k_V`$ in the fit, as ED2's `kplastic_rd0`); the
 `clamp` limits the exponent to $`[-30, 30]`$. $`k_\gamma`$ is minus ED2's
-slope for the leaf lifespan, $`0.2126 - 0.062\ln(12\,\ell_{\mathrm{toc}})`$ with $`12\,\ell_{\mathrm{toc}} = 12/\gamma_{\mathrm{toc}}`$
-the lifespan in months. The **cap at 0** is an ED-MORE choice: ED2's fit crosses zero near
+slope for the leaf lifespan, $`0.2126 - 0.062\ln(12\,\ell_{\mathrm{toc}})`$ with
+$`12\,\ell_{\mathrm{toc}} = 12/\gamma_{\mathrm{toc}}`$ the lifespan in months. The **cap at 0** is an ED-MORE choice: ED2's fit crosses zero near
 $`\gamma_{\mathrm{toc}}\approx0.39`$ yr⁻¹ (a 2.6-yr lifespan), which would make *slow-turnover* PFTs turn their
 leaves over faster in shade — unphysical — so those PFTs instead keep one canopy-invariant rate, while
 fast-turnover PFTs still slow down.

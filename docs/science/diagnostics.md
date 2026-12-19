@@ -5,8 +5,9 @@ across the demographic hierarchy (cohort › patch › site › polygon) and acr
 the variables you want. Read §3 for variable names, §4 for what a record holds, and §5 to select
 output.
 
-Implementation: `src/io/output/` (`ed_output_{types,registry,setup,extract,reduce,integrate,stream,state}`)
-plus the per-cohort and per-patch accumulators in `src/state/ed_diag_vars.f90`. The temporal
+Implementation: `src/io/output/` (`ed_output_{types,registry,setup,extract,integrate,stream,state}`)
+plus the reduction in `src/state/ed_state_reduce.f90` and the per-cohort and per-patch accumulators in
+`src/state/ed_diag_vars.f90`. The temporal
 aggregation engine underneath is described in §4.
 
 ---
@@ -234,7 +235,8 @@ mean diel cycle, below).
 
 The fast loop's carbon fluxes are in µmol CO₂ m⁻² s⁻¹ (per plant for a cohort), water in kg m⁻² s⁻¹,
 energy in W m⁻²; the slow step's rates (allocation, growth, litterfall, mortality) keep their
-per-year units. The solvers' work counters are means per fast step, over the polygon's patches.
+per-year units. The solvers' work counters are means per fast step, area-weighted over the polygon's
+patches.
 
 Four tiers — `F` fast, `D` daily, `M` monthly, `Y` annual — each writing its own file family
 `<prefix>-<letter>[-<stamp>].nc`. Each tier integrates raw state independently; for these operators
@@ -557,10 +559,15 @@ vegetation's (`mean_veg_carbon_py`) plus the soil's organic carbon (`mean_soilc_
 ### The numerics counters
 
 The `numerics` group counts the fast step's work and where it settles for an answer that is not
-solved; each is a count per fast step, summed over the polygon's patches.
+solved; each is a count per fast step, the polygon's patches weighted by their area.
 
 | Variable | Counts |
 |---|---|
+| `mean_work_integ_steps_py` | integrator sub-steps accepted |
+| `mean_work_integ_rej_py` | integrator sub-steps rejected |
+| `mean_work_water_nsub_py` | water network sub-steps |
+| `mean_work_water_newton_py` | water network Newton iterations |
+| `mean_work_water_reject_py` | water network sub-steps rejected and retried shorter |
 | `mean_work_rk45_rescue_py` | `dt_fast` steps RK45 abandoned and marched again on ESDIRK2 |
 | `mean_work_clamp_stage_py` | stage inputs the canopy-air clamp bounded (RK45's stages), and ESDIRK2 stage evaluations that had no logarithmic extrapolation to form |
 | `mean_work_stage_unconverged_py` | ESDIRK2 stages whose canopy-air Newton did not converge |
@@ -588,7 +595,8 @@ solved; each is a count per fast step, summed over the polygon's patches.
 | `mean_work_tissue_overfull_py` | cohorts whose leaf or wood store ended the step above its saturated water by more than the water network's tolerance (`[fast].water_atol`, relative to the saturated water); no flow of the network fills a store past saturation, so a count above zero names a path that does |
 | `mean_work_water_neg_read_py` | cohorts whose leaf or wood water, or a surface's water after the step's catch and its pass to the other surface, read below zero by more than round-off at the step's start, which the energy balance then read as zero |
 
-A nonzero count is a step the model took off its own equations, though the budgets still close. The
+Below the work itself (the sub-steps, rejections and Newton iterations at the top of the table), a
+nonzero count is a step the model took off its own equations, though the budgets still close. The
 stage, soil-heat and stack counts are of the accepted sub-steps of the committed march, and the stage
 and soil-heat counts are of the ESDIRK2 march only.
 The surface water above a capacity drips to the ground at the next step's capture, with its own
@@ -634,9 +642,10 @@ respiration, exudate, diameter and biomass growth and mortality on the cohort ro
 
 A variable is written at its **default tiers** unless `[output].io_config` says otherwise. The
 defaults write what makes a run judgeable: the structure, carbon, water, energy, soil-carbon, forcing
-and budget variables, the means at their usual tiers. Off by default, because they are large or
-specialised: the per-cohort leaf gas exchange and hydraulics (the `ecophys` group), the absorbed
-radiation (`radiation`), the soil columns by layer and patch, and the snapshots not named in §4. The
+and budget variables and the solvers' work counters, the means at their usual tiers. Off by default,
+because they are large or specialised: the per-cohort leaf gas exchange and hydraulics (the `ecophys`
+group), the absorbed radiation (`radiation`), the soil columns by layer and patch, and the snapshots
+not named in §4. The
 F tier is off by default, and a tier whose `[output.<tier>].enabled` is false writes nothing, whatever
 `io_config` says.
 
@@ -742,7 +751,7 @@ monotonically climbing count is a config bug. `mean_canopy_height_py` — stand 
 ```math
 \frac{\mathrm{d}\,\text{agb}}{\mathrm{d}t} \approx \text{mean\_agb\_growth\_py} - \text{mean\_agb\_mort\_py}
 \qquad
-\frac{\mathrm{d}\,\text{soilc}}{\mathrm{d}t} \approx \sum \text{mean\_litter\_*\_py} - \text{mean\_rh\_py} \qquad(4)
+\frac{\mathrm{d}\,\text{soilc}}{\mathrm{d}t} \approx \sum \text{mean\_litter\_*\_py} - \text{mean\_rhet\_py} \qquad(4)
 ```
 
 with `mean_rhet_py` [µmol CO₂ m⁻² s⁻¹] taken to kgC m⁻² yr⁻¹, as the litter rates are (× 1.20107 × 10⁻⁸

@@ -113,7 +113,8 @@ partial windows are written.
    boundary, mark the restructuring as owed (a month's, a year's at a year boundary), and only with
    `[run].slow_on`: with the stand frozen nothing is ever owed, so a state file records `none`.
 8. **Guards**, every step:
-   - the run's energy and water ledgers are finite (with the fast loop on);
+   - the run's energy, water and soil-face ledgers are finite (with the fast loop on), and so are the
+     slow ledger's sums;
    - each cohort's state is finite and in bounds: density, carbon, SLA, tissue water and surface water
      are never negative, and the tissue energies are finite;
    - each patch's canopy air is finite;
@@ -153,8 +154,8 @@ the slow step: the soil-carbon pools, the tissue water the turnover shed, and th
    the wind along its log profile, the temperature conserving potential temperature
    ([forcing](forcing.md) §8), and the rain and snow split at that temperature. The aerodynamics and
    the canopy air's exchange with the atmosphere use this copy, and it carries the sky: the sun's height
-   and the radiation reaching the canopy's top. The site sample's air temperature joins the phenology
-   sum.
+   and the radiation reaching the canopy's top. The site sample's air temperature joins the site's sum
+   for the day, which growth-temperature acclimation reads ([§2](#2-one-slow-step), item 4).
 2. **The coupled step** (`fast_step`, [coupled_biophysics](coupled_biophysics.md)), in this order:
    1. The ground's stage (`ground_stage`, [ground_surface_layers](ground_surface_layers.md)): the step's
       rain, snowfall and shed water join the water layer, which keeps what its ice holds and passes its
@@ -187,7 +188,7 @@ the slow step: the soil-carbon pools, the tissue water the turnover shed, and th
      staging array.
 
 **After the patch loop**, in patch order, so no sum depends on the thread count: the staged sums fold
-into the polygon (evapotranspiration, the daily-mean air temperature for phenology, the work counters,
+into the polygon (evapotranspiration, the daily-mean air temperature for acclimation, the work counters,
 the sub-daily means and the forcing echo), and the whole-patch energy and water budgets fold their
 residuals into the run's ledgers.
 
@@ -359,7 +360,11 @@ Each group of variables is stored because the rest of the state cannot rebuild i
   skips the steady-state spin-up.
 
 A file holds every group, and the reader requires each variable: a file that lacks one stops the run,
-naming it. The one adaptation is the growth window: a run whose `[demography].growth_memory_days`
+naming it. The global attribute `state_format` numbers the file's layout, and a run stops on a file of
+a later format than the one it writes. A file without the attribute is read as the earlier layout: the
+reader says so and converts it (its snow pack and its pond join the water layer, and the few stores
+that layout lacks are started from what it holds). The one other adaptation is the growth window: a run
+whose `[demography].growth_memory_days`
 ([allocation](plant_carbon_allocation.md)) is another length than its file's fills the ring buffer
 with the saved `growth_avg`.
 

@@ -93,7 +93,7 @@ module ed_config
       real(wp)    :: soil_energy_budget_atol = 1.0e-2_wp  ! [K] the soil heat's budget stop; not a step tolerance
       logical     :: debug_error         = .false.        ! a budget breach stops the run; else it is reported
       real(wp)    :: forcing_sample_frac = 0.5_wp         ! [-] where in the sub-step the forcing is sampled
-      logical     :: canopy_water_on     = .false.        ! the canopy's surface water
+      logical     :: canopy_water_on     = .true.         ! the canopy's surface water
       real(wp)    :: intercept_alpha     = 1.0_wp         ! [-] Beer interception efficiency
       real(wp)    :: surf_water_cover_exponent = 2.0_wp / 3.0_wp   ! [-] the wetted fraction's power of the fill
       !--- The crowns' snow, all their frozen surface water: its cover's power and its unloading.

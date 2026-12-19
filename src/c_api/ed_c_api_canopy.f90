@@ -16,6 +16,7 @@
 module ed_c_api_canopy
    use iso_c_binding
    use ed_kinds,                  only : wp, ik
+   use ed_float_mode,        only : float_mode_t, enter_model_float_mode, leave_model_float_mode
    use ed_config,                 only : ed_config_t
    use ed_config_io,              only : load_ed_config
    use ed_leaf_gas_exchange, only : leaf_env_t, leaf_out_t
@@ -118,6 +119,8 @@ contains
       type(leaf_out_t)         :: flux
       type(leaf_photo_pft_t)    :: p
       integer(ik) :: i
+      type(float_mode_t) :: caller_mode
+      call enter_model_float_mode(caller_mode)
       do i = 1_ik, int(n, ik)
          env%par = par(i)
          env%leaf_temp = leaf_temp(i)
@@ -138,6 +141,7 @@ contains
          gs(i) = flux%gs
          ci(i) = flux%ci
       end do
+      call leave_model_float_mode(caller_mode)
    end subroutine ed_canopy_leaf
 
    !---~---
@@ -169,6 +173,8 @@ contains
       type(ground_optics_env_t) :: surf
       logical     :: he(NB)
       integer(ik) :: h, j, nc
+      type(float_mode_t) :: caller_mode
+      call enter_model_float_mode(caller_mode)
       nc = int(ncoh, ik)
       call ascending_order(real(height, wp), nc, perm(1:nc))
       do j = 1_ik, nc
@@ -206,6 +212,7 @@ contains
             coh_incid_vis(h, perm(j)) = flux%incid_top(RAD_VIS, j)
          end do
       end do
+      call leave_model_float_mode(caller_mode)
    end subroutine ed_canopy_two_stream
 
 end module ed_c_api_canopy
