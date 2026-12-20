@@ -652,7 +652,11 @@ contains
          call water_derivs(static, profile, soil, hyd, drive, ts, tc, water%ev(i_ev), water%sys, .true., cut)
       end subroutine evaluate
 
-      !--- evaluate's first part: each detached node's own solve and each block of eliminated nodes', the others held.
+      !---~---
+      !   evaluate's first part: each detached node's own solve and each block of eliminated nodes',
+      ! the others held. Only a soil layer's own balance reads the woods' potentials (its roots'
+      ! uptake), not the pond's or a porous layer's, so they are found only where one is solved.
+      !---~---
       subroutine solve_own_balances(ts, tc)
          real(wp),    intent(inout) :: ts(:)
          real(wp),    intent(in)    :: tc(:,:)
@@ -660,7 +664,8 @@ contains
          integer(ik) :: c, c2
          logical     :: solved, swept
          if (any(fast) .or. any(cut)) then
-            call wood_potentials(static, hyd, tc, psi_wood)
+            c = 2_ik + drive%porous%n                ! the top soil layer
+            if (any(fast(c:)) .or. any(cut(c:))) call wood_potentials(static, hyd, tc, psi_wood)
             node_tol = NODE_SOLVE_SHARE * NEWTON_TOL * atol * scale_soil / h
             c = 1_ik
             do while (c <= water%nsoil)
