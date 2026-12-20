@@ -48,6 +48,7 @@ module ed_therm_lib
    public :: tissue_surface_energy, tissue_surface_state, surface_water_energy, water_specific_energy
    !--- Soil heat.
    public :: soil_texture_to_thermal, soil_thermal_conductivity, soil_volumetric_heat_capacity
+   public :: soil_saturated_conductivities, layer_thermal_conductivity
    !--- Temperature response of enzyme rates.
    public :: arrhenius_scale, peaked_arrhenius_scale, temp_response, low_temperature_limit
    public :: peaked_deactivation, temp_response_at
@@ -759,16 +760,47 @@ contains
    !---~---
    elemental function soil_thermal_conductivity(theta, fliq, theta_sat, k_solid, k_dry) result(kappa)
       real(wp), intent(in) :: theta, fliq, theta_sat, k_solid, k_dry
+      real(wp)             :: kappa, k_sat_liq, k_sat_ice
+      call soil_saturated_conductivities(theta_sat, k_solid, k_sat_liq, k_sat_ice)
+      kappa = layer_thermal_conductivity(theta, fliq, theta_sat, k_solid, k_dry, k_sat_liq, k_sat_ice)
+   end function soil_thermal_conductivity
+
+   !---~---
+   !   A layer's saturated conductivity [W/m/K] all liquid and all ice: the geometric mean of its
+   ! solids and its pores' water in that phase, a property of the layer (soil_profile_t's).
+   !---~---
+   elemental subroutine soil_saturated_conductivities(theta_sat, k_solid, k_sat_liq, k_sat_ice)
+      real(wp), intent(in)  :: theta_sat, k_solid        ! [m3/m3], [W/m/K]
+      real(wp), intent(out) :: k_sat_liq, k_sat_ice      ! [W/m/K]
+      k_sat_liq = k_solid ** (1.0_wp - theta_sat) * k_water ** theta_sat
+      k_sat_ice = k_solid ** (1.0_wp - theta_sat) * k_ice ** theta_sat
+   end subroutine soil_saturated_conductivities
+
+   !---~---
+   !   soil_thermal_conductivity with the layer's saturated conductivities given
+   ! (soil_saturated_conductivities): a layer all liquid or all ice reads its own; one partly
+   ! frozen forms the geometric mean of its solids, liquid and ice.
+   !---~---
+   elemental function layer_thermal_conductivity(theta, fliq, theta_sat, k_solid, k_dry, k_sat_liq, k_sat_ice)   &
+                      result(kappa)
+      real(wp), intent(in) :: theta, fliq, theta_sat, k_solid, k_dry   ! [m3/m3], [-], [m3/m3], [W/m/K], [W/m/K]
+      real(wp), intent(in) :: k_sat_liq, k_sat_ice                     ! [W/m/K]
       real(wp)             :: kappa, s_r, k_e, kappa_sat
       s_r = min(max(theta / max(theta_sat, tiny_num), SR_FLOOR), 1.0_wp)      ! relative saturation
       !--- Kersten number: Johansen's log form unfrozen, Farouki's linear frozen.
       k_e = fliq * (log10(s_r) + 1.0_wp) + (1.0_wp - fliq) * s_r
       k_e = min(max(k_e, 0.0_wp), 1.0_wp)
       !--- Saturated conductivity: the geometric mean of solids, liquid and ice.
-      kappa_sat = k_solid ** (1.0_wp - theta_sat)                                            &
-                  * k_water ** (theta_sat * fliq) * k_ice ** (theta_sat * (1.0_wp - fliq))
+      if (fliq >= 1.0_wp) then
+         kappa_sat = k_sat_liq
+      else if (fliq <= 0.0_wp) then
+         kappa_sat = k_sat_ice
+      else
+         kappa_sat = k_solid ** (1.0_wp - theta_sat)                                         &
+                     * k_water ** (theta_sat * fliq) * k_ice ** (theta_sat * (1.0_wp - fliq))
+      end if
       kappa = k_e * kappa_sat + (1.0_wp - k_e) * k_dry
-   end function soil_thermal_conductivity
+   end function layer_thermal_conductivity
 
    !--- Soil volumetric heat capacity [J/m3/K]: the solids plus the water and ice.
    elemental function soil_volumetric_heat_capacity(theta, fliq, dry_cvol) result(c_eff)

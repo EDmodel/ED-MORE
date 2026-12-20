@@ -80,7 +80,7 @@ module ed_fast_integ_frozen
    use ed_therm_lib,          only : internal_energy_liquid, precip_enthalpy, surface_water_energy,              &
                                      cas_enthalpy_to_temp, moist_air_heat_capacity, air_vpd, air_density,      &
                                      dry_air_density, mixing_ratio_to_specific_humidity, kelvin_humidity,      &
-                                     soil_thermal_conductivity, specific_humidity_to_vapor_pressure
+                                     layer_thermal_conductivity, specific_humidity_to_vapor_pressure
    use ed_numerics,           only : weighted_mean
    use ed_ground_surface_lib, only : porous_layer_fill, porous_layer_capacity, porous_layer_resistance,    &
                                      porous_layer_cover
@@ -272,10 +272,11 @@ contains
       !---~---
       associate (prof => site%soil_profile)
          frozen%ground%r_soil_top = max(-prof%z_node(1), tiny_num)                                                &
-                                    / max(soil_thermal_conductivity(dynamic%soil%theta(1),                  &
-                                                                    dynamic%soil%fliq(1),             &
-                                                                    prof%theta_sat(1), prof%solid_conductivity(1), &
-                                                                    prof%dry_conductivity(1)), tiny_num)
+                                    / max(layer_thermal_conductivity(dynamic%soil%theta(1), dynamic%soil%fliq(1), &
+                                                                     prof%theta_sat(1), prof%solid_conductivity(1), &
+                                                                     prof%dry_conductivity(1),                      &
+                                                                     prof%sat_conductivity_liq(1),                  &
+                                                                     prof%sat_conductivity_ice(1)), tiny_num)
       end associate
 
       call tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, out%psi_leaf_coh, out%aero, rho, cp_cas,      &

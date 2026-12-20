@@ -79,6 +79,7 @@ program test_therm_lib
                                 temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,            &
                                 sat_vapor_pressure, sat_vapor_pressure_temp_deriv, sat_specific_humidity,         &
                                 soil_thermal_conductivity, soil_texture_to_thermal, rh_to_specific_humidity,      &
+                                soil_saturated_conductivities,                                                    &
                                 precip_phase, lapse_air_temperature, lapse_pressure, lapse_specific_humidity,     &
                                 specific_humidity_to_vpd, tissue_temp_to_energy, tissue_energy_to_temp,          &
                                 tissue_surface_energy, tissue_surface_state, surface_water_energy,               &
@@ -355,6 +356,12 @@ contains
       ke_frz   = (soil_thermal_conductivity(TH, 0.0_wp, TS, KSOL, KDRY) - KDRY) / (ksat_frz - KDRY)
       call check('unfrozen Kersten is the log10 form',  ke_liq, log10(sr) + 1.0_wp, 1.0e-9_wp)
       call check('frozen Kersten is the linear s_r form', ke_frz, sr,               1.0e-9_wp)
+      !--- A layer's saturated pair is the mean at a liquid fraction of one and of zero.
+      call soil_saturated_conductivities(TS, KSOL, k_liq, k_frz)
+      call check('the all-liquid saturated conductivity is the liquid fraction one''s', k_liq,                     &
+                 KSOL ** (1.0_wp - TS) * k_water ** (TS * 1.0_wp) * k_ice ** (TS * 0.0_wp), 1.0e-15_wp * k_liq)
+      call check('the all-ice saturated conductivity is the liquid fraction zero''s', k_frz,                        &
+                 KSOL ** (1.0_wp - TS) * k_water ** (TS * 0.0_wp) * k_ice ** (TS * 1.0_wp), 1.0e-15_wp * k_frz)
    end subroutine test_soil_conductivity
 
    !---~---

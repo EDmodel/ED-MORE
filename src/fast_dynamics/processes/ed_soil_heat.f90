@@ -15,7 +15,7 @@ module ed_soil_heat
    use ed_soil_params,        only : soil_profile_t, soil_params_t,                                    &
                                      ENERGY_BC_DIRICHLET
    use ed_patch_state_vars,     only : soil_state_t
-   use ed_therm_lib,          only : internal_energy_liquid, soil_thermal_conductivity,                         &
+   use ed_therm_lib,          only : internal_energy_liquid, layer_thermal_conductivity,                        &
                                      soil_volumetric_heat_capacity
    use ed_ground_surface_lib, only : porous_layer_temp, porous_energy_state
    use ed_linear_algebra,     only : thomas_solve
@@ -122,8 +122,9 @@ contains
       do k = 1_ik, n
          call porous_layer_temp(col%energy(k), forcing%soil_water(k), profile%dry_heat_capacity(k),          &
                               profile%layer_curve(k), temp(k), fliq(k))
-         kappa(k) = soil_thermal_conductivity(forcing%soil_water(k), fliq(k), profile%theta_sat(k),            &
-                                              profile%solid_conductivity(k), profile%dry_conductivity(k))
+         kappa(k) = layer_thermal_conductivity(forcing%soil_water(k), fliq(k), profile%theta_sat(k),           &
+                                               profile%solid_conductivity(k), profile%dry_conductivity(k),       &
+                                               profile%sat_conductivity_liq(k), profile%sat_conductivity_ice(k))
       end do
    end subroutine layer_thermal_state
 
@@ -243,8 +244,9 @@ contains
       call porous_energy_state(e_n(1:n), forcing%soil_water(1:n), profile%dry_heat_capacity(1:n),                &
                             profile%layer_curve(1:n), now%temp(1:n), fl_n(1:n), now%de(1:n))
       do k = 1_ik, n
-         kappa(k) = soil_thermal_conductivity(forcing%soil_water(k), fl_n(k), profile%theta_sat(k),            &
-                                              profile%solid_conductivity(k), profile%dry_conductivity(k))
+         kappa(k) = layer_thermal_conductivity(forcing%soil_water(k), fl_n(k), profile%theta_sat(k),           &
+                                               profile%solid_conductivity(k), profile%dry_conductivity(k),       &
+                                               profile%sat_conductivity_liq(k), profile%sat_conductivity_ice(k))
       end do
       call face_conductivity(profile%dz, kappa, n, kf)
       g_deep = deep_conductance(soil, profile, kappa(n), n)
