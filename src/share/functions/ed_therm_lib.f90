@@ -469,19 +469,15 @@ contains
    end function mixing_ratio_to_vapor_pressure
 
    !---~---
-   !   Saturation mixing ratio [kg vapour / kg dry air], r = eps e_sat / (p - e_sat): the
-   ! saturation specific humidity as a mixing ratio.
+   !   Saturation mixing ratio [kg vapour / kg dry air]: the saturation specific humidity as a
+   ! mixing ratio, r = eps e_sat / (p - e_sat), the conversion the canopy air's condensation
+   ! applies to the saturation the tissues saw (surface_derivs).
    !---~---
    elemental function sat_mixing_ratio(t_k, p_pa, fliq) result(rs)
       real(wp), intent(in)           :: t_k, p_pa
       real(wp), intent(in), optional :: fliq
-      real(wp)                       :: rs, esat
-      if (present(fliq)) then
-         esat = sat_vapor_pressure(t_k, fliq)
-      else
-         esat = sat_vapor_pressure(t_k)
-      end if
-      rs = h2o_dry_ratio * esat / max(dry_air_pressure(p_pa, esat), tiny_num)
+      real(wp)                       :: rs
+      rs = specific_humidity_to_mixing_ratio(sat_specific_humidity(t_k, p_pa, fliq))
    end function sat_mixing_ratio
 
    !---~---
