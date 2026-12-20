@@ -216,13 +216,19 @@ contains
       else
          x      = demand / supply
          if (x > lnexp_max) then
-            ratio = 1.0_wp / x          ! exp(-x) is below round-off of one
+            ratio  = 1.0_wp / x         ! exp(-x) is below round-off of one
+            dratio = safe_exp(-x)
          else if (x < 1.0e-4_wp) then
-            ratio = 1.0_wp - 0.5_wp * x * (1.0_wp - x / 3.0_wp)   ! the series; the quotient below is 0/0 at x = 0
+            ratio  = 1.0_wp - 0.5_wp * x * (1.0_wp - x / 3.0_wp)   ! the series; the quotient below is 0/0 at x = 0
+            dratio = exp(-x)
+         else if (x < 0.1_wp) then
+            ratio  = -exp_minus_one(-x) / x   ! exp_minus_one's series: exp(-x) - 1 would cancel
+            dratio = exp(-x)
          else
-            ratio = -exp_minus_one(-x) / x
+            !--- One exponential for both: exp(-x) - 1 is what exp_minus_one takes here.
+            dratio = exp(-x)
+            ratio  = -(dratio - 1.0_wp) / x
          end if
-         dratio = safe_exp(-x)
       end if
    end subroutine supply_limit
 
