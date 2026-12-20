@@ -185,8 +185,14 @@ contains
          end do
       end do
 
-      call patch_compact(poly, alive)
-      call sort_cohorts(poly)
+      !---~---
+      !   Regroup the block and sort the receptors' widened slices only where a patch fused: a pass
+      ! that fused none leaves every patch's cohorts as they came, tallest first.
+      !---~---
+      if (.not. all(alive)) then
+         call patch_compact(poly, alive)
+         call sort_cohorts(poly)
+      end if
    end subroutine patch_fuse_pass
 
    !---~---
