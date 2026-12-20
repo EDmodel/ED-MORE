@@ -40,9 +40,10 @@ def found(name: str, root: Path) -> list:
 
 
 def test_every_check_states_its_rule():
-    assert set(CHECKS) == {"clamps_named", "constants_named", "file_size", "integrator_boundary",
-                           "kernels_patch_only", "line_length", "machine_paths", "markdown_links",
-                           "no_issue_refs", "one_statement_per_line", "spdx_header", "whitespace"}
+    assert set(CHECKS) == {"clamps_named", "constants_named", "fast_step_allocations", "file_size",
+                           "integrator_boundary", "kernels_patch_only", "line_length", "machine_paths",
+                           "markdown_links", "no_issue_refs", "one_statement_per_line", "register_table",
+                           "spdx_header", "whitespace"}
     for name, module in CHECKS.items():
         assert run_checks.summary(module), name
 
@@ -149,6 +150,48 @@ def test_integrator_boundary(tmp_path):
                            "use ed_time\n",                                            # 6: the calendar
                     "src/fast_dynamics/driver/ed_d.f90": "use ed_met_types\n"})      # the driver may
     assert found("integrator_boundary", tmp_path) == [(integ, 3), (integ, 4), (integ, 4), (integ, 6)]
+
+
+def test_fast_step_allocations(tmp_path):
+    integ = "src/fast_dynamics/integrator/ed_i.f90"
+    tree(tmp_path, {integ: "subroutine ensure_work(w)\n"                  # an ensure_ routine may
+                           "   allocate(w%a(3))\n"
+                           "end subroutine ensure_work\n"
+                           "pure subroutine listed_one(w)\n"             # listed
+                           "   allocate(w%b(3))\n"
+                           "end subroutine listed_one\n"
+                           "real(wp) function stray(x) result(y)\n"      # 8: not listed
+                           "   if (.not. allocated(x%c)) allocate(x%c(2))\n"
+                           "   y = 0\n"
+                           "end function stray\n"
+                           "subroutine reader(x)\n"                      # deallocate and allocated() are not allocations
+                           "   deallocate(x%c)\n"
+                           "end subroutine reader\n",
+                    "src/fast_dynamics/driver/ed_d.f90": "subroutine d()\n   allocate(a(1))\nend subroutine d\n",
+                    "scripts/lint/fast_step_allocations.txt": "# reasons\n"
+                                                              f"{integ} listed_one  # a reason\n"
+                                                              f"{integ} gone        # 3: no longer allocates\n"})
+    assert found("fast_step_allocations", tmp_path) == [("scripts/lint/fast_step_allocations.txt", 3), (integ, 8)]
+
+
+def test_register_table(tmp_path):
+    register = ("integer(ik), parameter :: FIX_A = 1_ik\n"
+                "integer(ik), parameter :: FIX_B = 2_ik, &\n"
+                "                          FIX_C = 3_ik\n"
+                "integer(ik), parameter :: N_FIX = 3_ik\n")
+    doc = ("# Scheme\n\n## The numerics register\n\n"
+           "| Entry | What |\n|---|---|\n"
+           "| `FIX_A` | one |\n"                               # 7: fine
+           "| `FIX_B` | two |\n"                               # 8: fine
+           "| `FIX_D` | not an entry |\n"                      # 9: unknown
+           "| none | no entry named |\n\n"                     # 10: names none
+           "## Next\n\n| `FIX_C` | outside the section |\n")
+    tree(tmp_path, {"src/share/ed_correction_register.f90": register, "docs/science/numerical_scheme.md": doc})
+    assert found("register_table", tmp_path) == [("docs/science/numerical_scheme.md", 9),
+                                                 ("docs/science/numerical_scheme.md", 10),
+                                                 ("src/share/ed_correction_register.f90", 2)]
+    tree(tmp_path, {"docs/science/numerical_scheme.md": "# Scheme\n\nno register here\n"})
+    assert found("register_table", tmp_path) == [("docs/science/numerical_scheme.md", 0)]
 
 
 def test_constants_named(tmp_path):
