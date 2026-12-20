@@ -751,7 +751,7 @@ thread writes: a data race that gives exactly the thread-count-dependent answers
 exists to prevent (`docs/building.md`, the portability traps). The pool is kept over the run, one
 per thread of a region's polygon loop, and each thread sizes its own slot to the largest patch it
 has met and writes it first, so its memory sits by that thread and a day allocates nothing the last
-one had. A step sets every record it reads before reading it, so a patch reads nothing another patch,
+one had. The per-`(sub-step, patch)` staging the fold reads is kept the same way, with the pool. A step sets every record it reads before reading it, so a patch reads nothing another patch,
 or another polygon, left on its thread. The stage Newton's source slopes (§3) live in that pool too,
 and are cleared when each patch's day starts, so a patch never starts from slopes another patch left
 on its thread.
@@ -866,7 +866,7 @@ rejections; the radiation's dark bands. Each is given in total and per fast step
 | piece | file |
 |---|---|
 | the step, the shared adaptive march (eqs. (3)–(4)) and the RK45→ESDIRK2 stiff rescue | `src/fast_dynamics/integrator/ed_fast_integ_stepper.f90` (`fast_step`, `adaptive_march`) |
-| the records | `src/fast_dynamics/integrator/ed_fast_integ_types.f90`; the march state and its arithmetic `ed_fast_integ_march.f90`; the water network's records `ed_fast_integ_water_types.f90` |
+| the records | `src/fast_dynamics/integrator/ed_fast_integ_types.f90`; the march state and its arithmetic `ed_fast_integ_march.f90`; the water network's records `ed_fast_integ_water_types.f90`; the work counters' indices `src/share/ed_work_counters.f90` |
 | ESDIRK2 scheme (config name `esdirk2`), eqs. (1)–(2) | `src/fast_dynamics/integrator/ed_fast_integ_esdirk2.f90` (`esdirk2_step`) |
 | adaptive Cash–Karp scheme | `src/fast_dynamics/integrator/ed_fast_integ_rk45.f90` (`rk45_step`, `rk45_state_railed`) |
 | the shared right-hand side | `src/fast_dynamics/integrator/ed_fast_integ_derivs.f90` (`march_derivs`, `surface_derivs`) |
