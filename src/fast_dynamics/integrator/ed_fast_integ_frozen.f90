@@ -1062,6 +1062,8 @@ contains
       real(wp)    :: t_up_wl, u_liq_up, u_liq_leaf, u_liq_wood, sapflow_gnd, uptake_gnd, transp_gnd
       real(wp)    :: top                 ! [kg/m2] net into the top soil layer across its top face
       real(wp)    :: qloss(static%n)     ! [W/m2 ground] each cohort's uptake's liquid enthalpy, out of the soil
+      real(wp)    :: layer_uptake(site%soil_profile%n_active)   ! [kg/m2] each layer's uptake by every cohort
+      real(wp)    :: cohort_uptake(static%n)                    ! [kg/m2] each cohort's uptake from every layer
       integer(ik) :: i, k, n, nsl, soff
       n    = static%n
       nsl  = site%soil_profile%n_active
@@ -1079,6 +1081,13 @@ contains
          frozen%hydrology%runoff_enth    = fl%spill / dt_fast * internal_energy_liquid(frozen%stage%free_temp)
          frozen%hydrology%t_bot          = dynamic%soil%temp(nsl)
          frozen%hydrology%free_water1    = st%water_soil(POND)
+         !--- The roots' uptake over the step summed once by layer and by cohort, for every use below.
+         do k = 1_ik, nsl
+            layer_uptake(k) = sum(fl%uptake(k, 1:n))
+         end do
+         do i = 1_ik, n
+            cohort_uptake(i) = sum(fl%uptake(1:nsl, i))
+         end do
          frozen%hydrology%w_flux_frozen(1:nsl)   = 0.0_wp
          frozen%hydrology%w_flux_frozen(1:nsl-1) = fl%face(soff+1:soff+nsl-1) / (rho_h2o * dt_fast)
          do k = 1_ik, nsl
@@ -1101,7 +1110,7 @@ contains
             if (k == nsl)   f_out = fl%drain
             if (k == 1_ik)  f_in  = top - fl%evap
             face_resid = face_resid + abs((frozen%hydrology%theta1(k) - dynamic%soil%theta(k))           &
-                                          * site%soil_profile%dz(k) * rho_h2o - (f_in - f_out - sum(fl%uptake(k, 1:n))))
+                                          * site%soil_profile%dz(k) * rho_h2o - (f_in - f_out - layer_uptake(k)))
          end do
          associate (ledger => out%report%ledgers%soil_face_mass)
             ledger%resid   = face_resid
@@ -1120,8 +1129,8 @@ contains
          frozen%roots%uptake = sum(fl%uptake(1:nsl, 1:n)) / dt_fast
          do k = 1_ik, nsl
             u_liq_soil_k(k) = internal_energy_liquid(dynamic%soil%temp(k))
-            frozen%roots%root_share(k) = sum(fl%uptake(k, 1:n))
-            frozen%roots%root_heat(k)  = sum(fl%uptake(k, 1:n)) * u_liq_soil_k(k) / dt_fast
+            frozen%roots%root_share(k) = layer_uptake(k)
+            frozen%roots%root_heat(k)  = layer_uptake(k) * u_liq_soil_k(k) / dt_fast
          end do
          share_tot = sum(frozen%roots%root_share(1:nsl))
          if (share_tot > tiny_num) then
@@ -1132,7 +1141,7 @@ contains
          do i = 1_ik, n
             qloss(i) = sum(fl%uptake(1:nsl, i) * u_liq_soil_k(1:nsl)) / dt_fast
             frozen%plant%sapflow_frozen(i) = fl%sapflow(i) / (max(static%nplant(i), tiny_num) * dt_fast)
-            frozen%plant%uptake_frozen(i)  = sum(fl%uptake(1:nsl, i)) / (max(static%nplant(i), tiny_num) * dt_fast)
+            frozen%plant%uptake_frozen(i)  = cohort_uptake(i) / (max(static%nplant(i), tiny_num) * dt_fast)
             frozen%tissue%transp_net(i)    = fl%transp(i) / dt_fast
          end do
          frozen%tissue%transp_held = .true.
@@ -1166,7 +1175,7 @@ contains
             u_liq_leaf = internal_energy_liquid(dynamic%leaf_temp(i))
             u_liq_wood = internal_energy_liquid(dynamic%wood_temp(i))
             sapflow_gnd = fl%sapflow(i) / dt_fast                                  ! [kg/m2 ground/s]
-            uptake_gnd  = sum(fl%uptake(1:nsl, i)) / dt_fast
+            uptake_gnd  = cohort_uptake(i) / dt_fast
             transp_gnd  = fl%transp(i) / dt_fast
             frozen%tissue%qwflux_wl(i)  = sapflow_gnd * u_liq_up - (sapflow_gnd - transp_gnd) * u_liq_leaf
             frozen%tissue%q_wood_net(i) = qloss(i) - uptake_gnd * u_liq_wood                                    &
