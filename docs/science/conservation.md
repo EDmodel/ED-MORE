@@ -53,9 +53,9 @@ its share of it:
 - **The recruit pool is a store only this ledger sees.** Leaving it out would report a real
   carry-forward as a leak.
 - **The lignin is not summed.** It is a sub-state of the structural pools, not carbon of its own.
-- **The canopy air is valued at one air density**, `rho_air_ref`. No fast step runs inside the
+- **The canopy air is valued at one dry-air density**, `rho_dry_air_ref`. No fast step runs inside the
   window, so the before-and-after difference is the true change of the canopy air's content. The fast
-  loop values it at each step's own capacity and books the change between steps as a budget term
+  loop values it at each step's own dry-air mass and books the change between steps as a budget term
   ([canopy-air-space biophysics](canopy_air_space_biophysics.md) eq. (3)).
 - **The shed water is not a store, though it looks like one** (§3, the shed water).
 
@@ -111,19 +111,20 @@ would hide it. The declared terms:
   canopy air, against the frozen pool. The soil step debits it, and the ledger declares the step's
   own debit, so what is left in the residual is exactly the seam gap the soil-carbon contract asserts
   on ([soil_carbon](soil_carbon.md) §7).
-- **The seed rain** (grow+mortality, in): recruits no parent at the site paid for. A frozen stand
-  takes none.
+- **The seed rain** (grow+mortality, in): recruits no parent at the site paid for, each valued at
+  $`c_{\min}`$, the whole plant it is founded with. A frozen stand takes none.
 - **The frozen growth carbon** (grow+mortality, out): with the stand frozen
   (`[demography].demography_on = false`), the wood the allocation built and the recruits' share of the
   reproduction carbon, which the step does not apply ([demography](demography.md) §7). It leaves the
   model, as wood would leave the air. With `recruitment_on = false` the recruits' share alone leaves
   the same way, and no seed rain is taken in.
-- **A recruit's draw from outside the model** (recruit, in): its carbon beyond $`c_{\min}`$ per plant,
-  its tissues' heat, less the enthalpy of the water its roots took from the soil, and the water the
-  soil could not give ([demography](demography.md) §3). Recruitment is marked in a phase of its own
-  because it is the one operator that creates matter: what it reports drawing from outside is
-  checkable only if nothing else shares the phase. Fusion and fission, which must be exact, share
-  theirs.
+- **A recruit's draw from outside the model** (recruit, in): its tissues' heat, less the enthalpy of
+  the water its roots took from the soil, and the water the soil could not give
+  ([demography](demography.md) §3). Its carbon is not drawn: the recruit pool paid $`c_{\min}`$ per
+  plant, the whole plant the cohort is founded with, so the pool's carbon becomes the cohort's and the
+  phase's carbon residual tests that. Recruitment is marked in a phase of its own because it is the
+  one operator that creates matter: what it reports drawing from outside is checkable only if nothing
+  else shares the phase. Fusion and fission, which must be exact, share theirs.
 - **The shed water and its enthalpy** (allocate, grow+mortality, cohort fuse/fiss, disturbance, patch
   fuse/term, tissue water; out).
   - Tissue water that stops being tissue water goes to the ground as a rate the next fast loop adds,
@@ -251,7 +252,7 @@ All three are in [soil_carbon](soil_carbon.md) §6–§7, §9.
 |---|---|
 | the ledger, its phases and report, eqs. (1)–(2) | `ed_slow_ledger`: `slow_ledger_open`, `slow_ledger_mark`, `slow_ledger_declare`, `slow_ledger_report` |
 | an operator's thermal-mass exchange, §4 | `ed_slow_ledger`: `slow_ledger_heat_open`, `slow_ledger_heat_close` |
-| the store | `ed_slow_ledger`: `slow_site_store`, `slow_tissue_energy`; `ed_patch_state_vars`: `soil_water_store`, `soil_energy_store`, `cas_capacities` |
+| the store | `ed_slow_ledger`: `slow_site_store`, `slow_tissue_energy`; `ed_patch_state_vars`: `soil_water_store`, `soil_energy_store`, `cas_dry_air_mass` |
 | the tolerance's flux scale, $`\epsilon_{\mathrm{flux}}`$ | `ed_budget_check`: `BUDGET_RTOL_FLUX` |
 | the fast loop's net carbon, the CO₂ owed, the litter | `ed_slow_ledger`: `slow_fast_carbon_handover`, `slow_co2_handoff`, `litter_carbon_total` |
 | plausibility | `ed_slow_ledger`: `check_plausible`; `ed_soil_carbon`: `soil_carbon_bad_pool` |

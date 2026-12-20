@@ -37,10 +37,11 @@ module ed_fast_integ_water_derivs
    public :: wood_potentials, pond_slack_head, kirchhoff_face
 
    !---~---
-   !   [-] A half-cell's gravity term is the mean conductivity over the heads from its upper end's
-   ! up to its lower end's (half_gravity), the rise taken as a smooth positive part over this share
-   ! of the half-cell's length: one tenth, so K at the upper end where the lower end is drier and
-   ! the span's mean where it is wetter join without a corner. A numerical choice.
+   !   [-] A path's gravity term is the mean conductivity over the heads from its upper end's up to
+   ! its lower end's (half_gravity), the rise taken as a smooth positive part over this share of
+   ! the path's length: one tenth, so K at the upper end where the lower end is drier and the
+   ! span's mean where it is wetter join without a corner. The path is a half-cell, or both halves
+   ! of a face between two nodes of one material (kirchhoff_face). A numerical choice.
    !---~---
    real(wp), parameter :: GRAV_BLEND = 0.1_wp
    !--- [m] A head on the pond face's line below zero head, where an empty pond's slack is read (pond_slack_head).
@@ -495,9 +496,10 @@ contains
    end subroutine kirchhoff_face
 
    !---~---
-   !   A half-cell's gravity term G [m/s] and its slopes in its upper and lower ends' heads: the
-   ! half-cell of node n's material from head hu at its upper end to hl at its lower end, length l;
-   ! phi_u, k_u and dk_u its Phi, K and dK/dh at hu. G is the mean conductivity over the heads from
+   !   A path's gravity term G [m/s] and its slopes in its upper and lower ends' heads: the path
+   ! (a half-cell, or both halves of a one-material face) of node n's material from head hu at its
+   ! upper end to hl at its lower end, length l; phi_u, k_u and dk_u its Phi, K and dK/dh at hu.
+   ! G is the mean conductivity over the heads from
    ! hu up to hu + s, s the lower end's rise above the upper one (a smooth positive part over
    ! GRAV_BLEND l): K(hu) where the lower end is drier, which keeps the flow rising with the upper
    ! head where water enters a dry layer, and the span's mean where it is wetter, so a column at

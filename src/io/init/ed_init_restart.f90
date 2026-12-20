@@ -13,8 +13,8 @@ module ed_init_restart
    use iso_c_binding,       only : c_int, c_size_t
    use ed_kinds,            only : wp, ik
    use ed_biogeochem_params, only : N_SOIL_POOL, SOIL_POOL_NAME
-   use ed_constants,        only : n_soil_layer_max
-   use ed_therm_lib,        only : internal_energy_to_temp
+   use ed_constants,        only : n_soil_layer_max, mmdry
+   use ed_therm_lib,        only : internal_energy_to_temp, specific_humidity_to_mixing_ratio
    use ed_ground_surface_params, only : WATER_LAYER, N_WATER_MAX, N_SURFACE_LAYER_MAX, SURFACE_LAYER_KINDS
    use ed_ground_surface_lib,    only : matrix_depth_update, new_snow_radius
    use ed_state_defaults,   only : is_unset_positive, DMAX_PSI_LEAF_ACCUM_RESET
@@ -44,7 +44,7 @@ module ed_init_restart
    character(len=*), parameter :: STATE_TITLE = 'ED-MORE instantaneous state (restart) file'
    !--- The layout written and read: the global attribute state_format, counted up by a change to it.
    integer,          parameter :: N_META_INT = 11, N_META_REAL = 2
-   integer(ik),      parameter :: STATE_FORMAT = 1_ik
+   integer(ik),      parameter :: STATE_FORMAT = 2_ik
    character(len=*), parameter :: SURF_WATER_UNITS  = 'kg/plant'   ! the surface water's units attribute
 
    !--- An open state file, its polygon axis ahead of every other.
@@ -529,7 +529,8 @@ contains
       !---~---
       !   0. The file's format: a file of a newer one than this reads stops the run. A file with none
       ! was written before the format was recorded, and the reads below convert it (a v0.4.1 file's
-      ! snow pack, the surface layers' slots).
+      ! snow pack, the surface layers' slots), as they do an older format's (state_format 1's canopy
+      ! air, held per kg of moist air).
       !---~---
       format_text = ''
       if (nc_get_att_text_f(r%ncid, NC_GLOBAL, 'state_format', format_text) /= NC_NOERR) format_text = ''
@@ -882,12 +883,14 @@ contains
       !--- 3. Recruit bank.
       call def_var(d, 'recruit_pool_pa', NC_DOUBLE, [d%patch, d%pft], 'carry-forward recruit pool [plant/m2]')
       !--- 4-6. The fast reservoirs (canopy air, the ground's surface layers, soil, pond), with their diagnosed twins.
-      call def_var(d, 'cas_can_enthalpy_pa', NC_DOUBLE, [d%patch], 'CAS specific enthalpy [J/kg] (prognostic)')
-      call def_var(d, 'cas_can_shv_pa',      NC_DOUBLE, [d%patch], 'CAS specific humidity [kg/kg] (prognostic)')
+      call def_var(d, 'cas_can_dry_enthalpy_pa', NC_DOUBLE, [d%patch],                                           &
+                   'CAS enthalpy per kg of dry air [J/kg dry air] (prognostic)')
+      call def_var(d, 'cas_can_mixr_pa',     NC_DOUBLE, [d%patch],                                               &
+                   'CAS vapour mixing ratio [kg/kg dry air] (prognostic)')
       call def_var(d, 'cas_can_co2_pa',      NC_DOUBLE, [d%patch], 'CAS CO2 mixing ratio [umol/mol] (prognostic)')
       call def_var(d, 'cas_can_temp_pa',     NC_DOUBLE, [d%patch], 'CAS temperature [K] (diagnosed twin)')
-      call def_var(d, 'cas_air_mass_capacity_pa',  NC_DOUBLE, [d%patch], 'CAS air mass the last fast step held [kg/m2]')
-      call def_var(d, 'cas_air_molar_capacity_pa', NC_DOUBLE, [d%patch], 'CAS dry-air moles the last fast step held [mol/m2]')
+      call def_var(d, 'cas_dry_air_mass_pa', NC_DOUBLE, [d%patch],                                               &
+                   'CAS dry-air mass the last fast step held [kg dry air/m2]')
       !--- The ground's surface layers by slot, counted up from the soil, the global attribute surface_layers.
       call def_var(d, 'surface_layer_dry_mass_pa', NC_DOUBLE, [d%patch, d%surface_layer],                       &
                    'each surface layer''s dry matter [kg/m2], the litter''s (prognostic)')
@@ -950,17 +953,15 @@ contains
          end do
          !--- 4. Canopy air.
          buf = p%cas(1:npat)%can_enthalpy
-         call put_dbl(r, 'cas_can_enthalpy_pa', buf)
-         buf = p%cas(1:npat)%can_shv
-         call put_dbl(r, 'cas_can_shv_pa', buf)
+         call put_dbl(r, 'cas_can_dry_enthalpy_pa', buf)
+         buf = p%cas(1:npat)%can_mixr
+         call put_dbl(r, 'cas_can_mixr_pa', buf)
          buf = p%cas(1:npat)%can_co2
          call put_dbl(r, 'cas_can_co2_pa', buf)
          buf = p%cas(1:npat)%can_temp
          call put_dbl(r, 'cas_can_temp_pa', buf)
-         buf = p%cas(1:npat)%air_mass_capacity
-         call put_dbl(r, 'cas_air_mass_capacity_pa', buf)
-         buf = p%cas(1:npat)%air_molar_capacity
-         call put_dbl(r, 'cas_air_molar_capacity_pa', buf)
+         buf = p%cas(1:npat)%dry_air_mass
+         call put_dbl(r, 'cas_dry_air_mass_pa', buf)
          !--- 5. The ground's surface layers, each patch's slots through a contiguous buffer.
          do ip = 1_ik, npat
             sbuf = p%ground_surface(ip)%dry_mass
@@ -1028,21 +1029,36 @@ contains
             call get_dbl(r, 'recruit_pool_pa', p%recruit_pool(1:npft, ip), item=ip)
          end do
          !--- 4. Canopy air.
-         call get_dbl(r, 'cas_can_enthalpy_pa', buf)
-         p%cas(1:npat)%can_enthalpy = buf
-         call get_dbl(r, 'cas_can_shv_pa', buf)
-         p%cas(1:npat)%can_shv = buf
+         if (has_var(r%ncid, 'cas_can_mixr_pa')) then
+            call get_dbl(r, 'cas_can_dry_enthalpy_pa', buf)
+            p%cas(1:npat)%can_enthalpy = buf
+            call get_dbl(r, 'cas_can_mixr_pa', buf)
+            p%cas(1:npat)%can_mixr = buf
+            call get_dbl(r, 'cas_dry_air_mass_pa', buf)
+            p%cas(1:npat)%dry_air_mass = buf
+         else
+            !---~---
+            !   A state_format 1 file holds the canopy air per kg of moist air: its specific humidity q
+            ! and its enthalpy H per kg of moist air. The same air per kg of dry air is r = q/(1 - q)
+            ! and h = H (1 + r), in the same datum, so its temperature is the file's.
+            !---~---
+            call get_dbl(r, 'cas_can_shv_pa', buf)
+            p%cas(1:npat)%can_mixr = specific_humidity_to_mixing_ratio(buf)
+            call get_dbl(r, 'cas_can_enthalpy_pa', buf)
+            p%cas(1:npat)%can_enthalpy = buf * (1.0_wp + p%cas(1:npat)%can_mixr)
+            !---~---
+            !   The dry-air mass the last fast step held is its dry-air moles; a file from before
+            ! they were written leaves it unset, and the first step books no capacity change.
+            !---~---
+            if (has_var(r%ncid, 'cas_air_molar_capacity_pa')) then
+               call get_dbl(r, 'cas_air_molar_capacity_pa', buf)
+               p%cas(1:npat)%dry_air_mass = buf * mmdry
+            end if
+         end if
          call get_dbl(r, 'cas_can_co2_pa', buf)
          p%cas(1:npat)%can_co2 = buf
          call get_dbl(r, 'cas_can_temp_pa', buf)
          p%cas(1:npat)%can_temp = buf
-         !--- A state file from before these were written: the first step books no capacity change.
-         if (has_var(r%ncid, 'cas_air_mass_capacity_pa')) then
-            call get_dbl(r, 'cas_air_mass_capacity_pa', buf)
-            p%cas(1:npat)%air_mass_capacity = buf
-            call get_dbl(r, 'cas_air_molar_capacity_pa', buf)
-            p%cas(1:npat)%air_molar_capacity = buf
-         end if
          !---~---
          !   5. The ground's surface layers, each patch's slots (or a v0.4.1 file's snow pack): the
          ! file's, a pack of fewer layers leaving the slots above its top empty.

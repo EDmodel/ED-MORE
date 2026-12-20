@@ -16,11 +16,11 @@ module ed_slow_ledger
    use ed_config,               only : ed_config_t
    use ed_cohort_state_vars,    only : cohort_surface_water, cohort_carbon_supply
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
-   use ed_patch_state_vars,     only : cas_capacities, soil_water_store, soil_energy_store, litter_input_t,       &
+   use ed_patch_state_vars,     only : cas_dry_air_mass, soil_water_store, soil_energy_store, litter_input_t,       &
                                        ground_store_t, surface_layer_totals
    use ed_budget_check,         only : BUDGET_RTOL_FLUX
    use ed_soil_carbon,          only : soil_carbon_bad_pool, soil_carbon_out_t
-   use ed_constants,            only : rho_air_ref, umol_2_kgc
+   use ed_constants,            only : rho_dry_air_ref, umol_2_kgc, mmdry
    use ed_time,                 only : ed_time_t, time_to_string
    use ed_biogeochem_params,    only : N_SOIL_POOL, SOIL_POOL_NAME
    implicit none
@@ -306,7 +306,7 @@ contains
       type(polygon_t),     intent(in) :: poly
       type(ed_config_t),   intent(in) :: cfg
       type(slow_store_t)              :: store
-      real(wp)    :: a, dmol, cap_mass, cap_mol, e_soil, w_soil
+      real(wp)    :: a, dry_air_mass, e_soil, w_soil
       type(ground_store_t) :: surface   ! [kg/m2], [J/m2] the ground's surface layers
       integer(ik) :: ip, i, i0, i1, pf
 
@@ -331,14 +331,14 @@ contains
          store%energy = store%energy + a * surface%energy
 
          !---~---
-         !   Canopy air at the fast step's capacities; a depth change is the
+         !   Canopy air on its dry-air mass, as the fast step holds it; a depth change is the
          ! open-volume exchange refresh_canopy_depth declares.
          !---~---
          associate (cas => poly%patch%cas(ip))
-            call cas_capacities(rho_air_ref, cas%can_shv, cas%can_depth, dmol, cap_mass, cap_mol)
-            store%water  = store%water  + a * cap_mass * cas%can_shv
-            store%energy = store%energy + a * cap_mass * cas%can_enthalpy
-            store%carbon = store%carbon + a * cap_mol  * cas%can_co2 * umol_2_kgc
+            dry_air_mass = cas_dry_air_mass(rho_dry_air_ref, cas%can_depth)
+            store%water  = store%water  + a * dry_air_mass * cas%can_mixr
+            store%energy = store%energy + a * dry_air_mass * cas%can_enthalpy
+            store%carbon = store%carbon + a * dry_air_mass / mmdry * cas%can_co2 * umol_2_kgc
          end associate
 
          !--- The seven CENTURY pools; the lignin is part of the structural pools.

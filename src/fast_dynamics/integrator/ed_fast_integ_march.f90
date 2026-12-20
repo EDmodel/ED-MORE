@@ -22,7 +22,7 @@ module ed_fast_integ_march
    implicit none
    private
 
-   public :: GRP_ENTH, GRP_SHV, GRP_CO2, GRP_SE, GRP_LEAF_W, GRP_WOOD_W, GRP_THETA, N_TOL_GROUP, tol_set_t
+   public :: GRP_ENTH, GRP_MIXR, GRP_CO2, GRP_SE, GRP_LEAF_W, GRP_WOOD_W, GRP_THETA, N_TOL_GROUP, tol_set_t
    public :: error_control_t, surface_state_t, surface_tend_t, cas_boundary_t, esdirk2_stages_t
    public :: surface_source_slopes_t, march_state_t, march_tend_t, stage_bflux_t, boundary_flux_t
    public :: state_to_array, state_entry_rules, state_init, state_accum, state_extrap, state_sub
@@ -41,8 +41,8 @@ module ed_fast_integ_march
    ! (docs/science/numerical_scheme.md eq. (3)). GRP_THETA also sets the soil-plant water
    ! solver's own sub-step control, so one tolerance set governs both.
    !---~---
-   integer(ik), parameter :: GRP_ENTH    = 1_ik   ! CAS specific enthalpy   [J/kg]
-   integer(ik), parameter :: GRP_SHV     = 2_ik   ! CAS specific humidity   [kg/kg]
+   integer(ik), parameter :: GRP_ENTH    = 1_ik   ! CAS enthalpy            [J/kg dry air]
+   integer(ik), parameter :: GRP_MIXR    = 2_ik   ! CAS vapour mixing ratio [kg/kg dry air]
    integer(ik), parameter :: GRP_CO2     = 3_ik   ! CAS CO2 mole fraction   [umol/mol]
    integer(ik), parameter :: GRP_SE      = 4_ik   ! soil internal energy    [J/m3]
    integer(ik), parameter :: GRP_LEAF_W  = 5_ik   ! leaf internal water mass [kg/plant] (RK45 WRMS)
@@ -52,8 +52,8 @@ module ed_fast_integ_march
    integer(ik), parameter :: N_TOL_GROUP = 7_ik
 
    !--- Per-field default absolute tolerances: the group defaults unless config overrides them.
-   real(wp), parameter :: ATOL_ENTH_DEF   = 5.0e1_wp    ! [J/kg]      (~0.05 K in enthalpy)
-   real(wp), parameter :: ATOL_SHV_DEF    = 1.0e-6_wp   ! [kg/kg]
+   real(wp), parameter :: ATOL_ENTH_DEF   = 5.0e1_wp    ! [J/kg dry air]  (~0.05 K in enthalpy)
+   real(wp), parameter :: ATOL_MIXR_DEF   = 1.0e-6_wp   ! [kg/kg dry air]
    real(wp), parameter :: ATOL_CO2_DEF    = 1.0e-1_wp   ! [umol/mol]
    real(wp), parameter :: ATOL_SE_DEF     = 1.0e3_wp    ! [J/m3]
    real(wp), parameter :: ATOL_LEAF_W_DEF = 1.0e-4_wp   ! [kg/plant]
@@ -63,7 +63,7 @@ module ed_fast_integ_march
    !--- Per-group (rtol, atol). The WRMS normalizes state group g by atol(g) + rtol(g)*|y|.
    type :: tol_set_t
       real(wp) :: rtol(N_TOL_GROUP) = 1.0e-3_wp
-      real(wp) :: atol(N_TOL_GROUP) = [ATOL_ENTH_DEF, ATOL_SHV_DEF, ATOL_CO2_DEF, ATOL_SE_DEF,   &
+      real(wp) :: atol(N_TOL_GROUP) = [ATOL_ENTH_DEF, ATOL_MIXR_DEF, ATOL_CO2_DEF, ATOL_SE_DEF,   &
                                        ATOL_LEAF_W_DEF, ATOL_WOOD_W_DEF, ATOL_THETA_DEF]
    end type tol_set_t
 
@@ -89,13 +89,13 @@ module ed_fast_integ_march
 
    !--- The prognostic CAS surface state advanced by the fast loop.
    type :: surface_state_t
-      real(wp) :: cas_enthalpy = 0.0_wp    ! [J/kg]      canopy-air specific enthalpy
-      real(wp) :: cas_shv      = 0.0_wp    ! [kg/kg]     canopy-air specific humidity
+      real(wp) :: cas_enthalpy = 0.0_wp    ! [J/kg dry air]  canopy-air enthalpy per kg of dry air
+      real(wp) :: cas_mixr     = 0.0_wp    ! [kg/kg dry air] canopy-air vapour mixing ratio
       real(wp) :: cas_co2      = 0.0_wp    ! [umol/mol]  canopy-air CO2 mixing ratio
    end type surface_state_t
 
    !---~---
-   !   CAS <-> atmosphere boundary: the canopy-air box (its capacities, its conductances to the
+   !   CAS <-> atmosphere boundary: the canopy-air box (its dry-air mass, its conductances to the
    ! atmosphere and the reference-level state, the box kernel's own record), the surface-layer
    ! inputs a per-stage re-solve needs, and the biotic CO2 source. Plain scalars, so a stage
    ! can copy it and override the conductances.
@@ -116,8 +116,14 @@ module ed_fast_integ_march
       type(aero_env_t)    :: env              ! the step's aerodynamic environment: the reference level, the canopy air
       type(aero_args_t)   :: geom             ! the canopy geometry the roughness and displacement come from
       real(wp) :: nee_biotic    = 0.0_wp      ! [umol/m2/s] frozen biotic CO2 source (Ra+Rh-GPP)
-      real(wp) :: rho           = 0.0_wp      ! [kg/m3]   canopy-air density
-      real(wp) :: cp            = 0.0_wp      ! [J/kg/K]  canopy-air specific heat (cas_heat_capacity), held as rho is
+      !---~---
+      !   The canopy air's densities and specific heat, held for the step at its start state: the
+      ! moist air's density and specific heat, whose product is the c_p of every sensible flux a
+      ! surface gives it, and the dry air's density, which sets its exchange with the atmosphere.
+      !---~---
+      real(wp) :: rho           = 0.0_wp      ! [kg/m3]   canopy-air (moist) density
+      real(wp) :: rho_dry       = 0.0_wp      ! [kg dry air/m3] the density of its dry air
+      real(wp) :: cp            = 0.0_wp      ! [J/kg/K]  its specific heat per kg of moist air (moist_air_heat_capacity)
       real(wp) :: press         = 0.0_wp      ! [Pa]      canopy-air pressure
    end type cas_boundary_t
 
@@ -126,8 +132,8 @@ module ed_fast_integ_march
    ! (transp_c is each cohort's leaf water loss).
    !---~---
    type :: surface_tend_t
-      real(wp) :: d_cas_enthalpy = 0.0_wp     ! [J/kg/s]     dH/dt
-      real(wp) :: d_cas_shv      = 0.0_wp     ! [kg/kg/s]    dq/dt
+      real(wp) :: d_cas_enthalpy = 0.0_wp     ! [J/kg/s]     dh/dt, per kg of dry air
+      real(wp) :: d_cas_mixr     = 0.0_wp     ! [kg/kg/s]    dr/dt, per kg of dry air
       real(wp) :: d_cas_co2      = 0.0_wp     ! [umol/mol/s] dC/dt
       real(wp) :: src_enth       = 0.0_wp     ! [W/m2]     summed surface enthalpy source into the CAS
       real(wp) :: src_vap        = 0.0_wp     ! [kg/m2/s]  summed surface vapour source into the CAS
@@ -164,8 +170,8 @@ module ed_fast_integ_march
    ! is diagnosed from it once per dt_fast for the pre-pass (docs/science/soil_plant_water.md).
    !---~---
    type :: march_state_t
-      real(wp) :: cas_enthalpy = 0.0_wp                    ! [J/kg]
-      real(wp) :: cas_shv      = 0.0_wp                    ! [kg/kg]
+      real(wp) :: cas_enthalpy = 0.0_wp                    ! [J/kg dry air]
+      real(wp) :: cas_mixr     = 0.0_wp                    ! [kg/kg dry air]
       real(wp) :: cas_co2      = 0.0_wp                    ! [umol/mol]
       real(wp) :: soil_energy(n_soil_layer_max) = 0.0_wp   ! [J/m3]   per soil layer
       real(wp) :: theta(n_soil_layer_max)       = 0.0_wp   ! [m3/m3]  per soil layer
@@ -182,14 +188,14 @@ module ed_fast_integ_march
    !---~---
    !   The surface's source slopes the canopy-air Newton's Jacobian is built from: how the
    ! enthalpy and vapour the surface hands the canopy air respond to the canopy air's enthalpy
-   ! and humidity, by forward differences (docs/science/numerical_scheme.md §3, "The stage
+   ! and mixing ratio, by forward differences (docs/science/numerical_scheme.md §3, "The stage
    ! Newton"). The stages keep one set over a patch's day; valid says a set is held.
    !---~---
    type :: surface_source_slopes_t
       real(wp) :: dsrc_enth_dh = 0.0_wp   ! [kg/m2/s]     d src_enth / d cas_enthalpy (W/m2 per J/kg)
-      real(wp) :: dsrc_enth_dq = 0.0_wp   ! [W/m2]        d src_enth / d cas_shv
+      real(wp) :: dsrc_enth_dr = 0.0_wp   ! [W/m2]        d src_enth / d cas_mixr
       real(wp) :: dsrc_vap_dh  = 0.0_wp   ! [kg2/J/m2/s]  d src_vap / d cas_enthalpy (kg/m2/s per J/kg)
-      real(wp) :: dsrc_vap_dq  = 0.0_wp   ! [kg/m2/s]     d src_vap / d cas_shv
+      real(wp) :: dsrc_vap_dr  = 0.0_wp   ! [kg/m2/s]     d src_vap / d cas_mixr
       logical  :: valid = .false.         ! a set is held
    end type surface_source_slopes_t
 
@@ -209,7 +215,7 @@ module ed_fast_integ_march
    !--- The whole-column tendency vector + diagnostics.
    type :: march_tend_t
       real(wp) :: d_cas_enthalpy = 0.0_wp
-      real(wp) :: d_cas_shv      = 0.0_wp
+      real(wp) :: d_cas_mixr     = 0.0_wp
       real(wp) :: d_cas_co2      = 0.0_wp
       real(wp) :: dedt(n_soil_layer_max)   = 0.0_wp   ! [W/m3] dsoil_energy/dt
       real(wp) :: dtheta_dt(n_soil_layer_max) = 0.0_wp! [1/s]  dtheta/dt
@@ -253,11 +259,18 @@ module ed_fast_integ_march
       !   Net CAS -> atmosphere export at the ledger's own stage states and conductances: the
       ! reported H and LE (ed_fast_integ_stepper%atm_fluxes; docs/science/numerical_scheme.md §5b).
       !---~---
-      real(wp) :: atm_heat_out = 0.0_wp                          ! [W/m2]    g_atm_heat*cp_cas*(T_cas - theta_atm)
-      real(wp) :: atm_vap_out  = 0.0_wp                          ! [kg/m2/s] g_atm_vapour*(q_cas - q_atm)
+      real(wp) :: atm_heat_out = 0.0_wp                          ! [W/m2]    g_atm_heat*cp(r_atm)*(T_cas - theta_atm)
+      real(wp) :: atm_vap_out  = 0.0_wp                          ! [kg/m2/s] g_atm_vapour*(r_cas - r_atm)
+      !---~---
+      !   The enthalpy the exported vapour carries (cas_atm_export) and the drainage's: with the
+      ! reported H they are all of whole_enth_out, which close_ledgers checks.
+      !---~---
+      real(wp) :: atm_vap_enth_out = 0.0_wp                      ! [W/m2]    atm_vap_out * h_vapour(T_cas)
+      real(wp) :: drain_enth_out   = 0.0_wp                      ! [W/m2]    the drainage's liquid enthalpy
       !---~---
       !   The net radiation the canopy and the ground absorbed, as their balances booked it: the
-      ! reported net radiation (docs/science/vegetation_energy_dynamics.md, "The emission base").
+      ! reported net radiation, which is the two-stream's
+      ! (docs/science/vegetation_energy_dynamics.md, "The longwave is held over the step").
       !---~---
       real(wp) :: rad_net = 0.0_wp                               ! [W/m2]
    end type stage_bflux_t
@@ -291,6 +304,8 @@ module ed_fast_integ_march
       real(wp) :: h_ground     = 0.0_wp    ! [J/m2]  the ground's (its layers, soil) sensible heat to the CAS
       real(wp) :: atm_heat_out = 0.0_wp    ! [J/m2]  net CAS -> atmosphere sensible-heat export (reported H)
       real(wp) :: atm_vap_out  = 0.0_wp    ! [kg/m2] net CAS -> atmosphere vapour export (reported LE / L_v)
+      real(wp) :: atm_vap_enth_out = 0.0_wp   ! [J/m2] the enthalpy that vapour carried
+      real(wp) :: drain_enth_out   = 0.0_wp   ! [J/m2] the drainage's liquid enthalpy
       real(wp) :: rad_net      = 0.0_wp    ! [J/m2]  net radiation the canopy and the ground booked (reported)
       !---~---
       !   Per-cohort tissue-temperature time integrals [K*s], b-weighted over the stages and summed
@@ -313,7 +328,7 @@ contains
    ! state; the three routines below are the only ones that name march_state_t's fields, and
    ! state_entry_rules the only one that says how each is treated. Fortran cannot check that a
    ! field is listed, so test_fast_integ_kernels runs every field through every combinator.
-   ! Layout: CAS enthalpy, humidity, CO2 | soil energy (1:nsl) | soil water (1:nsl) |
+   ! Layout: CAS enthalpy, mixing ratio, CO2 | soil energy (1:nsl) | soil water (1:nsl) |
    !   per cohort: leaf, wood water | per cohort: leaf, wood surface water
    !---~---
    pure subroutine state_to_array(y, n, nsl, v)
@@ -322,7 +337,7 @@ contains
       real(wp),             intent(out) :: v(:)
       integer(ik) :: i, o
       v(1) = y%cas_enthalpy
-      v(2) = y%cas_shv
+      v(2) = y%cas_mixr
       v(3) = y%cas_co2
       v(4:3+nsl)       = y%soil_energy(1:nsl)
       v(4+nsl:3+2*nsl) = y%theta(1:nsl)
@@ -349,7 +364,7 @@ contains
       integer(ik) :: i, o
       call ensure_cohort_arrays(y, n)
       y%cas_enthalpy = v(1)
-      y%cas_shv = v(2)
+      y%cas_mixr = v(2)
       y%cas_co2 = v(3)
       y%soil_energy = 0.0_wp
       y%theta = 0.0_wp
@@ -374,7 +389,7 @@ contains
       real(wp),            intent(out) :: v(:)
       integer(ik) :: i, o
       v(1) = k%d_cas_enthalpy
-      v(2) = k%d_cas_shv
+      v(2) = k%d_cas_mixr
       v(3) = k%d_cas_co2
       v(4:3+nsl)       = k%dedt(1:nsl)
       v(4+nsl:3+2*nsl) = k%dtheta_dt(1:nsl)
@@ -408,7 +423,7 @@ contains
          norm_group = GRP_ENTH
          in_embedded_error = .true.
       else if (j == 2_ik) then
-         norm_group = GRP_SHV
+         norm_group = GRP_MIXR
          in_embedded_error = .true.
       else if (j == 3_ik) then
          norm_group = GRP_CO2
@@ -513,6 +528,8 @@ contains
       acc%h_ground      = b2*s2%h_ground      + b3*s3%h_ground
       acc%atm_heat_out  = b2*s2%atm_heat_out  + b3*s3%atm_heat_out
       acc%atm_vap_out   = b2*s2%atm_vap_out   + b3*s3%atm_vap_out
+      acc%atm_vap_enth_out = b2*s2%atm_vap_enth_out + b3*s3%atm_vap_enth_out
+      acc%drain_enth_out   = b2*s2%drain_enth_out   + b3*s3%drain_enth_out
       acc%rad_net       = b2*s2%rad_net       + b3*s3%rad_net
    end subroutine bflux_bweight
 
@@ -565,6 +582,8 @@ contains
       acc%h_ground      = acc%h_ground      + s%h_ground
       acc%atm_heat_out  = acc%atm_heat_out  + s%atm_heat_out
       acc%atm_vap_out   = acc%atm_vap_out   + s%atm_vap_out
+      acc%atm_vap_enth_out = acc%atm_vap_enth_out + s%atm_vap_enth_out
+      acc%drain_enth_out   = acc%drain_enth_out   + s%drain_enth_out
       acc%rad_net       = acc%rad_net       + s%rad_net
       !---~---
       !   Only accepted sub-steps reach here, so the tissue integrals cover the same sub-steps as
@@ -599,58 +618,61 @@ contains
    end subroutine state_extrap
 
    !---~---
-   !   Clamp a stage input's CAS enthalpy and humidity into a wide physical range, so an
+   !   Clamp a stage input's CAS enthalpy and mixing ratio into a wide physical range, so an
    ! overshoot (RK45's stages, ESDIRK2's extrapolated base) cannot reach a temperature where qsat
    ! overflows. A state in range is left as it is, bit for bit; one out of range keeps its
-   ! temperature (clamped) at its clamped humidity. nfire counts the calls that moved the state
+   ! temperature (clamped) at its clamped mixing ratio. nfire counts the calls that moved the state
    ! (WORK_CLAMP_STAGE).
    !---~---
    pure subroutine clamp_cas(s, nfire)
       type(march_state_t), intent(inout) :: s
       integer(ik), optional, intent(inout) :: nfire
-      call clamp_cas_point(s%cas_enthalpy, s%cas_shv, nfire)
+      call clamp_cas_point(s%cas_enthalpy, s%cas_mixr, nfire)
    end subroutine clamp_cas
 
-   !--- clamp_cas on a canopy air alone, its enthalpy [J/kg] and humidity [kg/kg].
-   pure subroutine clamp_cas_point(enthalpy, shv, nfire)
-      real(wp),              intent(inout) :: enthalpy, shv
+   !---~---
+   !   clamp_cas on a canopy air alone, its enthalpy [J/kg dry air] and mixing ratio [kg/kg dry
+   ! air]. The mixing ratio's upper bound is that of a specific humidity of 0.06.
+   !---~---
+   pure subroutine clamp_cas_point(enthalpy, mixr, nfire)
+      real(wp),              intent(inout) :: enthalpy, mixr
       integer(ik), optional, intent(inout) :: nfire
-      real(wp) :: t, shv_c
-      real(wp), parameter :: SHV_LO = 1.0e-8_wp, SHV_HI = 0.06_wp
-      shv_c = min(max(shv, SHV_LO), SHV_HI)
-      t     = cas_enthalpy_to_temp(enthalpy, shv_c)
-      if (shv_c == shv .and. t >= STATE_TEMP_MIN .and. t <= STATE_TEMP_MAX) return
+      real(wp) :: t, mixr_c
+      real(wp), parameter :: MIXR_LO = 1.0e-8_wp, MIXR_HI = 0.06_wp / (1.0_wp - 0.06_wp)
+      mixr_c = min(max(mixr, MIXR_LO), MIXR_HI)
+      t      = cas_enthalpy_to_temp(enthalpy, mixr_c)
+      if (mixr_c == mixr .and. t >= STATE_TEMP_MIN .and. t <= STATE_TEMP_MAX) return
       t        = min(max(t, STATE_TEMP_MIN), STATE_TEMP_MAX)
-      shv      = shv_c
-      enthalpy = cas_temp_to_enthalpy(t, shv_c)
+      mixr     = mixr_c
+      enthalpy = cas_temp_to_enthalpy(t, mixr_c)
       if (present(nfire)) nfire = nfire + 1_ik
    end subroutine clamp_cas_point
 
    !---~---
    !   The canopy air a stage is evaluated at when its base is the extrapolation (1 - b) y + b Y2 of
-   ! two states: the humidity and the temperature each extrapolated in their logarithm, shv = shv_y
-   ! (shv_2 / shv_y)^b and T = T_y (T_2 / T_y)^b, so both stay positive for any b and the
-   ! extrapolation cannot reach a humidity below dry or a temperature below zero, as a straight
+   ! two states: the mixing ratio and the temperature each extrapolated in their logarithm, r = r_y
+   ! (r_2 / r_y)^b and T = T_y (T_2 / T_y)^b, so both stay positive for any b and the
+   ! extrapolation cannot reach a mixing ratio below dry or a temperature below zero, as a straight
    ! line through the two can. The enthalpy follows from the two. It equals the straight line to
    ! the second order in the stage's relative change. Where a logarithm is undefined (a state that
-   ! is not positive in humidity or temperature) there is no extrapolation to form, and the stage
+   ! is not positive in mixing ratio or temperature) there is no extrapolation to form, and the stage
    ! is evaluated at Y2 itself; nfall counts those calls.
    !---~---
-   pure subroutine cas_extrapolate(y, y2, b, enthalpy, shv, nfall)
+   pure subroutine cas_extrapolate(y, y2, b, enthalpy, mixr, nfall)
       type(march_state_t),   intent(in)    :: y, y2
       real(wp),              intent(in)    :: b           ! [-] the extrapolation weight
-      real(wp),              intent(out)   :: enthalpy    ! [J/kg]
-      real(wp),              intent(out)   :: shv         ! [kg/kg]
+      real(wp),              intent(out)   :: enthalpy    ! [J/kg dry air]
+      real(wp),              intent(out)   :: mixr        ! [kg/kg dry air]
       integer(ik), optional, intent(inout) :: nfall
       real(wp) :: t_y, t_2, t_e
-      t_y = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_shv)
-      t_2 = cas_enthalpy_to_temp(y2%cas_enthalpy, y2%cas_shv)
-      if (y%cas_shv > 0.0_wp .and. y2%cas_shv > 0.0_wp .and. t_y > 0.0_wp .and. t_2 > 0.0_wp) then
-         shv      = y%cas_shv * (y2%cas_shv / y%cas_shv) ** b
+      t_y = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_mixr)
+      t_2 = cas_enthalpy_to_temp(y2%cas_enthalpy, y2%cas_mixr)
+      if (y%cas_mixr > 0.0_wp .and. y2%cas_mixr > 0.0_wp .and. t_y > 0.0_wp .and. t_2 > 0.0_wp) then
+         mixr     = y%cas_mixr * (y2%cas_mixr / y%cas_mixr) ** b
          t_e      = t_y * (t_2 / t_y) ** b
-         enthalpy = cas_temp_to_enthalpy(t_e, shv)
+         enthalpy = cas_temp_to_enthalpy(t_e, mixr)
       else
-         shv      = y2%cas_shv
+         mixr     = y2%cas_mixr
          enthalpy = y2%cas_enthalpy
          if (present(nfall)) nfall = nfall + 1_ik
       end if

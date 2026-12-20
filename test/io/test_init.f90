@@ -363,7 +363,8 @@ contains
                     'a soil layer did not start at [init].soil_temp')
          call check(all(abs(poly%patch%soil(ip)%theta(1:nsl) - 0.25_wp) < 1.0e-12_wp),              &
                     'a soil layer did not start at [init].soil_theta')
-         call check(poly%patch%cas(ip)%can_temp == ref%air_temp .and. poly%patch%cas(ip)%can_shv == ref%air_shv, &
+         call check(poly%patch%cas(ip)%can_temp == ref%air_temp .and.                                    &
+                    poly%patch%cas(ip)%can_mixr == ref%air_shv / (1.0_wp - ref%air_shv),                    &
                     'a laid-out patch''s canopy air is not at the reference climate')
       end do
 

@@ -491,7 +491,7 @@ contains
          end do
       case default
          if (src > FLD_P_DIAG0 .and. src <= FLD_P_DIAG0 + N_PA_ROWS) then
-            call patch_diag_value(poly%patch%diag, src - FLD_P_DIAG0, x, n)
+            call patch_diag_value(poly%patch%diag, src - FLD_P_DIAG0, x, n, MISSING_VALUE)
          else
             x(1:n) = MISSING_VALUE
          end if
@@ -643,7 +643,8 @@ contains
                                         scale=v%scale, w_given=cohort_w)
          else
             call patch_source_field(poly, v%source_id, slab_out, n_out)
-            valid_out(1:max(n_out,1_ik)) = .true.
+            valid_out(1:max(n_out,1_ik)) = .false.
+            valid_out(1:n_out) = slab_out(1:n_out) /= MISSING_VALUE   ! a patch with no samples: fill
             call scale_slab(slab_out, n_out, v%scale)
          end if
 

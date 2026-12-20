@@ -300,8 +300,12 @@ per-band albedos and emissivities by those shares, as flat layers lying on one a
 gaps, so a layer that comes or goes changes the ground continuously. The mixed ground emits at the
 temperature at which its emissivity emits what the surfaces emit at their own temperatures. What
 reaches the ground in each band is then shared among the surfaces at their own optics, and in their
-balances each layer forms its longwave at its own temperature
-([ground_surface_layers](ground_surface_layers.md), "The ground's radiation"). Standing water changes
+balances each layer forms its longwave at its own temperature, the one it emits at here: the layers'
+after the ground's stage, which runs before the two-stream, and the top soil node's at the step's
+start ([ground_surface_layers](ground_surface_layers.md), "The ground's radiation"). The tissues and
+the ground surfaces hold that longwave over the fast step, so the net radiation their balances book
+is the two-stream's ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), "The longwave is
+held over the step"). Standing water changes
 the albedo through the water layer's optics, and the bare soil's own albedo follows its top layer's
 water.
 
@@ -401,6 +405,12 @@ $`A^{leaf}_{\mathrm{VIS}} / \alpha_{leaf}`$ as the incident-equivalent PAR. Pass
 would apply the absorptance twice. The absorbed leaf and wood shortwave and longwave go to the energy
 balance as absorbed, with no division.
 
+The division and the kernel's product cancel, in the C3 and the C4 pathway alike: the light the leaves
+use is the VIS the two-stream absorbs, whatever $`\alpha_{leaf}`$ is. So `leaf_absorptance` does not
+change the canopy's photosynthesis, apart from round-off, and must not be calibrated. It changes only the
+incident-equivalent PAR the diagnostics report (`mean_abs_par_co`, `mean_leaf_par_co`), and a leaf
+computed alone from an incident PAR, as the Python leaf API does.
+
 ## Surface radiative fluxes on the diagnostic path
 
 To compare a run with a radiometer or a satellite product, the output carries the top-of-canopy
@@ -411,7 +421,7 @@ shortwave and longwave fluxes. The two-stream forms the upward flux every step a
 |---|---|
 | `mean_sw_in_vis_py`, `mean_sw_in_nir_py` | incident shortwave at canopy top, per band |
 | `mean_sw_up_vis_py`, `mean_sw_up_nir_py` | upwelling shortwave leaving the canopy top |
-| `mean_lw_up_py` | upwelling longwave, surface emission included, plus the change in emission within the step that the tissues' and the ground's balances booked, so the reported budget closes on the booked net radiation ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), "What the output reports") |
+| `mean_lw_up_py` | upwelling longwave leaving the canopy top, the two-stream's own, with every tissue and ground surface emitting at its start-of-step temperature; the reported net radiation is the sky's radiation in less these upwelling fluxes ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), "What the output reports") |
 
 The output holds fluxes and not a time-averaged albedo. A period-mean albedo is the mean of a ratio,
 which is not the ratio of the means, and at night the shortwave ratio is 0/0. The albedo a reader
@@ -440,7 +450,7 @@ vegetation indices are built on. A snow-covered ground raises both.
 | $`\varepsilon_{soil}`$ | `[soil].ground_emissivity` (0.96, CLM5's soil, Lawrence et al. 2018, §2.4) | the bare soil's thermal emissivity |
 | $`\alpha_{dry},\alpha_{sat}`$ | `[soil].albedo_vis_dry`, `albedo_nir_dry`, `albedo_vis_saturated`, `albedo_nir_saturated` (0.26, 0.41, 0.15, 0.30: CLM5's class 9) | the bare soil's shortwave albedo per band, dry and saturated (eq. (14)) |
 | $a, b$ | `[soil].albedo_moisture_offset`, `albedo_moisture_slope` (0.11, 0.40 per m³/m³: CLM5's) | the rise of the bare soil's albedo as its top layer dries (eq. (14)) |
-| $`\alpha_{leaf}`$ | `[leaf_physiology].leaf_absorptance` | leaf VIS absorptance (the PAR conversion above) |
+| $`\alpha_{leaf}`$ | `[leaf_physiology].leaf_absorptance` | leaf VIS absorptance (the PAR conversion above); it cancels in the canopy's photosynthesis, so it is not a calibration key |
 
 ## Code map
 

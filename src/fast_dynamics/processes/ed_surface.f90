@@ -110,7 +110,7 @@ module ed_surface
       real(wp) :: can_temp = 273.16_wp, can_shv = 0.0_wp ! [K],[kg/kg] the canopy air's temperature and specific humidity
       real(wp) :: ggnet    = 0.0_wp                     ! [m/s] ground to canopy-air conductance, heat and vapour alike
       real(wp) :: rho_air  = 1.2_wp, press = 101325.0_wp ! [kg/m3],[Pa] the canopy air's density and pressure
-      real(wp) :: cp_cas   = cp_air                     ! [J/kg/K] its specific heat (cas_heat_capacity); dry until set
+      real(wp) :: cp_cas   = cp_air                     ! [J/kg/K] its specific heat per kg of moist air; dry until set
       real(wp) :: t_soil_top = 273.16_wp                ! [K] top soil node's temperature
       !---~---
       !   The thermal resistance from the ground's surface down to the top soil node, its depth
@@ -214,10 +214,11 @@ module ed_surface
    end type node_flux_t
 
    !---~---
-   !   A node's exchange with the canopy air and its emission, linearized about its temperature at
-   ! the step's start: the sensible heat and its slope, its vapour live (and its slope) or held,
-   ! the vapour's latent heat less the water's own energy, the energy a kilogram of its held vapour
-   ! takes from its balance and that energy's slope, and its emission's slope.
+   !   A node's exchange with the canopy air, linearized about its temperature at the step's
+   ! start: the sensible heat and its slope, its vapour live (and its slope) or held, the vapour's
+   ! latent heat less the water's own energy, and the energy a kilogram of its held vapour takes
+   ! from its balance and that energy's slope. Its net radiation is held over the step, the
+   ! longwave at its start temperature as the two-stream took it (surface_node_t's rad).
    !---~---
    type :: node_lin_t
       real(wp) :: h_n = 0.0_wp, dh_dt = 0.0_wp           ! [W/m2], [W/m2/K]
@@ -225,7 +226,6 @@ module ed_surface
       real(wp) :: vh  = 0.0_wp                           ! [kg/m2/s] held, per unit ground area
       real(wp) :: l_vap = 0.0_wp                         ! [J/kg]
       real(wp) :: l_held = 0.0_wp, dl_held = 0.0_wp      ! [J/kg], [J/kg/K]
-      real(wp) :: demit_dt = 0.0_wp                      ! [W/m2/K]
    end type node_lin_t
 
 contains
@@ -476,12 +476,6 @@ contains
       real(wp), intent(in) :: ggnet, rho, cp_cas   ! [m/s], [kg/m3], [J/kg/K]
       slope = ggnet * rho * cp_cas
    end function sensible_heat_slope
-
-   !--- [W/m2/K] How a surface's thermal emission grows with its temperature: d(eps sigma T^4)/dT.
-   elemental real(wp) function emission_slope(emiss, temp) result(slope)
-      real(wp), intent(in) :: emiss, temp   ! [-], [K]
-      slope = 4.0_wp * emiss * stefan_boltzmann * temp ** 3
-   end function emission_slope
 
    !--- [W/m2/K] The conductance of two thermal resistances [m2 K/W] in series.
    elemental real(wp) function conductance_in_series(r_upper, r_lower) result(g)
@@ -782,7 +776,7 @@ contains
       real(wp),             intent(in) :: t
       real(wp) :: dtemp
       dtemp = t - node%temp
-      phi = node%area * (node%rad - lin%demit_dt * dtemp - lin%h_n - lin%dh_dt * dtemp                          &
+      phi = node%area * (node%rad - lin%h_n - lin%dh_dt * dtemp                                                 &
                          - lin%l_vap * (lin%w_n + lin%dw_dt * dtemp))                                           &
             - (lin%l_held + lin%dl_held * dtemp) * lin%vh
    end function node_exchange
@@ -844,7 +838,7 @@ contains
    pure real(wp) function node_slope(node, lin) result(slope)
       type(surface_node_t), intent(in) :: node
       type(node_lin_t),     intent(in) :: lin
-      slope = -(node%area * (lin%demit_dt + lin%dh_dt + lin%l_vap * lin%dw_dt)                                  &
+      slope = -(node%area * (lin%dh_dt + lin%l_vap * lin%dw_dt)                                                 &
                 + lin%dl_held * lin%vh + node%g_above + node%g_below)
    end function node_slope
 
@@ -852,7 +846,7 @@ contains
    !   A node's linearization about its temperature at the step's start (node_lin_t), the vapour's
    ! tangent taken at t_tan: its sensible heat through the canopy air's conductance, its vapour live (the
    ! tangent of node_vapour_curve) or held, the vapour's latent heat less the water's own energy (from the
-   ! datum, so a trace of water stays exact), and its emission's slope. The water layer holds the water
+   ! datum, so a trace of water stays exact). The water layer holds the water
    ! of its vapour over the step: the balance takes the vapour's latent heat and the water leaves with its own
    ! energy at the node's end state (water_specific_energy), held vapour too. A porous layer's held vapour is the water
    ! network's, its water apart from what the layer keeps over the step (node%water): the vapour
@@ -874,7 +868,6 @@ contains
       else
          call node_vapour_tangent(node, env, t_tan, lin)
       end if
-      lin%demit_dt = emission_slope(node%emiss, node%temp)
       lin%l_vap    = enthalpy_vapor(node%temp) - water_specific_energy(node%temp, node%fliq)
       lin%l_held   = lin%l_vap
       lin%dl_held  = 0.0_wp
@@ -898,7 +891,7 @@ contains
       real(wp) :: dtemp
       dtemp = t - node%temp
       flux%t_surf    = t
-      flux%rad       = node%area * (node%rad - lin%demit_dt * dtemp)
+      flux%rad       = node%area * node%rad
       flux%h         = node%area * (lin%h_n + lin%dh_dt * dtemp)
       flux%w_flux    = node%area * (lin%w_n + lin%dw_dt * dtemp) + lin%vh
       flux%le        = flux%w_flux * (lin%l_vap + water_specific_energy(t, fl))

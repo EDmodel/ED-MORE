@@ -337,21 +337,23 @@ contains
    end subroutine root_water_uptake_profile
 
    !---~---
-   !   A leaf's transpiration [kg/m2/s], limited by the water it holds: the stomata's
-   ! demand while its symplastic relative water content r is above r_close, the
-   ! content at the closing potential, and the demand times r/r_close below it, so
-   ! the leaf never empties (docs/science/soil_plant_water.md eq. (3)). Inside the
-   ! rounded corner the demand's share exceeds one, by up to 4/27 of
-   ! TRANSP_CLOSE_WIDTH/r_close.
+   !   A leaf's transpiration [kg/m2/s], limited by the water it holds: a loss
+   ! (e_demand > 0) is the stomata's demand while the symplastic relative water
+   ! content r is above r_close, the content at the closing potential, and the demand
+   ! times r/r_close below it, so the leaf never empties. An uptake (e_demand < 0)
+   ! does not draw on the leaf's water and passes whole, however dry the leaf
+   ! (docs/science/soil_plant_water.md eq. (3)). Inside the rounded corner a loss's
+   ! share exceeds one, by up to 4/27 of TRANSP_CLOSE_WIDTH/r_close.
    !---~---
    elemental subroutine supply_limited_transpiration(e_demand, r, r_close, e, de_dr)
       real(wp), intent(in)  :: e_demand, r, r_close   ! [kg/m2/s], [-], [-]
       real(wp), intent(out) :: e, de_dr               ! [kg/m2/s], [kg/m2/s] per unit r
-      real(wp) :: excess, dexcess, share
+      real(wp) :: excess, dexcess, share, loss
       call smooth_max0(r - r_close, TRANSP_CLOSE_WIDTH, excess, dexcess)
       share = (r - excess) / r_close
-      e     = e_demand * share
-      de_dr = e_demand * (1.0_wp - dexcess) / r_close
+      loss  = max(e_demand, 0.0_wp)                   ! [kg/m2/s] the part the leaf's water limits
+      e     = loss * share + min(e_demand, 0.0_wp)
+      de_dr = loss * (1.0_wp - dexcess) / r_close
    end subroutine supply_limited_transpiration
 
 end module ed_plant_hydraulics

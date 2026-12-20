@@ -282,7 +282,8 @@ cannot be opened, a census with no row for the site or a malformed column or row
 without a row for each of the run's polygons or with a PFT, site or soil-layer count unlike the run's. A
 state file records its layout in the attribute `state_format`. A file of a later format than this ED-MORE
 reads stops the run, naming it; a file with none, written before the format was recorded, is read with a
-message saying so, and the reader converts its layout (a snow pack held apart becomes the water layer).
+message saying so, and the reader converts its layout (a snow pack held apart becomes the water layer);
+a `state_format` 1 file's canopy air, held per kilogram of moist air, is converted to the dry-air form.
 A file that lacks a variable the reader needs stops the run at the first it lacks: start that run again
 from its census or bare ground. `[init].init_mode` is 0, 1 or 2: another value stops the run. A run that
 asks for a stand never starts from bare ground instead. `edmore` stops, and `edmore.model.Run` raises
@@ -425,6 +426,8 @@ reproduction parameters are per PFT but ship uniform.
 ([plant_carbon_allocation](science/plant_carbon_allocation.md) §2). `recruit_carbon_efficiency` of that
 carbon (seed set, germination and seedling survival together) becomes recruits at the PFT's
 `min_recruit_height` [m] (one value for every PFT, or one per PFT), a share that falls as exp(−`recruit_shade_decay` × patch LAI).
+Each recruit costs the whole plant at that height on the PFT's allometry: its leaves, wood, fine roots
+and storage ([demography](science/demography.md) eq. (6)).
 `include_pft = 0` keeps a PFT from recruiting.
 
 **Growth form.** `[pft].growth_form` is `"tree"`, `"grass"` or `"moss"`, one name for every PFT or one per PFT

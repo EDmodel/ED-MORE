@@ -97,10 +97,12 @@ A cohort's reproduction carbon $r$ [kgC plant⁻¹ per step] is its allocation's
   R = s_{\mathrm{pft}} + \sum_{\mathrm{cohorts}} n\,\frac{r}{\Delta t}\,\frac{e}{c_{\min}} \qquad(6)
   ```
 
-- $`c_{\min}`$ is the carbon of one plant at its PFT's recruit height (`[pft].min_recruit_height`), on
-  the PFT's allometry: a tree's aboveground biomass there. A grass or a moss has no wood, so its
-  $`c_{\min}`$ is the whole plant at its PFT's height: its leaves on the allometry, their fine roots (a
-  moss has none) and its storage target.
+- $`c_{\min}`$ is the carbon of one recruit: the whole plant at its PFT's recruit height
+  (`[pft].min_recruit_height`) on the PFT's allometry, with the PFT's SLA. That is its leaves, its wood
+  above and below ground, its fine roots and its storage target, the four pools the cohort is founded
+  with (§3), so the parents pay for the whole sapling, not only its stem. A grass or a moss has no wood
+  and stands at its PFT's height, so its $`c_{\min}`$ is its leaves, their fine roots (a moss has none)
+  and its storage.
 - A PFT with `[pft].include_pft = 0` recruits nothing, seed rain included.
 
 ### Disturbance
@@ -181,13 +183,15 @@ founded.
 - The recruit is born in its patch's state: at the canopy-air temperature, its tissues holding the
   water of the top soil layer's potential. That water comes from the soil layers its fine roots reach,
   as a growing plant's does ([soil_plant_water](soil_plant_water.md) §2).
-- What it holds beyond $`c_{\min}`$ per plant is drawn from outside the model. Recruitment stands in
-  for everything between a seed and a sapling — germination, the seedling's photosynthesis,
-  transpiration and energy balance — none of which the model represents. That is its carbon, the heat
-  of its dry tissue, and any water the soil could not give, all declared to the ledger.
-- Drawing it from the free atmosphere rather than the patch's canopy air is deliberate: crediting the
-  canopy air with a seedling's uptake while representing none of its respiration, transpiration or
-  shading would add one term of a missing process.
+- Its carbon is what the pool paid: its four pools are $`c_{\min}`$ per plant, so the pool's carbon
+  becomes the cohort's and none is drawn.
+- Recruitment stands in for everything between a seed and a sapling — germination, the seedling's
+  photosynthesis, transpiration and energy balance — none of which the model represents. The heat of
+  the recruit's dry tissue, and any water the soil could not give, are drawn from outside the model and
+  declared to the ledger.
+- Drawing them from the free atmosphere rather than the patch's canopy air is deliberate: charging the
+  canopy air for a seedling's heat and water while representing none of its energy balance,
+  transpiration or shading would add one term of a missing process.
 
 **Fusion** keeps the most crowded patch near `max_cohort` cohorts.
 - It runs in passes, at least one and at most `n_cohort_fusion_iter`. The first pass uses
@@ -304,7 +308,7 @@ not deleted.
 |---|---|---|
 | growth and mortality (§2) | each pool's change is its tendency's | the day's net carbon from the fast loop (in); the litter (out); the growth respiration owed to the canopy air (out); a frozen stand's frozen growth carbon (out, §7); the dying plants' water (out); the tissues' thermal mass |
 | recruit pool (§2) | — | the seed rain (in) |
-| recruitment (§3) | — | the recruit's carbon beyond $`c_{\min}`$, heat and water (in) |
+| recruitment (§3) | carbon: the pool's $`c_{\min}`$ per plant becomes the cohort's four pools | the recruit's heat and water (in) |
 | cohort fusion, fission (§3) | plant number, the four pools, biomass, leaf area: exact, asserted; the tissues' water and heat capacity | — |
 | the cull (§3) | — | the culled cohort's carbon, to the litter, and its water (out); the thermal mass |
 | treefall gaps (§4) | site area | the killed canopy's carbon, to the gap's litter, and its water (out); the thermal mass |
@@ -372,7 +376,7 @@ of the phenology, soil water and soil temperature before a run starts.
 | `[pft].mort_gamma`, `mort_alpha`, `mort_beta` | eq. (3) [yr⁻¹, yr⁻¹, yr cm⁻¹] |
 | `[pft].recruit_carbon_efficiency`, `recruit_shade_decay` | eq. (5) |
 | `[pft].seed_rain_recruits`, `include_pft` | eq. (6) |
-| `[pft].min_recruit_height` | per PFT: the height its recruits are born at, the smallest it tracks |
+| `[pft].min_recruit_height` | per PFT: the height its recruits are born at, the smallest it tracks, and with it $`c_{\min}`$ (eq. (6)) |
 | `[demography].growth_memory_days` | the growth history's window, eq. (2) |
 | `[demography].negligible_nplant`, `min_cohort_carbon` | the density floor (eq. (4)) and the cull (§3) |
 | `[demography].max_cohort`, `n_cohort_fusion_iter`, `cohort_size_tol_min`, `cohort_size_tol_max`, `cohort_lai_cap`, `split_eps`, `conservation_tol` | cohort fusion and fission (§3) |
@@ -386,7 +390,7 @@ of the phenology, soil water and soil temperature before a run starts.
 | Concept | Routine |
 |---|---|
 | the demographic laws, eqs. (1), (3)–(7); the founding test and treefall survival | `ed_demography`: `npp_to_growth`, `camac_mortality`, `decline_to_floor_mortality`, `recruit_efficiency`, `npp_to_recruitment`, `founds_cohort`, `disturbed_fraction`, `survives_treefall` |
-| $c_{\min}$ | `ed_pft_derive`: `derive_recruit_carbon` |
+| $c_{\min}$ | `ed_pft_derive`: `derive_recruit_carbon`; `ed_allometry_lib`: `recruit_endowment`, through `size_to_carbon_pools`, which `set_cohort_size` founds a cohort with |
 | the rates per cohort and patch; the month's founding and the year's treefall decisions | `ed_slow_state`: `cohort_recruit_efficiency`, `compute_vital_rates`, `decide_recruitment`, `decide_disturbance` |
 | the growth history, eq. (2) | `ed_slow_update`: `update_cohort_derivatives`, `fill_cohort_deriv`; the window length `growth_window_steps` in `ed_config` |
 | applying growth and mortality, eq. (8) | `ed_slow_update`: `commit_vegetation_step`, `update_cohort_states`, `advance_pool`, `advance_density` |

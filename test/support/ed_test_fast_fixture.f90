@@ -25,11 +25,12 @@
 module ed_test_fast_fixture
    use ed_kinds,               only : wp, ik
    use ed_ground_surface_params, only : WATER_LAYER
-   use ed_constants,           only : rho_h2o, cp_air, stefan_boltzmann, tissue_c_leaf, tissue_c_wood_dry
+   use ed_constants,           only : rho_h2o, cp_air, mmdry, stefan_boltzmann, tissue_c_leaf, tissue_c_wood_dry
    use ed_config,              only : ed_config_t
    use ed_time,                only : ed_time_t, solar_cosz
    use ed_therm_lib,           only : cas_temp_to_enthalpy, temp_to_internal_energy, tissue_temp_to_energy,       &
-                                      tissue_dry_heat_capacity, cas_heat_capacity, internal_energy_liquid
+                                      tissue_dry_heat_capacity, moist_air_heat_capacity, internal_energy_liquid,                 &
+                                      specific_humidity_to_mixing_ratio, mixing_ratio_to_specific_humidity
    use ed_soil_params,         only : soil_params_t
    use ed_soil_hydr_lib,       only : SOIL_RETENTION_VG
    use ed_site_state_vars,     only : site_surface_t, make_site_surface
@@ -53,7 +54,7 @@ module ed_test_fast_fixture
    public :: fast_column_t
    public :: make_fast_column, gather_column, reset_column, step_column
    public :: set_diurnal_forcing, set_noon_forcing, set_coldsnap_forcing, set_air, set_ground_tiles
-   public :: frozen_record, all_ledgers_closed, kernel_record
+   public :: frozen_record, all_ledgers_closed, kernel_record, kernel_lai
    public :: N_COH, NSL, DT_FAST, STEPS_PER_HOUR, STEPS_PER_DAY, T0, THETA0, LAT, SIM_DATE, SHV_AIR
 
    !---~---
@@ -235,7 +236,8 @@ contains
 
    !---~---
    !   The air at the canopy-air top: its temperature, which the surface layer measures the canopy
-   ! against and which values frozen precipitation, its humidity, its enthalpy and 400 ppm.
+   ! against and which values frozen precipitation, its humidity, as the surfaces read it and as the
+   ! canopy air exchanges it (per kg of dry air, with its enthalpy), and 400 ppm.
    !---~---
    subroutine set_air(forcing, t_air, shv)
       type(fast_forcing_t), intent(inout) :: forcing
@@ -243,7 +245,8 @@ contains
       real(wp),             intent(in)    :: shv     ! [kg/kg]
       forcing%air_temp     = t_air
       forcing%shv_atm      = shv
-      forcing%enthalpy_atm = cas_temp_to_enthalpy(t_air, shv)
+      forcing%mixr_atm     = specific_humidity_to_mixing_ratio(shv)
+      forcing%enthalpy_atm = cas_temp_to_enthalpy(t_air, forcing%mixr_atm)
       forcing%co2_atm      = 400.0_wp
    end subroutine set_air
 
@@ -289,14 +292,16 @@ contains
 
    !---~---
    !   Did every step close all seven ledgers: the canopy air's energy, water and CO2, the soil's
-   ! energy and water, and the whole column's energy and water? Those that did not are named.
+   ! energy and water, and the whole column's energy and water; and was the column's enthalpy
+   ! outflow all in its named parts? Those that did not are named.
    !---~---
    logical function all_ledgers_closed(report) result(ok)
       type(step_report_t), intent(in) :: report
       associate (l => report%ledgers)
          ok = l%cas_energy%n_fail == 0_ik .and. l%cas_water%n_fail == 0_ik .and. l%cas_co2%n_fail == 0_ik          &
               .and. l%soil_energy%n_fail == 0_ik .and. l%soil_water%n_fail == 0_ik                                &
-              .and. l%whole_energy%n_fail == 0_ik .and. l%whole_water%n_fail == 0_ik
+              .and. l%whole_energy%n_fail == 0_ik .and. l%whole_water%n_fail == 0_ik                            &
+              .and. l%outflow_split%n_fail == 0_ik
          if (l%cas_energy%n_fail > 0_ik)   print '(a,i0)', '     cas_energy fails: ', l%cas_energy%n_fail
          if (l%cas_water%n_fail > 0_ik)    print '(a,i0)', '     cas_water fails: ', l%cas_water%n_fail
          if (l%cas_co2%n_fail > 0_ik)      print '(a,i0)', '     cas_co2 fails: ', l%cas_co2%n_fail
@@ -304,13 +309,14 @@ contains
          if (l%soil_water%n_fail > 0_ik)   print '(a,i0)', '     soil_water fails: ', l%soil_water%n_fail
          if (l%whole_energy%n_fail > 0_ik) print '(a,i0)', '     whole_energy fails: ', l%whole_energy%n_fail
          if (l%whole_water%n_fail > 0_ik)  print '(a,i0)', '     whole_water fails: ', l%whole_water%n_fail
+         if (l%outflow_split%n_fail > 0_ik) print '(a,i0)', '     outflow_split fails: ', l%outflow_split%n_fail
       end associate
    end function all_ledgers_closed
 
    !---~---
    !   The kernel and scheme tests' record: n cohorts over the site's soil, a representative
    ! daytime state, every coefficient set by hand. The tissues hold no heat (zero capacity) and
-   ! take their longwave about 298.5 K; the canopy-air box has a 20 m depth and its atmospheric
+   ! start at 298.5 K; the canopy-air box has a 20 m depth and its atmospheric
    ! conductances held (mo_live off), so the CO2 twin is a decoupled affine equation; the leaves
    ! transpire at the frozen sapflow, held as the water network holds it; no water flows through
    ! the soil (theta_rate 0), because these marches run for hours on one record, which a run
@@ -325,11 +331,11 @@ contains
       type(frozen_t),           intent(out) :: frozen
       real(wp), parameter :: BOX_DEPTH = 20.0_wp      ! [m] the canopy air's depth
       real(wp), parameter :: G_EXCHANGE = 0.3_wp * 0.02_wp   ! [m/s] u* times the heat transfer factor
-      real(wp) :: rho, molar_density, root(site%soil_profile%n_active)
+      real(wp) :: rho, rho_dry, root(site%soil_profile%n_active)
       integer(ik) :: i, k, nsl_s
       nsl_s = site%soil_profile%n_active
       rho = 1.2_wp
-      molar_density = rho * (1.0_wp - 0.012_wp) / 0.0289655_wp   ! [mol dry air/m3]
+      rho_dry = rho / (1.0_wp + 0.012_wp)   ! [kg dry air/m3] at the state's mixing ratio, 12 g/kg of dry air
       !--- The plants: 0.3 per m2, each taking up and passing 1e-4 kg/s, roots e^(-2d) by layer.
       allocate(frozen%plant%nplant(n), frozen%plant%sapflow_frozen(n), frozen%plant%uptake_frozen(n))
       frozen%plant%nplant = 0.3_wp
@@ -350,27 +356,25 @@ contains
       ! longwave; a series transpiration conductance of 4 mm/s per unit leaf area; no wood area.
       !---~---
       allocate(frozen%tissue%h_coeff_leaf(n), frozen%tissue%g_transp_leaf(n), frozen%tissue%abs_sw(n),          &
-               frozen%tissue%abs_lw(n), frozen%tissue%lai(n), frozen%tissue%h_coeff_w(n),                       &
-               frozen%tissue%abs_sw_wood(n), frozen%tissue%abs_lw_wood(n), frozen%tissue%wai(n),                &
+               frozen%tissue%abs_lw(n), frozen%tissue%h_coeff_w(n),                                             &
+               frozen%tissue%abs_sw_wood(n), frozen%tissue%abs_lw_wood(n),                                      &
                frozen%tissue%leaf_hcap_per_dt(n), frozen%tissue%wood_hcap_per_dt(n), frozen%tissue%t_leaf0(n),  &
                frozen%tissue%t_wood0(n), frozen%tissue%qwflux_wl(n), frozen%tissue%q_wood_net(n),               &
-               frozen%tissue%leaf_emiss(n), frozen%tissue%wood_emiss(n), frozen%tissue%transp_net(n),           &
+               frozen%tissue%transp_net(n),                                                                     &
                frozen%tissue%buried(n), frozen%tissue%leaf_humidity(n))
       allocate(frozen%tissue%leaf_surf_u0(n), frozen%tissue%wood_surf_u0(n), frozen%tissue%leaf_melt_room(n),    &
                frozen%tissue%leaf_freeze_room(n), frozen%tissue%wood_melt_room(n), frozen%tissue%wood_freeze_room(n), &
                frozen%tissue%leaf_surf_fliq0(n), frozen%tissue%wood_surf_fliq0(n))
       frozen%tissue%leaf_humidity = 1.0_wp
       do i = 1_ik, n
-         frozen%tissue%lai(i)    = 2.0_wp - 0.5_wp * real(i - 1_ik, wp)
          frozen%tissue%abs_sw(i) = 250.0_wp - 50.0_wp * real(i - 1_ik, wp)
       end do
       frozen%tissue%abs_lw = -30.0_wp
-      frozen%tissue%h_coeff_leaf  = 2.0_wp * frozen%tissue%lai * 0.03_wp * rho * cp_air
-      frozen%tissue%g_transp_leaf = 0.004_wp * frozen%tissue%lai
+      frozen%tissue%h_coeff_leaf  = 2.0_wp * kernel_lai(n) * 0.03_wp * rho * cp_air
+      frozen%tissue%g_transp_leaf = 0.004_wp * kernel_lai(n)
       frozen%tissue%h_coeff_w   = 0.0_wp
       frozen%tissue%abs_sw_wood = 0.0_wp
       frozen%tissue%abs_lw_wood = 0.0_wp
-      frozen%tissue%wai         = 0.0_wp
       frozen%tissue%leaf_hcap_per_dt = 0.0_wp
       frozen%tissue%wood_hcap_per_dt = 0.0_wp
       frozen%tissue%t_leaf0 = 298.5_wp
@@ -387,34 +391,35 @@ contains
       frozen%tissue%qwflux_wl  = 0.0_wp
       frozen%tissue%q_wood_net = 0.0_wp
       frozen%tissue%buried     = 0.0_wp
-      frozen%tissue%leaf_emiss = 0.95_wp
-      frozen%tissue%wood_emiss = 0.95_wp
       frozen%tissue%transp_net = frozen%plant%sapflow_frozen * frozen%plant%nplant
       frozen%tissue%transp_held = .true.
       !--- No surface water.
       call alloc_canopy_water_out(frozen%veg_surface, n)
-      !--- The canopy-air box, venting to 300 K, 11 g/kg and 400 ppm air; a net CO2 uptake of 5.
-      frozen%cas%rho   = rho
-      frozen%cas%cp    = cas_heat_capacity(0.012_wp)
+      !---~---
+      !   The canopy-air box, per kg of its dry air, venting to 300 K, 11 g/kg of dry air and 400 ppm
+      ! air; a net CO2 uptake of 5.
+      !---~---
+      frozen%cas%rho     = rho
+      frozen%cas%rho_dry = rho_dry
+      frozen%cas%cp      = moist_air_heat_capacity(mixing_ratio_to_specific_humidity(0.012_wp))
       frozen%cas%press = 101325.0_wp
       frozen%cas%nee_biotic = -5.0_wp
-      frozen%cas%box%air_mass_capacity  = rho * BOX_DEPTH
-      frozen%cas%box%air_molar_capacity = molar_density * BOX_DEPTH
-      frozen%cas%box%atm_conductance_enthalpy = rho * G_EXCHANGE
-      frozen%cas%box%atm_conductance_vapor    = rho * G_EXCHANGE
-      frozen%cas%box%atm_conductance_co2      = molar_density * G_EXCHANGE
+      frozen%cas%box%dry_air_mass = rho_dry * BOX_DEPTH
+      frozen%cas%box%atm_conductance_enthalpy = rho_dry * G_EXCHANGE
+      frozen%cas%box%atm_conductance_vapor    = rho_dry * G_EXCHANGE
+      frozen%cas%box%atm_conductance_co2      = rho_dry * G_EXCHANGE / mmdry
       frozen%cas%box%atm_enthalpy          = cas_temp_to_enthalpy(300.0_wp, 0.011_wp)
-      frozen%cas%box%atm_specific_humidity = 0.011_wp
+      frozen%cas%box%atm_mixing_ratio = 0.011_wp
       frozen%cas%box%atm_co2               = 400.0_wp
       frozen%ground%rnet_soil = 50.0_wp
       frozen%ground%ggnet     = 0.02_wp
       frozen%ground%soil_evap = 2.0e-5_wp
       !---~---
-      !   The state: canopy air at 297 K, 12 g/kg and 410 ppm; the soil at 0.30 and 296 K cooling by
+      !   The state: canopy air at 297 K, 12 g/kg of dry air and 410 ppm; the soil at 0.30 and 296 K cooling by
       ! 0.4 K a layer.
       !---~---
       y%cas_enthalpy = cas_temp_to_enthalpy(297.0_wp, 0.012_wp)
-      y%cas_shv      = 0.012_wp
+      y%cas_mixr     = 0.012_wp
       y%cas_co2      = 410.0_wp
       do k = 1_ik, nsl_s
          y%theta(k) = 0.30_wp
@@ -429,5 +434,13 @@ contains
          y%wood_water_mass(i) = tissue_psi_to_water(-0.5_wp, hyd%pft(1)%wood_curve, 7.0_wp)   ! 5 sapwood, 2 root
       end do
    end subroutine kernel_record
+
+   !--- [m2/m2] The kernel record's leaf area index per cohort: 2.0, 1.5, ... from the top.
+   pure function kernel_lai(n) result(lai)
+      integer(ik), intent(in) :: n
+      real(wp)    :: lai(n)
+      integer(ik) :: i
+      lai = [(2.0_wp - 0.5_wp * real(i - 1_ik, wp), i = 1_ik, n)]
+   end function kernel_lai
 
 end module ed_test_fast_fixture

@@ -50,7 +50,10 @@ ED-MORE sorts the processes into three categories.
 **Category 0 — frozen once per `dt_fast`** (`build_frozen`, `water_step`, `record_water_flows`):
 
 - leaf photosynthesis, stomatal conductance and dark respiration (GPP, $g_s$, $R_d$)
-- canopy radiative transfer (absorbed shortwave and net longwave per cohort)
+- canopy radiative transfer: the absorbed shortwave and the net longwave of each cohort's leaves and wood and of
+  each ground surface, every emitter at its start-of-step temperature. No balance carries an emission slope, so a
+  temperature change within the step reaches the longwave at the next one; the lag's size, and how it grows with
+  `dt_fast`, are in [vegetation_energy_dynamics](vegetation_energy_dynamics.md), "The longwave is held over the step"
 - stem and fine-root maintenance respiration
 - aerodynamic conductances
 - soil and plant water — the pond, the porous layers, the soil layers and every cohort's wood and leaves, solved
@@ -61,7 +64,7 @@ ED-MORE sorts the processes into three categories.
 
 Stomatal conductance responds to the leaf-to-air VPD at the leaf's start-of-step temperature, while
 the leaf's energy balance solves for its end-of-step temperature, so $g_s$ lags the leaf temperature
-by one step; the lag shrinks with `dt_fast`.
+by one step; the lag shrinks with `dt_fast`. The longwave lags the temperatures the same way.
 
 This is ED2-faithful. ED2 calls `canopy_photosynthesis` once before its RK integrator and the RK
 stages only *read* the frozen conductances; `plant_hydro.f90` freezes hydraulic fluxes per `DTLSM`
@@ -113,7 +116,7 @@ most useful facts on this page:
    switch — the frozen alternative is unstable at production step sizes on most stand heights.
 
    **The other frozen coefficients were checked and do not matter here.** Holding the stomatal
-   conductance, the leaf sensible coefficient, the longwave emission base or the wetted fraction at
+   conductance, the leaf sensible coefficient, the longwave or the wetted fraction at
    their unperturbed values each changes the amplification factor by ≤ 0.7%, against −23.2 → +0.80 for
    the conductances. See [canopy_aerodynamics](canopy_aerodynamics.md) §2 for the mechanism.
 
@@ -499,7 +502,7 @@ values.
 stages would not do: the soil-energy stage carries the enthalpy of the water the faces move at those
 rates, and with θ held back the next stage would read that enthalpy as heat in a layer too dry to hold
 it (in heavy rain the top layer reads tens of kelvin too warm late in a step, and the next stage's
-ground skin sees it). A steady rate is integrated exactly by the step and by its error estimate, so θ
+ground surface exchange sees it). A steady rate is integrated exactly by the step and by its error estimate, so θ
 adds nothing to the error and the step ends at the network's θ.
 
 **Saturation is the water network's, and nothing is clipped.** The network treats the pond as a store
@@ -539,11 +542,15 @@ condensation and $u$ the liquid's internal energy.
 **The reported fluxes are the ledger's.** H and LE are the canopy air's net export to the atmosphere
 over the step, $b$-weighted at the stage states and conductances exactly as the ledger books it, so
 the reported ET is the conserved vapour export rather than a recomputation from the end-of-step
-state. H is the sensible flux $`g_{ah}\,c_{p,cas}\,(T_{cas} - \theta_{atm})`$ in its own right, at the
-canopy air's specific heat ([canopy_air_space_biophysics](canopy_air_space_biophysics.md)), not the
+state. H is the sensible flux $`g_{ah}\,(c_{p,d}+r_{atm}\,c_{p,v})\,(T_{cas} - \theta_{atm})`$ in its
+own right, at the heat capacity per kilogram of dry air of the air above
+([canopy_air_space_biophysics](canopy_air_space_biophysics.md) eq. (1a)), not the
 enthalpy export less $`L_v`$ times the vapour export: the canopy air's enthalpy values vapour from a
-liquid-water datum, so that difference would put the vapour's liquid-datum enthalpy, about 40 % of
-LE, inside H.
+datum in which ice at 0 K holds no energy, so that difference would put the vapour's liquid enthalpy,
+about 40 % of LE, inside H. The enthalpy export is exactly H plus the exported vapour's enthalpy at the
+canopy air's temperature; the stages sum that second part too, and the step checks that the two and
+the drainage's enthalpy are all the enthalpy the column exported (the `outflow_split` budget), so the
+reported outflow enthalpy is a sum of named fluxes and not a remainder.
 
 ---
 

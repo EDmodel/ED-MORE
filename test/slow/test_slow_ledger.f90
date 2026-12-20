@@ -46,7 +46,8 @@ program test_slow_ledger
    use ed_plant_hydr_lib,       only : water_curve_t, tissue_water_to_psi
    use ed_constants,            only : grav_head, n_soil_layer_max, umol_2_kgc, rho_h2o
    use ed_test_support, only : banner, build_test_config, check, check_close
-   use ed_constants,          only : rho_air_ref
+   use ed_constants,          only : rho_dry_air_ref
+   use ed_allometry_lib,      only : GROWTH_TREE, GROWTH_GRASS, GROWTH_MOSS
    implicit none
    type(kill_report_t)  :: kills   ! what the cull and the treefall killed
    type(slow_ledger_t) :: no_ledger    ! inactive: a test step books nothing
@@ -57,7 +58,7 @@ program test_slow_ledger
    real(wp)    :: soil_bottoms(n_soil_layer_max)   ! [m] the column's layer bottoms, as the ledger builds them
    integer(ik) :: n_soil_layer
 
-   real(wp), parameter  :: RHO = rho_air_ref    ! the density the canopy-air store is valued at
+   real(wp), parameter  :: RHO = rho_dry_air_ref    ! the density the canopy-air store is valued at
    type(ed_config_t)    :: cfg
    type(polygon_t)      :: poly
    type(soil_profile_t) :: soil
@@ -88,7 +89,7 @@ program test_slow_ledger
    poly%patch%soil(1)%energy(1:soil%n_active) = 5.0e7_wp
    poly%patch%ground_surface(1)%water(WATER_LAYER)  = 5.0_wp
    poly%patch%ground_surface(1)%energy(WATER_LAYER) = -1.0e6_wp
-   poly%patch%cas(1)%can_shv      = 0.008_wp
+   poly%patch%cas(1)%can_mixr      = 0.008_wp
    poly%patch%cas(1)%can_enthalpy = 2.9e5_wp
    poly%patch%cas(1)%can_co2      = 400.0_wp
    poly%patch%cas(1)%can_depth    = 20.0_wp
@@ -154,7 +155,7 @@ program test_slow_ledger
 
    !--- 3. The canopy-air OPEN-VOLUME terms must equal the store change they explain.
    s0 = slow_site_store(poly, cfg)
-   call cas_set_depth(poly%patch%cas(1), 8.0_wp, rho_air=RHO, de_open=de, dw_open=dw, dc_open=dc)
+   call cas_set_depth(poly%patch%cas(1), 8.0_wp, rho_dry=RHO, de_open=de, dw_open=dw, dc_open=dc)
    s1 = slow_site_store(poly, cfg)
    call check_close(s1%energy - s0%energy, de,             1.0e-6_wp, 'de_open explains the canopy energy change')
    call check_close(s1%water  - s0%water,  dw,             1.0e-12_wp, 'dw_open explains the canopy vapour change')
@@ -206,9 +207,62 @@ program test_slow_ledger
    !---~---
    call check_nonfinite_residual()
 
+   !---~---
+   !   10. A recruit is founded with the carbon its pool paid: c_min per plant is the four pools
+   ! the cohort holds, so the recruit phase declares no carbon and its carbon residual is zero,
+   ! for a tree and for a grass and a moss, which stand at their PFT's height.
+   !---~---
+   call check_recruit_carbon_paid(GROWTH_TREE, 'tree')
+   call check_recruit_carbon_paid(GROWTH_GRASS, 'grass')
+   call check_recruit_carbon_paid(GROWTH_MOSS, 'moss')
+
    print '(a)', 'test_slow_ledger: ALL PASSED'
 
 contains
+   !---~---
+   !   One recruit pool of PFT 2, of the given growth form, founds a cohort in a recruitment with
+   ! the ledger on. The cohort's four pools are the PFT's recruit carbon, which is what the pool
+   ! paid per plant and what the ledger valued it at; the phase declares no carbon, and the
+   ! pool's carbon becoming the cohort's leaves a residual at the round-off of the site's store.
+   ! A pool that paid only a tree recruit's aboveground biomass would leave the rest of the founded
+   ! carbon in that residual.
+   !---~---
+   subroutine check_recruit_carbon_paid(growth_form, tag)
+      integer(ik),      intent(in) :: growth_form
+      character(len=*), intent(in) :: tag
+      type(ed_config_t)   :: c
+      type(polygon_t)     :: st
+      type(slow_ledger_t) :: lg
+      type(slow_store_t)  :: s_now
+      real(wp) :: pool, founded, paid
+      c = build_test_config()
+      c%pft%allom(2)%growth_form = growth_form
+      if (growth_form /= GROWTH_TREE) c%pft%allom(2)%hgt_max = 0.3_wp     ! [m] a stemless PFT's height
+      if (growth_form == GROWTH_MOSS) c%pft%root_to_leaf_ratio(2) = 0.0_wp
+      call init_bare_ground(st, c, 1_ik)
+      call refresh_canopy_depth(st, c, no_ledger)
+      pool = 5.0_wp * c%demography%min_recruit_size
+      st%patch%recruit_pool(:, 1) = 0.0_wp
+      st%patch%recruit_pool(2, 1) = pool
+      lg = slow_ledger_t()
+      lg%active = .true.
+      call slow_ledger_open(lg, st, c)
+      call restructure_stand(st, c, .true., .false., lg)
+      call check(st%cohort%n == 1_ik .and. st%cohort%nplant(1) == pool, tag // ' recruit: the pool founds one cohort')
+      associate (co => st%cohort)
+         founded = co%leaf_carbon(1) + co%fineroot_carbon(1) + co%wood_carbon(1) + co%nonstructural_carbon(1)
+         paid    = co%pft_table%recruit_carbon(2)
+         call check_close(founded, paid, 1.0e-14_wp, tag // ' recruit: its four pools are the recruit carbon paid')
+         if (growth_form == GROWTH_TREE) call check(co%wood_carbon(1) > 0.0_wp .and. co%fineroot_carbon(1) > 0.0_wp,  &
+                                                    tag // ' recruit: the whole sapling, its wood and fine roots too')
+      end associate
+      call check(lg%decl_gross(SLOW_PHASE_RECRUIT)%carbon == 0.0_wp, tag // ' recruit: no carbon is drawn from outside')
+      s_now = slow_site_store(st, c)
+      call check(abs(lg%resid_sum(SLOW_PHASE_RECRUIT)%carbon) <= 1.0e-12_wp * s_now%carbon,                        &
+                 tag // ' recruit: the pool''s carbon is the cohort''s, to round-off')
+      call check(slow_ledger_failures(lg, SLOW_PHASE_RECRUIT) == 0_ik, tag // ' recruit: the recruit phase closes')
+   end subroutine check_recruit_carbon_paid
+
    !---~---
    !   A finite residual inside its tolerance passes; a NaN or an infinite one breaches, in each
    ! currency, and the ledger's finiteness test and its total count both see it.
@@ -608,7 +662,7 @@ contains
    poly%patch%ground_surface(1)%water(WATER_LAYER) = poly%patch%ground_surface(1)%water(WATER_LAYER) + 1.0_wp
    end subroutine perturb_swe
    subroutine perturb_shv()
-   poly%patch%cas(1)%can_shv = poly%patch%cas(1)%can_shv + 0.001_wp
+   poly%patch%cas(1)%can_mixr = poly%patch%cas(1)%can_mixr + 0.001_wp
    end subroutine perturb_shv
    !--- The members of a group, one at a time: `which` picks the tissue, pool or PFT.
    subroutine perturb_tissue_water()

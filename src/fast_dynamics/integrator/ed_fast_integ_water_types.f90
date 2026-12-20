@@ -191,13 +191,11 @@ module ed_fast_integ_water_types
 contains
 
    !---~---
-   !   Grow-only capacity for the per-cohort arrays, as ensure_static_capacity. Nothing is seeded:
-   ! every caller overwrites the patch stores and cohorts 1..n with the patch's persisted state
-   ! right after.
-   !---~---
-   !---~---
    !   Size the water network for nsl soil layers, n_porous porous layers and ncoh cohorts, keeping
-   ! the storage when the shape is unchanged.
+   ! the storage when the shape is unchanged. Any other shape is reallocated to its exact size,
+   ! smaller as well as larger, since the solve works on the arrays whole (water_step). Nothing
+   ! is seeded beyond the slopes' zeros: its caller, set_water_state, writes every store's water
+   ! and unknown right after.
    !---~---
    subroutine ensure_water_capacity(water, nsl, n_porous, ncoh)
       type(water_work_t), intent(inout) :: water

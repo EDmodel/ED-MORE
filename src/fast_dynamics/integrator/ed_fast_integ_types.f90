@@ -14,8 +14,7 @@ module ed_fast_integ_types
    use ed_ground_surface_params, only : N_POROUS, N_SURFACE
    use ed_pft_params, only : leaf_photo_table_t
    use ed_patch_state_vars,   only : cas_state_t, soil_state_t, soil_carbon_state_t,      &
-                                     ground_surface_state_t, ground_store_t
-   use ed_therm_lib, only : cas_temp_to_enthalpy
+                                     ground_surface_state_t, ground_store_t, set_cas_air
    use ed_biogeochem_params,   only : N_SOIL_POOL
    use ed_budget_check, only : budget_t
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
@@ -74,7 +73,6 @@ module ed_fast_integ_types
       real(wp),    allocatable :: stem_resp_sapwood25(:)        ! [umol CO2/m3 sapwood/s @25C] gathered per-PFT
       real(wp),    allocatable :: sap_volume(:)                 ! [m3/plant] sapwood volume (stem respiration)
       real(wp),    allocatable :: root_resp_factor25(:)         ! [umol CO2/kgC root/s @25C] gathered per-PFT
-      real(wp),    allocatable :: leaf_emissivity(:), wood_emissivity(:)   ! [-] gathered per-PFT (tissue longwave)
       real(wp),    allocatable :: leaf_stomata_sides(:)                          ! [-] gathered per-PFT: leaf sides with stomata
       real(wp),    allocatable :: leaf_area(:), nplant(:), diameter(:), broot(:)   ! [m2/plant],[plant/m2],[cm],[kgC/plant]
       real(wp),    allocatable :: bleaf(:), bsap(:), sap_area(:)              ! [kgC/plant],[kgC/plant],[m2] (hydraulics)
@@ -170,8 +168,9 @@ module ed_fast_integ_types
    ! step computes after the ground's stage (canopy_ground_radiation).
    !---~---
    type :: fast_forcing_t
-      real(wp)              :: enthalpy_atm  = 0.0_wp   ! [J/kg]     reference-level specific enthalpy
-      real(wp)              :: shv_atm       = 0.0_wp   ! [kg/kg]    reference-level specific humidity
+      real(wp)              :: enthalpy_atm  = 0.0_wp   ! [J/kg dry air] reference-level enthalpy per kg of dry air
+      real(wp)              :: mixr_atm      = 0.0_wp   ! [kg/kg dry air] reference-level vapour mixing ratio
+      real(wp)              :: shv_atm       = 0.0_wp   ! [kg/kg]    reference-level specific humidity (the same vapour)
       real(wp)              :: co2_atm       = 400.0_wp ! [umol/mol] free-atmosphere CO2
       real(wp)              :: air_temp      = 288.0_wp ! [K]        reference-level air temperature
       real(wp)              :: wind          = 2.0_wp   ! [m/s]      wind at the patch's canopy-air top
@@ -346,6 +345,12 @@ module ed_fast_integ_types
       type(budget_t) :: cas_energy, cas_water, cas_co2, soil_energy, soil_water
       type(budget_t) :: whole_energy, whole_water
       !---~---
+      !   The column's enthalpy outflow against its named parts (the reported sensible heat, the
+      ! exported vapour's enthalpy, the drainage's): no store, so it closes only if the parts are
+      ! all of it (close_ledgers).
+      !---~---
+      type(budget_t) :: outflow_split
+      !---~---
       !   Per-layer face mass closure, summed over layers: |the water a layer's theta moved - the
       ! water its faces were charged for|. It sees the vertical misplacement the whole-column
       ! ledgers cannot (docs/science/numerical_scheme.md §5b). A pre-formed residual, so only
@@ -430,7 +435,7 @@ module ed_fast_integ_types
       !---~---
       real(wp)       :: xi_step(N_SOIL_POOL) = 0.0_wp   ! [-] this sub-step's per-pool env scalar
       real(wp)       :: rh_matrix_step       = 0.0_wp   ! [kgC/m2/day] this sub-step's matrix Rh
-      !--- The canopy air's content change since the last step's capacities (density x depth),
+      !--- The canopy air's content change since the last step's dry-air mass (dry density x depth),
       !--- booked at this step's start: a budget term, + gained (cas_capacity_change).
       real(wp)       :: cas_capacity_energy = 0.0_wp   ! [J/m2]
       real(wp)       :: cas_capacity_water  = 0.0_wp   ! [kg/m2]
@@ -522,7 +527,7 @@ contains
                static%leaf_width(n), static%branch_diam(n), static%aboveground_frac(n),                   &
                static%is_woody(n), static%is_moss(n), static%stem_resp_factor25(n), static%root_resp_factor25(n), &
                static%stem_resp_sapwood25(n), static%sap_volume(n),                                         &
-               static%leaf_emissivity(n), static%wood_emissivity(n), static%leaf_stomata_sides(n),                  &
+               static%leaf_stomata_sides(n),                                                                        &
                static%leaf_area(n), static%nplant(n),                                                          &
                static%diameter(n), static%broot(n), static%bleaf(n), static%bsap(n), static%sap_area(n),           &
                static%bwood(n), static%vcmax25(n), static%rd25(n), static%dmax_psi_leaf(n))
@@ -545,8 +550,6 @@ contains
       static%root_resp_factor25 = 0.0_wp
       static%stem_resp_sapwood25 = 0.0_wp
       static%sap_volume = 0.0_wp
-      static%leaf_emissivity = 1.0_wp
-      static%wood_emissivity = 1.0_wp
       static%leaf_stomata_sides = 1.0_wp
       static%leaf_area = 0.0_wp
       static%nplant = 0.0_wp
@@ -589,11 +592,14 @@ contains
       end if
    end subroutine ensure_static_capacity
 
-   !--- Allocate a fast_dynamic_state_t and seed it from an initial canopy-air state.
+   !---~---
+   !   Allocate a fast_dynamic_state_t and seed it from an initial canopy-air state, given as a
+   ! temperature and a specific humidity and stored per unit of dry air.
+   !---~---
    subroutine alloc_dynamic_state(dynamic, n_coh, can_temp0, can_shv0, can_co2, leaf_temp0)
       type(fast_dynamic_state_t), intent(out) :: dynamic
       integer(ik),                intent(in)  :: n_coh
-      real(wp),                   intent(in)  :: can_temp0, can_shv0, can_co2, leaf_temp0
+      real(wp),                   intent(in)  :: can_temp0, can_shv0, can_co2, leaf_temp0   ! [K], [kg/kg], [umol/mol], [K]
       allocate(dynamic%leaf_energy(n_coh), dynamic%wood_energy(n_coh))
       allocate(dynamic%leaf_temp(n_coh), dynamic%wood_temp(n_coh))
       allocate(dynamic%leaf_surf_fliq(n_coh), dynamic%wood_surf_fliq(n_coh))
@@ -609,10 +615,7 @@ contains
       dynamic%wood_water_mass  = 0.0_wp
       dynamic%leaf_surf_water  = 0.0_wp
       dynamic%wood_surf_water  = 0.0_wp
-      dynamic%cas%can_temp     = can_temp0
-      dynamic%cas%can_shv      = can_shv0
-      dynamic%cas%can_co2      = can_co2
-      dynamic%cas%can_enthalpy = cas_temp_to_enthalpy(can_temp0, can_shv0)
+      call set_cas_air(dynamic%cas, can_temp0, can_shv0, can_co2)
    end subroutine alloc_dynamic_state
 
    subroutine ensure_dynamic_capacity(dynamic, n_coh)

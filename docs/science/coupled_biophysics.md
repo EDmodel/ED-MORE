@@ -119,7 +119,7 @@ machine precision.
 
 | Store | Type | Prognostic variable(s) | Diagnosed |
 |---|---|---|---|
-| Canopy air space | `cas_state_t` | `can_enthalpy`, `can_shv`, `can_co2` (`can_depth` is set by the slow step) | `can_temp` |
+| Canopy air space | `cas_state_t` | `can_enthalpy`, `can_mixr`, `can_co2`, per unit of dry air (`can_depth` is set by the slow step) | `can_temp` |
 | Soil water and heat | `soil_state_t` | `theta(:)` [m³ m⁻³], `energy(:)` [J m⁻³] | `temp`, `fliq`; `psi_soil` |
 | The water layer (snow, ice and ponded water; its free water is the pond), slot `WATER_LAYER` | `ground_surface_state_t` | `water` [kg m⁻²], `energy` [J m⁻²], `depth` [m], its matrix's | `temp`, `fliq` |
 | The litter, its own node, slot `LITTER_LAYER` | `ground_surface_state_t` | `dry_mass`, `water` [kg m⁻²], `energy` [J m⁻²]; `depth` [m] derived from its matter and stored | `temp`, `fliq` |

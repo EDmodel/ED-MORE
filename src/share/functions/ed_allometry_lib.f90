@@ -23,9 +23,10 @@ module ed_allometry_lib
 
    public :: allometry_t, HEIGHT_POWER, HEIGHT_CHAVE, GROWTH_TREE, GROWTH_GRASS, GROWTH_MOSS, is_stemless
    public :: diameter_to_height, height_to_diameter
-   public :: diameter_to_agb, agb_to_diameter, recruit_agb
+   public :: diameter_to_agb, agb_to_diameter
    public :: diameter_to_leaf_area, diameter_to_wai, sapwood_fraction
    public :: size_to_leaf_carbon, size_to_wood_carbon, wood_to_diameter, carbon_to_structure, storage_carbon_target
+   public :: size_to_carbon_pools, recruit_endowment
    public :: crown_exposed_fraction
 
    !---~---
@@ -207,17 +208,6 @@ contains
       diameter = exp(x)
    end function agb_to_diameter_chave
 
-   !---~---
-   !   The AGB [kgC/plant] of a tree recruit at its PFT's min_recruit_height: the carbon per recruit
-   ! that turns reproduction carbon into recruit numbers.
-   !---~---
-   elemental pure function recruit_agb(allom, recruit_height, rho) result(carbon_min)
-      type(allometry_t), intent(in) :: allom
-      real(wp),          intent(in) :: recruit_height, rho
-      real(wp)                      :: carbon_min
-      carbon_min = diameter_to_agb(allom, height_to_diameter(allom, recruit_height), recruit_height, rho)
-   end function recruit_agb
-
    !--- Leaf area, wood area and sapwood.
 
    !---~---
@@ -337,6 +327,46 @@ contains
       real(wp)             :: storage                      ! [kgC/plant]
       storage = storage_cushion * (leaf_carbon + fineroot_carbon)
    end function storage_carbon_target
+
+   !---~---
+   !   The four carbon pools [kgC/plant] of a plant of this diameter on its PFT's allometry: the
+   ! leaves its leaf area needs at this SLA, its wood (coarse roots included), its fine roots,
+   ! root_to_leaf_ratio of its leaves, and its storage target. A cohort placed on the
+   ! allometry holds them (set_cohort_size), and a recruit's carbon is their sum
+   ! (recruit_endowment).
+   !---~---
+   elemental pure subroutine size_to_carbon_pools(allom, diameter, sla, rho, root_to_leaf_ratio, storage_cushion,  &
+                                                  leaf_carbon, wood_carbon, fineroot_carbon, storage)
+      type(allometry_t), intent(in)  :: allom
+      real(wp),          intent(in)  :: diameter, sla, rho            ! [cm], [m2/kgC], [g/cm3]
+      real(wp),          intent(in)  :: root_to_leaf_ratio, storage_cushion   ! [--]
+      real(wp),          intent(out) :: leaf_carbon, wood_carbon, fineroot_carbon, storage   ! [kgC/plant]
+      real(wp) :: height
+      height          = diameter_to_height(allom, diameter)
+      leaf_carbon     = size_to_leaf_carbon(allom, diameter, height, sla)
+      wood_carbon     = size_to_wood_carbon(allom, diameter, height, rho)
+      fineroot_carbon = root_to_leaf_ratio * leaf_carbon
+      storage         = storage_carbon_target(storage_cushion, leaf_carbon, fineroot_carbon)
+   end subroutine size_to_carbon_pools
+
+   !---~---
+   !   The carbon of one recruit [kgC/plant]: the whole plant at its PFT's min_recruit_height, the
+   ! four pools a cohort founded there holds (docs/science/demography.md §1). Its parents' reproduction
+   ! carbon or the seed rain pays this much per recruit, so a recruit is founded with exactly what
+   ! was paid for it. A stemless plant stands at its PFT's hgt_max whatever the height asked.
+   !---~---
+   elemental pure function recruit_endowment(allom, recruit_height, sla, rho, root_to_leaf_ratio,                &
+                                             storage_cushion) result(carbon)
+      type(allometry_t), intent(in) :: allom
+      real(wp),          intent(in) :: recruit_height                 ! [m]
+      real(wp),          intent(in) :: sla, rho                        ! [m2/kgC], [g/cm3]
+      real(wp),          intent(in) :: root_to_leaf_ratio, storage_cushion   ! [--]
+      real(wp)                      :: carbon
+      real(wp) :: leaf_c, wood_c, root_c, storage_c
+      call size_to_carbon_pools(allom, height_to_diameter(allom, recruit_height), sla, rho, root_to_leaf_ratio,       &
+                                storage_cushion, leaf_c, wood_c, root_c, storage_c)
+      carbon = leaf_c + root_c + wood_c + storage_c
+   end function recruit_endowment
 
    !---~---
    !   The share of a cohort's crown above a snow pack [-] (docs/science/canopy_aerodynamics.md,

@@ -45,7 +45,7 @@ contains
       real(wp), parameter :: GAMMA = 0.2928932188134524_wp   ! 1 - 1/sqrt(2)
       real(wp), parameter :: BETA  = 2.4142135623730951_wp   ! (1-gamma)/gamma = 1 + sqrt(2)
       type(stage_bflux_t)   :: bf2, bf3
-      real(wp)              :: enth_e, shv_e   ! [J/kg], [kg/kg] the canopy air stage 3 is evaluated from
+      real(wp)              :: enth_e, mixr_e   ! [J/kg], [kg/kg] of dry air: the canopy air stage 3 is evaluated from
       real(wp)              :: transp_bw(n)
       real(wp)              :: leaf_surface_evap_bw(n), wood_surface_evap_bw(n)
       associate (Y2 => stages%y2, base3 => stages%base3, Y3 => stages%y3, sf2 => stages%sf2, sf3 => stages%sf3)
@@ -54,16 +54,16 @@ contains
          !---~---
          !   Stage 3 from the extrapolated base. Extrapolating by BETA in a straight line can carry the
          ! canopy-air enthalpy to a temperature where qsat overflows, and a stiff sink (frost on a thin,
-         ! cold snow layer) its humidity below dry, so the stage is evaluated at the canopy air
-         ! extrapolated in the logarithm of humidity and temperature (cas_extrapolate), which stays
+         ! cold snow layer) its mixing ratio below dry, so the stage is evaluated at the canopy air
+         ! extrapolated in the logarithm of mixing ratio and temperature (cas_extrapolate), which stays
          ! positive. Its stores still start from the base itself, which is no state the march passes
          ! through, so the stage's fluxes account for the whole step's change and the ledgers close.
          ! Soil water needs no such care: it moves at a steady rate, so the base stays between its ends.
          !---~---
          call state_extrap(y, BETA, Y2, n, nsl, base3)
-         call cas_extrapolate(y, Y2, BETA, enth_e, shv_e, nfall=clamp_n)
+         call cas_extrapolate(y, Y2, BETA, enth_e, mixr_e, nfall=clamp_n)
          call backward_euler_stage(base3, frozen, site, ec, n, nsl, GAMMA*dt, stages%slopes, Y3, sf3, bf=bf3,     &
-                                   eval_enthalpy=enth_e, eval_shv=shv_e)
+                                   eval_enthalpy=enth_e, eval_mixr=mixr_e)
          call state_init(Y3, n, nsl, y_out)
          !---~---
          !   Plant water over the full dt at the network's rates, debited the same b-weighted

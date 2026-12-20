@@ -59,7 +59,12 @@ module ed_soil_water
    ! only on them and the store's curve.
    !---~---
    type :: ground_evap_env_t
-      real(wp) :: t_ground = 298.15_wp                    ! [K] ground skin temperature
+      !---~---
+      !   [K] The evaporating store's temperature: the top soil node's for the soil (ground_inflow;
+      ! the soil has no skin temperature of its own), a porous layer's for that layer
+      ! (slot_evaporation_setup).
+      !---~---
+      real(wp) :: t_ground = 298.15_wp
       real(wp) :: q_air    = 0.0_wp                       ! [kg/kg] canopy-air specific humidity (soil evap)
       real(wp) :: rho_air  = 1.2_wp                       ! [kg/m3] canopy-air density (soil evap)
       real(wp) :: press    = p_std                        ! [Pa] air pressure, for the saturation humidity
@@ -74,8 +79,8 @@ module ed_soil_water
       !---~---
       real(wp) :: cover_path = 0.0_wp                     ! [m]
       !--- Set by ground_evaporation_setup from the fields above and the top layer's curve.
-      real(wp) :: rv_t            = 0.0_wp   ! [J/kg] R_v T of the ground skin, the scale of Philip's humidity
-      real(wp) :: q_sat           = 0.0_wp   ! [kg/kg] saturation specific humidity at the ground skin
+      real(wp) :: rv_t            = 0.0_wp   ! [J/kg] R_v T of the store, the scale of Philip's humidity
+      real(wp) :: q_sat           = 0.0_wp   ! [kg/kg] saturation specific humidity at the store's temperature
       real(wp) :: theta_init      = 0.0_wp   ! [m3/m3] the store's water content below which its dry layer forms
       real(wp) :: theta_span      = 0.0_wp   ! [m3/m3] theta_init less the water content at which it is whole
       real(wp) :: dsl_diffusivity = 0.0_wp   ! [m2/s] vapour diffusivity through the dry surface layer
@@ -158,12 +163,12 @@ contains
    !---~---
    !   The terms of the top soil layer's evaporation that depend only on its boundary and the
    ! layer's curve, so they are computed once for a boundary: R_v T and the saturation humidity
-   ! at the ground skin over liquid at the air's pressure, the dry surface layer's water contents and
-   ! vapour diffusivity (dry_layer_setup: it forms below dsl_theta_init of saturation and is
-   ! whole at the air-dry water content), and the porous layers' open pores above it as a
-   ! resistance (docs/science/soil_plant_water.md §3). A frozen layer's ice enters through its
-   ! liquid's potential, which the freezing curve puts at the ice's vapour pressure
-   ! (docs/science/soil_biophysics.md, "Frozen soil").
+   ! at the top soil node's temperature over liquid at the air's pressure, the dry surface
+   ! layer's water contents and vapour diffusivity (dry_layer_setup: it forms below
+   ! dsl_theta_init of saturation and is whole at the air-dry water content), and the porous
+   ! layers' open pores above it as a resistance (docs/science/soil_plant_water.md §3). A frozen
+   ! layer's ice enters through its liquid's potential, which the freezing curve puts at the
+   ! ice's vapour pressure (docs/science/soil_biophysics.md, "Frozen soil").
    !---~---
    pure subroutine ground_evaporation_setup(profile, soil, forcing)
       type(soil_profile_t),    intent(in)    :: profile

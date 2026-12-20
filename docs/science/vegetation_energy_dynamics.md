@@ -21,27 +21,26 @@ hydraulics ([plant_hydraulics](plant_hydraulics.md)).
 `tissue_energy_balance` (`ed_plant_energy`) is the one kernel for a cohort's leaf **or** wood; wood
 is the case without transpiration. Its conductances and absorbed radiation are frozen for the step
 (Category 0, [numerical_scheme](numerical_scheme.md) §2), the saturation terms follow the canopy-air
-state, and every flux is linearized about the canopy-air temperature $`T_{cas}`$ (the longwave about the
-tissue's own start-of-step temperature, as explained below). The balance is then
+state, and every turbulent flux is linearized about the canopy-air temperature $`T_{cas}`$; the net
+longwave is held over the step, as explained below. The balance is then
 linear in the tissue's offset $`\Delta T = T - T_{cas}`$: a forcing $`\mathrm{numer}`$ that does not
 depend on $`\Delta T`$, and a coupling conductance $`\mathrm{denom}`$ that multiplies it,
 
 ```math
-\mathrm{numer} = A_{sw} + A_{lw} + S\,(T_0 - T_{cas}) + Q_{adv} - \mathrm{LE}_{ref}, \qquad
-\mathrm{denom} = h + \mathrm{LE}_{slope} + S, \qquad
-S = 4\,\varepsilon\,\sigma\,T_0^3\,\mathrm{AI} \qquad(1)
+\mathrm{numer} = A_{sw} + A_{lw} + Q_{adv} - \mathrm{LE}_{ref}, \qquad
+\mathrm{denom} = h + \mathrm{LE}_{slope} \qquad(1)
 ```
 
-$`A_{sw}`$ and $`A_{lw}`$ are the absorbed shortwave and net longwave from the two-stream; $`T_0`$ is
-the tissue's start-of-step temperature, the base of its emission (below), and $`S`$ the emission slope there;
-$`Q_{adv}`$ is
-the enthalpy the sapflow carries in (`q_extra`); $\mathrm{AI}$ is LAI for leaves and WAI for wood, and
-$\varepsilon$ the PFT's leaf or wood emissivity. The sensible coefficient is
+$`A_{sw}`$ and $`A_{lw}`$ are the absorbed shortwave and net longwave from the two-stream, the
+longwave with every emitter at its start-of-step temperature ("The longwave is held over the step",
+below); $`Q_{adv}`$ is
+the enthalpy the sapflow carries in (`q_extra`). The sensible coefficient is
 $`h=\rho\,c_{p,cas}\,g_{bh}\cdot2\,\mathrm{LAI}`$ for leaves (flat plates, both sides, `effarea_heat`) and
 $`h=\rho\,c_{p,cas}\,g_{bh}\cdot\pi\,\mathrm{WAI}`$ for wood (cylinders: WAI is the stems' and branches' projected area, and the
 heat leaves the full circumference, $`\pi`$ times it), with $\rho$ and $`c_{p,cas}`$
-the density and specific heat of the canopy air the heat goes into
-([canopy_air_space_biophysics](canopy_air_space_biophysics.md), "The canopy air's specific heat"). Each
+the density and specific heat, per kilogram of moist air, of the canopy air the heat goes into: the
+product is the canopy air's heat capacity per volume, the same counted per kilogram of dry air
+([canopy_air_space_biophysics](canopy_air_space_biophysics.md), "The canopy air's heat capacity"). Each
 latent pathway with conductance $g$ linearizes the saturation deficit at $`T_{cas}`$:
 
 ```math
@@ -85,7 +84,7 @@ $`q_{sat}`$ for a leaf 1, 2 and 3 K above the canopy air at 30 °C. At 70 % rela
 
 **A thin tissue is a small tissue.** Every term of eq. (1), and the heat capacity of eq. (8), is a
 per-plant quantity times the plant density: the absorbed radiation, the sapflow's enthalpy, the
-conductances and the emission slope. A cohort split into two at half the density therefore reaches the
+conductances. A cohort split into two at half the density therefore reaches the
 same temperatures and each half carries half of every flux, however thin the cohort is. For a leaf
 every term also scales with its leaf area, so a small leaf sits at the balance of a large one. Nothing
 floors the coupling: the heat store bounds the step (eq. (5) below). ED2 instead slaves a tissue below
@@ -98,8 +97,7 @@ rather than as the difference of two large numbers. The coupling and heat capaci
 they do. The absorbed radiation is the one term computed from fluxes of the whole column. Taken as the
 difference of the fluxes above and below a layer, it would give a woodless grass cohort with leaves of
 an area index of 10⁻¹⁸ that difference's round-off, about 10⁻¹³ W m⁻² of either sign. That is
-a thousand times the leaves' coupling, and within a step it would put them below absolute zero, where the
-emission slope's sign flips and the relaxation grows. The two-stream therefore takes each layer's absorption
+a thousand times the leaves' coupling, and within a step it would put them below absolute zero. The two-stream therefore takes each layer's absorption
 from its own absorptances (canopy_radiation_transfer.md, eq. (13)), so it scales with the area like
 every other term, down to 10⁻²⁰ (tested). If a tissue ever reaches 0 K or NaN by some other path, the
 run stops at the next step that reads it and names the cohort, before the energy reaches the sap flow
@@ -116,24 +114,78 @@ cohort's leaf carbon, decaying toward 10⁻¹⁹⁰, puts its leaves.
 The tissue relaxes toward the zero-inertia offset $`\Delta T_{diag}=\mathrm{numer}/\mathrm{denom}`$ with
 its own heat capacity (next section), and reports its fluxes over the step average, eqs. (5)–(6).
 
-**The emission base.** The two-stream charges each tissue its own emission at its start-of-step
-temperature $`T_0`$ ([canopy_radiation_transfer](canopy_radiation_transfer.md) §4, eq. (16)), so the
-absorbed longwave $`A_{lw}`$ already contains it. The tissue's net longwave is therefore linearized
-about that same temperature, $`R_{lw}(T) = A_{lw} - S\,(T - T_0)`$, with the slope $`S`$ taken at $`T_0`$.
-Written about $`T_{cas}`$, that is the $`S\,(T_0 - T_{cas})`$ term and the $`S`$ in $`\mathrm{denom}`$ of
-eq. (1). Linearizing about $`T_{cas}`$ instead would charge a tissue warmer than the canopy air an
-emission it never made, and credit a cooler one.
+**The longwave is held over the step.** The two-stream runs once a fast step, with every emitter,
+each tissue and each ground surface, at its start-of-step temperature
+([canopy_radiation_transfer](canopy_radiation_transfer.md) §4, eq. (16)). The net longwave $`A_{lw}`$
+it gives a tissue is the tissue's for the whole step: eq. (1) has no emission slope, and the ground's
+nodes hold theirs the same way ([ground_surface_layers](ground_surface_layers.md) §3). This is ED2's
+treatment (its radiation driver runs once per `DTLSM` and the integrator's stages read the absorbed
+longwave as constants). It has four consequences.
 
-$`T_0`$ lags a step, so a warmer leaf raises the next step's base. The step map's gain, the slope
-over the balance's coupling $`S/\mathrm{denom}`$, is below one: a contraction.
+- *One time level.* What every emitter sends and what every absorber receives belong to the same
+  instant, the step's start, so the longwave exchanged inside the canopy sums to zero and the
+  upwelling longwave is the one those temperatures give. A temperature change within a step reaches
+  the radiation one step later.
+- *No radiative damping within a step.* A tissue warming within a step does not emit more until the
+  next one, so only its sensible and latent coupling and its heat capacity restrain it. Step to step
+  the leaf temperature and the sensible heat are rougher than with an emission slope in the balance:
+  at BCI the root-mean-square second difference of the 900 s series rises from 0.32 to 0.44 K for
+  the leaf temperature and from 24 to 31 W m⁻² for the sensible heat; at Toolik in July from 0.70
+  to 0.98 K and from 15 to 21 W m⁻². There is no ringing: the share of steps at which the change
+  reverses is at most 0.26 at every site tested. On the half-hourly output the leaf temperature is
+  nevertheless closer to the converged one (the table below).
+- *The error is a lag, and it grows with the step.* The table gives the root-mean-square difference
+  of the half-hourly output from a run at a 60 s step, for the step of 900 s and, in brackets,
+  1800 s, with the emission slope this scheme replaced (before) and with the longwave held (now),
+  from month-long runs (BCI August 2012; Toolik and Harvard Forest February and July 2019).
+
+  | | upwelling longwave [W m⁻²] | sensible heat [W m⁻²] | latent heat [W m⁻²] | leaf temperature [K] | canopy-air temperature [K] |
+  |---|---|---|---|---|---|
+  | BCI, August, before | 9.2 (16.8) | 5.9 (10.5) | 4.8 (9.2) | 0.35 (0.64) | 0.03 (0.03) |
+  | BCI, August, now | 1.9 (4.0) | 3.2 (6.5) | 3.6 (7.8) | 0.27 (0.55) | 0.06 (0.07) |
+  | Harvard, July, before | 8.8 (16.1) | 5.8 (12.0) | 9.0 (18.1) | 0.41 | 0.09 (0.18) |
+  | Harvard, July, now | 2.0 (4.0) | 5.4 (11.3) | 8.7 (17.4) | 0.30 | 0.13 (0.22) |
+  | Harvard, February, before | 7.7 (13.0) | 4.8 (8.2) | 3.4 (5.8) | 0.53 | 0.08 (0.12) |
+  | Harvard, February, now | 1.8 (3.1) | 3.0 (5.3) | 1.8 (3.2) | 0.41 | 0.10 (0.15) |
+  | Toolik, July, before | 5.7 (11.1) | 1.7 (3.2) | 4.3 (16.5) | 0.62 | 0.08 (0.14) |
+  | Toolik, July, now | 2.5 (5.8) | 3.7 (8.6) | 3.2 (17.5) | 0.45 | 0.24 (0.46) |
+  | Toolik, February (snow), before | 0.4 (0.4) | 1.5 (1.3) | 0.6 | 0.07 | 0.11 (0.13) |
+  | Toolik, February (snow), now | 1.1 (1.8) | 1.7 (1.7) | 0.6 | 0.07 | 0.14 (0.21) |
+
+  The upwelling longwave and the net radiation, which follows it, are closer to converged everywhere
+  but over snow, and so are the leaf temperature and the gross primary production (at 900 s its
+  error falls from 0.24 to 0.19 µmol m⁻² s⁻¹ at BCI and from 0.20 to 0.17 at Toolik in July). The
+  sensible heat is closer at BCI and at Harvard. The costs are a thin canopy and a snow pack: at
+  Toolik in July the sensible heat's error is 3.7 against 1.7 W m⁻² at 900 s (8.6 against 3.2 at
+  1800 s) and the canopy-air temperature's 0.24 against 0.08 K, and under snow the upwelling
+  longwave's is 1.1 against 0.4 W m⁻². The lag error grows about in proportion to `dt_fast`, and it
+  is largest where little else damps the leaf's and the surface's temperatures: a thin canopy with
+  a small heat capacity over a ground that takes most of the radiation, or a pack's thin top layer.
+  Check these fluxes against a shorter step before raising `dt_fast` above 900 s at such a site.
+- *Two ways would remove the lag; neither is taken.* The first keeps an emission slope in each
+  balance and routes the change in emission within the step to where it goes: the share that leaves
+  the canopy's top in the same step, the shares the other tissues and the ground absorb in the
+  next. The emitter then responds within the step, but its absorbers still receive a step late, the
+  amounts in transit have to be carried between steps and saved with the state, and against the
+  60 s reference it is not more accurate overall (at 900 s it has the smaller upwelling-longwave
+  error, 0.4 to 1.7 W m⁻², and the larger leaf-temperature error at every site). The second solves
+  the longwave exchange together with the tissue and ground temperatures, which removes the lag but
+  couples every tissue to every other within each stage of the march.
 
 **What the output reports.** The net radiation a run reports is what the tissues' and the ground's
-balances booked over the step: the step mean of the leaves', the wood's and the ground's, $b$-weighted
-as the ledger's fluxes are, so it is the radiation the patch's energy budget closes on. The
-two-stream's own net, at the start-of-step temperatures, differs from it by the change in their
-emission within the step. That emission leaves to the sky: the reported upwelling longwave carries it
-(`ed_fast_diag`), so shortwave in − shortwave up + longwave down − longwave up is the reported net
-radiation.
+balances booked over the step: the leaves', the wood's and the ground's. Because every emitter's
+longwave is held, it is the two-stream's own, the ground's stage running before the two-stream so that
+each ground surface emits at one temperature in both. The reported upwelling longwave is the
+two-stream's (`ed_fast_diag`), and shortwave in − shortwave up + longwave down − longwave up is the
+reported net radiation, to round-off (tested under a live sky over bare soil, wet litter and snow).
+
+An emission slope in each balance without the routing, which this scheme replaced, booked the change
+in emission within the step and sent all of it to the sky, though most of a canopy's emission is
+absorbed by the canopy and the ground. The reported upwelling longwave then carried the whole change:
+it swung from step to step (at BCI the root-mean-square second difference of its hourly series was
+19 W m⁻², now 2.6), fell to 327 W m⁻² in an hour when a storm cooled the canopy (now 488, the value
+its temperatures give), and, measured against the leaves' own emission, ran 18 W m⁻² higher in the
+morning than in the afternoon at equal incoming shortwave (now 0.3).
 
 ## The canopy's surface water
 
@@ -321,12 +373,13 @@ $`\Delta T_{\rm end}=\Delta T_{\rm prev}+w_{\rm avg}\,r/a_{\rm store}`$ and
 $`\Delta T_{\rm avg}=\Delta T_{\rm prev}+\frac{1-w_{\rm avg}}{x}\,r/a_{\rm store}`$, which is the same
 relaxation written with no division by denom: it holds as denom → 0, where a store with no coupling
 warms by $`r\,\Delta t/\mathrm{cap}`$, and it shows that the heat store bounds the step whatever the
-coupling. The reported sensible heat, evaporation and net radiation all use $`\Delta T_{\rm avg}`$:
+coupling. The reported sensible heat and evaporation use $`\Delta T_{\rm avg}`$, and the net radiation
+is the two-stream's:
 
 ```math
 H = h\,\Delta T_{\rm avg}, \qquad
 E = \frac{\mathrm{LE}_{ref}+\mathrm{LE}_{slope}\,\Delta T_{\rm avg}}{h_v}, \qquad
-R_{net} = A_{sw} + A_{lw} + S\,(T_0 - T_{cas} - \Delta T_{\rm avg}) \qquad(6)
+R_{net} = A_{sw} + A_{lw} \qquad(6)
 ```
 
 ($E$ per latent pathway; $`Q_{adv}`$ stays out of $`R_{net}`$ because it is an internal soil-to-plant
@@ -513,7 +566,7 @@ and its share keeps its heat and its share of the water's.
 | Concept | Routine |
 |---|---|
 | leaf/wood balance + exact exponential relaxation, eqs. (1), (3)–(7) | `ed_plant_energy`: `tissue_energy_balance` |
-| coefficients $h$, $g$, emission slope | `sensible_heat_coeff`, `leaf_transp_coeff`, `leaf_surface_evap_coeff`, `lw_emission_slope` |
+| coefficients $h$, $g$ | `sensible_heat_coeff`, `leaf_transp_coeff`, `leaf_surface_evap_coeff` |
 | a latent pathway, eq. (2) | `latent_pathway` (`latent_pathway_t`) |
 | every cohort's wood and leaf at one canopy-air state | `canopy_tissue_energy` |
 | tissue heat capacity, eq. (8), and $`a_{\rm store}`$ | `tissue_hcap_per_dt`, per cohort in `ed_fast_integ_frozen`'s `tissue_coefficients`; the dry part `derive_cohort_terms` (`ed_fast_state`) |

@@ -24,12 +24,12 @@ module ed_fast_state
    use ed_soil_params,           only : soil_profile_t
    use ed_plant_hydraulics,      only : cohort_root_profile, crown_gravity_head
    use ed_plant_hydr_lib,        only : plant_max_conductance, rhizosphere_conductance
-   use ed_therm_lib,             only : tissue_dry_heat_capacity, cas_temp_to_enthalpy
+   use ed_therm_lib,             only : tissue_dry_heat_capacity
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
                                         set_cohort_tissue_temps, hold_cohort_tissue_temps
    use ed_met_types,             only : met_forcing_t
    use ed_patch_state_vars,      only : pack_matrix_depth, pack_total_depth, ground_surface_state_t, ground_store_t,   &
-                                        surface_layer_t
+                                        surface_layer_t, set_cas_air
    use ed_ground_surface_params, only : ground_surface_layer_params_t, N_WATER_MAX, N_POROUS, N_SURFACE, WATER_LAYER, &
                                         LITTER_LAYER
    use ed_ground_surface_lib,    only : porous_layer_cover
@@ -66,10 +66,7 @@ contains
       integer(ik) :: ip, i
       do ip = 1_ik, poly%patch%n
          associate (cas => poly%patch%cas(ip), m => met_first(poly%patch%owner_site(ip)))
-            cas%can_temp     = m%air_temp
-            cas%can_shv      = m%air_shv
-            cas%can_co2      = m%co2
-            cas%can_enthalpy = cas_temp_to_enthalpy(m%air_temp, m%air_shv)
+            call set_cas_air(cas, m%air_temp, m%air_shv, m%co2)
             do i = poly%patch%cohort_offset(ip), poly%patch%cohort_offset(ip) + poly%patch%cohort_count(ip) - 1_ik
                poly%cohort%leaf_temp(i) = m%air_temp
                poly%cohort%wood_temp(i) = m%air_temp
@@ -397,9 +394,7 @@ contains
          !---~---
          static%sap_volume(j)          = cohort%sapwood_carbon(i) * c2b / (1.0e3_wp * pft%wood_density(pf))
          static%root_resp_factor25(j)  = pft%root_resp_factor25(pf)
-         static%leaf_emissivity(j)     = pft%leaf_emissivity(pf)
          static%leaf_stomata_sides(j)        = pft%leaf_stomata_sides(pf)
-         static%wood_emissivity(j)     = pft%wood_emissivity(pf)
       end do
       end associate
       call ascending_order(static%height, ncoh, static%order)

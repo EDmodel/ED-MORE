@@ -89,7 +89,7 @@ program test_surface
    use ed_constants,          only : t_3ple, stefan_boltzmann, cp_organic, cp_ice, latent_heat_fusion
    use ed_numerics,           only : supply_limit
    use ed_therm_lib,          only : temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,      &
-                                     internal_energy_liquid, sat_specific_humidity, cas_heat_capacity,     &
+                                     internal_energy_liquid, sat_specific_humidity, moist_air_heat_capacity,     &
                                      enthalpy_vapor, sat_specific_humidity_temp_deriv
    use ed_patch_state_vars,   only : ground_store_t, surface_layer_t, ground_surface_state_t, &
                                      ground_store_present, surface_layer_curve, set_surface_layer_temps, &
@@ -941,7 +941,7 @@ contains
       type(store_exchange_t) :: stores
       integer(ik) :: it_stack, fb_stack
       print '(a)', 'test_ground_balance:'
-      cp_cas = cas_heat_capacity(Q_CAS)
+      cp_cas = moist_air_heat_capacity(Q_CAS)
       call ground_surface_fluxes(T_GROUND, T_GROUND, GGNET, RHO, cp_cas, 0.0_wp, h_bare, le_soil)
       call check_true('H_bare = 0 (no gradient)', abs(h_bare) < 1.0e-9_wp, h_bare)
       call check_true('LE_soil = 0 (no evap)',    abs(le_soil) < 1.0e-30_wp, le_soil)
@@ -1283,9 +1283,10 @@ contains
       call surface_node_balance(node, env, ofx)
       call check('the soil takes what the layer conducts, less its evaporation''s heat', g_top,                    &
                  ofx%g_below - env%soil_evap * enthalpy_vapor(env%t_soil_top), 1.0e-9_wp)
-      call check('the layer is the ground''s surface: its sensible heat, the ground''s', h_ground, ofx%h, 1.0e-12_wp)
+      !--- The stack and the node's own balance each end within the stack's temperature tolerance of the root.
+      call check('the layer is the ground''s surface: its sensible heat, the ground''s', h_ground, ofx%h, 1.0e-7_wp)
       call check('no pack, no pack exchange', s_in, 0.0_wp, 0.0_wp)
-      call check('the layer''s own energy', o_in, ofx%energy_in, 1.0e-12_wp)
+      call check('the layer''s own energy', o_in, ofx%energy_in, 1.0e-7_wp)
       !--- A pack on the layer: it conducts into the layer, and what the ground absorbs is what both keep.
       env%params  = p
       env%pack(1) = cold_pack(30.0_wp, 265.0_wp, p)
@@ -1348,7 +1349,7 @@ contains
          w_n   = ratio * w_n + dratio * dw_dt * (node%temp - t_tan)   ! the tangent at t_tan, about the start temperature
          dw_dt = dratio * dw_dt
          r0    = node%rad - dh_dt * (node%temp - env%can_temp) - l_vap * w_n - G_BASE * (node%temp - node%t_below)
-         drdt  = -(4.0_wp * p%emissivity * stefan_boltzmann * node%temp ** 3 + dh_dt + l_vap * dw_dt + G_BASE)
+         drdt  = -(dh_dt + l_vap * dw_dt + G_BASE)   ! its radiation is held over the step
          t_root = (node%energy + env%dt * AF * (r0 - drdt * node%temp)) / (node%water * cp_ice - env%dt * AF * drdt)
          t_tan  = t_root
       end do

@@ -39,8 +39,7 @@ module ed_c_api_demography
                                 age_patches, update_overtopping_lai
    use ed_slow_restructure_cohorts, only : sort_cohorts
    use ed_state_reduce,   only : total_agb, total_lai, total_nplant, total_basal_area
-   use ed_allometry_lib,            only : diameter_to_height, size_to_leaf_carbon, size_to_wood_carbon,  &
-                                           storage_carbon_target
+   use ed_allometry_lib,            only : size_to_carbon_pools
    implicit none
    private
 
@@ -179,7 +178,7 @@ contains
       integer(ik) :: n, np, npft, ip, pf, i, n_window
       real(wp), allocatable :: g(:), m(:), rec(:,:)
       real(wp)              :: seed_c
-      real(wp) :: diameter_new, height_new
+      real(wp) :: diameter_new
       real(wp) :: lc_new, fc_new, wc_new, nc_new
       type(slow_ledger_t) :: no_ledger   ! inactive: this path books no ledger
       type(float_mode_t) :: caller_mode
@@ -205,8 +204,8 @@ contains
          poly%growth_hist_pos = next_growth_slot(poly%growth_hist_pos, n_window)
          !---~---
          !   Empirical growth + mortality via the TENDENCY seam: per cohort, forward-derive the
-         ! on-allometry pools of the new size from the SUPPLIED growth rate [cm/yr] (mirrors
-         ! set_cohort_size), back out each pool's time-
+         ! on-allometry pools of the new size from the SUPPLIED growth rate [cm/yr], as
+         ! set_cohort_size places a cohort (size_to_carbon_pools), back out each pool's time-
          ! derivative, and advance the moving-average ring buffer with the supplied rate (the
          ! empirical convention -- records the request even when diameter is capped); then let the
          ! core engine's pure applier advance the state. There is deliberately NO empirical
@@ -218,16 +217,13 @@ contains
             do i = 1_ik, cohort%n
                pf = cohort%pft(i)
                !---~---
-               !   Forward allometry from the supplied diameter growth. It CALLS
-               ! ed_allometry_lib rather than inlining it, so a coefficient change
-               ! reaches the model and this shim alike.
+               !   The four pools of the new diameter, from the one rule that places a cohort on
+               ! its PFT's allometry, so a change to it reaches the model and this shim alike.
                !---~---
-               diameter_new    = cohort%diameter(i) + g(i) * cfg%dt_years
-               height_new = diameter_to_height(cohort%pft_table%allom(pf), diameter_new)
-               lc_new     = size_to_leaf_carbon(cohort%pft_table%allom(pf), diameter_new, height_new, cohort%sla(i))
-               wc_new     = size_to_wood_carbon(cohort%pft_table%allom(pf), diameter_new, height_new, pft%wood_density(pf))
-               fc_new     = pft%root_to_leaf_ratio(pf) * lc_new
-               nc_new     = storage_carbon_target(pft%storage_cushion(pf), lc_new, fc_new)
+               diameter_new = cohort%diameter(i) + g(i) * cfg%dt_years
+               call size_to_carbon_pools(cohort%pft_table%allom(pf), diameter_new, cohort%sla(i), pft%wood_density(pf), &
+                                         pft%root_to_leaf_ratio(pf), pft%storage_cushion(pf), lc_new, wc_new, fc_new,   &
+                                         nc_new)
                !---~---
                !   Back out the tendencies + advance the ring buffer with the SUPPLIED growth
                ! rate (empirical behaviour -- records the request even when diameter is capped).

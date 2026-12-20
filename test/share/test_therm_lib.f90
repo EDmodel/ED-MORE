@@ -45,10 +45,15 @@
 !      eq. (10)): the surface water is ice below t_3ple and liquid above it, the plateau's
 !      liquid share carries the energy at t_3ple, and without surface water the inverter is
 !      tissue_energy_to_temp, bit for bit.
-!  10. THE CANOPY AIR'S SPECIFIC HEAT (cas_heat_capacity, cas_temp_to_enthalpy,
-!      cas_enthalpy_to_temp; docs/science/canopy_air_space_biophysics.md): it is the slope of
-!      the canopy air's enthalpy in temperature at fixed humidity, the dry air's at q = 0 and
-!      1.4 % above it at 17 g/kg; the enthalpy inverts to the temperature it came from.
+!  10. THE CANOPY AIR PER UNIT OF DRY AIR (cas_heat_capacity, cas_temp_to_enthalpy,
+!      cas_enthalpy_to_temp, the mixing-ratio conversions, sat_mixing_ratio, dry_air_density;
+!      docs/science/canopy_air_space_biophysics.md): the heat capacity is the slope of the
+!      canopy air's enthalpy in temperature at fixed mixing ratio, the dry air's at r = 0 and
+!      3.2 % above it at 17 g/kg; the enthalpy inverts to the temperature it came from and is
+!      1 + r times the enthalpy per kg of moist air, whose specific heat times the moist
+!      density is the same product; r and q invert each other, the vapour pressure and the
+!      saturation are the specific humidity's, and the dry air's density is the moist air's
+!      dry share.
 !  12. THE RAIN/SNOW RAMP (precip_phase; forcing.md eq. (12)): at the shipped temperatures and w = 0
 !      it is the linear ramp of 1 K either side of the triple point (to the bit under gfortran); rain + snow is the
 !      total for any ramp and any weight; the ramp's own ends move the split; and w = 1 in dry air
@@ -78,6 +83,9 @@ program test_therm_lib
                                 internal_energy_liquid, latent_heat_vap, enthalpy_vapor, air_vpd,                 &
                                 vpd_to_vapor_pressure, dry_air_pressure, air_density,                             &
                                 specific_humidity_to_vapor_pressure, cas_heat_capacity, cas_temp_to_enthalpy,    &
+                                moist_air_heat_capacity, specific_humidity_to_mixing_ratio,                       &
+                                mixing_ratio_to_specific_humidity, mixing_ratio_to_vapor_pressure,                &
+                                sat_mixing_ratio, dry_air_density,                                                &
                                 cas_enthalpy_to_temp, moist_gas_constant, dry_adiabat_pressure, kelvin_humidity,         &
                                 wet_bulb_temperature
    implicit none
@@ -560,24 +568,57 @@ contains
    end subroutine test_tissue_surface_water
 
    !---~---
-   !   10. The canopy air's specific heat, against a central difference of its enthalpy over
-   ! +-0.5 K (exact, the enthalpy being linear in T at fixed q), at 0, 8 and 17 g/kg.
+   !   10. The canopy air per unit of dry air. Its heat capacity against a central difference of
+   ! its enthalpy over +-0.5 K (exact, the enthalpy being linear in T at fixed r), at 0, 8 and
+   ! 17 g of vapour per kg of dry air; then the same air per kg of moist air, at 1 atm and at
+   ! 70 kPa.
    !---~---
    subroutine test_cas_heat_capacity()
-      real(wp), parameter :: T_CAS = 299.3_wp, Q(3) = [0.0_wp, 0.008_wp, 0.017_wp]
-      real(wp) :: slope
-      integer  :: i
+      real(wp), parameter :: T_CAS = 299.3_wp, R(3) = [0.0_wp, 0.008_wp, 0.017_wp], P(2) = [101325.0_wp, 7.0e4_wp]
+      real(wp) :: slope, q, enth_moist
+      integer  :: i, k
       print '(a)', 'test_cas_heat_capacity:'
-      do i = 1, size(Q)
-         slope = cas_temp_to_enthalpy(T_CAS + 0.5_wp, Q(i)) - cas_temp_to_enthalpy(T_CAS - 0.5_wp, Q(i))
-         call check('the canopy air''s specific heat is its enthalpy''s slope at fixed q', cas_heat_capacity(Q(i)),  &
+      do i = 1, size(R)
+         slope = cas_temp_to_enthalpy(T_CAS + 0.5_wp, R(i)) - cas_temp_to_enthalpy(T_CAS - 0.5_wp, R(i))
+         call check('the canopy air''s heat capacity is its enthalpy''s slope at fixed r', cas_heat_capacity(R(i)), &
                     slope, 1.0e-9_wp)
          call check('cas_enthalpy_to_temp inverts cas_temp_to_enthalpy',                                          &
-                    cas_enthalpy_to_temp(cas_temp_to_enthalpy(T_CAS, Q(i)), Q(i)), T_CAS, 1.0e-10_wp)
+                    cas_enthalpy_to_temp(cas_temp_to_enthalpy(T_CAS, R(i)), R(i)), T_CAS, 1.0e-10_wp)
+         !--- The same air per kg of moist air: q = r / (1 + r), and 1 + r kg of it hold 1 kg of dry air.
+         q = mixing_ratio_to_specific_humidity(R(i))
+         call check('q = r / (1 + r)', q, R(i) / (1.0_wp + R(i)), 1.0e-18_wp)
+         call check('r = q / (1 - q) inverts it', specific_humidity_to_mixing_ratio(q), R(i), 1.0e-17_wp)
+         enth_moist = (1.0_wp - q) * cp_air * T_CAS + q * enthalpy_vapor(T_CAS)
+         call check('the enthalpy per kg of dry air is 1 + r times that per kg of moist air',                     &
+                    cas_temp_to_enthalpy(T_CAS, R(i)), (1.0_wp + R(i)) * enth_moist, 1.0e-9_wp)
+         call check('the heat capacity per kg of dry air is 1 + r times the moist air''s specific heat',          &
+                    cas_heat_capacity(R(i)), (1.0_wp + R(i)) * moist_air_heat_capacity(q), 1.0e-11_wp)
+         do k = 1, size(P)
+            call check('the vapour pressure from r is the vapour pressure from q',                               &
+                       mixing_ratio_to_vapor_pressure(R(i), P(k)), specific_humidity_to_vapor_pressure(q, P(k)),  &
+                       1.0e-10_wp)
+            call check('the dry air''s density is the moist air''s dry share, rho (1 - q)',                       &
+                       dry_air_density(T_CAS, P(k), R(i)), air_density(T_CAS, P(k), q) * (1.0_wp - q), 1.0e-12_wp)
+            call check('so rho c_p of a sensible flux is the same product in either form',                       &
+                       dry_air_density(T_CAS, P(k), R(i)) * cas_heat_capacity(R(i)),                              &
+                       air_density(T_CAS, P(k), q) * moist_air_heat_capacity(q), 1.0e-9_wp)
+         end do
+      end do
+      do k = 1, size(P)
+         q = sat_specific_humidity(T_CAS, P(k))
+         call check('the saturation mixing ratio is the saturation specific humidity''s, over liquid',           &
+                    sat_mixing_ratio(T_CAS, P(k)), q / (1.0_wp - q), 1.0e-14_wp)
+         q = sat_specific_humidity(265.0_wp, P(k), 0.0_wp)
+         call check('and over ice', sat_mixing_ratio(265.0_wp, P(k), 0.0_wp), q / (1.0_wp - q), 1.0e-14_wp)
+         call check('at saturation the vapour pressure from r is e_sat',                                         &
+                    mixing_ratio_to_vapor_pressure(sat_mixing_ratio(T_CAS, P(k)), P(k)), sat_vapor_pressure(T_CAS), &
+                    1.0e-9_wp)
       end do
       call check('dry canopy air: the dry air''s specific heat', cas_heat_capacity(0.0_wp), cp_air, 0.0_wp)
-      call check_true('at 17 g/kg the canopy air''s specific heat is 1.4 % above the dry air''s',                  &
-                      abs(cas_heat_capacity(0.017_wp) / cp_air - 1.0145_wp) < 5.0e-4_wp, cas_heat_capacity(0.017_wp))
+      call check('dry air: the moist air''s specific heat is the dry air''s', moist_air_heat_capacity(0.0_wp), cp_air, &
+                 0.0_wp)
+      call check_true('at 17 g/kg of dry air the heat capacity per kg of dry air is 3.2 % above the dry air''s',  &
+                      abs(cas_heat_capacity(0.017_wp) / cp_air - 1.0316_wp) < 5.0e-4_wp, cas_heat_capacity(0.017_wp))
    end subroutine test_cas_heat_capacity
 
    !---~---
@@ -704,7 +745,7 @@ contains
       do j = 1, 9
          q  = rh_to_specific_humidity(0.1_wp * real(j, wp), t, P)
          tw = wet_bulb_temperature(t, q, P)
-         resid = cas_heat_capacity(q) * (t - tw) - latent_heat_vap(tw, 1.0_wp) * (sat_specific_humidity(tw, P) - q)
+         resid = moist_air_heat_capacity(q) * (t - tw) - latent_heat_vap(tw, 1.0_wp) * (sat_specific_humidity(tw, P) - q)
          call check('the wet bulb closes cp (T - Tw) = L (qs(Tw) - q)', resid, 0.0_wp, 5.0_wp)
          call check_true('it lies below the air''s temperature and above the last, drier air''s',                   &
                          tw < t .and. tw > prev, tw)

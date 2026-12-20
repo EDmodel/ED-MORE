@@ -14,7 +14,8 @@ module ed_fast_integ_radiation
                                     ground_optics
    use ed_ground_optics,     only : ground_exposed_shares, ground_optics_mix, surface_shortwave, &
                                     snow_albedos
-   use ed_patch_state_vars,  only : surface_layer_t
+   use ed_patch_state_vars,  only : ground_surface_state_t
+   use ed_surface,           only : surface_env_t
    use ed_ground_surface_params, only : N_POROUS, WATER_LAYER, N_SURFACE, BAND_VIS, BAND_NIR
    use ed_ground_surface_lib, only : soil_surface_albedo
    use ed_fast_integ_types,  only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t
@@ -30,19 +31,21 @@ contains
    ! incident-equivalent PAR and net LW, the ground's SW and LW, each ground surface's own, and
    ! the top-of-canopy fluxes. The ground is its surfaces top down, the pack (its top layer's), the
    ! porous layers and the bare soil, each exposed over its share (ground_exposed_shares) at its own
-   ! optics and temperature; the two-stream's lower boundary is their mix (ground_optics_mix).
+   ! optics and temperature; the two-stream's lower boundary is their mix (ground_optics_mix). The
+   ! ground is as its stage left it: the two records the stage fills (ground_stage), the surface
+   ! layers and what the ground's balance reads, give the layers, their temperatures and covers.
    ! Cohorts arrive tallest first and the solver takes them bottom to top, in static%order, so
    ! outputs go back through it.
    !---~---
-   subroutine canopy_ground_radiation(cfg, static, dynamic, pack, cover, porous_cover, crown_snow, forcing)
-      type(ed_config_t),          intent(in)    :: cfg
-      type(fast_static_state_t),  intent(in)    :: static     ! the cohorts (gather order, top first)
-      type(fast_dynamic_state_t), intent(in)    :: dynamic    ! the tissues' and the ground's temperatures
-      type(surface_layer_t),      intent(in)    :: pack       ! the pack's top layer after the ground's stage
-      real(wp),                   intent(in)    :: cover      ! [-] its cover of the ground
-      real(wp),                   intent(in)    :: porous_cover(N_POROUS)   ! [-] each porous layer's, where present
-      real(wp),                   intent(in)    :: crown_snow(:)  ! [-] each cohort's share its crown's snow covers
-      type(fast_forcing_t),       intent(inout) :: forcing    ! the sky in; the absorbed radiation out
+   subroutine canopy_ground_radiation(cfg, static, dynamic, ground, surface, crown_snow, forcing)
+      type(ed_config_t),            intent(in)    :: cfg
+      type(fast_static_state_t),    intent(in)    :: static     ! the cohorts (gather order, top first)
+      type(fast_dynamic_state_t),   intent(in)    :: dynamic    ! the tissues' and the top soil node's temperatures
+      !--- The pack's top layer as it lies exposed (exposed), its cover (water_cover), each porous layer's cover.
+      type(surface_env_t),          intent(in)    :: ground
+      type(ground_surface_state_t), intent(in)    :: surface    ! the surface layers: which hold matter, their temperatures
+      real(wp),                     intent(in)    :: crown_snow(:)  ! [-] each cohort's share its crown's snow covers
+      type(fast_forcing_t),         intent(inout) :: forcing    ! the sky in; the absorbed radiation out
       !--- The ground's surfaces top down: the water layer, the porous layers, the bare soil.
       integer(ik), parameter :: N_GROUND = N_SURFACE + 1_ik, BARE = N_GROUND
       integer(ik) :: j, i, ig, ncoh, k
@@ -71,7 +74,7 @@ contains
       ! temperature it emits at: the water layer, then each porous layer at its material's optics,
       ! then the bare soil at the top soil node's temperature.
       !---~---
-      call ground_exposed_shares(cover, dynamic%ground_surface%dry_mass(1:N_POROUS) > 0.0_wp, porous_cover,   &
+      call ground_exposed_shares(ground%water_cover, surface%dry_mass(1:N_POROUS) > 0.0_wp, ground%porous_cover, &
                                  share, share_soil)
       g_share(1) = share(WATER_LAYER)
       beam_share = 0.0_wp
@@ -79,17 +82,17 @@ contains
          beam_share(BAND_VIS) = forcing%par_beam / (forcing%par_beam + forcing%par_diffuse)
       if (forcing%nir_beam + forcing%nir_diffuse > 0.0_wp)                                                  &
          beam_share(BAND_NIR) = forcing%nir_beam / (forcing%nir_beam + forcing%nir_diffuse)
-      call snow_albedos(pack, cfg%ground_surface%water, cfg%ground_surface%snow_tables, beam_share, forcing%cosz, &
-                        g_vis(1), g_nir(1))
+      call snow_albedos(ground%exposed, cfg%ground_surface%water, cfg%ground_surface%snow_tables, beam_share,    &
+                        forcing%cosz, g_vis(1), g_nir(1))
       g_emiss(1) = cfg%ground_surface%water%emissivity
-      g_temp(1)  = pack%temp
+      g_temp(1)  = ground%exposed%temp
       do k = N_POROUS, 1_ik, -1_ik
          i = 2_ik + N_POROUS - k
          g_share(i) = share(k)
          g_vis(i)   = cfg%ground_surface%porous(k)%albedo_vis
          g_nir(i)   = cfg%ground_surface%porous(k)%albedo_nir
          g_emiss(i) = cfg%ground_surface%porous(k)%emissivity
-         g_temp(i)  = dynamic%ground_surface%temp(k)
+         g_temp(i)  = surface%temp(k)
       end do
       g_share(BARE) = share_soil
       g_vis(BARE)   = soil_albedo(RAD_VIS)

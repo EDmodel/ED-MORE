@@ -48,7 +48,7 @@ module ed_fast_integ_frozen
    use ed_fast_integ_water_derivs, only : set_water_state
    use ed_state_defaults,   only : is_unset_negative
    use ed_biophysics_params, only : aero_params_t
-   use ed_patch_state_vars, only : cas_state_t, soil_carbon_state_t, cas_capacities, cas_capacity_change,          &
+   use ed_patch_state_vars, only : cas_state_t, soil_carbon_state_t, cas_dry_air_mass, cas_capacity_change,          &
                                    ground_surface_state_t, surface_layer_t, surface_layer_of, put_surface_layer,  &
                                    surface_layer_curve, set_surface_layer_temps, spill_surface_layer_water,       &
                                    surface_layer_top_temp, surface_layer_totals
@@ -68,7 +68,8 @@ module ed_fast_integ_frozen
    use ed_water_layer, only : water_layer_stage, water_layer_cover_of, water_layer_exposed, pack_of
    use ed_soil_water, only : porous_cover_path, slot_evaporation_setup
    use ed_therm_lib,          only : internal_energy_liquid, precip_enthalpy, surface_water_energy,              &
-                                     cas_enthalpy_to_temp, cas_heat_capacity, air_vpd, air_density, kelvin_humidity,             &
+                                     cas_enthalpy_to_temp, moist_air_heat_capacity, air_vpd, air_density,      &
+                                     dry_air_density, mixing_ratio_to_specific_humidity, kelvin_humidity,      &
                                      soil_thermal_conductivity, specific_humidity_to_vapor_pressure
    use ed_numerics,           only : weighted_mean
    use ed_ground_surface_lib, only : porous_layer_fill, porous_layer_capacity, porous_layer_resistance,    &
@@ -102,11 +103,11 @@ contains
       type(frozen_t),             intent(inout) :: frozen
       type(march_state_t),       intent(out)   :: y
       !---~---
-      !   The canopy air's temperature and humidity at the start state, its pressure, density and
-      ! specific heat, and the ground's temperature, which the later steps read.
+      !   The canopy air's temperature and specific humidity at the start state, its pressure, density
+      ! and specific heat, and the ground's temperature, which the later steps read.
       !---~---
       real(wp)    :: tcas, qcas, press, rho, cp_cas, t_ground
-      real(wp)    :: can_dmol      ! [mol/m3] the canopy air's dry-air molar density
+      real(wp)    :: rho_dry       ! [kg dry air/m3] the density of the canopy air's dry air
       !--- The processes' patch totals [umol/m2 ground/s] and the root zone's drivers.
       real(wp)    :: gpp, ra_leaf, ra_stem, ra_root, rh, soil_temp_root, theta_mean
       real(wp)    :: t_surface        ! [K] the ground's top beneath the water layer (surface_layer_top_temp)
@@ -120,11 +121,11 @@ contains
 
       !---~---
       !   The ground's stage, then the radiation through the canopy onto the ground it leaves, so
-      ! the two-stream's ground and the surface's balance have one cover.
+      ! the two-stream's ground and the surface's balance have one cover and each surface emits
+      ! at one temperature in both: the net radiation the balances book is the two-stream's.
       !---~---
       call ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
-      if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground%exposed,           &
-                                                         frozen%ground%water_cover, frozen%ground%porous_cover,         &
+      if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground, frozen%surface,   &
                                                          frozen%veg_surface%frozen_cover, forcing)
 
       !---~---
@@ -141,7 +142,7 @@ contains
       call refresh_canopy_aerodynamics(cfg%aero, frozen%cas%env, static, forcing, dynamic%cas,               &
                                        t_surface, frozen%ground%water_cover, frozen%ground%exposed%temp,          &
                                        dynamic%leaf_temp, dynamic%wood_temp,                                  &
-                                       out%aero, tcas, qcas, press, rho, cp_cas, t_ground)
+                                       out%aero, tcas, qcas, press, rho, rho_dry, cp_cas, t_ground)
       out%report%work(WORK_AERO_USTAR_FLOOR)       = out%aero%n_ustar_floor
       out%report%work(WORK_AERO_ZETA_HELD)         = out%aero%n_zeta_held
       out%report%work(WORK_AERO_WIND_FLOOR)        = out%aero%n_wind_ref_floor
@@ -182,17 +183,16 @@ contains
       out%report%exports%gpp_last = gpp
       out%report%exports%nee_last = frozen%cas%nee_biotic
       !---~---
-      !   The canopy air's capacities, and its exchange with the atmosphere at the start state
-      ! (docs/science/canopy_aerodynamics.md eq. (6)): heat on heat_transfer_factor, vapour and
-      ! CO2 on vapour_transfer_factor (equal, z0q = z0h).
+      !   The canopy air's dry-air mass, and its exchange of dry air with the atmosphere at the start
+      ! state (docs/science/canopy_aerodynamics.md eq. (6)): heat on heat_transfer_factor, vapour
+      ! and CO2 on vapour_transfer_factor (equal, z0q = z0h).
       !---~---
-      call cas_capacities(rho, qcas, dynamic%cas%can_depth, can_dmol, frozen%cas%box%air_mass_capacity,         &
-                          frozen%cas%box%air_molar_capacity)
-      call cas_atm_conductances(rho, can_dmol, out%aero%ustar, out%aero%heat_transfer_factor,                  &
+      frozen%cas%box%dry_air_mass = cas_dry_air_mass(rho_dry, dynamic%cas%can_depth)
+      call cas_atm_conductances(rho_dry, out%aero%ustar, out%aero%heat_transfer_factor,                        &
                                 out%aero%vapour_transfer_factor, frozen%cas%box%atm_conductance_enthalpy,     &
                                 frozen%cas%box%atm_conductance_vapor, frozen%cas%box%atm_conductance_co2)
-      !--- The content change from the capacities moving since the last step: a budget term.
-      call cas_capacity_change(dynamic%cas, frozen%cas%box%air_mass_capacity, frozen%cas%box%air_molar_capacity, &
+      !--- The content change from the dry-air mass moving since the last step: a budget term.
+      call cas_capacity_change(dynamic%cas, frozen%cas%box%dry_air_mass,                                         &
                                out%report%exports%cas_capacity_energy, out%report%exports%cas_capacity_water,    &
                                out%report%exports%cas_capacity_co2)
 
@@ -211,7 +211,8 @@ contains
       call tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, out%aero, rho, cp_cas, frozen%tissue,          &
                                frozen%veg_surface, frozen%plant, out%report%work(WORK_WATER_NEG_READ))
       call buried_tissue_store(frozen%tissue, static%n, dt_fast, frozen%ground%buried_cap, frozen%ground%buried_energy)
-      call canopy_air_boundary(cfg%aero, static%geom, out%aero, forcing, rho, cp_cas, press, frozen%cas, frozen%ground)
+      call canopy_air_boundary(cfg%aero, static%geom, out%aero, forcing, rho, rho_dry, cp_cas, press, frozen%cas,      &
+                               frozen%ground)
       call ground_inflow(site%soil_profile, forcing, dynamic, out%aero%ggnet, qcas, rho, &
                          t_soil_top, nsl, cfg%ground_surface, frozen)
       frozen%water_drive%pond_capacity = cfg%ground_surface%water%pond_capacity
@@ -324,11 +325,9 @@ contains
       call fit(frozen%tissue%g_st_leaf, n)
       call fit(frozen%tissue%abs_sw, n)
       call fit(frozen%tissue%abs_lw, n)
-      call fit(frozen%tissue%lai, n)
       call fit(frozen%tissue%h_coeff_w, n)
       call fit(frozen%tissue%abs_sw_wood, n)
       call fit(frozen%tissue%abs_lw_wood, n)
-      call fit(frozen%tissue%wai, n)
       call fit(frozen%tissue%wood_dry_hcap, n)
       call fit(frozen%tissue%wood_wmass, n)
       call fit(frozen%tissue%leaf_dry_hcap, n)
@@ -351,8 +350,6 @@ contains
       call fit(frozen%tissue%q_wood_net, n)
       call fit(frozen%tissue%leaf_water_enth, n)
       call fit(frozen%tissue%wood_water_enth, n)
-      call fit(frozen%tissue%leaf_emiss, n)
-      call fit(frozen%tissue%wood_emiss, n)
       call fit(frozen%tissue%transp_net, n)
       call fit(frozen%veg_surface%f_wet_c, n)
       call fit(frozen%veg_surface%g_surf_leaf, n)
@@ -396,11 +393,9 @@ contains
       call move_alloc(from%tissue%g_st_leaf, to%tissue%g_st_leaf)
       call move_alloc(from%tissue%abs_sw, to%tissue%abs_sw)
       call move_alloc(from%tissue%abs_lw, to%tissue%abs_lw)
-      call move_alloc(from%tissue%lai, to%tissue%lai)
       call move_alloc(from%tissue%h_coeff_w, to%tissue%h_coeff_w)
       call move_alloc(from%tissue%abs_sw_wood, to%tissue%abs_sw_wood)
       call move_alloc(from%tissue%abs_lw_wood, to%tissue%abs_lw_wood)
-      call move_alloc(from%tissue%wai, to%tissue%wai)
       call move_alloc(from%tissue%wood_dry_hcap, to%tissue%wood_dry_hcap)
       call move_alloc(from%tissue%wood_wmass, to%tissue%wood_wmass)
       call move_alloc(from%tissue%leaf_dry_hcap, to%tissue%leaf_dry_hcap)
@@ -423,8 +418,6 @@ contains
       call move_alloc(from%tissue%q_wood_net, to%tissue%q_wood_net)
       call move_alloc(from%tissue%leaf_water_enth, to%tissue%leaf_water_enth)
       call move_alloc(from%tissue%wood_water_enth, to%tissue%wood_water_enth)
-      call move_alloc(from%tissue%leaf_emiss, to%tissue%leaf_emiss)
-      call move_alloc(from%tissue%wood_emiss, to%tissue%wood_emiss)
       call move_alloc(from%tissue%transp_net, to%tissue%transp_net)
       call move_alloc(from%veg_surface%f_wet_c, to%veg_surface%f_wet_c)
       call move_alloc(from%veg_surface%g_surf_leaf, to%veg_surface%g_surf_leaf)
@@ -470,14 +463,15 @@ contains
    ! forcing at the canopy-air top, the reference level the surface layer is solved to, and its
    ! canopy air diagnosed from the CAS state; then the whole-canopy aerodynamics solve (friction
    ! velocity, scalar profile factors, ground conductance, per-cohort boundary layers;
-   ! docs/science/canopy_aerodynamics.md §2-§4). The canopy air's density and specific heat
-   ! are held for the step, at its start state. The ground's stability reads the surface the
+   ! docs/science/canopy_aerodynamics.md §2-§4). The canopy air's densities and specific heat
+   ! are held for the step, at its start state; its specific humidity, which the surfaces and the
+   ! stability read, is its mixing ratio's (the start-of-step conversion). The ground's stability reads the surface the
    ! canopy air meets: the water layer's top where the layer covers the ground, the ground's top
    ! beneath it elsewhere, by the layer's cover.
    !---~---
    subroutine refresh_canopy_aerodynamics(aero_cfg, aenv, static, forcing, cas, soil_temp_top,    &
                                           water_cover, water_top_temp, leaf_temp, wood_temp, aero,  &
-                                          tcas, qcas, press, rho, cp_cas, t_ground)
+                                          tcas, qcas, press, rho, rho_dry, cp_cas, t_ground)
       type(aero_params_t),       intent(in)    :: aero_cfg
       type(aero_env_t),          intent(inout) :: aenv
       type(fast_static_state_t), intent(in)    :: static     ! the cohorts, the canopy geometry and its top
@@ -489,18 +483,21 @@ contains
       real(wp),                  intent(in)    :: leaf_temp(:)     ! [K] per-cohort leaf temperature
       real(wp),                  intent(in)    :: wood_temp(:)     ! [K] per-cohort wood temperature
       type(aero_out_t),          intent(inout) :: aero
-      real(wp),                  intent(out)   :: tcas, qcas, press, rho, cp_cas, t_ground
+      real(wp),                  intent(out)   :: tcas, qcas, press, rho, rho_dry, cp_cas, t_ground
       call set_aero_env_atm(aenv, forcing%wind * forcing%wind_ref_ratio, forcing%zref_wind, forcing%zref_scalar,      &
                             forcing%air_temp, forcing%shv_atm)
-      tcas = cas_enthalpy_to_temp(cas%can_enthalpy, cas%can_shv)
-      qcas = cas%can_shv
+      tcas = cas_enthalpy_to_temp(cas%can_enthalpy, cas%can_mixr)
+      qcas = mixing_ratio_to_specific_humidity(cas%can_mixr)
       press = forcing%press
       !---~---
       !   The canopy air's own density, its temperature and humidity at the pressure of its top,
-      ! and its specific heat at that humidity, the c_p of every sensible flux it exchanges.
+      ! and its specific heat at that humidity, per kg of moist air: their product is the c_p of
+      ! every sensible flux a surface gives it. The density of its dry air sizes the box and its
+      ! exchange with the atmosphere.
       !---~---
       rho = air_density(tcas, press, qcas)
-      cp_cas = cas_heat_capacity(qcas)
+      rho_dry = dry_air_density(tcas, press, cas%can_mixr)
+      cp_cas = moist_air_heat_capacity(qcas)
       t_ground = soil_temp_top
       call set_aero_env_canopy(aenv, tcas, qcas, water_cover * water_top_temp + (1.0_wp - water_cover) * soil_temp_top)
       call canopy_aerodynamics(aero_cfg, aenv, static%geom, static%n, static%wind_ratio, leaf_temp, wood_temp,   &
@@ -646,7 +643,6 @@ contains
          !---~---
          gpp     = gpp     + a_gross_arr(i) * static%leaf_area(i) * static%exposed(i) * static%nplant(i)
          gpp_coh(i) = a_gross_arr(i) * static%leaf_area(i) * static%exposed(i)   ! the leaves above the snow
-         if (capture) cdiag(CO_GPP_RATE, i) = gpp_coh(i)
          ra_leaf = ra_leaf + rd_arr(i)      * static%leaf_area(i) * static%nplant(i)
          leaf_resp_coh(i) = rd_arr(i) * static%leaf_area(i)
          h_coeff_leaf(i) = sensible_heat_coeff(EFFAREA_HEAT * static%lai(i), aero%leaf_gbh(i), rho, cp_cas)
@@ -654,6 +650,12 @@ contains
          g_bl_leaf(i)        = static%leaf_stomata_sides(i) * aero%leaf_gbw(i) * static%lai(i)
          g_st_leaf(i)        = gsw_ms * static%lai(i)
       end do
+      !---~---
+      !   The diagnostic row is filled after the sums, not inside their loop: there the flag gave
+      ! the optimised build a second version of the loop, which summed in another order, so
+      ! asking for a cohort output changed the patch's GPP in its last bits.
+      !---~---
+      if (capture) cdiag(CO_GPP_RATE, 1:n) = gpp_coh(1:n)
    end subroutine canopy_leaf_gas_exchange
 
    !---~---
@@ -819,7 +821,6 @@ contains
       integer(ik) :: i
       n_negative = 0_ik
       do i = 1_ik, static%n
-         tissue%lai(i)    = static%lai(i)
          tissue%abs_sw(i) = forcing%abs_sw(i)
          tissue%abs_lw(i) = forcing%abs_lw(i)
          !---~---
@@ -840,7 +841,6 @@ contains
          ! index is the projected area of the stems and branches, so a cylinder's exchange area, its
          ! full circumference, is pi times it (as ED2's rk4_derivs takes it).
          !---~---
-         tissue%wai(i)         = static%wai(i)
          tissue%h_coeff_w(i)   = sensible_heat_coeff(pi * static%wai(i), aero%wood_gbh(i), rho, cp_cas)
          tissue%abs_sw_wood(i) = forcing%abs_sw_wood(i)
          tissue%abs_lw_wood(i) = forcing%abs_lw_wood(i)
@@ -891,8 +891,6 @@ contains
          tissue%leaf_freeze_room(i) = latent_heat_fusion * dynamic%leaf_surf_fliq(i) * w_leaf / dt_fast
          tissue%wood_melt_room(i)   = latent_heat_fusion * (1.0_wp - dynamic%wood_surf_fliq(i)) * w_wood / dt_fast
          tissue%wood_freeze_room(i) = latent_heat_fusion * dynamic%wood_surf_fliq(i) * w_wood / dt_fast
-         tissue%leaf_emiss(i) = static%leaf_emissivity(i)
-         tissue%wood_emiss(i) = static%wood_emissivity(i)
          plant%nplant(i)   = static%nplant(i)
          !---~---
          !   Surface-water evaporation conductances, from the boundary layers; none with the canopy
@@ -915,12 +913,13 @@ contains
    ! conductance. The re-solve takes its roughness from the same geometry, so at the state^n
    ! canopy air it reproduces the conductances exactly.
    !---~---
-   subroutine canopy_air_boundary(aero_cfg, geom, aero, forcing, rho, cp_cas, press, cas, ground)
+   subroutine canopy_air_boundary(aero_cfg, geom, aero, forcing, rho, rho_dry, cp_cas, press, cas, ground)
       type(aero_params_t),     intent(in)    :: aero_cfg
       type(aero_args_t),       intent(in)    :: geom
       type(aero_out_t),        intent(in)    :: aero
       type(fast_forcing_t),    intent(in)    :: forcing
       real(wp),                intent(in)    :: rho, cp_cas, press   ! [kg/m3], [J/kg/K], [Pa] the canopy air's
+      real(wp),                intent(in)    :: rho_dry              ! [kg dry air/m3] the density of its dry air
       type(cas_boundary_t),    intent(inout) :: cas
       type(surface_env_t),     intent(inout) :: ground
       cas%aero_cfg     = aero_cfg
@@ -931,9 +930,10 @@ contains
       !---~---
       cas%mo_live      = .true.
       cas%box%atm_enthalpy = forcing%enthalpy_atm
-      cas%box%atm_specific_humidity = forcing%shv_atm
+      cas%box%atm_mixing_ratio = forcing%mixr_atm
       cas%box%atm_co2 = forcing%co2_atm
       cas%rho   = rho
+      cas%rho_dry = rho_dry
       cas%cp    = cp_cas
       cas%press = press
       ground%rnet_soil  = forcing%rnet_soil
@@ -962,7 +962,7 @@ contains
       real(wp)    :: t_up_wl
       integer(ik) :: i
       y_stage%cas_enthalpy = dynamic%cas%can_enthalpy
-      y_stage%cas_shv = dynamic%cas%can_shv
+      y_stage%cas_mixr = dynamic%cas%can_mixr
       y_stage%cas_co2 = dynamic%cas%can_co2
       cas_start = frozen%cas
       cas_start%mo_live = .false.
@@ -1049,12 +1049,14 @@ contains
    ! Also the liquid enthalpy of the rain the canopy's surface water exchanges with, which the
    ! start-of-step surface solves read, so it runs before them.
    !---~---
-   subroutine ground_inflow(profile, forcing, dynamic, ggnet, qcas, rho, t_ground, nsl, params, frozen)
+   subroutine ground_inflow(profile, forcing, dynamic, ggnet, qcas, rho, t_soil_top, nsl, params, frozen)
       type(soil_profile_t),       intent(in)    :: profile
       type(fast_forcing_t),       intent(in)    :: forcing
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       real(wp),                   intent(in)    :: ggnet         ! [m/s] ground <-> canopy-air conductance
-      real(wp),                   intent(in)    :: qcas, rho, t_ground
+      real(wp),                   intent(in)    :: qcas, rho     ! [kg/kg], [kg/m3] the canopy air's
+      !--- [K] the top soil node's temperature, at which the soil evaporates: it has no skin of its own.
+      real(wp),                   intent(in)    :: t_soil_top
       integer(ik),                intent(in)    :: nsl
       type(ground_surface_layer_params_t), intent(in)    :: params    ! the porous layers' materials
       type(frozen_t),      intent(inout) :: frozen
@@ -1069,7 +1071,7 @@ contains
                                                           params%porous(k)%theta_sat)
          end do
          drive%ground%snow_free_frac  = 1.0_wp - frozen%ground%water_cover
-         drive%ground%t_ground        = t_ground
+         drive%ground%t_ground        = t_soil_top
          drive%ground%q_air           = qcas
          drive%ground%rho_air         = rho
          drive%ground%press           = forcing%press
@@ -1100,7 +1102,7 @@ contains
       type(march_state_t),       intent(out) :: y
       allocate(y%leaf_water_mass(n), y%wood_water_mass(n), y%leaf_surf_water(n), y%wood_surf_water(n))
       y%cas_enthalpy = dynamic%cas%can_enthalpy
-      y%cas_shv = dynamic%cas%can_shv
+      y%cas_mixr = dynamic%cas%can_mixr
       y%cas_co2 = dynamic%cas%can_co2
       y%soil_energy(1:nsl) = dynamic%soil%energy(1:nsl)
       y%soil_energy(1)     = y%soil_energy(1) - film_heat / dz1
