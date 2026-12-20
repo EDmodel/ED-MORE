@@ -70,7 +70,7 @@ module ed_fast_integ_frozen
                                  build_interception_structure
    use ed_fast_integ_control, only : build_error_control
    use ed_canopy_radiation,   only : build_radiation_structure
-   use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
+   use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par, build_leaf_structure
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
                                 decomposition_env_scalar, decomposition_transfer_matrix, heterotrophic_respiration
    use ed_surface, only : surface_env_t, porous_node_env_t
@@ -95,8 +95,10 @@ contains
    !---~---
    !   build_day_structure -- the patch's day (fast_day_t), from the run's configuration and the
    ! patch as gathered: the error control, each cohort's leaf water at saturation, which a moss's
-   ! cells fill to, the crowns the rain and snow meet, and the canopy the two-stream solves, its
-   ! cohorts bottom to top (static%order). Its arrays are kept when they still fit.
+   ! cells fill to, the crowns the rain and snow meet, the canopy the two-stream solves, its
+   ! cohorts bottom to top (static%order), and the leaves' parameters at their capacities, with
+   ! the stomatal control on the predawn potential where the patch has one. Its arrays are kept
+   ! when they still fit.
    !---~---
    subroutine build_day_structure(cfg, static, day)
       type(ed_config_t),         intent(in)    :: cfg
@@ -127,6 +129,8 @@ contains
          hgt_bt(j) = static%height(static%order(j))
       end do
       call build_radiation_structure(cfg%pft%optics, N_RAD_BAND_DEFAULT, n, pft_bt, hgt_bt, lai_bt, wai_bt, day%rad)
+      call build_leaf_structure(static%leaf_photo, n, static%pft, static%vcmax25, static%rd25,                    &
+                                static%dmax_psi_leaf, .not. is_unset_negative(static%dmax_psi_leaf(1:n)), day%leaf)
    end subroutine build_day_structure
 
    !---~---
@@ -207,7 +211,7 @@ contains
       out%report%work(WORK_AERO_REF_HEIGHT_FLOOR)  = merge(1_ik, 0_ik, forcing%ref_floored)
       call root_zone_environment(site%soil_profile, static%root_frac_patch(1:nsl), dynamic%soil%temp, &
                                  dynamic%soil%theta, soil_temp_root, theta_mean)
-      call canopy_leaf_gas_exchange(static%leaf_photo, cfg%pft%hydraulics, site%soil_profile, static, forcing,     &
+      call canopy_leaf_gas_exchange(static%leaf_photo, cfg%pft%hydraulics, site%soil_profile, static, day, forcing, &
                                     out%aero, dynamic, tcas, qcas, press, rho, cp_cas, gpp, ra_leaf,             &
                                     frozen%tissue%h_coeff_leaf, frozen%tissue%g_transp_leaf, out%gpp_coh,        &
                                     frozen%tissue%g_bl_leaf, frozen%tissue%g_st_leaf,                           &
@@ -469,7 +473,7 @@ contains
    ! multiplies them in the latent fluxes, so a leaf's transpiration is M_w g_mol de/P whatever
    ! its temperature (docs/science/vegetation_energy_dynamics.md eq. (2)).
    !---~---
-   subroutine canopy_leaf_gas_exchange(leaf_photo, hyd_table, soil, static, forcing, aero, dynamic,      &
+   subroutine canopy_leaf_gas_exchange(leaf_photo, hyd_table, soil, static, day, forcing, aero, dynamic,  &
                                        tcas, qcas, press, rho, cp_cas, gpp, ra_leaf, h_coeff_leaf,       &
                                        g_transp_leaf, gpp_coh, g_bl_leaf, g_st_leaf, leaf_resp_coh, capture, cdiag,      &
                                        n_at_g0, n_vpd_floored, n_unconverged, counts)
@@ -477,6 +481,7 @@ contains
       type(hydraulics_table_t),   intent(in)    :: hyd_table    ! per-PFT leaf PV curve
       type(soil_profile_t),       intent(in)    :: soil         ! surface-layer retention (dmax_psi seed)
       type(fast_static_state_t),  intent(in)    :: static
+      type(fast_day_t),           intent(in)    :: day          ! the leaves as the day fixes them (day%leaf)
       type(fast_forcing_t),       intent(in)    :: forcing      ! absorbed PAR per cohort
       type(aero_out_t),           intent(in)    :: aero         ! leaf boundary-layer conductances, wind
       type(fast_dynamic_state_t), intent(in)    :: dynamic      ! leaf/wood temperature + water, CAS CO2, theta(1)
@@ -536,7 +541,8 @@ contains
                                       psi=dmax_psi_arr(1:n), n_at_g0=n_at_g0, n_vpd_floored=n_vpd_floored, &
                                       n_unconverged=n_unconverged, counts=counts, &
                                       a_net=a_net_arr, ci=ci_arr, cs=cs_arr,                            &
-                                      beta_stom=bstom_arr, beta_nonstom=bnstom_arr)
+                                      beta_stom=bstom_arr, beta_nonstom=bnstom_arr,                     &
+                                      structure=day%leaf, exact_skips=day%exact_skips)
          do i = 1_ik, n
             cdiag(CO_ANET,         i) = a_net_arr(i)
             cdiag(CO_AGROSS,       i) = a_gross_arr(i)
@@ -566,7 +572,8 @@ contains
                                       psi_leaf_arr, gb_arr, leaf_photo, static%pft(1:n),                  &
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
                                       psi=dmax_psi_arr(1:n), n_at_g0=n_at_g0, n_vpd_floored=n_vpd_floored,  &
-                                      n_unconverged=n_unconverged, counts=counts)
+                                      n_unconverged=n_unconverged, counts=counts, structure=day%leaf,       &
+                                      exact_skips=day%exact_skips)
       end if
       do i = 1_ik, n
          gsw_ms  = gs_arr(i) / rho_mol

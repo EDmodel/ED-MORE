@@ -25,6 +25,7 @@ module ed_fast_integ_types
    use ed_plant_energy,   only : plant_energy_env_t
    use ed_canopy_water,   only : canopy_water_out_t, interception_structure_t
    use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t, rad_structure_t
+   use ed_leaf_gas_exchange, only : leaf_structure_t
    use ed_surface, only : surface_env_t
    use ed_water_layer, only : water_stage_out_t
    use ed_diag_vars, only : N_CO_FAST_ROWS
@@ -434,6 +435,7 @@ module ed_fast_integ_types
       real(wp), allocatable :: leaf_water_sat(:)            ! [kg/plant] each cohort's leaf water at saturation
       type(interception_structure_t) :: crowns              ! the crowns for the catch of rain and snow
       type(rad_structure_t) :: rad                          ! the canopy for the two-stream, bottom to top
+      type(leaf_structure_t) :: leaf                        ! the leaves for their gas exchange
       !--- Whether the step takes its exact skips: off only in the test that checks them against the full work.
       logical :: exact_skips = .true.
    end type fast_day_t

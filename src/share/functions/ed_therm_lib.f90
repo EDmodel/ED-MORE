@@ -50,6 +50,7 @@ module ed_therm_lib
    public :: soil_texture_to_thermal, soil_thermal_conductivity, soil_volumetric_heat_capacity
    !--- Temperature response of enzyme rates.
    public :: arrhenius_scale, peaked_arrhenius_scale, temp_response, low_temperature_limit
+   public :: peaked_deactivation, temp_response_at
    public :: kattge_knorr_entropy, kattge_knorr_jv_ratio
    public :: TEMP_RESPONSE_ARRHENIUS, TEMP_RESPONSE_PEAKED
 
@@ -780,10 +781,23 @@ contains
       real(wp), intent(in) :: ds        ! [J/mol/K] entropy term
       real(wp), intent(in) :: t_leaf    ! [K] tissue temperature
       real(wp)             :: k, fh_ref, fh_leaf
-      fh_ref  = 1.0_wp + safe_exp((ds * t_ref_photo - hd) / (r_gas * t_ref_photo))
-      fh_leaf = 1.0_wp + safe_exp((ds * t_leaf      - hd) / (r_gas * t_leaf))
+      fh_ref  = peaked_deactivation(hd, ds, t_ref_photo)
+      fh_leaf = peaked_deactivation(hd, ds, t_leaf)
       k = arrhenius_scale(k25, ea, t_leaf) * fh_ref / fh_leaf
    end function peaked_arrhenius_scale
+
+   !---~---
+   !   The peaked form's deactivation at temperature t_k, 1 + exp((ds T - hd)/(R T)): at the
+   ! reference temperature, a constant of the rate's parameters, which a caller that solves many
+   ! steps with them computes once (temp_response_at).
+   !---~---
+   elemental pure function peaked_deactivation(hd, ds, t_k) result(fh)
+      real(wp), intent(in) :: hd        ! [J/mol]   deactivation energy
+      real(wp), intent(in) :: ds        ! [J/mol/K] entropy term
+      real(wp), intent(in) :: t_k       ! [K]
+      real(wp)             :: fh        ! [-]
+      fh = 1.0_wp + safe_exp((ds * t_k - hd) / (r_gas * t_k))
+   end function peaked_deactivation
 
    !---~---
    !   Kattge & Knorr (2007) acclimation of the peaked form's entropy term, dS = a - b
@@ -804,6 +818,22 @@ contains
       real(wp)             :: jv
       jv = max(0.1_wp, a_coef - b_coef * (t_growth - t_kelvin))   ! clamp-ok: positive far outside the 11-35 C fit
    end function kattge_knorr_jv_ratio
+
+   !---~---
+   !   temp_response with the peaked form's deactivation at the reference temperature given,
+   ! fh_ref = peaked_deactivation(hd, ds, t_ref_photo); the Arrhenius form ignores hd, ds and fh_ref.
+   !---~---
+   elemental pure function temp_response_at(form, k25, ea, hd, ds, fh_ref, t_leaf) result(k)
+      integer(ik), intent(in) :: form   ! TEMP_RESPONSE_ARRHENIUS | TEMP_RESPONSE_PEAKED
+      real(wp),    intent(in) :: k25, ea, hd, ds, fh_ref, t_leaf
+      real(wp)                :: k
+      select case (form)
+      case (TEMP_RESPONSE_PEAKED)
+         k = arrhenius_scale(k25, ea, t_leaf) * fh_ref / peaked_deactivation(hd, ds, t_leaf)
+      case default
+         k = arrhenius_scale(k25, ea, t_leaf)
+      end select
+   end function temp_response_at
 
    !--- The configured form; the Arrhenius form ignores hd and ds.
    elemental pure function temp_response(form, k25, ea, hd, ds, t_leaf) result(k)
