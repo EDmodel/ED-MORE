@@ -14,7 +14,8 @@
 !      cohorts, the class edges and the soil columns.
 !   3. THE EXTRACT (ed_output_extract: extract_variable, extract_fast_scalar): a
 !      variable's live slab or site value from the state, and a sub-step's row from the
-!      staging.
+!      staging; a patch with no samples (ed_diag_vars: patch_diag_value, blend_patch_diag;
+!      ed_state_reduce: reduce_patch_to_polygon).
 !   4. THE INTEGRATION (ed_output_integrate: integrate_scalar, integrate_slab,
 !      normalize_scalar, normalize_slab, output_integrate_fast, close_tier,
 !      output_integrate; with ed_output_setup's sizing; §4): the operators and the
@@ -67,6 +68,7 @@ program test_output
                                        OVR_MASK
    use ed_state_reduce,        only : reduce_cohort_to_polygon, reduce_cohort_to_patch, reduce_cohort_to_pft,  &
                                        reduce_cohort_to_size, reduce_patch_columns_to_sites,                    &
+                                       reduce_patch_to_polygon,                                                  &
                                        gather_patch_columns, diameter_class_index, W_NONE, W_NPLANT, W_LEAF_AREA,    &
                                        W_BASAL_AREA, total_agb, total_lai, total_nplant, MISSING_VALUE, N_WEIGHT
    use ed_output_extract,       only : extract_variable, extract_fast_scalar, FLD_C_AGB, FLD_C_DIAG0,           &
@@ -78,7 +80,7 @@ program test_output
                                        finalize_output_files
    use ed_diag_vars,            only : alloc_cohort_diag, CO_LEAF_TEMP, CO_GSW, N_PY_ROWS, PY_TAIR, PY_CO2,      &
                                        N_PA_ROWS, N_CO_FAST_ROWS, PA_CAS_TEMP, PA_LE, PA_H, PA_GPP, PA_SW_UP,   &
-                                       PA_LW_UP, PA_CAS_CO2
+                                       PA_LW_UP, PA_CAS_CO2, alloc_patch_diag, patch_diag_value, blend_patch_diag
    use ed_time,                 only : ed_time_t, time_advance_days
    use ed_test_support,         only : banner, build_test_config, test_pft_table, check, check_close
    implicit none
@@ -96,6 +98,7 @@ program test_output
    call test_soil_columns()
    !--- 3. The extract.
    call test_extract()
+   call test_unsampled_patches()
    call test_work_counters()
    call test_fast_extract()
    !--- 4. The integration.
@@ -744,6 +747,88 @@ contains
 
       call free_polygon(poly)
    end subroutine test_extract
+
+   !---~---
+   !   A PATCH WITH NO SAMPLES: weight 0 in the patch block. It is fill on the patch axis
+   ! and out of the polygon's value, which is then the mean over the patches that have one;
+   ! read as 0 it would pull the polygon's latent heat to three quarters. When two patches
+   ! fuse, the weights blend with the sums, so a patch with no samples adds nothing to the
+   ! fused patch's mean (docs/science/diagnostics.md §2).
+   !---~---
+   subroutine test_unsampled_patches()
+      type(polygon_t)    :: poly
+      type(var_desc_t)   :: v_le
+      type(diag_setup_t) :: dp
+      real(wp)           :: slab(64), scal, x(4), val
+      logical            :: vslab(64), ok
+      integer(ik)        :: n_out, n
+      call build_fixture(poly)                          ! patch 1 area 0.75, patch 2 area 0.25
+      call alloc_patch_diag(poly%patch%diag, 4_ik, .true.)
+      poly%patch%diag%n = 2_ik
+      poly%patch%diag%v(PA_LE, 1) = 100.0_wp * 900.0_wp
+      poly%patch%diag%w(1)        = 900.0_wp            ! patch 2: weight 0, no samples
+
+      !--- The patch axis: patch 2 is fill.
+      v_le%name = 'mean_le_pa'
+      v_le%dim = DIM_PATCH
+      v_le%agg = AGG_TMEAN
+      v_le%source_id = FLD_P_DIAG0 + PA_LE
+      call extract_variable(poly, dp, v_le, scal, slab, vslab, n_out)
+      call check(n_out == 2_ik .and. vslab(1) .and. .not. vslab(2),                               &
+                 'a patch with no samples is fill on the patch axis')
+      call check_close(slab(1), 100.0_wp, 1.0e-12_wp, 'a sampled patch reads its mean')
+
+      !--- The polygon: patch 2 left out, not averaged in as 0 (which gives 75).
+      v_le%name = 'mean_le_py'
+      v_le%dim = DIM_SCALAR
+      v_le%agg = AGG_TMEAN
+      v_le%mean = .false.
+      call extract_variable(poly, dp, v_le, scal, slab, vslab, n_out)
+      call check_close(scal, 100.0_wp, 1.0e-12_wp, 'the polygon leaves a patch with no samples out')
+      poly%patch%diag%v(PA_LE, 2) = 200.0_wp * 900.0_wp
+      poly%patch%diag%w(2)        = 900.0_wp
+      call extract_variable(poly, dp, v_le, scal, slab, vslab, n_out)
+      call check_close(scal, 125.0_wp, 1.0e-12_wp, 'with every patch sampled, the area-weighted sum')
+      poly%patch%diag%w(1:2) = 0.0_wp
+      call extract_variable(poly, dp, v_le, scal, slab, vslab, n_out)
+      call check(scal == MISSING_VALUE, 'a polygon of patches with no samples is missing, not 0')
+
+      !--- The reducer itself, on any per-patch field.
+      x(1:2) = [4.0_wp, 8.0_wp]
+      call reduce_patch_to_polygon(poly, x, .false., val, ok)
+      call check(ok, 'a sum over present patches is valid')
+      call check_close(val, 5.0_wp, 1.0e-12_wp, 'every patch present: the area-weighted sum')
+      x(1:2) = [4.0_wp, MISSING_VALUE]
+      call reduce_patch_to_polygon(poly, x, .false., val, ok)
+      call check(ok, 'one patch present is enough')
+      call check_close(val, 4.0_wp, 1.0e-12_wp, 'a missing patch is out of the sum''s shares')
+      x(1:2) = MISSING_VALUE
+      call reduce_patch_to_polygon(poly, x, .true., val, ok)
+      call check(.not. ok, 'no patch present: invalid')
+
+      !---~---
+      !   FUSION (blend_patch_diag), patch 2 into patch 1 by areas 0.75 and 0.25. Equal
+      ! weights blend to the area-weighted mean; a donor with none keeps the receiver's mean
+      ! (75 if the weight stayed); a receiver with none takes the donor's (empty if it stayed).
+      !---~---
+      poly%patch%diag%v(PA_LE, 1:2) = [100.0_wp, 200.0_wp] * 900.0_wp
+      poly%patch%diag%w(1:2)        = 900.0_wp
+      call blend_patch_diag(poly%patch%diag, 1_ik, 2_ik, 0.75_wp, 0.25_wp)
+      call patch_diag_value(poly%patch%diag, PA_LE, x, n, MISSING_VALUE)
+      call check_close(x(1), 125.0_wp, 1.0e-12_wp, 'equal weights fuse to the area-weighted mean')
+      poly%patch%diag%v(PA_LE, 1:2) = [100.0_wp * 900.0_wp, 0.0_wp]
+      poly%patch%diag%w(1:2)        = [900.0_wp, 0.0_wp]
+      call blend_patch_diag(poly%patch%diag, 1_ik, 2_ik, 0.75_wp, 0.25_wp)
+      call patch_diag_value(poly%patch%diag, PA_LE, x, n, MISSING_VALUE)
+      call check_close(x(1), 100.0_wp, 1.0e-12_wp, 'a donor with no samples does not dilute the mean')
+      poly%patch%diag%v(PA_LE, 1:2) = [0.0_wp, 200.0_wp * 900.0_wp]
+      poly%patch%diag%w(1:2)        = [0.0_wp, 900.0_wp]
+      call blend_patch_diag(poly%patch%diag, 1_ik, 2_ik, 0.75_wp, 0.25_wp)
+      call patch_diag_value(poly%patch%diag, PA_LE, x, n, MISSING_VALUE)
+      call check_close(x(1), 200.0_wp, 1.0e-12_wp, 'a receiver with no samples takes the donor''s mean')
+
+      call free_polygon(poly)
+   end subroutine test_unsampled_patches
 
    !---~---
    !   The numerics counters of the fast step's fallbacks and caps: each is registered as a rate

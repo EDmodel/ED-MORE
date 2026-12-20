@@ -646,7 +646,6 @@ contains
          !---~---
          gpp     = gpp     + a_gross_arr(i) * static%leaf_area(i) * static%exposed(i) * static%nplant(i)
          gpp_coh(i) = a_gross_arr(i) * static%leaf_area(i) * static%exposed(i)   ! the leaves above the snow
-         if (capture) cdiag(CO_GPP_RATE, i) = gpp_coh(i)
          ra_leaf = ra_leaf + rd_arr(i)      * static%leaf_area(i) * static%nplant(i)
          leaf_resp_coh(i) = rd_arr(i) * static%leaf_area(i)
          h_coeff_leaf(i) = sensible_heat_coeff(EFFAREA_HEAT * static%lai(i), aero%leaf_gbh(i), rho, cp_cas)
@@ -654,6 +653,12 @@ contains
          g_bl_leaf(i)        = static%leaf_stomata_sides(i) * aero%leaf_gbw(i) * static%lai(i)
          g_st_leaf(i)        = gsw_ms * static%lai(i)
       end do
+      !---~---
+      !   The diagnostic row is filled after the sums, not inside their loop: there the flag gave
+      ! the optimised build a second version of the loop, which summed in another order, so
+      ! asking for a cohort output changed the patch's GPP in its last bits.
+      !---~---
+      if (capture) cdiag(CO_GPP_RATE, 1:n) = gpp_coh(1:n)
    end subroutine canopy_leaf_gas_exchange
 
    !---~---
@@ -1049,12 +1054,14 @@ contains
    ! Also the liquid enthalpy of the rain the canopy's surface water exchanges with, which the
    ! start-of-step surface solves read, so it runs before them.
    !---~---
-   subroutine ground_inflow(profile, forcing, dynamic, ggnet, qcas, rho, t_ground, nsl, params, frozen)
+   subroutine ground_inflow(profile, forcing, dynamic, ggnet, qcas, rho, t_soil_top, nsl, params, frozen)
       type(soil_profile_t),       intent(in)    :: profile
       type(fast_forcing_t),       intent(in)    :: forcing
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       real(wp),                   intent(in)    :: ggnet         ! [m/s] ground <-> canopy-air conductance
-      real(wp),                   intent(in)    :: qcas, rho, t_ground
+      real(wp),                   intent(in)    :: qcas, rho     ! [kg/kg], [kg/m3] the canopy air's
+      !--- [K] the top soil node's temperature, at which the soil evaporates: it has no skin of its own.
+      real(wp),                   intent(in)    :: t_soil_top
       integer(ik),                intent(in)    :: nsl
       type(ground_surface_layer_params_t), intent(in)    :: params    ! the porous layers' materials
       type(frozen_t),      intent(inout) :: frozen
@@ -1069,7 +1076,7 @@ contains
                                                           params%porous(k)%theta_sat)
          end do
          drive%ground%snow_free_frac  = 1.0_wp - frozen%ground%water_cover
-         drive%ground%t_ground        = t_ground
+         drive%ground%t_ground        = t_soil_top
          drive%ground%q_air           = qcas
          drive%ground%rho_air         = rho
          drive%ground%press           = forcing%press

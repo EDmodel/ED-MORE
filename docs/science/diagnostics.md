@@ -113,6 +113,12 @@ that step's output tick. It is fill on the cohort axis, and it is left out of ev
 
 A 0 in its place would pull a canopy temperature towards 0 K.
 
+**A patch with no samples** is fill on the patch axis too, and the polygon's value is then the mean
+over the patches that have one. The order of a step never leaves such a patch at an output tick (the
+output reads before the reset, and each patch the restructuring makes is weighted by the next fast
+loop), so this is a guard. When two patches fuse, their sums and their weights blend by area, so a
+patch with no samples adds nothing to the fused patch's mean.
+
 **What a run does not simulate.** A run without the fast loop (`[fast].fast_biophysics_on = false`)
 reports every fast-loop variable as `_FillValue`: the fluxes, the canopy air, the ground, the
 forcing echo and the per-cohort fast diagnostics. The slow operators' own rates (disturbed area,

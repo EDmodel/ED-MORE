@@ -159,8 +159,11 @@ def equation_of_time(doy):
 
 
 def solar_declination(doy):
-    """[rad] Cooper (1969), as ed_time%solar_declination."""
-    return 23.45 * np.pi / 180.0 * np.sin(2.0 * np.pi * (284.0 + np.asarray(doy, dtype=float)) / 365.0)
+    """[rad] Spencer's (1971) Fourier series, as ed_time%solar_declination."""
+    b = 2.0 * np.pi * (np.asarray(doy, dtype=float) - 1.0) / 365.0
+    return (0.006918 - 0.399912 * np.cos(b) + 0.070257 * np.sin(b)
+            - 0.006758 * np.cos(2.0 * b) + 0.000907 * np.sin(2.0 * b)
+            - 0.002697 * np.cos(3.0 * b) + 0.001480 * np.sin(3.0 * b))
 
 
 def earth_sun_distance_factor(stamps):
@@ -187,11 +190,16 @@ def solar_cosz(stamps, latitude, longitude):
 
 def window_mean_cosz(window_start, window_seconds, latitude, longitude, nsub=N_COSZ_SUB):
     """The mean cos z over [start, start + window) by the model's midpoint rule, night samples 0,
-    with every sample on the window start's day of year (mean_solar_cosz)."""
-    doy, sec0 = _day_of_year_and_seconds(window_start)
+    with every sample on its own UTC day of year, so a window that crosses midnight changes day
+    where the clock does (mean_solar_cosz)."""
+    _, sec0 = _day_of_year_and_seconds(window_start)
+    day0 = np.asarray(window_start, dtype="datetime64[s]").astype("datetime64[D]")
     total = np.zeros(np.shape(sec0))
     for i in range(1, nsub + 1):
-        total = total + _cosz(doy, sec0 + (i - 0.5) * window_seconds / nsub, latitude, longitude)
+        sec = sec0 + (i - 0.5) * window_seconds / nsub
+        shift = np.floor(sec / 86400.0)                      # whole days from the start's date
+        doy, _ = _day_of_year_and_seconds(day0 + shift.astype(int) * np.timedelta64(1, "D"))
+        total = total + _cosz(doy, sec - shift * 86400.0, latitude, longitude)
     return total / nsub
 
 

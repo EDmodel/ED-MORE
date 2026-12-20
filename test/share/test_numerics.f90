@@ -24,6 +24,8 @@
 !      continuous where its series meets exp(x) - 1.
 !  14. supply_limit: a demand far below the supply passes whole, the flux never exceeds the demand
 !      or the supply, it goes to zero with the supply, and its slope is the flux's derivative.
+!  15. mean_solar_cosz across UTC midnight: each sub-sample on its own UTC date, so an hour across
+!      midnight is the mean of its halves and a window before its date's midnight is on the day before.
 !---~---
 program test_numerics
    use ed_test_assert, only : check, check_true, test_report
@@ -34,7 +36,8 @@ program test_numerics
    use ed_time,           only : ed_time_t, is_leap_year, days_in_month, days_in_year, day_of_year,           &
                                  time_advance_days, time_advance_months, time_lt, time_eq, string_to_time,    &
                                  time_to_string, time_to_stamp, time_to_decimal_year, solar_cosz, daylength,  &
-                                 solar_declination, solar_cosz_utc, seconds_into_day, slope_incidence_cosz
+                                 solar_declination, solar_cosz_utc, seconds_into_day, slope_incidence_cosz, &
+                                 mean_solar_cosz
    use ed_budget_check,   only : budget_t, closure_ok, budget_imbalance, budget_accumulate,    &
                                  budget_check_stop, budget_check, budget_merge, budget_report, &
                                  BUDGET_RTOL_FLUX, last_check_closed
@@ -55,6 +58,7 @@ program test_numerics
    call test_interpolation()
    call test_exp_minus_one()
    call test_supply_limit()
+   call test_window_sun_across_midnight()
 
    call test_report('test_numerics')
 
@@ -374,8 +378,7 @@ contains
 
       !---~---
       !   ONE declination behind both solar consumers. solar_cosz and daylength both read
-      ! solar_declination, Cooper's form (docs/science/forcing.md eq. (4)); two standard
-      ! approximations, Cooper and White (1997), differ by a 1.25-day phase offset. Each
+      ! solar_declination, Spencer's series (docs/science/forcing.md eq. (4)). Each
       ! consumer is INVERTED back to a declination rather than the formula re-implemented, so a
       ! divergence is caught even if the formula itself changes.
       !---~---
@@ -384,6 +387,12 @@ contains
          integer(ik) :: d, doy
          real(wp),    parameter :: PI_ = 3.14159265358979323846_wp
          integer(ik), parameter :: DOYS(4) = [ 46_ik, 105_ik, 196_ik, 288_ik ]
+         !--- Reference declinations [deg] (see below), and the tolerance on each [deg].
+         integer(ik),       parameter :: REF_DOY(4)  = [ 80_ik, 172_ik, 266_ik, 355_ik ]
+         character(len=18), parameter :: REF_NAME(4) = [ character(len=18) :: 'March equinox',               &
+                                                         'June solstice', 'September equinox', 'December solstice' ]
+         real(wp),          parameter :: REF_DECL(4) = [ 0.403_wp, 23.434_wp, -0.240_wp, -23.434_wp ]
+         real(wp),          parameter :: REF_TOL(4)  = [ 0.5_wp, 0.05_wp, 0.5_wp, 0.05_wp ]
          lat = 42.44_wp
          do d = 1_ik, size(DOYS, kind=ik)
             doy  = DOYS(d)
@@ -399,12 +408,18 @@ contains
             call check('daylength uses solar_declination', decl_from_dl, decl, 1.0e-12_wp)
          end do
          !---~---
-         !   The shared function is the Cooper form: zero declination at its ascending crossing
-         ! (doy 81), positive in NH summer, negative in NH winter.
+         !   The shared function is Spencer's (1971) series: on 1 January (day angle 0) it is the
+         ! sum of its cosine coefficients, -0.402449 rad. Against reference values, each UTC day's
+         ! mean declination over 2025-2028 (a leap cycle) from the Astronomical Almanac's
+         ! low-precision sun (about 0.01 deg): within 0.05 deg at the solstices, and within
+         ! 0.5 deg at the equinoxes, where the series runs about a day behind today's sun
+         ! (Cooper's one-term form missed the equinoxes by 0.8 deg).
          !---~---
-         call check('declination ~ 0 at doy 81', solar_declination(81_ik), 0.0_wp, 1.0e-3_wp)
-         call check_true('declination near +23.45 deg at the June solstice', solar_declination(172_ik) > 0.40_wp)
-         call check_true('declination near -23.45 deg at the December solstice', solar_declination(355_ik) < -0.40_wp)
+         call check('declination: Spencer on 1 January', solar_declination(1_ik), -0.402449_wp, 1.0e-12_wp)
+         do d = 1_ik, size(REF_DOY, kind=ik)
+            call check('declination [deg] against the almanac: ' // trim(REF_NAME(d)),                        &
+                       solar_declination(REF_DOY(d)) * 180.0_wp / PI_, REF_DECL(d), REF_TOL(d))
+         end do
       end block
       !---~---
       !   The day length's polar branches: a polar day at 80 N in June, a polar night in
@@ -514,4 +529,38 @@ contains
       call check('supply_limit: the slope is the limited flux''s difference quotient', dratio,                 &
                  (rp * (d + h) - rm * (d - h)) / (2.0_wp * h), 1.0e-6_wp)
    end subroutine test_supply_limit
+
+   !---~---
+   !   15. The window-mean sun across UTC midnight (mean_solar_cosz; docs/science/forcing.md §5),
+   ! at 150 E and 33.9 S, where UTC midnight is 10:00 solar time, over the March equinox, when the
+   ! declination moves 0.4 deg a day. An hour from 23:30 to 00:30 UTC is the mean of its halves,
+   ! each on its own date; a window that starts 30 min before its date's midnight (an end-stamped
+   ! record at 00:00) is the half-hour on the day before; and the window held on its first date
+   ! throughout, as before, would differ by far more than round-off.
+   !---~---
+   subroutine test_window_sun_across_midnight()
+      real(wp), parameter :: LAT = -33.9_wp, LON = 150.0_wp, DT_SUB = 180.0_wp
+      type(ed_time_t) :: day1, day2
+      real(wp)        :: whole, first_half, second_half, before_midnight, held
+      integer(ik)     :: i
+      print '(a)', 'test_window_sun_across_midnight:'
+      day1 = ed_time_t(year=2025_ik, month=3_ik, day=20_ik)
+      day2 = ed_time_t(year=2025_ik, month=3_ik, day=21_ik)
+      whole       = mean_solar_cosz(day1, 84600.0_wp, DT_SUB, 3600.0_wp, LAT, LON)
+      first_half  = mean_solar_cosz(day1, 84600.0_wp, DT_SUB, 1800.0_wp, LAT, LON)
+      second_half = mean_solar_cosz(day2,     0.0_wp, DT_SUB, 1800.0_wp, LAT, LON)
+      call check_true('the sun is well up at UTC midnight at 150 E', solar_cosz_utc(day2, 0.0_wp, LAT, LON) > 0.5_wp, &
+                      solar_cosz_utc(day2, 0.0_wp, LAT, LON))
+      call check('an hour across midnight is the mean of its halves, each on its date', whole,                &
+                 0.5_wp * (first_half + second_half), 1.0e-13_wp)
+      before_midnight = mean_solar_cosz(day2, -1800.0_wp, DT_SUB, 1800.0_wp, LAT, LON)
+      call check('a window before its date''s midnight is on the day before', before_midnight, first_half,   &
+                 1.0e-13_wp)
+      held = 0.0_wp
+      do i = 1_ik, 20_ik
+         held = held + solar_cosz_utc(day1, 84600.0_wp + (real(i, wp) - 0.5_wp) * DT_SUB, LAT, LON) / 20.0_wp
+      end do
+      call check_true('the window held on its first date differs by more than round-off', abs(held - whole) > 1.0e-4_wp, &
+                      abs(held - whole))
+   end subroutine test_window_sun_across_midnight
 end program test_numerics

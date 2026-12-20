@@ -60,10 +60,12 @@ H^{n+1} = \frac{W_{cap}H^n + \Delta t\,(F_{sens} + g_{atm}\,H_{atm})}{W_{cap} + 
 \text{resid} = W_{cap}(H^{n+1}-H^n) - \Delta t\big(F_{sens}+g_{atm}(H_{atm}-H^{n+1})\big) = 0 \qquad(2)
 ```
 
-The **humidity** follows the same form, with $`g_{aw}=\rho u_*\,\mathrm{temp2}`$. The **CO₂** differs
-only in units. CO₂ is a molar mixing ratio, so the capacity is the dry-air molar column
+The **humidity** follows the same form, with $`g_{aw}=\rho u_*\,\mathrm{temp1}`$: one profile factor
+serves heat, vapour and CO₂, since the canopy takes $`z_{0q}=z_{0h}`$
+([canopy_aerodynamics](canopy_aerodynamics.md) eq. (6), where $`\mathrm{temp2}=\mathrm{temp1}`$). The
+**CO₂** differs only in units. CO₂ is a molar mixing ratio, so the capacity is the dry-air molar column
 $`C_{cap}=\rho\,(1-q)/M_{d}\cdot D_{can}`$ [mol m⁻²] and the conductance is
-$`g_{ac}=\rho_{mol}\,u_*\,\mathrm{temp2}`$. Its biotic source is $`F_{bio}=R_a+R_h-\mathrm{GPP}`$ (net
+$`g_{ac}=\rho_{mol}\,u_*\,\mathrm{temp1}`$. Its biotic source is $`F_{bio}=R_a+R_h-\mathrm{GPP}`$ (net
 ecosystem exchange), assembled once per `dt_fast` by `build_frozen` (`ed_fast_integ_frozen`) from
 four terms:
 

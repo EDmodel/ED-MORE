@@ -552,6 +552,16 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   (Toolik, January to September 2019) June-August GPP rises by 0.20 %, autotrophic respiration by 0.11 % and LE
   by 0.006 W m⁻² (at most 4.9 W m⁻² in an hour), and the ledgers close; at the tropical forest site (BCI, one
   year) the results move at round-off only, by at most 0.04 W m⁻² in LE after a year from a last-bit start.
+- The solar declination follows Spencer's (1971) Fourier series, within 0.49° of the almanac's daily mean
+  (0.34° rms over 2025-2028), where Cooper's (1969) one-term formula was up to 0.93° off (0.51° rms). A window-mean
+  sun angle takes each sub-sample's declination and equation of time from its own UTC date, and the
+  reconstruction of an end-stamped record anchors on the interval's start and its date, so a record at 00:00 UTC
+  no longer averages the evening before on the new day's date. The flux-tower preparation mirrors both. In a
+  year at the tropical forest site (BCI, August 2012 to July 2013) mean reflected shortwave moves by -0.09 % over
+  the first five months and -0.02 % over the last seven, GPP by +0.05 % and +0.02 %, LE by +0.05 % and +0.01 %,
+  and the year's ET by +0.03 %; an hour's reflected shortwave by at most 0.8 W/m2 and its LE by at most 1.8 W/m2.
+  The per-sample date alone moves the site's sun by 1e-8 relative, as UTC midnight falls after its sunset; it
+  matters where the sun is up then, from East Asia across the Pacific to Alaska.
 
 ### Added
 
@@ -901,6 +911,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   oxygen fraction 20.9 %, the dew and interception laws, the ground's roughness with its litter, the rain/snow
   ramp against ED2's, the forcing heights, the work counters written by default, the state file's format and
   the stale names and section links. No result changes. (#131)
+- `leaf_absorptance` is documented as what it is: the radiation divides the leaves' absorbed visible light by it
+  and the leaf kernel multiplies it back, so it cancels in the canopy's photosynthesis and is not a calibration
+  key. It changes only the incident-equivalent PAR the diagnostics report (`mean_abs_par_co`,
+  `mean_leaf_par_co`) and a leaf computed alone from an incident PAR, as the Python leaf API does. The soil's
+  evaporating temperature is its top node's (it has no skin temperature of its own), the canopy air's three
+  conductances take one profile factor, and the water network's page names its seven output counters, its
+  modules and its gravity ramp as the code has them. No result changes.
 
 ### Fixed
 
@@ -935,6 +952,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   old default (the key absent) must now set `canopy_water_on = false` to keep its results; its interception,
   throughfall, evapotranspiration and canopy temperatures differ otherwise. A moss PFT, which needs the
   switch, no longer has to set it. (#130)
+- Asking for a cohort or patch diagnostic no longer changes the other outputs. The leaf loop that sums the
+  canopy's GPP stored the per-cohort GPP diagnostic inside the sum, and the optimizer made two versions of the loop
+  that summed in different orders, so a run that asked for a cohort diagnostic moved its fluxes in the last bits
+  (GPP by up to 8e-9 relative in three days at the tropical forest site). The store, and the slow step's
+  diagnostic stores that sat in summing loops (frozen growth, unrecruited carbon, the cull's mortality carbon),
+  now follow their loops; three days with and without `mean_leaf_temp_py` are bit-identical.
+- A patch with no diagnostic samples is fill on the patch axis and left out of the polygon's value, as a cohort
+  with none is, where it read 0 and was averaged in, and a fused patch blends the weight of its diagnostics with
+  their sums. The order of a step never leaves such a patch at an output tick, so no output changes.
 
 ### Fixed
 

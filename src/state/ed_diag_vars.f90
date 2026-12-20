@@ -102,7 +102,8 @@ module ed_diag_vars
    !--- 4. Energy and radiation
    integer(ik), parameter, public :: CO_LEAF_TEMP    = 19_ik  ! [K]
    integer(ik), parameter, public :: CO_WOOD_TEMP    = 20_ik  ! [K]
-   integer(ik), parameter, public :: CO_ABS_PAR      = 21_ik  ! [W/m2 ground] absorbed PAR
+   integer(ik), parameter, public :: CO_ABS_PAR      = 21_ik  ! [W/m2 ground] incident-equivalent PAR: the
+                                                              ! absorbed VIS over leaf_absorptance
    integer(ik), parameter, public :: CO_ABS_SW       = 22_ik  ! [W/m2 ground] absorbed shortwave
    integer(ik), parameter, public :: CO_ABS_LW       = 23_ik  ! [W/m2 ground] net longwave
    !--- 5. Canopy environment
@@ -685,7 +686,12 @@ contains
    !---~---
    !   Area-weighted blend on patch fusion. Every patch diagnostic is per m2 of ITS OWN
    ! ground, so all of them blend the same way -- there is no extensive/intensive split at
-   ! this level, which is why there is no kind array here.
+   ! this level, which is why there is no kind array here. The weight blends with the sums,
+   ! as inherit_patch_diag's does. A run fuses at a calendar boundary, after the reset, where
+   ! every weight is 0 and so is the blend; inside a step (the C API) the fast loop has given
+   ! every patch the same weight, which the blend keeps to round-off. A patch with no samples
+   ! (weight 0) adds nothing to the fused patch's mean, where an unblended weight would
+   ! dilute that mean towards 0, or leave the fused patch empty when the receiver had none.
    !---~---
    subroutine blend_patch_diag(d, recp, donp, area_r, area_d)
       type(patch_diag_block), intent(inout) :: d
@@ -696,6 +702,7 @@ contains
       wtot = area_r + area_d
       if (wtot <= tiny_num) return
       d%v(:, recp) = (area_r * d%v(:, recp) + area_d * d%v(:, donp)) / wtot
+      d%w(recp)    = (area_r * d%w(recp)    + area_d * d%w(donp))    / wtot
    end subroutine blend_patch_diag
 
    !---~---
@@ -737,15 +744,24 @@ contains
       slow = field > N_PA_FAST_ROWS
    end function patch_diag_slow_row
 
-   pure subroutine patch_diag_value(d, field, x, n)
+   !---~---
+   !   Extract one field of the patch block, normalized by each patch's weight, as
+   ! cohort_diag_value does for the cohorts. A patch with no samples reads `empty`: the
+   ! output passes the fill value, so the patch is not valid on the patch axis and the
+   ! polygon leaves it out, where a 0 would be averaged in as a value. The normal order of
+   ! a step never reads such a patch (the output reads before the reset, and every patch
+   ! the restructuring makes is given a weight by the next fast loop): this is a guard.
+   !---~---
+   pure subroutine patch_diag_value(d, field, x, n, empty)
       type(patch_diag_block), intent(in)  :: d
       integer(ik),            intent(in)  :: field
       real(wp),               intent(out) :: x(:)
       integer(ik),            intent(out) :: n
+      real(wp),               intent(in)  :: empty   ! what a slot with no samples reads
       integer(ik) :: i
       n = 0_ik
       if (.not. d%active) return
-      x = 0.0_wp                         ! slots with no entry read 0
+      x = empty
       n = min(d%n, int(size(x), ik))     ! bounded by the caller's array too (see cohort_diag_value)
       do i = 1_ik, n
          if (d%w(i) > tiny_num) x(i) = d%v(field, i) / d%w(i)

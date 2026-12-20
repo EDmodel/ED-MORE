@@ -112,7 +112,7 @@ contains
       if (present(eval_enthalpy)) enth_e = eval_enthalpy
       if (present(eval_shv))      shv_e  = eval_shv
 
-      !--- diagnose the soil-top temperature so the ground skin sees the current state.
+      !--- diagnose the soil-top temperature so the ground's surface exchange sees the current state.
       call porous_layer_temp(y%soil_energy(1), y%theta(1), site%soil_profile%dry_heat_capacity(1),                &
                            site%soil_profile%layer_curve(1), t_ground, fliq1)
 

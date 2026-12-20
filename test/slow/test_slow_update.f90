@@ -950,7 +950,7 @@ contains
       poly%patch%diag%w(1:poly%patch%n) = yr_sec
       frac_expect = 1.0_wp - exp(-cfg%demography%patch_disturbance_rate * 1.0_wp)
       call check(frac_expect > 1.0e-6_wp, 'the fixture must actually disturb something')
-      call patch_diag_value(poly%patch%diag, PA_DISTURB_AREA, disturb_rate, n_slot)
+      call patch_diag_value(poly%patch%diag, PA_DISTURB_AREA, disturb_rate, n_slot, 0.0_wp)
       call check_close(disturb_rate(1), frac_expect, 1.0e-12_wp,                                       &
                        'PA_DISTURB_AREA must report the fraction the donor lost, in 1/yr')
 
@@ -1041,7 +1041,7 @@ contains
       poly%patch%diag%v(PA_LE, 2) = 300.0_wp * cfg%dt_slow
       call decide_disturbance(poly, cfg, 0.5_wp, dist_frac, dist_survives)
       call apply_patch_disturbance(poly, cfg, dist_frac, dist_survives, shed_water, kills)
-      call patch_diag_value(poly%patch%diag, PA_LE, le, n_slot)
+      call patch_diag_value(poly%patch%diag, PA_LE, le, n_slot, 0.0_wp)
       call check(n_slot == poly%patch%n, 'the gap''s diagnostic slot is readable right after the disturbance')
       le_site = sum(poly%patch%area(1:n_slot) * le(1:n_slot))
       call check_close(le_site, 180.0_wp, 1.0e-9_wp,                                                   &
