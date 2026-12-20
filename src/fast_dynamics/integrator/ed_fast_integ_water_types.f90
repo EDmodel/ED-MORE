@@ -176,7 +176,8 @@ module ed_fast_integ_water_types
    ! when the shape changes: its size, its state and flows, and the Newton scratch. ev(i_start)
    ! is the network at a sub-step's start; Newton evaluates its iterates into the other. sys
    ! holds the flows' Jacobian of the latest evaluation (its factorisation is kept apart);
-   ! sys_start keeps the sub-step's first factorisation, at its start, for the error filter. A
+   ! sys_start keeps the sub-step's first factorisation, at its start, for the error filter, the
+   ! two exchanged (arrowhead_swap) rather than copied. A
    ! sub-step starts where the last accepted one ended, so while start_ready holds, its start's
    ! evaluation and Jacobian are already there.
    !---~---
