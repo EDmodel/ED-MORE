@@ -326,6 +326,7 @@ contains
       !--- The calendar advances by whole days, so a slow step is one or more of them.
       if (mod(cfg%dt_slow, day_sec) /= 0.0_wp)         error stop TAG//'dt_slow must be a whole number of days'
       if (cfg%n_threads < 1_ik)                        error stop TAG//'n_threads < 1'
+      if (cfg%state_check_every < 1_ik)                error stop TAG//'state_check_every < 1'
    end subroutine check_run
 
    !---~---

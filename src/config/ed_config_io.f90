@@ -12,7 +12,7 @@ module ed_config_io
    use ed_constants,  only : n_soil_layer_max
    use ed_allometry_lib, only : HEIGHT_POWER, HEIGHT_CHAVE, GROWTH_TREE, GROWTH_GRASS, GROWTH_MOSS
    use ed_config,       only : ed_config_t, init_params_t, derive_parameters, alloc_pft_table,       &
-                               INIT_CENSUS, INIT_RESTART
+                               INIT_CENSUS, INIT_RESTART, SLOW_LEDGER_STAGES, SLOW_LEDGER_CLOSURE
    use ed_pft_derive,   only : pft_stomata_psi_onset, pft_wstress_psi_open, pft_wstress_psi_close
    use ed_fast_params,     only : INTEG_ESDIRK2, INTEG_RK45, RK45_RTOL
    use ed_soil_params,     only : soil_params_t, ENERGY_BC_GEOTHERMAL, ENERGY_BC_DIRICHLET,           &
@@ -1327,6 +1327,15 @@ contains
       !--- The slow-tier switch and the slow ledger, both on by default.
       cfg%slow_on = toml_logical(tm, 'run.slow_on', .true.)
       cfg%slow_ledger_on = toml_logical(tm, 'run.slow_ledger_on', .true.)
+      !---~---
+      !   How finely the slow ledger closes, every operator by default; the polygon state check's
+      ! cadence, every slow step by default; and the end-of-run report of where the time and the
+      ! numerical work went, off by default (docs/configuration.md, "Checks and reports").
+      !---~---
+      call opt_choice(tm, 'run.slow_ledger_level', [character(len=NAME_LEN) :: 'stages', 'closure'],          &
+                      [SLOW_LEDGER_STAGES, SLOW_LEDGER_CLOSURE], cfg%slow_ledger_level, miss)
+      cfg%state_check_every = toml_int(tm, 'run.state_check_every', cfg%state_check_every)
+      cfg%numerics_report = toml_logical(tm, 'run.numerics_report', cfg%numerics_report)
       !---~---
       !   Host threads, 1 (serial) by default. Read here and not from OMP_NUM_THREADS, so the
       ! config of a run records its thread count.
