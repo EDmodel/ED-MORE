@@ -996,6 +996,22 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   blocks share one lifecycle. Bit for bit. BCI's year on 40 threads takes 7 % less CPU and 5 % less wall
   time; example 06's region 06 over January and February 7 % less CPU and 5 % less wall time; a 10-day
   BCI run on one thread 9 % less.
+- The fast step builds what a patch's day fixes once, when the patch is gathered (the day record,
+  `build_day_structure`), instead of every step: the error control, the crowns' capture fractions and
+  capacities, the canopy's layers, areas and each band's diffuse optics and layer coefficients for the
+  two-stream, each leaf's parameters at its capacities with the peaked temperature form's reference
+  factors and the stomatal control on the previous day's predawn potential, the soil carbon's
+  decomposition matrix, and what the forcing's heights make of the patch. It skips work whose answer it
+  knows exactly: a beam band with no beam is solved as a diffuse one, a leaf no PAR reaches goes
+  straight to shut stomata, and a dry cohort with nothing falling catches nothing; the fast-step guards
+  check each skip bit for bit against the work it skips. It evaluates once what it evaluated several
+  times: each leaf's water potential, the saturation humidity with its slope, Vcmax's temperature factor
+  for TPU and the PEPcase slope, and each tissue's T⁴; and the boundary layer evaluates only the Nusselt
+  law that holds at its Reynolds and Grashof numbers. Built with gfortran, BCI, Toolik and region 06 are
+  bit for bit apart from the Vcmax factor and the Nusselt laws; the optimised ifx build moves results at
+  round-off. The frozen record's share of the fast step falls by 9–11 % at BCI and in region 06; BCI's
+  year on 40 threads takes 2 % less CPU and wall time, region 06 over January and February 3 % less
+  CPU and 2 % less wall time, a 10-day BCI run on one thread 2–3 % less.
 
 ### Fixed
 
