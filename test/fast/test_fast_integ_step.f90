@@ -47,7 +47,7 @@ program test_fast_integ_step
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : latent_heat_fusion, rho_h2o, grav, pio4, cp_liq, grav_head, mmh2o,          &
                                        tissue_c_wood_dry, tissue_c_leaf, pi, r_gas, mmdry, virtual_temp_factor, t_3ple, &
-                                       cp_organic
+                                       cp_organic, kgcday_2_umols
    use ed_fast_params,          only : INTEG_ESDIRK2, INTEG_RK45, RK45_RTOL
    use ed_time,                 only : solar_cosz
    use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid, sat_specific_humidity,     &
@@ -55,7 +55,7 @@ program test_fast_integ_step
                                        cas_enthalpy_to_temp, moist_air_heat_capacity, kelvin_humidity,                 &
                                        mixing_ratio_to_specific_humidity, sat_mixing_ratio, dry_air_density
    use ed_soil_hydr_lib,        only : SOIL_RETENTION_CAMPBELL, SOIL_SPECIFIC_STORAGE, soil_theta_to_head
-   use ed_soil_params,          only : soil_params_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER
+   use ed_soil_params,          only : soil_params_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER, ENERGY_BC_DIRICHLET
    use ed_site_state_vars,      only : make_site_surface
    use ed_diag_vars,            only : CO_PSI_PREDAWN, CO_TRANSP, CO_GSW, CO_GB_MOL
    use ed_plant_energy,         only : EFFAREA_HEAT
@@ -99,6 +99,7 @@ program test_fast_integ_step
       real(wp)    :: shv_air      = SHV_AIR  ! [kg/kg] the air's humidity
       logical     :: sealed       = .false.  ! a bedrock bottom: no drainage
       logical     :: aquifer      = .false.  ! an aquifer bottom
+      real(wp)    :: deep_temp    = -1.0_wp  ! [K] the soil's heat anchored to this, 1 m below its bottom node; < 0: none
       logical     :: dark_step    = .false.  ! one dark step with the air at the column's temperature
       !--- Recorded.
       real(wp) :: ct_noon = 0.0_wp, ct_night = 0.0_wp, co2_noon = 0.0_wp, co2_night = 0.0_wp
@@ -110,6 +111,9 @@ program test_fast_integ_step
       real(wp) :: intercepted = 0.0_wp   ! [kg/m2] the day's net capture by the canopy's surface water
       real(wp) :: dew_leaf    = 0.0_wp   ! [kg/m2] the dew the day formed on the leaves
       real(wp) :: precip_enth = 0.0_wp   ! [J/m2] the enthalpy the day's rain and snow carried in
+      real(wp) :: precip      = 0.0_wp   ! [kg/m2] the day's rain and snow at the canopy-air top
+      real(wp) :: throughfall = 0.0_wp   ! [kg/m2] the day's rain and snow that passed the canopy
+      real(wp) :: heat_bottom = 0.0_wp   ! [J/m2] the day's heat into the soil through its bottom
       real(wp) :: wood_lag = 0.0_wp, worst_super = -1.0_wp
       real(wp) :: h_first = 0.0_wp, gah_first = 0.0_wp
       logical  :: physical = .true., snow_physical = .true.
@@ -127,6 +131,7 @@ program test_fast_integ_step
    call test_wet_day()
    call test_shed_water()
    call test_veg_surface_water()
+   call test_diagnostics_from_parts()
    call test_dew_needs_surface_water()
    call test_sealed_saturated()
    call test_free_drain_saturated()
@@ -185,6 +190,11 @@ contains
          col%site%soil%drain_factor = 0.0_wp
       end if
       if (d%aquifer) col%site%soil%water_bottom_bc = SOIL_BC_AQUIFER
+      if (d%deep_temp > 0.0_wp) then
+         col%site%soil%thermal_bottom_bc = ENERGY_BC_DIRICHLET
+         col%site%soil%deep_temp  = d%deep_temp
+         col%site%soil%deep_depth = abs(col%site%soil_profile%z_node(NSL)) + 1.0_wp
+      end if
       col%static%shed_water_rate = d%shed
       col%static%shed_water_enth = d%shed * internal_energy_liquid(T0)   ! shed by tissues at T0
       !--- A pack, seeded as the model seeds its first one (250 kg/m3), at 270 K.
@@ -250,6 +260,9 @@ contains
             d%intercepted      = d%intercepted + col%out%report%exports%intercept_export
             d%dew_leaf         = d%dew_leaf + col%out%report%exports%leaf_dew_export
             d%precip_enth      = d%precip_enth + col%out%report%exports%precip_enth_export
+            d%precip           = d%precip + (col%forcing%rainfall + col%forcing%snowfall) * DT_FAST
+            d%throughfall      = d%throughfall + col%out%report%exports%throughfall_export
+            d%heat_bottom      = d%heat_bottom + col%out%report%exports%heat_bottom_export
             d%pond_peak  = max(d%pond_peak, col%out%report%exports%free_water)
             d%ood_peak   = max(d%ood_peak, col%out%report%theta_ood_max)
             d%wood_lag   = max(d%wood_lag, abs(dy%wood_temp(1) - dy%cas%can_temp))
@@ -676,6 +689,48 @@ contains
       call check_true('surface water: a snow day''s whole-column energy closes to round-off',                     &
                       col%out%report%ledgers%whole_energy%worst < 1.0e-3_wp, col%out%report%ledgers%whole_energy%worst)
    end subroutine test_veg_surface_water
+
+   !---~---
+   !   The diagnostics that would be a budget's remainder are summed from the flows that make
+   ! them, and every step checks each against that remainder (close_ledgers): the throughfall
+   ! against the rain less the canopy's catch, the heat through the soil's bottom against the
+   ! column's enthalpy inflow less the net radiation, and the respiration against NEE + GPP. A
+   ! morning's rain on the canopy over a column whose heat is anchored 5 K below its own
+   ! temperature, on both schemes: every check runs on every step and closes, the canopy keeps
+   ! some of the rain and lets the rest through, the anchor draws heat out through the bottom,
+   ! and the respiration summed from the parts NEE was made of is NEE + GPP.
+   !---~---
+   subroutine test_diagnostics_from_parts()
+      type(day_t) :: d
+      integer(ik) :: is
+      character(len=7) :: nm
+      print '(a)', 'test_diagnostics_from_parts:'
+      col%cfg%canopy_water_on = .true.
+      do is = 1_ik, size(SCHEMES, kind=ik)
+         call use_scheme(SCHEMES(is))
+         nm = scheme_name(SCHEMES(is))
+         d = day_t(rain_pulse = 1.5e-4_wp, deep_temp = T0 - 5.0_wp)
+         call march_day(d)
+         associate (l => col%out%report%ledgers, ex => col%out%report%exports)
+            call check_true(trim(nm)//' from parts: every ledger and split closes', all_ledgers_closed(col%out%report))
+            call check_true(trim(nm)//' from parts: the three splits ran on every step',                          &
+                            l%inflow_split%n_check == STEPS_PER_DAY .and. l%precip_split%n_check == STEPS_PER_DAY   &
+                            .and. l%nee_split%n_check == STEPS_PER_DAY, real(l%precip_split%n_check, wp))
+            call check_true(trim(nm)//' from parts: the canopy kept some of the rain and let the rest through',  &
+                            d%intercepted > 0.0_wp .and. d%throughfall > 0.0_wp .and. d%throughfall < d%precip,  &
+                            d%throughfall)
+            call check(trim(nm)//' from parts: the day''s throughfall is its rain less the canopy''s catch',       &
+                       d%throughfall, d%precip - d%intercepted, 1.0e-12_wp * d%precip)
+            call check_true(trim(nm)//' from parts: the colder anchor draws heat out through the bottom',          &
+                            d%heat_bottom < 0.0_wp, d%heat_bottom)
+            call check(trim(nm)//' from parts: the respiration NEE was made of is NEE + GPP',                    &
+                       ex%leaf_resp_last + ex%stem_resp_last + ex%root_resp_last + col%static%slow_co2_rate        &
+                       + ex%rh_matrix_step * kgcday_2_umols, ex%nee_last + ex%gpp_last,                           &
+                       1.0e-12_wp * (abs(ex%nee_last) + abs(ex%gpp_last)))
+         end associate
+      end do
+      call use_scheme(INTEG_ESDIRK2)
+   end subroutine test_diagnostics_from_parts
 
    !---~---
    !   The dew on a dry leaf is a way to fill the canopy's surface water, so without that store
