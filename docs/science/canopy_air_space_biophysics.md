@@ -227,7 +227,7 @@ is read as the same air, $`r=q/(1-q)`$ and $`h=H\,(1+r)`$, at the same temperatu
 | biotic CO₂ source $`F_{bio}`$ | `ed_fast_integ_frozen`: `build_frozen` |
 | CAS depth and open-volume exchange | `refresh_canopy_depth` (`ed_slow_update`), `cas_set_depth` (`ed_patch_state_vars`) |
 | the content change between steps, eq. (3) | `ed_patch_state_vars`: `cas_capacity_change`, called by `build_frozen`; the dry-air mass kept by `update_dynamic_state` (`ed_fast_integ_update`) |
-| the start's canopy air | `seed_patch_stores` (`ed_init_bare_ground`, the placeholder); `seed_start_canopy_air` (`ed_fast_state`), called by `fast_dynamics` at the first window |
+| the start's canopy air | `seed_patch_stores` (`ed_init_bare_ground`, the placeholder); `seed_start_canopy_air` (`ed_fast_state`), called by `fast_dynamics` at the first window; both fill the box with `set_cas_air` (`ed_patch_state_vars`) |
 
 ## References
 

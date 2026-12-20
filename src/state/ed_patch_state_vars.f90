@@ -18,7 +18,8 @@ module ed_patch_state_vars
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : n_soil_layer_max, tiny_num, t_3ple, rho_h2o, cp_organic, c2b, mmdry
-   use ed_therm_lib,          only : internal_energy_to_temp, cas_enthalpy_to_temp
+   use ed_therm_lib,          only : internal_energy_to_temp, cas_enthalpy_to_temp, cas_temp_to_enthalpy,          &
+                                     specific_humidity_to_mixing_ratio
    use ed_numerics,           only : within_roundoff
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, soil_head_to_theta
    use ed_ground_surface_lib, only : porous_layer_depth, porous_layer_capacity, porous_layer_temp,              &
@@ -46,7 +47,7 @@ module ed_patch_state_vars
    public :: pack_total_depth
    public :: set_litter_layer_from_carbon, set_surface_layer_water, spill_surface_layer_water
    public :: decomp_xi_t, litter_input_t
-   public :: blend_cas, cas_set_depth, cas_dry_air_mass, cas_content, cas_capacity_change
+   public :: set_cas_air, blend_cas, cas_set_depth, cas_dry_air_mass, cas_content, cas_capacity_change
    public :: blend_ground_surface, blend_soil, blend_soil_carbon
    public :: soil_water_store, soil_energy_store
    public :: blend_decomp_xi, blend_litter_input, blend_patch_stores, settle_patch_stores, add_shed_water
@@ -274,6 +275,22 @@ contains
          c%can_co2      = w1 * a%can_co2      + w2 * b%can_co2
       end if
    end function blend_cas
+
+   !---~---
+   !   The canopy air filled with an air of the given temperature, specific humidity and CO2, held
+   ! per unit of dry air: its mixing ratio, and its enthalpy at that temperature and mixing ratio.
+   ! A start seeds the box this way from the air above it.
+   !---~---
+   elemental subroutine set_cas_air(cas, temp, shv, co2)
+      type(cas_state_t), intent(inout) :: cas
+      real(wp),          intent(in)    :: temp   ! [K]
+      real(wp),          intent(in)    :: shv    ! [kg/kg] specific humidity
+      real(wp),          intent(in)    :: co2    ! [umol/mol]
+      cas%can_temp     = temp
+      cas%can_mixr     = specific_humidity_to_mixing_ratio(shv)
+      cas%can_co2      = co2
+      cas%can_enthalpy = cas_temp_to_enthalpy(temp, cas%can_mixr)
+   end subroutine set_cas_air
 
    !---~---
    !   Resize the canopy-air box when the canopy height changes. The box is open: a

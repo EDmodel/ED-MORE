@@ -14,8 +14,7 @@ module ed_fast_integ_types
    use ed_ground_surface_params, only : N_POROUS, N_SURFACE
    use ed_pft_params, only : leaf_photo_table_t
    use ed_patch_state_vars,   only : cas_state_t, soil_state_t, soil_carbon_state_t,      &
-                                     ground_surface_state_t, ground_store_t
-   use ed_therm_lib, only : cas_temp_to_enthalpy, specific_humidity_to_mixing_ratio
+                                     ground_surface_state_t, ground_store_t, set_cas_air
    use ed_biogeochem_params,   only : N_SOIL_POOL
    use ed_budget_check, only : budget_t
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
@@ -616,10 +615,7 @@ contains
       dynamic%wood_water_mass  = 0.0_wp
       dynamic%leaf_surf_water  = 0.0_wp
       dynamic%wood_surf_water  = 0.0_wp
-      dynamic%cas%can_temp     = can_temp0
-      dynamic%cas%can_mixr     = specific_humidity_to_mixing_ratio(can_shv0)
-      dynamic%cas%can_co2      = can_co2
-      dynamic%cas%can_enthalpy = cas_temp_to_enthalpy(can_temp0, dynamic%cas%can_mixr)
+      call set_cas_air(dynamic%cas, can_temp0, can_shv0, can_co2)
    end subroutine alloc_dynamic_state
 
    subroutine ensure_dynamic_capacity(dynamic, n_coh)

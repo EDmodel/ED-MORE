@@ -10,7 +10,6 @@
 module ed_init_bare_ground
    use ed_kinds,        only : wp, ik
    use ed_config,       only : ed_config_t, growth_window_steps
-   use ed_therm_lib,    only : cas_temp_to_enthalpy, specific_humidity_to_mixing_ratio
    use ed_ground_surface_lib, only : porous_layer_energy, porous_layer_temp
    use ed_met_types,    only : met_forcing_t
    use ed_allometry_lib, only : height_to_diameter
@@ -18,7 +17,7 @@ module ed_init_bare_ground
    use ed_site_state_vars,         only : make_site_surface
    use ed_polygon_state_vars,      only : polygon_t, alloc_polygon, rebuild_patch_map, rebuild_cohort_map,      &
                                           assign_cohort_id, assign_patch_id
-   use ed_patch_state_vars,        only : patch_physical_state, DIST_PRIMARY
+   use ed_patch_state_vars,        only : patch_physical_state, set_cas_air, DIST_PRIMARY
    use ed_slow_restructure_cohorts, only : sort_cohorts
    implicit none
    private
@@ -106,10 +105,7 @@ contains
                call porous_layer_temp(soil%energy(k), surf%theta_start(k), surf%soil_profile%dry_heat_capacity(k), &
                                     surf%soil_profile%layer_curve(k), soil%temp(k), soil%fliq(k))
             end do
-            cas%can_mixr     = specific_humidity_to_mixing_ratio(ref%air_shv)
-            cas%can_co2      = cfg%forcing%co2_const
-            cas%can_enthalpy = cas_temp_to_enthalpy(ref%air_temp, cas%can_mixr)
-            cas%can_temp     = ref%air_temp
+            call set_cas_air(cas, ref%air_temp, ref%air_shv, cfg%forcing%co2_const)
          end associate
       end do
    end subroutine seed_patch_stores
