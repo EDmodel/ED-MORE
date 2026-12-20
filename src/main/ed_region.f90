@@ -21,9 +21,9 @@
 !---~---
 module ed_region
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-   use ed_kinds,                    only : wp, ik
+   use ed_kinds,                    only : wp, ik, lk
    use ed_float_mode,               only : use_abrupt_underflow
-   use ed_constants,                only : day_sec, yr_day
+   use ed_constants,                only : day_sec, yr_day, tiny_num
    use ed_numerics,                 only : ascending_order
    use ed_config,                   only : ed_config_t, INIT_RESTART,                                &
                                            RUN_MODE_REGION, soil_maps_on, site_configs, apply_map_inputs
@@ -55,6 +55,16 @@ module ed_region
    use ed_output_state,             only : output_state_write, output_state_read
    use ed_output_setup,             only : open_output_files, attach_output
    use ed_toml,                     only : toml_write_record
+   use ed_phase_timers,             only : phase_times_t, timer_tick, timer_since, timer_merge, timer_seconds,     &
+                                           timer_report, PH_CONFIG, PH_PLACES, PH_OPEN_FORCING,               &
+                                           PH_START_POLYGONS, PH_OPEN_FILES, PH_FORCING_WAIT, PH_READ_AHEAD,  &
+                                           PH_COMPUTE, PH_OUTPUT_WRITE, PH_STATE_WRITE, PH_RUN_FIRST,         &
+                                           PH_RUN_LAST, PH_POLY_FIRST, PH_POLY_LAST, PH_PATCH_FIRST,          &
+                                           PH_PATCH_LAST, PH_POLY_STEP, PH_GATHER, PH_PATCH_FORCING,          &
+                                           PH_FAST_STEP, PH_RECORD, PH_SCATTER, PH_PATCH_LOOP
+   use ed_solve_counts,             only : solve_counts_t, solve_counts_merge, solve_counts_report
+   use ed_correction_register,      only : correction_register_t, register_merge, register_report
+   !$ use omp_lib,                  only : omp_get_thread_num
    implicit none
    private
 
@@ -116,6 +126,14 @@ module ed_region
       !---~---
       type(deferred_t)      :: deferred   ! the restructuring the run's last step owes (the state file's)
       logical               :: verbose = .true.
+      !---~---
+      !   The numerics report's run level ([run].numerics_report; docs/science/numerical_scheme.md
+      ! §6b): the run's phase times from the clock at its open, each polygon's and each thread's
+      ! compute seconds over the run.
+      !---~---
+      type(phase_times_t)   :: times
+      integer(lk)           :: tick_open = 0_lk
+      real(wp),    allocatable :: poly_seconds(:), thread_seconds(:)
    end type ed_region_t
 
 contains
@@ -155,9 +173,14 @@ contains
       real(wp)                   :: distance_km
       character(len=:), allocatable :: msg
       logical                    :: have_maps
+      integer(lk)                :: tick
 
       ok = .false.
+      call system_clock(reg%tick_open)
+      tick = reg%tick_open
       call load_ed_config(trim(path), reg%cfg)
+      reg%times%on = reg%cfg%numerics_report
+      call timer_since(reg%times, PH_CONFIG, tick)
       if (reg%verbose) write(*,'(2a)') ' config: ', trim(path)
       if (reg%verbose .and. allocated(reg%cfg%inert_note)) call print_inert_keys(reg%cfg%inert_note)
       associate (cfg => reg%cfg)
@@ -171,6 +194,7 @@ contains
          write(*,'(2a)') ' WARNING: region: OMP_STACKSIZE is not set, and a grown stand overflows a ', &
                          'worker thread''s default stack (4 MB with ifx); set it, e.g. OMP_STACKSIZE=512M'
 
+      tick = timer_tick(reg%times)
       if (.not. choose_polygons(cfg, reg%verbose, cells, places, distance_km, inputs, have_maps)) return
       allocate(ids(places%ncell), source=0_ik)
       if (cfg%mode == RUN_MODE_REGION) ids = places%row * places%nlon + places%col   ! the cells' row-major index
@@ -189,10 +213,15 @@ contains
          end if
       end if
 
+      call timer_since(reg%times, PH_PLACES, tick)
       if (.not. open_forcing(reg, cells, distance_km)) return
+      call timer_since(reg%times, PH_OPEN_FORCING, tick)
       if (.not. start_polygons(reg, places, ids, slot, inputs, have_maps)) return
+      call timer_since(reg%times, PH_START_POLYGONS, tick)
       reg%step_days = max(1_ik, nint(cfg%dt_slow / day_sec, ik))
       allocate(reg%cost(places%ncell), source=0.0_wp)
+      allocate(reg%poly_seconds(places%ncell), source=0.0_wp)
+      allocate(reg%thread_seconds(cfg%n_threads), source=0.0_wp)
 
       if (reg%verbose) then
          write(*,'(a)') '==================== ED-MORE run ===================='
@@ -203,7 +232,9 @@ contains
          write(*,'(a,f0.2,a,i0)') ' span  : ', years_between(reg%now, cfg%end_time), ' yr  steps/yr~',    &
                max(1_ik, nint(yr_day / real(reg%step_days, wp), ik))
       end if
+      tick = timer_tick(reg%times)
       call open_files(reg, ids, places, slot)
+      call timer_since(reg%times, PH_OPEN_FILES, tick)
       if (reg%verbose .and. places%ncell == 1_ik) then
          write(*,'(a)') '-----------------------------------------------------------------------------'
          call print_summary(reg%poly(1), 'start')
@@ -656,10 +687,12 @@ contains
       logical,     allocatable :: was_running(:)
       integer(ik), allocatable :: order(:), failed_step(:)
       integer(ik) :: nstep, s, p, k, st, npoly
-      integer(ik) :: tick0, tick1, tick_rate, ahead0, ahead1, ahead_rate
+      integer(ik) :: tick0, tick1, tick_rate, ahead0, ahead1, ahead_rate, ith
+      integer(lk) :: lap, ahead_lap   ! [clock ticks] the phase timers' laps (0 with the report off)
       logical     :: read_ahead
 
       status = RUN_OK
+      lap = timer_tick(reg%times)
       associate (cfg => reg%cfg, last => steps(size(steps)))
       npoly = size(reg%poly, kind=ik)
       nstep = size(steps, kind=ik)
@@ -668,6 +701,7 @@ contains
          call met_prefetch(reg%met_src, steps(1)%start, reg%met_ahead)
          call system_clock(tick1)
          reg%year_read_seconds = reg%year_read_seconds + real(tick1 - tick0, wp) / real(max(tick_rate, 1_ik), wp)
+         call timer_since(reg%times, PH_FORCING_WAIT, lap)
       end if
 
       !---~---
@@ -691,14 +725,17 @@ contains
       call ascending_order(-reg%cost, npoly, order)
       was_running = reg%run(:)%status == RUN_OK
       failed_step = 0_ik
+      lap = timer_tick(reg%times)
       !$omp parallel num_threads(cfg%n_threads) default(shared) if(npoly > 1)                         &
-      !$omp    private(k, p, s, st, tick0, tick1, tick_rate)
+      !$omp    private(k, p, s, st, tick0, tick1, tick_rate, ith)
       if (read_ahead) then
          !$omp single
+         ahead_lap = timer_tick(reg%times)
          call system_clock(ahead0, ahead_rate)
          call met_read_ahead(reg%met_src, last%end, reg%met_ahead)
          call system_clock(ahead1)
          reg%year_ahead_seconds = reg%year_ahead_seconds + real(ahead1 - ahead0, wp) / real(max(ahead_rate, 1_ik), wp)
+         call timer_since(reg%times, PH_READ_AHEAD, ahead_lap)
          !$omp end single nowait
       end if
       !$omp do schedule(monotonic: dynamic, 1)
@@ -717,9 +754,15 @@ contains
          end do
          call system_clock(tick1)
          reg%cost(p) = real(tick1 - tick0, wp) / real(max(tick_rate, 1_ik), wp)
+         !--- The run's compute seconds by polygon and by thread (each thread its own slot).
+         ith = 1_ik
+         !$ ith = int(omp_get_thread_num(), ik) + 1_ik
+         reg%poly_seconds(p) = reg%poly_seconds(p) + reg%cost(p)
+         reg%thread_seconds(ith) = reg%thread_seconds(ith) + reg%cost(p)
       end do
       !$omp end do
       !$omp end parallel
+      call timer_since(reg%times, PH_COMPUTE, lap)
 
       do p = 1_ik, npoly
          if (failed_step(p) == 0_ik) cycle
@@ -747,9 +790,14 @@ contains
       !   The I/O phase: the records the steps closed, after a month's last step, a failure or
       ! the run's last step, and the state file when one is due.
       !---~---
+      lap = timer_tick(reg%times)
       if (cfg%output%enabled .and. (last%new_month .or. status /= RUN_OK .or. region_done(reg)))  &
          call output_serialize(reg%out_files, reg%out_bufs)
-      if (state_file_due(cfg%output, reg%istep, last, reg%imonth, reg%iyear)) call write_state_file(reg, terminal=.false.)
+      call timer_since(reg%times, PH_OUTPUT_WRITE, lap)
+      if (state_file_due(cfg%output, reg%istep, last, reg%imonth, reg%iyear)) then
+         call write_state_file(reg, terminal=.false.)
+         call timer_since(reg%times, PH_STATE_WRITE, lap)
+      end if
       end associate
    end subroutine step_polygons
 
@@ -851,6 +899,7 @@ contains
       type(ed_region_t),     intent(inout) :: reg
       integer(ik), optional, intent(out)   :: status
       integer(ik) :: p, st, n_bad
+      integer(lk) :: lap
       real(wp)    :: a1
       logical     :: failed
 
@@ -858,7 +907,11 @@ contains
       n_bad = 0_ik
       failed = any(reg%run(:)%status /= RUN_OK)
       !--- The true terminal state, so a restart resumes exactly here.
-      if (reg%cfg%output%state_write .and. .not. failed) call write_state_file(reg, terminal=.true.)
+      lap = timer_tick(reg%times)
+      if (reg%cfg%output%state_write .and. .not. failed) then
+         call write_state_file(reg, terminal=.true.)
+         call timer_since(reg%times, PH_STATE_WRITE, lap)
+      end if
       if (size(reg%poly) == 1) then
          associate (poly => reg%poly(1), run => reg%run(1))
             if (reg%verbose) call print_summary(poly, 'final')
@@ -901,10 +954,73 @@ contains
                ' archive month(s) read from file'
       end if
 
+      lap = timer_tick(reg%times)
       if (reg%cfg%output%enabled) call output_close(reg%out_files, reg%out_bufs, flush_partial=.not. failed)
+      call timer_since(reg%times, PH_OUTPUT_WRITE, lap)
       if (reg%cfg%fast_biophysics_on) call met_close(reg%met_src)
+      if (reg%verbose .and. reg%cfg%numerics_report) call numerics_report(reg)
       if (present(status)) status = st
    end subroutine region_finalize
+
+   !---~---
+   !   The numerics report ([run].numerics_report; docs/science/numerical_scheme.md §5c, §6b):
+   ! where the run's wall time went, how the compute phase's polygons and threads shared it,
+   ! the polygons' and patches' phases, the solves' work and the post-hoc corrections. The
+   ! corrections are per m2 of ground, the polygons' mean.
+   !---~---
+   subroutine numerics_report(reg)
+      type(ed_region_t), intent(in) :: reg
+      type(phase_times_t)         :: poly_times
+      type(solve_counts_t)        :: counts
+      type(correction_register_t) :: register
+      integer(lk) :: now, rate
+      integer(ik) :: p, npoly, heaviest
+      real(wp)    :: wall, compute, busy, patch_total
+      npoly = size(reg%poly, kind=ik)
+      poly_times%on = .true.
+      do p = 1_ik, npoly
+         call timer_merge(poly_times, reg%run(p)%ledgers%times)
+         call timer_merge(poly_times, reg%run(p)%ledgers%slow%times)
+         call solve_counts_merge(counts, reg%run(p)%ledgers%counts)
+         call register_merge(register, reg%run(p)%ledgers%register, 1.0_wp / real(npoly, wp))
+      end do
+      call system_clock(now, rate)
+      wall = real(now - reg%tick_open, wp) / real(max(rate, 1_lk), wp)
+      compute = timer_seconds(reg%times, PH_COMPUTE)
+      busy = sum(reg%thread_seconds)
+      heaviest = maxloc(reg%poly_seconds, dim=1, kind=ik)
+      write(*,'(a)') '==================== numerics report ([run].numerics_report) ===================='
+      write(*,'(a,f0.3,a)') ' run wall time from the configuration''s read: ', wall, ' s'
+      call timer_report(reg%times, 'run phases: wall seconds, calls, share of the run', PH_RUN_FIRST, PH_RUN_LAST, wall)
+      call timer_report(poly_times, 'polygon phases, summed over the polygons: share of their steps',            &
+                        PH_POLY_FIRST, PH_POLY_LAST, timer_seconds(poly_times, PH_POLY_STEP))
+      patch_total = timer_seconds(poly_times, PH_GATHER) + timer_seconds(poly_times, PH_PATCH_FORCING)          &
+                    + timer_seconds(poly_times, PH_FAST_STEP) + timer_seconds(poly_times, PH_RECORD)             &
+                    + timer_seconds(poly_times, PH_SCATTER)
+      call timer_report(poly_times, 'patch phases, thread-seconds summed over the threads: share of them',       &
+                        PH_PATCH_FIRST, PH_PATCH_LAST, patch_total)
+      if (npoly > 1_ik) then
+         !--- The polygons share the threads: how busy they were, and the heaviest polygon.
+         write(*,'(a,i0,a,f0.3,a,f0.2,a)') ' compute phase: ', size(reg%thread_seconds), ' threads busy ', busy,   &
+               ' thread-s, ', 100.0_wp * busy / max(compute * real(size(reg%thread_seconds), wp), tiny_num),     &
+               ' % of threads x its wall'
+         write(*,'(a,3(f0.3,a))') '   busy seconds per thread min / mean / max: ', minval(reg%thread_seconds),    &
+               ' / ', busy / real(size(reg%thread_seconds), wp), ' / ', maxval(reg%thread_seconds), ' s'
+         write(*,'(a,i0,a,f0.3,a,f0.2,a)') '   heaviest polygon ', reg%poly(heaviest)%id, ': ',                    &
+               reg%poly_seconds(heaviest), ' s, ', 100.0_wp * reg%poly_seconds(heaviest) / max(compute, tiny_num), &
+               ' % of the compute wall'
+      else
+         !--- One polygon gives its patch loop the threads: how busy they were in it.
+         associate (loop_wall => timer_seconds(poly_times, PH_PATCH_LOOP), nth => reg%run(1)%patch_threads)
+            write(*,'(a,i0,a,f0.3,a,f0.2,a)') ' patch loop: ', nth, ' thread(s) busy ', patch_total,             &
+                  ' thread-s, ', 100.0_wp * patch_total / max(loop_wall * real(nth, wp), tiny_num),              &
+                  ' % of threads x its wall'
+         end associate
+      end if
+      call solve_counts_report(counts)
+      call register_report(register)
+      write(*,'(a)') '=================================================================================='
+   end subroutine numerics_report
 
    !---~---
    !   region_free -- close a run's files (an open period is not written) and its forcing,
