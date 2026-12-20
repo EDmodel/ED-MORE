@@ -31,7 +31,7 @@ program test_fast_integ_schemes
    use ed_fast_integ_stepper,   only : adaptive_march
    use ed_fast_integ_control,   only : default_error_control, build_error_control, state_wrms_grouped
    use ed_test_fast_fixture,    only : fast_column_t, make_fast_column, reset_column, set_noon_forcing,           &
-                                       frozen_record, kernel_record
+                                       frozen_record, kernel_record, set_air, SHV_AIR
    use ed_test_assert,          only : check_true, test_report
    implicit none
 
@@ -249,13 +249,19 @@ contains
    !    network's flows), the run's error control at RK45's estimate order, from a first trial
    !    over the whole step. Its accuracy follows the tolerance: rtol 1e-4 (RK45's shipped
    !    one) and 1e-7, with atol_scale tightened alike so the absolute floor does not mask
-   !    rtol, against 900 fixed 1 s steps. And the boundary-flux amounts sum only the accepted
+   !    rtol, against 900 fixed 1 s steps. The air above is colder than the canopy air, so the
+   !    surface layer is unstable through the whole step: under warmer air the warming canopy
+   !    air leaves the stable limit of the stability parameter (zeta_max_stable) and then passes
+   !    neutral, two kinks in the exchange conductance that an embedded error estimate does not
+   !    see when few of a long step's stages fall past them, so the error across them does not
+   !    follow the tolerance. And the boundary-flux amounts sum only the accepted
    !    steps: then the canopy air's energy, water and CO2 change by exactly what crossed its
    !    boundary, across the first, rejected trial; summing a rejected trial breaks that by
    !    the trial's whole flux.
    !---~---
    subroutine test_rk45_adaptive()
       real(wp), parameter :: H = 900.0_wp
+      real(wp), parameter :: T_AIR_BELOW = 286.0_wp   ! [K] the air above, colder than the column's canopy air
       type(march_state_t)   :: ys, y1, y2, yr
       type(frozen_t)        :: fz
       type(error_control_t) :: ec
@@ -265,6 +271,7 @@ contains
       print '(a)', 'test_rk45_adaptive:'
       call reset_column(col)
       call set_noon_forcing(col)
+      call set_air(col%forcing, T_AIR_BELOW, SHV_AIR)
       call frozen_record(col, fz, ys, H)
       n = col%static%n
       col%cfg%rtol = RK45_RTOL

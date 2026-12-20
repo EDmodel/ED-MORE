@@ -536,7 +536,14 @@ R_n + G_b + P_e - H - \lambda E - O_e - \Delta E_{soil} - \Delta E_{canopy} - \D
   and wood catch, the snowfall onto the pack and the rain and snow reaching the ground;
 - $`O_e`$, the enthalpy the outflows carry out (`mean_outflow_enth_py`): the surface runoff, the
   drainage through the column's bottom, and the exported vapour's
-  beyond $`\lambda E`$. Both are carried by water crossing the column's boundary, not by the air;
+  beyond $`\lambda E`$. Both are carried by water crossing the column's boundary, not by the air.
+  The vapour's part is the net vapour export at the vapour's enthalpy at the canopy air's temperature,
+  $`E_x\,c_{p,v}\,(T_{cas}-T_{sc,v})`$, less $`\lambda E`$: the liquid enthalpy of the evaporated
+  water in the model's datum (ice at 0 K holds no energy), about 40 % of $`\lambda E`$. Each part is
+  summed directly from the fluxes, and a budget (`outflow_split`) checks every fast step that $`H`$,
+  the exported vapour's enthalpy and the drainage's add up to the enthalpy the column exported
+  ([canopy_air_space_biophysics](canopy_air_space_biophysics.md) eq. (1a)); a step that fails it counts
+  among the run's budget failures;
 - $`\Delta E`$, the energy gains of the soil column, of the canopy air and the tissues, and of the
   ground's surface layers, the water layer with its pond and the litter (`mean_heat_gain_soil_py`, `mean_heat_gain_canopy_py`,
   `mean_heat_gain_surface_py`);
@@ -544,7 +551,15 @@ R_n + G_b + P_e - H - \lambda E - O_e - \Delta E_{soil} - \Delta E_{canopy} - \D
 
 $`H`$ is also split by its source: the leaves' and wood's (`mean_h_canopy_py`) and the ground's
 (`mean_h_ground_py`). Their sum is the sensible heat into the canopy air, which differs from $`H`$ by
-the canopy air's own warming and the enthalpy its condensate takes to the water layer.
+the canopy air's own warming, the heat the surfaces' vapour gives up or takes as it comes to the canopy
+air's temperature, and the enthalpy its condensate takes to the water layer.
+
+**$`R_n - H - \lambda E`$ is not the storage alone.** Because $`O_e`$ holds the liquid enthalpy of the
+evaporated water, $`R_n - H - \lambda E`$ over an hour or a day contains it, beside the heat stored
+in the soil, the canopy and the surface layers: about 40 W m⁻² at 3.5 mm d⁻¹ of evaporation. Over a
+year it is balanced by the enthalpy the precipitation brought in ($`P_e`$) less the runoff's and the
+drainage's, so the annual $`R_n - H - \lambda E`$ is small. A comparison with a tower's energy-balance
+residual should use $`R_n - H - \lambda E + P_e - O_e`$.
 
 The canopy air's gains above are valued at each step's own capacity, so both budgets close step by
 step without the next terms. The canopy air's content also changes between steps, when its capacity

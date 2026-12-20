@@ -539,11 +539,15 @@ condensation and $u$ the liquid's internal energy.
 **The reported fluxes are the ledger's.** H and LE are the canopy air's net export to the atmosphere
 over the step, $b$-weighted at the stage states and conductances exactly as the ledger books it, so
 the reported ET is the conserved vapour export rather than a recomputation from the end-of-step
-state. H is the sensible flux $`g_{ah}\,c_{p,cas}\,(T_{cas} - \theta_{atm})`$ in its own right, at the
-canopy air's specific heat ([canopy_air_space_biophysics](canopy_air_space_biophysics.md)), not the
+state. H is the sensible flux $`g_{ah}\,(c_{p,d}+r_{atm}\,c_{p,v})\,(T_{cas} - \theta_{atm})`$ in its
+own right, at the heat capacity per kilogram of dry air of the air above
+([canopy_air_space_biophysics](canopy_air_space_biophysics.md) eq. (1a)), not the
 enthalpy export less $`L_v`$ times the vapour export: the canopy air's enthalpy values vapour from a
-liquid-water datum, so that difference would put the vapour's liquid-datum enthalpy, about 40 % of
-LE, inside H.
+datum in which ice at 0 K holds no energy, so that difference would put the vapour's liquid enthalpy,
+about 40 % of LE, inside H. The enthalpy export is exactly H plus the exported vapour's enthalpy at the
+canopy air's temperature; the stages sum that second part too, and the step checks that the two and
+the drainage's enthalpy are all the enthalpy the column exported (the `outflow_split` budget), so the
+reported outflow enthalpy is a sum of named fluxes and not a remainder.
 
 ---
 

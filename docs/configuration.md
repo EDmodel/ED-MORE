@@ -282,7 +282,8 @@ cannot be opened, a census with no row for the site or a malformed column or row
 without a row for each of the run's polygons or with a PFT, site or soil-layer count unlike the run's. A
 state file records its layout in the attribute `state_format`. A file of a later format than this ED-MORE
 reads stops the run, naming it; a file with none, written before the format was recorded, is read with a
-message saying so, and the reader converts its layout (a snow pack held apart becomes the water layer).
+message saying so, and the reader converts its layout (a snow pack held apart becomes the water layer);
+a `state_format` 1 file's canopy air, held per kilogram of moist air, is converted to the dry-air form.
 A file that lacks a variable the reader needs stops the run at the first it lacks: start that run again
 from its census or bare ground. `[init].init_mode` is 0, 1 or 2: another value stops the run. A run that
 asks for a stand never starts from bare ground instead. `edmore` stops, and `edmore.model.Run` raises

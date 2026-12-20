@@ -27,8 +27,8 @@ that same pressure, though the ground sits deeper and its true pressure is highe
 The three variables are
 
 - the **mixing ratio** $r$ [kg vapour (kg dry air)⁻¹];
-- the **enthalpy per kilogram of dry air**, $`h = c_{p,d}\,T + r\,c_{p,v}\,(T - T_{sc,v})`$
-  [J (kg dry air)⁻¹]: the dry air's own enthalpy plus that of the vapour it carries;
+- the **enthalpy per kilogram of dry air**, $`h = c_{p,d}\,T + r\,c_{p,v}\,(T - T_{sc,v})`$,
+  in J (kg dry air)⁻¹: the dry air's own enthalpy plus that of the vapour it carries;
 - the **CO₂ mixing ratio** [µmol (mol dry air)⁻¹].
 
 Dry air is the natural unit because the surfaces exchange water and CO₂ with the box but no dry air.

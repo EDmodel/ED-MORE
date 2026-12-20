@@ -40,8 +40,9 @@ $\varepsilon$ the PFT's leaf or wood emissivity. The sensible coefficient is
 $`h=\rho\,c_{p,cas}\,g_{bh}\cdot2\,\mathrm{LAI}`$ for leaves (flat plates, both sides, `effarea_heat`) and
 $`h=\rho\,c_{p,cas}\,g_{bh}\cdot\pi\,\mathrm{WAI}`$ for wood (cylinders: WAI is the stems' and branches' projected area, and the
 heat leaves the full circumference, $`\pi`$ times it), with $\rho$ and $`c_{p,cas}`$
-the density and specific heat of the canopy air the heat goes into
-([canopy_air_space_biophysics](canopy_air_space_biophysics.md), "The canopy air's specific heat"). Each
+the density and specific heat, per kilogram of moist air, of the canopy air the heat goes into: the
+product is the canopy air's heat capacity per volume, the same counted per kilogram of dry air
+([canopy_air_space_biophysics](canopy_air_space_biophysics.md), "The canopy air's heat capacity"). Each
 latent pathway with conductance $g$ linearizes the saturation deficit at $`T_{cas}`$:
 
 ```math
