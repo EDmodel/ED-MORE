@@ -132,17 +132,17 @@ Fast and detached nodes are left out of the error estimate: a fast node's error 
 
 ## 4. Transpiration and the energy step
 
-Each cohort's transpiration is its stomata's demand, limited by what its leaves hold (`supply_limited_transpiration`):
+Each cohort's transpiration is its stomata's demand, a loss limited by what its leaves hold (`supply_limited_transpiration`):
 
 ```math
-E = E_{demand}\,\frac{\min(R_L,\ R_{close})}{R_{close}} \qquad(3)
+E = \max(E_{demand},\ 0)\,\frac{\min(R_L,\ R_{close})}{R_{close}} + \min(E_{demand},\ 0) \qquad(3)
 ```
 
-with the corner rounded over 0.02 in $R$ (`TRANSP_CLOSE_WIDTH`, a numerical choice with no source). $`R_{close}`$ is the leaf's symplastic water content at the PFT's fast-limb closing potential (`pft_wstress_psi_close`; `[pft].wstress_psi_close`, twice the turgor-loss point by default). Above it the stomatal controls act unchanged; below it a leaf with its stomata shut loses its last water in proportion to what it has left, so every step has a solution.
+with the corner rounded over 0.02 in $R$ (`TRANSP_CLOSE_WIDTH`, a numerical choice with no source). $`R_{close}`$ is the leaf's symplastic water content at the PFT's fast-limb closing potential (`pft_wstress_psi_close`; `[pft].wstress_psi_close`, twice the turgor-loss point by default). Above it the stomatal controls act unchanged; below it a leaf with its stomata shut loses its last water in proportion to what it has left, so every step has a solution. The limit acts on a loss only: an uptake (a demand below zero, below) draws nothing from the leaf's water, so it passes whole however dry the leaf, and its slope in $`R_L`$ is zero.
 
 $`E_{demand}`$ comes from the start-of-step surface solve, the one that also sets the leaf energy balance's coefficients. The leaf there pays the full vapour enthalpy of what it transpires and is credited the liquid enthalpy of the sapflow that replaces it. The credit is estimated from a first solve, as if the sapflow matched the transpiration, and the solve is repeated. Without the credit the leaf in that solve would be charged about 4.4×10⁵ J kg⁻¹ too much (the liquid datum) and run cooler.
 
-A demand below zero is an uptake. Where the leaf's surface stays below saturation it is the series flux of a leaf drier than the air, $`\rho g_{tr}(h_L q_{sat}-q_{cas})`$, which stops where $`h_L`$ reaches the air's relative humidity ([leaf_gas_exchange](leaf_gas_exchange.md) §4.4). Under dew it is the stomata's flux from a saturated leaf surface to the evaporating sites, $`\rho g_s q_{sat}(h_L-1)`$, which is zero at $`\psi_L=0`$ and so fills the symplast toward that potential and no further ([leaf_gas_exchange](leaf_gas_exchange.md) §3.5); the dew the boundary layer carries beyond it wets the leaf's surface and does not reach the network.
+A demand below zero is an uptake, and eq. (3) passes it unchanged. Where the leaf's surface stays below saturation it is the series flux of a leaf drier than the air, $`\rho g_{tr}(h_L q_{sat}-q_{cas})`$, which stops where $`h_L`$ reaches the air's relative humidity ([leaf_gas_exchange](leaf_gas_exchange.md) §4.4). Under dew it is the stomata's flux from a saturated leaf surface to the evaporating sites, $`\rho g_s q_{sat}(h_L-1)`$, which is zero at $`\psi_L=0`$ and so fills the symplast toward that potential and no further ([leaf_gas_exchange](leaf_gas_exchange.md) §3.5); the dew the boundary layer carries beyond it wets the leaf's surface and does not reach the network.
 
 The evaporation of the leaves' and wood's surface water is held to what the surface holds by the energy stages' own limit on the wet pathway ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), The canopy's surface water), so it needs no cap between the two solves.
 
