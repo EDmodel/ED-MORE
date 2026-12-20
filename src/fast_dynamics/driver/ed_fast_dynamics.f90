@@ -31,6 +31,7 @@ module ed_fast_dynamics
                                            ensure_forcing_capacity, ensure_output_capacity, N_WORK
    use ed_fast_integ_march,         only : surface_source_slopes_t
    use ed_fast_integ_stepper,          only : fast_step
+   use ed_fast_integ_frozen,           only : build_day_structure
    use ed_fast_state,           only : gather_patch, gather_patch_canopy, scatter_patch, accumulate_fast_to_slow, &
                                        seed_start_canopy_air, plan_day_closes, close_cohort_day
    use ed_fast_forcing,         only : sample_window, site_forcing, patch_forcing, site_mean_displacement
@@ -360,6 +361,7 @@ contains
          area = patch_polygon_area(poly, ip)
          sub_lap = timer_tick(sd%work%times)
          call gather_patch(poly, cfg, ip, sd%static, sd%dynamic)
+         call build_day_structure(cfg, sd%static, sd%work%day)   ! what the patch's steps read that the day fixes
          sd%out%report = step_report_t()
          !---~---
          !   The stages' Newton reuses its source slopes over this patch's day and starts it with

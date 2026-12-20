@@ -23,13 +23,14 @@ module ed_fast_integ_types
    use ed_phase_timers, only : phase_times_t
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_plant_energy,   only : plant_energy_env_t
-   use ed_canopy_water,   only : canopy_water_out_t
+   use ed_canopy_water,   only : canopy_water_out_t, interception_structure_t
    use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t
    use ed_surface, only : surface_env_t
    use ed_water_layer, only : water_stage_out_t
    use ed_diag_vars, only : N_CO_FAST_ROWS
    use ed_state_defaults,    only : UNSET_NEGATIVE
-   use ed_fast_integ_march,      only : cas_boundary_t, esdirk2_stages_t, march_state_t, boundary_flux_t, surface_tend_t
+   use ed_fast_integ_march,      only : cas_boundary_t, esdirk2_stages_t, march_state_t, boundary_flux_t, surface_tend_t, &
+                                        error_control_t
    use ed_fast_integ_water_types, only : plant_water_t, root_zone_t, soil_hydrology_t, water_drive_t, &
                                         water_work_t
    implicit none
@@ -51,7 +52,7 @@ module ed_fast_integ_types
              WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
    public :: ensure_report_records
-   public :: frozen_t, frozen_plain_t, radiation_work_t
+   public :: frozen_t, frozen_plain_t, radiation_work_t, fast_day_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
 
    !---~---
@@ -422,7 +423,20 @@ module ed_fast_integ_types
       type(ground_optics_env_t) :: ground
    end type radiation_work_t
 
+   !---~---
+   !   The patch's day: what the fast step reads that changes only when the patch is gathered, built
+   ! once per window right after the gather (build_day_structure), so that no step builds it again.
+   ! Each kernel builds its own part (build_<kernel>_structure). It is no state: nothing carries it
+   ! from one window to the next, and a restart builds it afresh.
+   !---~---
+   type :: fast_day_t
+      type(error_control_t) :: ec                           ! the run's error control (build_error_control)
+      real(wp), allocatable :: leaf_water_sat(:)            ! [kg/plant] each cohort's leaf water at saturation
+      type(interception_structure_t) :: crowns              ! the crowns for the catch of rain and snow
+   end type fast_day_t
+
    type :: fast_workspace_t
+      type(fast_day_t)      :: day                           ! the patch's day (build_day_structure)
       type(water_work_t)    :: water                         ! the soil-plant water network
       type(frozen_t)        :: frozen                        ! the frozen record (prepare_frozen resets it)
       type(march_state_t)  :: y_march, y_new, y_err, y_lo   ! the ESDIRK2 march's state and trial step

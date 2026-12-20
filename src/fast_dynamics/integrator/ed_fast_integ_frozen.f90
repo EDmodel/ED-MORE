@@ -13,6 +13,8 @@
 !   * the tissue coefficients, the rest of the canopy-air and ground boundary, the
 !     transpiration demand and the ground inflow;
 !   * the soil-plant water network's start state, and the march's.
+! What the step reads that changes only when the patch is gathered, the patch's day
+! (fast_day_t), build_day_structure builds once per window, after the gather.
 ! The water network is stepped next (water_step), and record_water_flows turns what it
 ! moved into the record's rates (docs/science/soil_plant_water.md §4-§5). Both schemes
 ! march against the same record, so they see the same GPP.
@@ -40,6 +42,7 @@ module ed_fast_integ_frozen
    use ed_pft_params,       only : leaf_photo_table_t, hydraulics_table_t
    use ed_fast_integ_types,       only : fast_dynamic_state_t, fast_static_state_t, fast_forcing_t, &
                                          fast_output_t, frozen_t, frozen_plain_t, radiation_work_t, step_exports_t, &
+                                         fast_day_t, &
                                          WORK_WATER_NFAIL, &
                                          WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
                                          WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, &
@@ -63,7 +66,9 @@ module ed_fast_integ_frozen
    use ed_plant_energy,   only : plant_energy_env_t, reset_plant_energy_env, sensible_heat_coeff, leaf_transp_coeff, &
                                  leaf_surface_evap_coeff, tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_EVAP
    use ed_canopy_water,   only : canopy_water_out_t, alloc_canopy_water_out, canopy_interception,         &
-                                 precip_stream_t, canopy_water_law_t, surface_water_below_floor
+                                 precip_stream_t, canopy_water_law_t, surface_water_below_floor,       &
+                                 build_interception_structure
+   use ed_fast_integ_control, only : build_error_control
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
                                 decomposition_env_scalar, decomposition_transfer_matrix, heterotrophic_respiration
@@ -82,25 +87,54 @@ module ed_fast_integ_frozen
    implicit none
    private
 
-   public :: build_frozen, record_water_flows
+   public :: build_day_structure, build_frozen, record_water_flows
 
 contains
+
+   !---~---
+   !   build_day_structure -- the patch's day (fast_day_t), from the run's configuration and the
+   ! patch as gathered: the error control, each cohort's leaf water at saturation, which a moss's
+   ! cells fill to, and the crowns the rain and snow meet. Its arrays are kept when they still fit.
+   !---~---
+   subroutine build_day_structure(cfg, static, day)
+      type(ed_config_t),         intent(in)    :: cfg
+      type(fast_static_state_t), intent(in)    :: static
+      type(fast_day_t),          intent(inout) :: day
+      integer(ik) :: n
+      n = static%n
+      day%ec = build_error_control(cfg)
+      if (allocated(day%leaf_water_sat)) then
+         if (size(day%leaf_water_sat, kind=ik) /= n) deallocate(day%leaf_water_sat)
+      end if
+      if (.not. allocated(day%leaf_water_sat)) allocate(day%leaf_water_sat(n))
+      day%leaf_water_sat(1:n) = cfg%pft%hydraulics%pft(static%pft(1:n))%leaf_curve%water_sat * static%bleaf(1:n)
+      if (cfg%canopy_water_on)                                                                                    &
+         call build_interception_structure(n, static%lai, static%wai, cfg%pft%leaf_intercept_k(static%pft(1:n)),  &
+                                           cfg%pft%wood_intercept_k(static%pft(1:n)),                            &
+                                           cfg%pft%leaf_surf_water_max(static%pft(1:n)),                         &
+                                           cfg%pft%wood_surf_water_max(static%pft(1:n)),                         &
+                                           cfg%pft%leaf_surf_snow_max(static%pft(1:n)),                          &
+                                           cfg%pft%wood_surf_snow_max(static%pft(1:n)), cfg%intercept_alpha,     &
+                                           day%crowns)
+   end subroutine build_day_structure
 
    !---~---
    !   build_frozen -- the frozen record both schemes march against, as named steps, and the
    ! water network's and the march's start states. It only reads the dynamic state: the
    ! ground's stage advances a copy of its stores, which the update commits. With the sky
    ! live, the radiation through the canopy fills the forcing's absorbed radiation after the
-   ! stage. The record is the thread's, reused step to step (prepare_frozen). out receives the
+   ! stage. The record is the thread's, reused step to step (prepare_frozen); day is the patch's
+   ! day (build_day_structure). out receives the
    ! aerodynamics, the per-cohort rates, the step's GPP, NEE and decomposition scalars, and,
    ! with out%capture, the per-cohort diagnostics (docs/science/diagnostics.md §1, stage [2]).
    !---~---
-   subroutine build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, water, frozen, y, demand_tend, rad, &
-                           counts)
+   subroutine build_frozen(dt_fast, cfg, site, static, day, forcing, dynamic, out, water, frozen, y, demand_tend, &
+                           rad, counts)
       real(wp),                   intent(in)    :: dt_fast
       type(ed_config_t),          intent(in)    :: cfg
       type(site_surface_t),       intent(in)    :: site
       type(fast_static_state_t),  intent(in)    :: static
+      type(fast_day_t),           intent(in)    :: day      ! the patch's day
       type(fast_forcing_t),       intent(inout) :: forcing
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       type(fast_output_t),        intent(inout) :: out
@@ -132,7 +166,7 @@ contains
       ! the two-stream's ground and the surface's balance have one cover and each surface emits
       ! at one temperature in both: the net radiation the balances book is the two-stream's.
       !---~---
-      call ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
+      call ground_stage(dt_fast, cfg, site, static, day, forcing, dynamic, out, frozen)
       if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground, frozen%surface,   &
                                                          frozen%veg_surface%frozen_cover, forcing, rad, counts)
 
@@ -245,11 +279,12 @@ contains
    ! temperature of the node it lies on, the litter or the top soil layer, and its
    ! cover is set. The water layer's exchange with the canopy air and the soil is the march's.
    !---~---
-   subroutine ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
+   subroutine ground_stage(dt_fast, cfg, site, static, day, forcing, dynamic, out, frozen)
       real(wp),                   intent(in)    :: dt_fast
       type(ed_config_t),          intent(in)    :: cfg
       type(site_surface_t),       intent(in)    :: site
       type(fast_static_state_t),  intent(in)    :: static
+      type(fast_day_t),           intent(in)    :: day
       type(fast_forcing_t),       intent(in)    :: forcing
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       type(fast_output_t),        intent(inout) :: out
@@ -257,7 +292,7 @@ contains
       type(precip_stream_t) :: through   ! the rain and snow through the canopy
       type(surface_layer_t) :: litter   ! the litter, which a film lies on where it lies
       frozen%surface0 = surface_layer_totals(dynamic%ground_surface)
-      call intercept_precip(dt_fast, cfg, static, forcing, dynamic, frozen%veg_surface, through)
+      call intercept_precip(dt_fast, cfg, static%n, day, forcing, dynamic, frozen%veg_surface, through)
       frozen%surface = dynamic%ground_surface
       call spill_surface_layer_water(frozen%surface, cfg%ground_surface)
       call book_amount(out%report%register, FIX_LITTER_SPILL,                                                    &
@@ -630,20 +665,20 @@ contains
    ! temperature and snow ice at the air's or the triple point's, the colder (precip_enthalpy),
    ! passes down the cohorts, tallest first, each catching its share and letting go what drips or
    ! the wind unloads at its own phase and energy. A crown the snow buries has its exposed share's
-   ! leaf and wood area (crown_exposed_fraction). With the store off, all of it reaches the ground.
+   ! leaf and wood area (crown_exposed_fraction). The crowns are the day's (day%crowns). With the
+   ! store off, all of it reaches the ground.
    !---~---
-   subroutine intercept_precip(dt_fast, cfg, static, forcing, dynamic, veg_surface, through)
+   subroutine intercept_precip(dt_fast, cfg, n, day, forcing, dynamic, veg_surface, through)
       real(wp),                     intent(in)    :: dt_fast
       type(ed_config_t),            intent(in)    :: cfg
-      type(fast_static_state_t),    intent(in)    :: static
+      integer(ik),                  intent(in)    :: n          ! the cohorts
+      type(fast_day_t),             intent(in)    :: day
       type(fast_forcing_t),         intent(in)    :: forcing
       type(fast_dynamic_state_t),   intent(in)    :: dynamic
       type(canopy_water_out_t),     intent(inout) :: veg_surface
       type(precip_stream_t),        intent(out)   :: through   ! the rain and snow that reach the ground
       type(precip_stream_t)    :: top
       type(canopy_water_law_t) :: law
-      integer(ik) :: n
-      n = static%n
       call alloc_canopy_water_out(veg_surface, n)   ! every cohort's catch and cover at zero
       top = precip_stream_t(rain=forcing%rainfall, snow=forcing%snowfall,                                       &
                             rain_h=precip_enthalpy(1.0_wp, 0.0_wp, forcing%air_temp),                           &
@@ -655,14 +690,8 @@ contains
                                   unload_length=cfg%canopy_snow_unload_length)
          call canopy_interception(n, top, dynamic%leaf_surf_water, dynamic%wood_surf_water,                     &
                                   dynamic%leaf_surf_fliq, dynamic%wood_surf_fliq, dynamic%leaf_temp,            &
-                                  dynamic%wood_temp, static%lai, static%wai,                                    &
-                                  cfg%pft%leaf_intercept_k(static%pft(1:n)),                                    &
-                                  cfg%pft%wood_intercept_k(static%pft(1:n)),                                    &
-                                  cfg%pft%leaf_surf_water_max(static%pft(1:n)),                                 &
-                                  cfg%pft%wood_surf_water_max(static%pft(1:n)),                                 &
-                                  cfg%pft%leaf_surf_snow_max(static%pft(1:n)),                                  &
-                                  cfg%pft%wood_surf_snow_max(static%pft(1:n)), law, forcing%wind, dt_fast,      &
-                                  veg_surface, through)
+                                  dynamic%wood_temp, day%crowns, law, forcing%wind, dt_fast, veg_surface,       &
+                                  through)
       end if
    end subroutine intercept_precip
 
