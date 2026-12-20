@@ -43,7 +43,7 @@ def test_every_check_states_its_rule():
     assert set(CHECKS) == {"clamps_named", "constants_named", "fast_step_allocations", "file_size",
                            "integrator_boundary", "kernels_patch_only", "line_length", "machine_paths",
                            "markdown_links", "no_issue_refs", "one_statement_per_line", "register_table",
-                           "spdx_header", "whitespace"}
+                           "spdx_header", "state_fields", "whitespace"}
     for name, module in CHECKS.items():
         assert run_checks.summary(module), name
 
@@ -192,6 +192,33 @@ def test_register_table(tmp_path):
                                                  ("src/share/ed_correction_register.f90", 2)]
     tree(tmp_path, {"docs/science/numerical_scheme.md": "# Scheme\n\nno register here\n"})
     assert found("register_table", tmp_path) == [("docs/science/numerical_scheme.md", 0)]
+
+
+def test_state_fields(tmp_path):
+    table = ('[[cohort]]\ntitle = "Identity"\n[cohort.fields.nplant]\ncomment = "[plant/m2]"\n'
+             'restart = "state"\nlong_name = "plant density"\n'
+             '[cohort.fields.growth_hist]\nlead = "nwin"\nrestart = "by_hand"\nlong_name = "ring"\n'
+             '[[patch]]\ntitle = "Area"\n[patch.fields.area]\n[patch.fields.soil]\ntype = "soil_state_t"\n')
+    marks = lambda *names: "".join(f"!--- GENERATED {n}: x\n!--- END GENERATED {n}\n" for n in names)
+    lint = CHECKS["state_fields"]
+    files = {lint.TABLE: table, lint.COHORT_F90: marks("cohort fields", "cohort lockstep"),
+             lint.PATCH_F90: marks("patch fields", "patch lockstep"), lint.RESTART_F90: marks("cohort state file")}
+    tree(tmp_path, files)
+    assert len(found("state_fields", tmp_path)) == 5                      # every region empty
+    assert sorted(lint.write(tmp_path)) == sorted({lint.COHORT_F90, lint.PATCH_F90, lint.RESTART_F90})
+    assert found("state_fields", tmp_path) == []
+    text = (tmp_path / lint.COHORT_F90).read_text()
+    assert "cohort%growth_hist(:, lo:hi) = cohort%growth_hist(:, perm(lo:hi))" in text
+    assert "deallocate(cohort%nplant, cohort%growth_hist)" in text
+    restart = (tmp_path / lint.RESTART_F90).read_text()
+    assert "call get_dbl(r, 'nplant_co', c%nplant(1:ncoh))" in restart and "get_dbl(r, 'growth_hist_co'" not in restart
+    lines = text.split("\n")
+    edited = next(i for i, line in enumerate(lines) if "dst%nplant(1:m)" in line)
+    lines[edited] = "      dst%nplant(1:m) = 0.0_wp"                          # a hand edit between the markers
+    (tmp_path / lint.COHORT_F90).write_text("\n".join(lines))
+    assert found("state_fields", tmp_path) == [(lint.COHORT_F90, edited + 1)]
+    tree(tmp_path, {lint.TABLE: table + '[cohort.fields.x]\nrestart = "sometimes"\nlong_name = "x"\n'})
+    assert found("state_fields", tmp_path) == [(lint.TABLE, 0)]
 
 
 def test_constants_named(tmp_path):

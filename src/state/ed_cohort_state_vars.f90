@@ -12,7 +12,8 @@
 !
 !   The type is laid out in sections, and every routine that lists all its fields uses the
 ! same order. Every structural change -- a sort, a fusion, a compaction, a grow -- goes
-! through those routines, so a field added to each of them moves with its cohort. The
+! through those routines, and they are written from one table, src/state/state_fields.toml
+! (scripts/lint/check_state_fields.py), so a field added there moves with its cohort. The
 ! values a field holds before it has a real one are in ed_state_defaults.
 !---~---
 module ed_cohort_state_vars
@@ -52,18 +53,19 @@ module ed_cohort_state_vars
       integer(ik) :: cap = 0_ik            ! allocated slots
       type(pft_table_t) :: pft_table       ! the site's PFT traits (cfg%pft), read as pft_table%x(pft(i));
                                            ! its allometry records carry the polygon's chave_e
+      !--- GENERATED cohort fields: src/state/state_fields.toml, by scripts/lint/check_state_fields.py --write
       !--- 1. IDENTITY AND DENSITY
       integer(ik), allocatable :: pft(:)          ! PFT index
       integer(ik), allocatable :: global_id(:)    ! persistent id, never reused
       integer(ik), allocatable :: owner_patch(:)  ! the patch it belongs to
       real(wp),    allocatable :: nplant(:)       ! [plant/m2] plant density
       !--- 2. CARBON POOLS
-      real(wp),    allocatable :: leaf_carbon(:)          ! [kgC/plant]
-      real(wp),    allocatable :: fineroot_carbon(:)      ! [kgC/plant]
-      real(wp),    allocatable :: wood_carbon(:)          ! [kgC/plant] the size anchor
-      real(wp),    allocatable :: nonstructural_carbon(:) ! [kgC/plant] storage
+      real(wp),    allocatable :: leaf_carbon(:)           ! [kgC/plant]
+      real(wp),    allocatable :: fineroot_carbon(:)       ! [kgC/plant]
+      real(wp),    allocatable :: wood_carbon(:)           ! [kgC/plant] the size anchor
+      real(wp),    allocatable :: nonstructural_carbon(:)  ! [kgC/plant] storage
       !--- 3. SIZE, DERIVED FROM THE CARBON POOLS (never integrated)
-      real(wp),    allocatable :: diameter(:)              ! [cm]
+      real(wp),    allocatable :: diameter(:)         ! [cm]
       real(wp),    allocatable :: height(:)           ! [m]
       real(wp),    allocatable :: basal_area(:)       ! [cm2/plant]
       real(wp),    allocatable :: agb(:)              ! [kgC/plant] aboveground biomass
@@ -79,23 +81,23 @@ module ed_cohort_state_vars
       real(wp),    allocatable :: wood_surf_water(:)  ! [kg/plant] intercepted water on the wood
       real(wp),    allocatable :: dmax_psi_leaf(:)    ! [MPa] yesterday's daily-max (predawn) leaf potential
       !--- 5. ENERGY
-      real(wp),    allocatable :: leaf_energy(:)      ! [J/plant] the leaves' internal energy
-      real(wp),    allocatable :: wood_energy(:)      ! [J/plant] the wood's internal energy
-      real(wp),    allocatable :: leaf_temp(:)        ! [K] derived from leaf_energy
-      real(wp),    allocatable :: wood_temp(:)        ! [K] derived from wood_energy
+      real(wp),    allocatable :: leaf_energy(:)     ! [J/plant] the leaves' internal energy
+      real(wp),    allocatable :: wood_energy(:)     ! [J/plant] the wood's internal energy
+      real(wp),    allocatable :: leaf_temp(:)       ! [K] derived from leaf_energy; a slot's tissue state is set at birth
+      real(wp),    allocatable :: wood_temp(:)       ! [K] derived from wood_energy
       !---~---
       !   The liquid share of each tissue's surface water, derived from its energy with its
       ! temperature: 1 above t_3ple, 0 below, and on the plateau at t_3ple the share its energy gives
       ! (docs/science/vegetation_energy_dynamics.md eq. (10)). A change of mass holds it, as it holds
-      ! the temperature (hold_cohort_tissue_temps).
+      ! the temperature (hold_cohort_tissue_temps). The state file derives it on reading.
       !---~---
-      real(wp),    allocatable :: leaf_surf_fliq(:)   ! [-]
-      real(wp),    allocatable :: wood_surf_fliq(:)   ! [-]
+      real(wp),    allocatable :: leaf_surf_fliq(:)  ! [-]
+      real(wp),    allocatable :: wood_surf_fliq(:)  ! [-]
       !--- 6. PLASTIC LEAF TRAITS (acclimate to light)
-      real(wp),    allocatable :: sla(:)                ! [m2/kgC]    specific leaf area
-      real(wp),    allocatable :: vcmax25(:)            ! [umol/m2/s] at 25 degC
-      real(wp),    allocatable :: rd25(:)               ! [umol/m2/s] leaf dark respiration at 25 degC
-      real(wp),    allocatable :: leaf_turnover_rate(:) ! [1/yr]
+      real(wp),    allocatable :: sla(:)                 ! [m2/kgC]    specific leaf area
+      real(wp),    allocatable :: vcmax25(:)             ! [umol/m2/s] at 25 degC
+      real(wp),    allocatable :: rd25(:)                ! [umol/m2/s] leaf dark respiration at 25 degC
+      real(wp),    allocatable :: leaf_turnover_rate(:)  ! [1/yr]
       !--- 7. LEAF PHENOLOGY
       real(wp),    allocatable :: leaf_flush_tendency(:)  ! [-]       smoothed flush signal, 0-1
       real(wp),    allocatable :: leaf_shed_tendency(:)   ! [-]       smoothed shed signal, 0-1
@@ -105,17 +107,17 @@ module ed_cohort_state_vars
       real(wp),    allocatable :: wet_psi_sum(:)          ! [MPa day] predawn potential above it
       real(wp),    allocatable :: light_hours_mean(:)     ! [h/day]   running mean of the hours of light
       !--- 8. GROWTH HISTORY (the mortality law reads growth_avg)
-      real(wp),    allocatable :: growth_avg(:)       ! [cm/yr] moving-average diameter growth, read once growth_count > 0
-      real(wp),    allocatable :: growth_accum(:)     ! [cm/yr] sum of the samples in the window
-      integer(ik), allocatable :: growth_count(:)     ! samples in the window
-      real(wp),    allocatable :: growth_hist(:,:)    ! [cm/yr] (window, cohort) ring buffer of samples
+      real(wp),    allocatable :: growth_avg(:)     ! [cm/yr] moving-average diameter growth, read once growth_count > 0
+      real(wp),    allocatable :: growth_accum(:)   ! [cm/yr] sum of the samples in the window
+      integer(ik), allocatable :: growth_count(:)   ! samples in the window
+      real(wp),    allocatable :: growth_hist(:,:)  ! [cm/yr] (window, cohort) ring buffer of samples
+      !--- 9. FAST-TO-SLOW ACCUMULATORS
       !---~---
-      !   9. FAST-TO-SLOW ACCUMULATORS. The step's sums (GPP and respiration) are emptied at the
-      ! start of every step. The phenology's three, light hours, temperature and the running
-      ! maximum of the leaf potential, belong to the calendar day: the fast loop fills them for
-      ! the day in progress (state a file holds) and, at each midnight, folds them into the
-      ! `_day` values of the last COMPLETED day, which the slow step reads
-      ! (docs/science/plant_phenology.md §1).
+      !   The step's sums (GPP and respiration) are emptied at the start of every step. The
+      ! phenology's three, light hours, temperature and the running maximum of the leaf potential,
+      ! belong to the calendar day: the fast loop fills them for the day in progress (state a file
+      ! holds) and, at each midnight, folds them into the `_day` values of the last COMPLETED day,
+      ! which the slow step reads (docs/science/plant_phenology.md §1).
       !---~---
       real(wp),    allocatable :: gpp_accum(:)            ! [kgC/plant] gross GPP
       real(wp),    allocatable :: leaf_resp_accum(:)      ! [kgC/plant] leaf dark respiration
@@ -128,6 +130,7 @@ module ed_cohort_state_vars
       real(wp),    allocatable :: pheno_temp_day(:)       ! [K] canopy-air temperature of that day; UNSET_POSITIVE before one
       real(wp),    allocatable :: predawn_psi_leaf(:)     ! [MPa] that day's maximum leaf potential; UNSET_NEGATIVE before one
       integer(ik), allocatable :: days_seen(:)            ! days it saw complete this step (not restarted)
+      !--- END GENERATED cohort fields
       !--- 10. OUTPUT ACCUMULATORS (ed_diag_vars; never restarted)
       type(cohort_diag_block) :: diag    ! fast-loop diagnostics
       type(cohort_diag_block) :: sdiag   ! slow-step diagnostics: growth, mortality, NPP allocation
@@ -156,12 +159,15 @@ module ed_cohort_state_vars
 
 contains
 
-   !--- THE COHORT LOCKSTEP: the routines that list every cohort field, in section order
+   !---~---
+   !   THE COHORT LOCKSTEP. The routines that list every cohort field -- allocate, free, move,
+   ! copy a prefix, permute, copy a slot -- are written from src/state/state_fields.toml, so a new
+   ! field is one entry there and moves with its cohort through every sort, fusion, compaction
+   ! and grow. The block routines after them build on them.
+   !---~---
 
-   !---~---
-   !   Allocate a block for `cap` cohorts with a growth window of `nwin` samples, section by
-   ! section, every slot at its unset value.
-   !---~---
+   !--- GENERATED cohort lockstep: src/state/state_fields.toml, by scripts/lint/check_state_fields.py --write
+   !--- Allocate a block of `cap` cohorts, every slot at its unset value.
    subroutine alloc_cohort_block(cohort, cap, nwin)
       type(cohort_block), intent(inout) :: cohort
       integer(ik),        intent(in)    :: cap, nwin
@@ -169,87 +175,87 @@ contains
       cohort%n = 0_ik
       !--- 1. Identity and density
       allocate(cohort%pft(cap), cohort%global_id(cap), cohort%owner_patch(cap), cohort%nplant(cap))
-      cohort%pft = 0_ik
-      cohort%global_id = 0_ik
+      cohort%pft         = 0_ik
+      cohort%global_id   = 0_ik
       cohort%owner_patch = 0_ik
-      cohort%nplant = 0.0_wp
+      cohort%nplant      = 0.0_wp
       !--- 2. Carbon pools
-      allocate(cohort%leaf_carbon(cap), cohort%fineroot_carbon(cap), cohort%wood_carbon(cap),                  &
+      allocate(cohort%leaf_carbon(cap), cohort%fineroot_carbon(cap), cohort%wood_carbon(cap),                    &
                cohort%nonstructural_carbon(cap))
-      cohort%leaf_carbon = 0.0_wp
-      cohort%fineroot_carbon = 0.0_wp
-      cohort%wood_carbon = 0.0_wp
+      cohort%leaf_carbon          = 0.0_wp
+      cohort%fineroot_carbon      = 0.0_wp
+      cohort%wood_carbon          = 0.0_wp
       cohort%nonstructural_carbon = 0.0_wp
       !--- 3. Size, derived from the carbon pools
-      allocate(cohort%diameter(cap), cohort%height(cap), cohort%basal_area(cap), cohort%agb(cap),                   &
-               cohort%leaf_area(cap), cohort%wood_area(cap), cohort%sapwood_carbon(cap),                       &
+      allocate(cohort%diameter(cap), cohort%height(cap), cohort%basal_area(cap), cohort%agb(cap),                &
+               cohort%leaf_area(cap), cohort%wood_area(cap), cohort%sapwood_carbon(cap),                         &
                cohort%sapwood_area(cap), cohort%overtopping_lai(cap))
-      cohort%diameter = 0.0_wp
-      cohort%height = 0.0_wp
-      cohort%basal_area = 0.0_wp
-      cohort%agb = 0.0_wp
-      cohort%leaf_area = 0.0_wp
-      cohort%wood_area = 0.0_wp
-      cohort%sapwood_carbon = 0.0_wp
-      cohort%sapwood_area = 0.0_wp
+      cohort%diameter        = 0.0_wp
+      cohort%height          = 0.0_wp
+      cohort%basal_area      = 0.0_wp
+      cohort%agb             = 0.0_wp
+      cohort%leaf_area       = 0.0_wp
+      cohort%wood_area       = 0.0_wp
+      cohort%sapwood_carbon  = 0.0_wp
+      cohort%sapwood_area    = 0.0_wp
       cohort%overtopping_lai = 0.0_wp
       !--- 4. Water
-      allocate(cohort%leaf_water_mass(cap), cohort%wood_water_mass(cap), cohort%leaf_surf_water(cap),          &
+      allocate(cohort%leaf_water_mass(cap), cohort%wood_water_mass(cap), cohort%leaf_surf_water(cap),            &
                cohort%wood_surf_water(cap), cohort%dmax_psi_leaf(cap))
       cohort%leaf_water_mass = 0.0_wp
       cohort%wood_water_mass = 0.0_wp
       cohort%leaf_surf_water = 0.0_wp
       cohort%wood_surf_water = 0.0_wp
-      cohort%dmax_psi_leaf = UNSET_NEGATIVE
+      cohort%dmax_psi_leaf   = UNSET_NEGATIVE
       !--- 5. Energy
-      allocate(cohort%leaf_energy(cap), cohort%wood_energy(cap), cohort%leaf_temp(cap), cohort%wood_temp(cap))
-      allocate(cohort%leaf_surf_fliq(cap), cohort%wood_surf_fliq(cap))
-      cohort%leaf_energy = 0.0_wp
-      cohort%wood_energy = 0.0_wp
-      cohort%leaf_temp = 0.0_wp
-      cohort%wood_temp = 0.0_wp      ! a slot's tissue state is set at birth
+      allocate(cohort%leaf_energy(cap), cohort%wood_energy(cap), cohort%leaf_temp(cap), cohort%wood_temp(cap),   &
+               cohort%leaf_surf_fliq(cap), cohort%wood_surf_fliq(cap))
+      cohort%leaf_energy    = 0.0_wp
+      cohort%wood_energy    = 0.0_wp
+      cohort%leaf_temp      = 0.0_wp
+      cohort%wood_temp      = 0.0_wp
       cohort%leaf_surf_fliq = 1.0_wp
       cohort%wood_surf_fliq = 1.0_wp
       !--- 6. Plastic leaf traits
       allocate(cohort%sla(cap), cohort%vcmax25(cap), cohort%rd25(cap), cohort%leaf_turnover_rate(cap))
-      cohort%sla = 0.0_wp
-      cohort%vcmax25 = 0.0_wp
-      cohort%rd25 = 0.0_wp
+      cohort%sla                = 0.0_wp
+      cohort%vcmax25            = 0.0_wp
+      cohort%rd25               = 0.0_wp
       cohort%leaf_turnover_rate = 0.0_wp
       !--- 7. Leaf phenology
-      allocate(cohort%leaf_flush_tendency(cap), cohort%leaf_shed_tendency(cap),                                &
-               cohort%growing_degree_days(cap), cohort%cold_degree_days(cap), cohort%dry_psi_sum(cap),         &
+      allocate(cohort%leaf_flush_tendency(cap), cohort%leaf_shed_tendency(cap),                                  &
+               cohort%growing_degree_days(cap), cohort%cold_degree_days(cap), cohort%dry_psi_sum(cap),           &
                cohort%wet_psi_sum(cap), cohort%light_hours_mean(cap))
       cohort%leaf_flush_tendency = PHENO_FLUSH_INIT
-      cohort%leaf_shed_tendency = PHENO_SHED_INIT
+      cohort%leaf_shed_tendency  = PHENO_SHED_INIT
       cohort%growing_degree_days = 0.0_wp
-      cohort%cold_degree_days = 0.0_wp
-      cohort%dry_psi_sum = 0.0_wp
-      cohort%wet_psi_sum = 0.0_wp
-      cohort%light_hours_mean = UNSET_POSITIVE
+      cohort%cold_degree_days    = 0.0_wp
+      cohort%dry_psi_sum         = 0.0_wp
+      cohort%wet_psi_sum         = 0.0_wp
+      cohort%light_hours_mean    = UNSET_POSITIVE
       !--- 8. Growth history
-      allocate(cohort%growth_avg(cap), cohort%growth_accum(cap), cohort%growth_count(cap),                     &
+      allocate(cohort%growth_avg(cap), cohort%growth_accum(cap), cohort%growth_count(cap),                       &
                cohort%growth_hist(nwin, cap))
-      cohort%growth_avg = UNSET_POSITIVE
+      cohort%growth_avg   = UNSET_POSITIVE
       cohort%growth_accum = 0.0_wp
       cohort%growth_count = 0_ik
-      cohort%growth_hist = 0.0_wp
+      cohort%growth_hist  = 0.0_wp
       !--- 9. Fast-to-slow accumulators
-      allocate(cohort%gpp_accum(cap), cohort%leaf_resp_accum(cap), cohort%stem_resp_accum(cap),                &
-               cohort%root_resp_accum(cap), cohort%light_hours_accum(cap), cohort%pheno_temp_accum(cap),     &
-               cohort%dmax_psi_leaf_accum(cap), cohort%light_hours_day(cap), cohort%pheno_temp_day(cap),   &
+      allocate(cohort%gpp_accum(cap), cohort%leaf_resp_accum(cap), cohort%stem_resp_accum(cap),                  &
+               cohort%root_resp_accum(cap), cohort%light_hours_accum(cap), cohort%pheno_temp_accum(cap),         &
+               cohort%dmax_psi_leaf_accum(cap), cohort%light_hours_day(cap), cohort%pheno_temp_day(cap),         &
                cohort%predawn_psi_leaf(cap), cohort%days_seen(cap))
-      cohort%gpp_accum = 0.0_wp
-      cohort%leaf_resp_accum = 0.0_wp
-      cohort%stem_resp_accum = 0.0_wp
-      cohort%root_resp_accum = 0.0_wp
-      cohort%light_hours_accum = 0.0_wp
-      cohort%pheno_temp_accum = 0.0_wp
+      cohort%gpp_accum           = 0.0_wp
+      cohort%leaf_resp_accum     = 0.0_wp
+      cohort%stem_resp_accum     = 0.0_wp
+      cohort%root_resp_accum     = 0.0_wp
+      cohort%light_hours_accum   = 0.0_wp
+      cohort%pheno_temp_accum    = 0.0_wp
       cohort%dmax_psi_leaf_accum = DMAX_PSI_LEAF_ACCUM_RESET
-      cohort%light_hours_day = 0.0_wp
-      cohort%pheno_temp_day = UNSET_POSITIVE
-      cohort%predawn_psi_leaf = UNSET_NEGATIVE
-      cohort%days_seen = 0_ik
+      cohort%light_hours_day     = 0.0_wp
+      cohort%pheno_temp_day      = UNSET_POSITIVE
+      cohort%predawn_psi_leaf    = UNSET_NEGATIVE
+      cohort%days_seen           = 0_ik
    end subroutine alloc_cohort_block
 
    !--- Free every per-cohort array.
@@ -257,134 +263,26 @@ contains
       type(cohort_block), intent(inout) :: cohort
       cohort%n = 0_ik
       cohort%cap = 0_ik
-      if (allocated(cohort%nplant)) deallocate(cohort%pft, cohort%global_id, cohort%owner_patch,               &
-                                               cohort%nplant, cohort%leaf_carbon, cohort%fineroot_carbon,      &
-                                               cohort%wood_carbon, cohort%nonstructural_carbon, cohort%diameter,    &
-                                               cohort%height, cohort%basal_area, cohort%agb, cohort%leaf_area, &
-                                               cohort%wood_area, cohort%sapwood_carbon, cohort%sapwood_area,   &
-                                               cohort%overtopping_lai, cohort%leaf_water_mass,                 &
-                                               cohort%wood_water_mass, cohort%leaf_surf_water,                 &
-                                               cohort%wood_surf_water, cohort%dmax_psi_leaf,                   &
-                                               cohort%leaf_energy, cohort%wood_energy, cohort%leaf_temp,       &
-                                               cohort%wood_temp, cohort%leaf_surf_fliq, cohort%wood_surf_fliq, &
-                                               cohort%sla, cohort%vcmax25, cohort%rd25,                        &
-                                               cohort%leaf_turnover_rate, cohort%leaf_flush_tendency,          &
-                                               cohort%leaf_shed_tendency, cohort%growing_degree_days,          &
-                                               cohort%cold_degree_days, cohort%dry_psi_sum,                    &
-                                               cohort%wet_psi_sum, cohort%light_hours_mean, cohort%growth_avg, &
-                                               cohort%growth_accum, cohort%growth_count, cohort%growth_hist,   &
-                                               cohort%gpp_accum, cohort%leaf_resp_accum,                       &
-                                               cohort%stem_resp_accum, cohort%root_resp_accum,                 &
-                                               cohort%light_hours_accum, cohort%pheno_temp_accum,        &
-                                               cohort%dmax_psi_leaf_accum, cohort%light_hours_day,             &
-                                               cohort%pheno_temp_day, cohort%predawn_psi_leaf,        &
-                                               cohort%days_seen)
+      if (.not. allocated(cohort%nplant)) return
+      deallocate(cohort%pft, cohort%global_id, cohort%owner_patch, cohort%nplant, cohort%leaf_carbon,            &
+                 cohort%fineroot_carbon, cohort%wood_carbon, cohort%nonstructural_carbon, cohort%diameter,       &
+                 cohort%height, cohort%basal_area, cohort%agb, cohort%leaf_area, cohort%wood_area,               &
+                 cohort%sapwood_carbon, cohort%sapwood_area, cohort%overtopping_lai, cohort%leaf_water_mass,     &
+                 cohort%wood_water_mass, cohort%leaf_surf_water, cohort%wood_surf_water, cohort%dmax_psi_leaf,   &
+                 cohort%leaf_energy, cohort%wood_energy, cohort%leaf_temp, cohort%wood_temp,                     &
+                 cohort%leaf_surf_fliq, cohort%wood_surf_fliq, cohort%sla, cohort%vcmax25, cohort%rd25,          &
+                 cohort%leaf_turnover_rate, cohort%leaf_flush_tendency, cohort%leaf_shed_tendency,               &
+                 cohort%growing_degree_days, cohort%cold_degree_days, cohort%dry_psi_sum, cohort%wet_psi_sum,    &
+                 cohort%light_hours_mean, cohort%growth_avg, cohort%growth_accum, cohort%growth_count,           &
+                 cohort%growth_hist, cohort%gpp_accum, cohort%leaf_resp_accum, cohort%stem_resp_accum,           &
+                 cohort%root_resp_accum, cohort%light_hours_accum, cohort%pheno_temp_accum,                      &
+                 cohort%dmax_psi_leaf_accum, cohort%light_hours_day, cohort%pheno_temp_day,                      &
+                 cohort%predawn_psi_leaf, cohort%days_seen)
    end subroutine free_cohort_block
 
-   !---~---
-   !   expand_cohort_block -- ensure the cohort SoA can hold at least `need` cohorts,
-   ! growing it only if it must. This is the growable-array primitive (like C++
-   ! vector::reserve) for the flat cohort block, where `n` is the LIVE count and
-   ! `cap` the ALLOCATED count (slots n+1..cap are dead reserve). Callers about to
-   ! APPEND cohorts call it first; it NO-OPs when room already exists (need <= cap),
-   ! so it is safe to call unconditionally; otherwise it grows GEOMETRICALLY (1.5x)
-   ! for amortized-O(1) appends, copying the live 1:n prefix and move_alloc-ing in.
-   ! LOCKSTEP SITE: a new per-cohort field must be added to the 1:n copy list AND to
-   ! move_cohort_block; a field in move_cohort_block alone would be reset by every grow.
-   !---~---
-   subroutine expand_cohort_block(cohort, need)
-      type(cohort_block), intent(inout) :: cohort
-      integer(ik),        intent(in)    :: need
-      type(cohort_block)                :: tmp
-      integer(ik)                       :: newcap, m
-      if (need <= cohort%cap) return
-      newcap = max(need, (cohort%cap * 3_ik) / 2_ik + 1_ik)
-      !---~---
-      !   Grow the diagnostic block IN PLACE first, so move_cohort_block below can hand its
-      ! (already correctly sized, prefix-preserving) arrays straight across.
-      !---~---
-      call expand_cohort_diag(cohort%diag,  newcap)
-      call expand_cohort_diag(cohort%sdiag, newcap)
-      call alloc_cohort_block(tmp, newcap, int(size(cohort%growth_hist, 1), ik))  ! keep the window size
-      m = cohort%n
-      tmp%n = m
-      !--- 1. Identity and density
-      tmp%pft(1:m)         = cohort%pft(1:m)
-      tmp%global_id(1:m)   = cohort%global_id(1:m)
-      tmp%owner_patch(1:m) = cohort%owner_patch(1:m)
-      tmp%nplant(1:m)      = cohort%nplant(1:m)
-      !--- 2. Carbon pools
-      tmp%leaf_carbon(1:m)          = cohort%leaf_carbon(1:m)
-      tmp%fineroot_carbon(1:m)      = cohort%fineroot_carbon(1:m)
-      tmp%wood_carbon(1:m)          = cohort%wood_carbon(1:m)
-      tmp%nonstructural_carbon(1:m) = cohort%nonstructural_carbon(1:m)
-      !--- 3. Size, derived from the carbon pools
-      tmp%diameter(1:m)             = cohort%diameter(1:m)
-      tmp%height(1:m)          = cohort%height(1:m)
-      tmp%basal_area(1:m)      = cohort%basal_area(1:m)
-      tmp%agb(1:m)             = cohort%agb(1:m)
-      tmp%leaf_area(1:m)       = cohort%leaf_area(1:m)
-      tmp%wood_area(1:m)       = cohort%wood_area(1:m)
-      tmp%sapwood_carbon(1:m)  = cohort%sapwood_carbon(1:m)
-      tmp%sapwood_area(1:m)    = cohort%sapwood_area(1:m)
-      tmp%overtopping_lai(1:m) = cohort%overtopping_lai(1:m)
-      !--- 4. Water
-      tmp%leaf_water_mass(1:m) = cohort%leaf_water_mass(1:m)
-      tmp%wood_water_mass(1:m) = cohort%wood_water_mass(1:m)
-      tmp%leaf_surf_water(1:m) = cohort%leaf_surf_water(1:m)
-      tmp%wood_surf_water(1:m) = cohort%wood_surf_water(1:m)
-      tmp%dmax_psi_leaf(1:m)   = cohort%dmax_psi_leaf(1:m)
-      !--- 5. Energy
-      tmp%leaf_energy(1:m) = cohort%leaf_energy(1:m)
-      tmp%wood_energy(1:m) = cohort%wood_energy(1:m)
-      tmp%leaf_temp(1:m)   = cohort%leaf_temp(1:m)
-      tmp%wood_temp(1:m)   = cohort%wood_temp(1:m)
-      tmp%leaf_surf_fliq(1:m) = cohort%leaf_surf_fliq(1:m)
-      tmp%wood_surf_fliq(1:m) = cohort%wood_surf_fliq(1:m)
-      !--- 6. Plastic leaf traits
-      tmp%sla(1:m)                = cohort%sla(1:m)
-      tmp%vcmax25(1:m)            = cohort%vcmax25(1:m)
-      tmp%rd25(1:m)               = cohort%rd25(1:m)
-      tmp%leaf_turnover_rate(1:m) = cohort%leaf_turnover_rate(1:m)
-      !--- 7. Leaf phenology
-      tmp%leaf_flush_tendency(1:m) = cohort%leaf_flush_tendency(1:m)
-      tmp%leaf_shed_tendency(1:m)  = cohort%leaf_shed_tendency(1:m)
-      tmp%growing_degree_days(1:m) = cohort%growing_degree_days(1:m)
-      tmp%cold_degree_days(1:m)    = cohort%cold_degree_days(1:m)
-      tmp%dry_psi_sum(1:m)         = cohort%dry_psi_sum(1:m)
-      tmp%wet_psi_sum(1:m)         = cohort%wet_psi_sum(1:m)
-      tmp%light_hours_mean(1:m)    = cohort%light_hours_mean(1:m)
-      !--- 8. Growth history
-      tmp%growth_avg(1:m)    = cohort%growth_avg(1:m)
-      tmp%growth_accum(1:m)  = cohort%growth_accum(1:m)
-      tmp%growth_count(1:m)  = cohort%growth_count(1:m)
-      tmp%growth_hist(:,1:m) = cohort%growth_hist(:,1:m)
-      !--- 9. Fast-to-slow accumulators
-      tmp%gpp_accum(1:m)           = cohort%gpp_accum(1:m)
-      tmp%leaf_resp_accum(1:m)     = cohort%leaf_resp_accum(1:m)
-      tmp%stem_resp_accum(1:m)     = cohort%stem_resp_accum(1:m)
-      tmp%root_resp_accum(1:m)     = cohort%root_resp_accum(1:m)
-      tmp%light_hours_accum(1:m)   = cohort%light_hours_accum(1:m)
-      tmp%pheno_temp_accum(1:m)    = cohort%pheno_temp_accum(1:m)
-      tmp%dmax_psi_leaf_accum(1:m) = cohort%dmax_psi_leaf_accum(1:m)
-      tmp%light_hours_day(1:m)     = cohort%light_hours_day(1:m)
-      tmp%pheno_temp_day(1:m)      = cohort%pheno_temp_day(1:m)
-      tmp%predawn_psi_leaf(1:m)    = cohort%predawn_psi_leaf(1:m)
-      tmp%days_seen(1:m)           = cohort%days_seen(1:m)
-      !--- 10. Output accumulators
-      !---~---
-      !   Carry the (already grown) diagnostic block over the fresh tmp, whose own diag is
-      ! inactive -- move_cohort_block copies tmp INTO cohort, so it must be the one holding it.
-      !---~---
-      tmp%diag = cohort%diag
-      tmp%sdiag = cohort%sdiag
-      call move_cohort_block(tmp, cohort)
-   end subroutine expand_cohort_block
-
-   !--- Move every allocatable from src into dst (src is reset).
+   !--- Move every per-cohort array from src into dst, with the counts; src's are left unallocated.
    subroutine move_cohort_block(src, dst)
-      type(cohort_block), intent(inout) :: src
-      type(cohort_block), intent(inout) :: dst
+      type(cohort_block), intent(inout) :: src, dst
       dst%n = src%n
       dst%cap = src%cap
       !--- 1. Identity and density
@@ -452,107 +350,150 @@ contains
       call move_alloc(src%days_seen, dst%days_seen)
    end subroutine move_cohort_block
 
-   !---~---
-   !   Centralized lockstep reorder: place old index perm(k) at new position k, for k=1..m.
-   ! Array assignment with a vector subscript on the RHS is evaluated to a temporary
-   ! first, so self-permutation is safe. THIS is the one place that knows every field.
-   !---~---
-   subroutine reorder_cohort_block(cohort, perm, m)
-      type(cohort_block), intent(inout) :: cohort
-      integer(ik),        intent(in)    :: perm(:)
+   !--- Copy slots 1:m of every per-cohort field from src to dst (a block that grows).
+   subroutine copy_cohort_prefix(dst, src, m)
+      type(cohort_block), intent(inout) :: dst
+      type(cohort_block), intent(in)    :: src
       integer(ik),        intent(in)    :: m
       !--- 1. Identity and density
-      cohort%pft(1:m)         = cohort%pft(perm(1:m))
-      cohort%global_id(1:m)   = cohort%global_id(perm(1:m))
-      cohort%owner_patch(1:m) = cohort%owner_patch(perm(1:m))
-      cohort%nplant(1:m)      = cohort%nplant(perm(1:m))
+      dst%pft(1:m)         = src%pft(1:m)
+      dst%global_id(1:m)   = src%global_id(1:m)
+      dst%owner_patch(1:m) = src%owner_patch(1:m)
+      dst%nplant(1:m)      = src%nplant(1:m)
       !--- 2. Carbon pools
-      cohort%leaf_carbon(1:m)          = cohort%leaf_carbon(perm(1:m))
-      cohort%fineroot_carbon(1:m)      = cohort%fineroot_carbon(perm(1:m))
-      cohort%wood_carbon(1:m)          = cohort%wood_carbon(perm(1:m))
-      cohort%nonstructural_carbon(1:m) = cohort%nonstructural_carbon(perm(1:m))
+      dst%leaf_carbon(1:m)          = src%leaf_carbon(1:m)
+      dst%fineroot_carbon(1:m)      = src%fineroot_carbon(1:m)
+      dst%wood_carbon(1:m)          = src%wood_carbon(1:m)
+      dst%nonstructural_carbon(1:m) = src%nonstructural_carbon(1:m)
       !--- 3. Size, derived from the carbon pools
-      cohort%diameter(1:m)             = cohort%diameter(perm(1:m))
-      cohort%height(1:m)          = cohort%height(perm(1:m))
-      cohort%basal_area(1:m)      = cohort%basal_area(perm(1:m))
-      cohort%agb(1:m)             = cohort%agb(perm(1:m))
-      cohort%leaf_area(1:m)       = cohort%leaf_area(perm(1:m))
-      cohort%wood_area(1:m)       = cohort%wood_area(perm(1:m))
-      cohort%sapwood_carbon(1:m)  = cohort%sapwood_carbon(perm(1:m))
-      cohort%sapwood_area(1:m)    = cohort%sapwood_area(perm(1:m))
-      cohort%overtopping_lai(1:m) = cohort%overtopping_lai(perm(1:m))
+      dst%diameter(1:m)        = src%diameter(1:m)
+      dst%height(1:m)          = src%height(1:m)
+      dst%basal_area(1:m)      = src%basal_area(1:m)
+      dst%agb(1:m)             = src%agb(1:m)
+      dst%leaf_area(1:m)       = src%leaf_area(1:m)
+      dst%wood_area(1:m)       = src%wood_area(1:m)
+      dst%sapwood_carbon(1:m)  = src%sapwood_carbon(1:m)
+      dst%sapwood_area(1:m)    = src%sapwood_area(1:m)
+      dst%overtopping_lai(1:m) = src%overtopping_lai(1:m)
       !--- 4. Water
-      cohort%leaf_water_mass(1:m) = cohort%leaf_water_mass(perm(1:m))
-      cohort%wood_water_mass(1:m) = cohort%wood_water_mass(perm(1:m))
-      cohort%leaf_surf_water(1:m) = cohort%leaf_surf_water(perm(1:m))
-      cohort%wood_surf_water(1:m) = cohort%wood_surf_water(perm(1:m))
-      cohort%dmax_psi_leaf(1:m)   = cohort%dmax_psi_leaf(perm(1:m))
+      dst%leaf_water_mass(1:m) = src%leaf_water_mass(1:m)
+      dst%wood_water_mass(1:m) = src%wood_water_mass(1:m)
+      dst%leaf_surf_water(1:m) = src%leaf_surf_water(1:m)
+      dst%wood_surf_water(1:m) = src%wood_surf_water(1:m)
+      dst%dmax_psi_leaf(1:m)   = src%dmax_psi_leaf(1:m)
       !--- 5. Energy
-      cohort%leaf_energy(1:m) = cohort%leaf_energy(perm(1:m))
-      cohort%wood_energy(1:m) = cohort%wood_energy(perm(1:m))
-      cohort%leaf_temp(1:m)   = cohort%leaf_temp(perm(1:m))
-      cohort%wood_temp(1:m)   = cohort%wood_temp(perm(1:m))
-      cohort%leaf_surf_fliq(1:m) = cohort%leaf_surf_fliq(perm(1:m))
-      cohort%wood_surf_fliq(1:m) = cohort%wood_surf_fliq(perm(1:m))
+      dst%leaf_energy(1:m)    = src%leaf_energy(1:m)
+      dst%wood_energy(1:m)    = src%wood_energy(1:m)
+      dst%leaf_temp(1:m)      = src%leaf_temp(1:m)
+      dst%wood_temp(1:m)      = src%wood_temp(1:m)
+      dst%leaf_surf_fliq(1:m) = src%leaf_surf_fliq(1:m)
+      dst%wood_surf_fliq(1:m) = src%wood_surf_fliq(1:m)
       !--- 6. Plastic leaf traits
-      cohort%sla(1:m)                = cohort%sla(perm(1:m))
-      cohort%vcmax25(1:m)            = cohort%vcmax25(perm(1:m))
-      cohort%rd25(1:m)               = cohort%rd25(perm(1:m))
-      cohort%leaf_turnover_rate(1:m) = cohort%leaf_turnover_rate(perm(1:m))
+      dst%sla(1:m)                = src%sla(1:m)
+      dst%vcmax25(1:m)            = src%vcmax25(1:m)
+      dst%rd25(1:m)               = src%rd25(1:m)
+      dst%leaf_turnover_rate(1:m) = src%leaf_turnover_rate(1:m)
       !--- 7. Leaf phenology
-      cohort%leaf_flush_tendency(1:m) = cohort%leaf_flush_tendency(perm(1:m))
-      cohort%leaf_shed_tendency(1:m)  = cohort%leaf_shed_tendency(perm(1:m))
-      cohort%growing_degree_days(1:m) = cohort%growing_degree_days(perm(1:m))
-      cohort%cold_degree_days(1:m)    = cohort%cold_degree_days(perm(1:m))
-      cohort%dry_psi_sum(1:m)         = cohort%dry_psi_sum(perm(1:m))
-      cohort%wet_psi_sum(1:m)         = cohort%wet_psi_sum(perm(1:m))
-      cohort%light_hours_mean(1:m)    = cohort%light_hours_mean(perm(1:m))
+      dst%leaf_flush_tendency(1:m) = src%leaf_flush_tendency(1:m)
+      dst%leaf_shed_tendency(1:m)  = src%leaf_shed_tendency(1:m)
+      dst%growing_degree_days(1:m) = src%growing_degree_days(1:m)
+      dst%cold_degree_days(1:m)    = src%cold_degree_days(1:m)
+      dst%dry_psi_sum(1:m)         = src%dry_psi_sum(1:m)
+      dst%wet_psi_sum(1:m)         = src%wet_psi_sum(1:m)
+      dst%light_hours_mean(1:m)    = src%light_hours_mean(1:m)
       !--- 8. Growth history
-      cohort%growth_avg(1:m)    = cohort%growth_avg(perm(1:m))
-      cohort%growth_accum(1:m)  = cohort%growth_accum(perm(1:m))
-      cohort%growth_count(1:m)  = cohort%growth_count(perm(1:m))
-      cohort%growth_hist(:,1:m) = cohort%growth_hist(:,perm(1:m))
+      dst%growth_avg(1:m)     = src%growth_avg(1:m)
+      dst%growth_accum(1:m)   = src%growth_accum(1:m)
+      dst%growth_count(1:m)   = src%growth_count(1:m)
+      dst%growth_hist(:, 1:m) = src%growth_hist(:, 1:m)
       !--- 9. Fast-to-slow accumulators
-      cohort%gpp_accum(1:m)           = cohort%gpp_accum(perm(1:m))
-      cohort%leaf_resp_accum(1:m)     = cohort%leaf_resp_accum(perm(1:m))
-      cohort%stem_resp_accum(1:m)     = cohort%stem_resp_accum(perm(1:m))
-      cohort%root_resp_accum(1:m)     = cohort%root_resp_accum(perm(1:m))
-      cohort%light_hours_accum(1:m)   = cohort%light_hours_accum(perm(1:m))
-      cohort%pheno_temp_accum(1:m)    = cohort%pheno_temp_accum(perm(1:m))
-      cohort%dmax_psi_leaf_accum(1:m) = cohort%dmax_psi_leaf_accum(perm(1:m))
-      cohort%light_hours_day(1:m)     = cohort%light_hours_day(perm(1:m))
-      cohort%pheno_temp_day(1:m)      = cohort%pheno_temp_day(perm(1:m))
-      cohort%predawn_psi_leaf(1:m)    = cohort%predawn_psi_leaf(perm(1:m))
-      cohort%days_seen(1:m)           = cohort%days_seen(perm(1:m))
-      !--- 10. Output accumulators
-      !---~---
-      !   The diagnostic accumulators ride the SAME permutation. One call, and it cannot omit
-      ! a field: they are rows of one 2-D array (ed_diag_vars, principle 4).
-      !---~---
-      call reorder_cohort_diag(cohort%diag,  perm, m)
-      call reorder_cohort_diag(cohort%sdiag, perm, m)
-      cohort%n = m
-   end subroutine reorder_cohort_block
+      dst%gpp_accum(1:m)           = src%gpp_accum(1:m)
+      dst%leaf_resp_accum(1:m)     = src%leaf_resp_accum(1:m)
+      dst%stem_resp_accum(1:m)     = src%stem_resp_accum(1:m)
+      dst%root_resp_accum(1:m)     = src%root_resp_accum(1:m)
+      dst%light_hours_accum(1:m)   = src%light_hours_accum(1:m)
+      dst%pheno_temp_accum(1:m)    = src%pheno_temp_accum(1:m)
+      dst%dmax_psi_leaf_accum(1:m) = src%dmax_psi_leaf_accum(1:m)
+      dst%light_hours_day(1:m)     = src%light_hours_day(1:m)
+      dst%pheno_temp_day(1:m)      = src%pheno_temp_day(1:m)
+      dst%predawn_psi_leaf(1:m)    = src%predawn_psi_leaf(1:m)
+      dst%days_seen(1:m)           = src%days_seen(1:m)
+   end subroutine copy_cohort_prefix
 
-   !--- Compact by keep-mask (length n): drop entries where keep is .false.
-   subroutine compact_cohort_block(cohort, keep)
+   !---~---
+   !   Put old slot perm(k) at slot k, for k = lo..hi, in every per-cohort field that moves with its
+   ! slot. A vector subscript on the right is evaluated first, so the permutation is safe in place.
+   !---~---
+   subroutine permute_cohort_fields(cohort, perm, lo, hi)
       type(cohort_block), intent(inout) :: cohort
-      logical,            intent(in)    :: keep(:)
-      integer(ik), allocatable :: perm(:)
-      integer(ik)              :: i, m
-      allocate(perm(cohort%n))
-      m = 0_ik
-      do i = 1_ik, cohort%n
-         if (keep(i)) then
-            m = m + 1_ik
-            perm(m) = i
-         end if
-      end do
-      call reorder_cohort_block(cohort, perm, m)
-   end subroutine compact_cohort_block
+      integer(ik),        intent(in)    :: perm(:), lo, hi
+      !--- 1. Identity and density
+      cohort%pft(lo:hi)         = cohort%pft(perm(lo:hi))
+      cohort%global_id(lo:hi)   = cohort%global_id(perm(lo:hi))
+      cohort%owner_patch(lo:hi) = cohort%owner_patch(perm(lo:hi))
+      cohort%nplant(lo:hi)      = cohort%nplant(perm(lo:hi))
+      !--- 2. Carbon pools
+      cohort%leaf_carbon(lo:hi)          = cohort%leaf_carbon(perm(lo:hi))
+      cohort%fineroot_carbon(lo:hi)      = cohort%fineroot_carbon(perm(lo:hi))
+      cohort%wood_carbon(lo:hi)          = cohort%wood_carbon(perm(lo:hi))
+      cohort%nonstructural_carbon(lo:hi) = cohort%nonstructural_carbon(perm(lo:hi))
+      !--- 3. Size, derived from the carbon pools
+      cohort%diameter(lo:hi)        = cohort%diameter(perm(lo:hi))
+      cohort%height(lo:hi)          = cohort%height(perm(lo:hi))
+      cohort%basal_area(lo:hi)      = cohort%basal_area(perm(lo:hi))
+      cohort%agb(lo:hi)             = cohort%agb(perm(lo:hi))
+      cohort%leaf_area(lo:hi)       = cohort%leaf_area(perm(lo:hi))
+      cohort%wood_area(lo:hi)       = cohort%wood_area(perm(lo:hi))
+      cohort%sapwood_carbon(lo:hi)  = cohort%sapwood_carbon(perm(lo:hi))
+      cohort%sapwood_area(lo:hi)    = cohort%sapwood_area(perm(lo:hi))
+      cohort%overtopping_lai(lo:hi) = cohort%overtopping_lai(perm(lo:hi))
+      !--- 4. Water
+      cohort%leaf_water_mass(lo:hi) = cohort%leaf_water_mass(perm(lo:hi))
+      cohort%wood_water_mass(lo:hi) = cohort%wood_water_mass(perm(lo:hi))
+      cohort%leaf_surf_water(lo:hi) = cohort%leaf_surf_water(perm(lo:hi))
+      cohort%wood_surf_water(lo:hi) = cohort%wood_surf_water(perm(lo:hi))
+      cohort%dmax_psi_leaf(lo:hi)   = cohort%dmax_psi_leaf(perm(lo:hi))
+      !--- 5. Energy
+      cohort%leaf_energy(lo:hi)    = cohort%leaf_energy(perm(lo:hi))
+      cohort%wood_energy(lo:hi)    = cohort%wood_energy(perm(lo:hi))
+      cohort%leaf_temp(lo:hi)      = cohort%leaf_temp(perm(lo:hi))
+      cohort%wood_temp(lo:hi)      = cohort%wood_temp(perm(lo:hi))
+      cohort%leaf_surf_fliq(lo:hi) = cohort%leaf_surf_fliq(perm(lo:hi))
+      cohort%wood_surf_fliq(lo:hi) = cohort%wood_surf_fliq(perm(lo:hi))
+      !--- 6. Plastic leaf traits
+      cohort%sla(lo:hi)                = cohort%sla(perm(lo:hi))
+      cohort%vcmax25(lo:hi)            = cohort%vcmax25(perm(lo:hi))
+      cohort%rd25(lo:hi)               = cohort%rd25(perm(lo:hi))
+      cohort%leaf_turnover_rate(lo:hi) = cohort%leaf_turnover_rate(perm(lo:hi))
+      !--- 7. Leaf phenology
+      cohort%leaf_flush_tendency(lo:hi) = cohort%leaf_flush_tendency(perm(lo:hi))
+      cohort%leaf_shed_tendency(lo:hi)  = cohort%leaf_shed_tendency(perm(lo:hi))
+      cohort%growing_degree_days(lo:hi) = cohort%growing_degree_days(perm(lo:hi))
+      cohort%cold_degree_days(lo:hi)    = cohort%cold_degree_days(perm(lo:hi))
+      cohort%dry_psi_sum(lo:hi)         = cohort%dry_psi_sum(perm(lo:hi))
+      cohort%wet_psi_sum(lo:hi)         = cohort%wet_psi_sum(perm(lo:hi))
+      cohort%light_hours_mean(lo:hi)    = cohort%light_hours_mean(perm(lo:hi))
+      !--- 8. Growth history
+      cohort%growth_avg(lo:hi)     = cohort%growth_avg(perm(lo:hi))
+      cohort%growth_accum(lo:hi)   = cohort%growth_accum(perm(lo:hi))
+      cohort%growth_count(lo:hi)   = cohort%growth_count(perm(lo:hi))
+      cohort%growth_hist(:, lo:hi) = cohort%growth_hist(:, perm(lo:hi))
+      !--- 9. Fast-to-slow accumulators
+      cohort%gpp_accum(lo:hi)           = cohort%gpp_accum(perm(lo:hi))
+      cohort%leaf_resp_accum(lo:hi)     = cohort%leaf_resp_accum(perm(lo:hi))
+      cohort%stem_resp_accum(lo:hi)     = cohort%stem_resp_accum(perm(lo:hi))
+      cohort%root_resp_accum(lo:hi)     = cohort%root_resp_accum(perm(lo:hi))
+      cohort%light_hours_accum(lo:hi)   = cohort%light_hours_accum(perm(lo:hi))
+      cohort%pheno_temp_accum(lo:hi)    = cohort%pheno_temp_accum(perm(lo:hi))
+      cohort%dmax_psi_leaf_accum(lo:hi) = cohort%dmax_psi_leaf_accum(perm(lo:hi))
+      cohort%light_hours_day(lo:hi)     = cohort%light_hours_day(perm(lo:hi))
+      cohort%pheno_temp_day(lo:hi)      = cohort%pheno_temp_day(perm(lo:hi))
+      cohort%predawn_psi_leaf(lo:hi)    = cohort%predawn_psi_leaf(perm(lo:hi))
+      cohort%days_seen(lo:hi)           = cohort%days_seen(perm(lo:hi))
+   end subroutine permute_cohort_fields
 
-   !--- Copy every per-cohort field from slot src to slot dst (centralized).
-   subroutine copy_cohort(cohort, dst, src)
+   !--- Copy every per-cohort field of slot src to slot dst.
+   subroutine copy_cohort_fields(cohort, dst, src)
       type(cohort_block), intent(inout) :: cohort
       integer(ik),        intent(in)    :: dst, src
       !--- 1. Identity and density
@@ -566,7 +507,7 @@ contains
       cohort%wood_carbon(dst)          = cohort%wood_carbon(src)
       cohort%nonstructural_carbon(dst) = cohort%nonstructural_carbon(src)
       !--- 3. Size, derived from the carbon pools
-      cohort%diameter(dst)             = cohort%diameter(src)
+      cohort%diameter(dst)        = cohort%diameter(src)
       cohort%height(dst)          = cohort%height(src)
       cohort%basal_area(dst)      = cohort%basal_area(src)
       cohort%agb(dst)             = cohort%agb(src)
@@ -582,10 +523,10 @@ contains
       cohort%wood_surf_water(dst) = cohort%wood_surf_water(src)
       cohort%dmax_psi_leaf(dst)   = cohort%dmax_psi_leaf(src)
       !--- 5. Energy
-      cohort%leaf_energy(dst) = cohort%leaf_energy(src)
-      cohort%wood_energy(dst) = cohort%wood_energy(src)
-      cohort%leaf_temp(dst)   = cohort%leaf_temp(src)
-      cohort%wood_temp(dst)   = cohort%wood_temp(src)
+      cohort%leaf_energy(dst)    = cohort%leaf_energy(src)
+      cohort%wood_energy(dst)    = cohort%wood_energy(src)
+      cohort%leaf_temp(dst)      = cohort%leaf_temp(src)
+      cohort%wood_temp(dst)      = cohort%wood_temp(src)
       cohort%leaf_surf_fliq(dst) = cohort%leaf_surf_fliq(src)
       cohort%wood_surf_fliq(dst) = cohort%wood_surf_fliq(src)
       !--- 6. Plastic leaf traits
@@ -602,10 +543,10 @@ contains
       cohort%wet_psi_sum(dst)         = cohort%wet_psi_sum(src)
       cohort%light_hours_mean(dst)    = cohort%light_hours_mean(src)
       !--- 8. Growth history
-      cohort%growth_avg(dst)    = cohort%growth_avg(src)
-      cohort%growth_accum(dst)  = cohort%growth_accum(src)
-      cohort%growth_count(dst)  = cohort%growth_count(src)
-      cohort%growth_hist(:,dst) = cohort%growth_hist(:,src)
+      cohort%growth_avg(dst)     = cohort%growth_avg(src)
+      cohort%growth_accum(dst)   = cohort%growth_accum(src)
+      cohort%growth_count(dst)   = cohort%growth_count(src)
+      cohort%growth_hist(:, dst) = cohort%growth_hist(:, src)
       !--- 9. Fast-to-slow accumulators
       cohort%gpp_accum(dst)           = cohort%gpp_accum(src)
       cohort%leaf_resp_accum(dst)     = cohort%leaf_resp_accum(src)
@@ -618,7 +559,67 @@ contains
       cohort%pheno_temp_day(dst)      = cohort%pheno_temp_day(src)
       cohort%predawn_psi_leaf(dst)    = cohort%predawn_psi_leaf(src)
       cohort%days_seen(dst)           = cohort%days_seen(src)
-      !--- 10. Output accumulators
+   end subroutine copy_cohort_fields
+   !--- END GENERATED cohort lockstep
+
+   !---~---
+   !   expand_cohort_block -- make room for at least `need` cohorts, growing the block only if it
+   ! must: n is the LIVE count and cap the ALLOCATED one (slots n+1..cap are reserve). A caller
+   ! about to append cohorts calls it first; it does nothing when there is room, and otherwise
+   ! grows 1.5x, for amortized-O(1) appends, copying the live 1:n prefix. The diagnostic blocks
+   ! grow in place.
+   !---~---
+   subroutine expand_cohort_block(cohort, need)
+      type(cohort_block), intent(inout) :: cohort
+      integer(ik),        intent(in)    :: need
+      type(cohort_block)                :: tmp
+      integer(ik)                       :: newcap
+      if (need <= cohort%cap) return
+      newcap = max(need, (cohort%cap * 3_ik) / 2_ik + 1_ik)
+      call expand_cohort_diag(cohort%diag,  newcap)
+      call expand_cohort_diag(cohort%sdiag, newcap)
+      call alloc_cohort_block(tmp, newcap, int(size(cohort%growth_hist, 1), ik))  ! keep the window size
+      tmp%n = cohort%n
+      call copy_cohort_prefix(tmp, cohort, cohort%n)
+      call move_cohort_block(tmp, cohort)
+   end subroutine expand_cohort_block
+
+   !---~---
+   !   Put old slot perm(k) at slot k, for k = 1..m, in every cohort field and in the diagnostics,
+   ! and make m the count. Every structural change goes through here.
+   !---~---
+   subroutine reorder_cohort_block(cohort, perm, m)
+      type(cohort_block), intent(inout) :: cohort
+      integer(ik),        intent(in)    :: perm(:)
+      integer(ik),        intent(in)    :: m
+      if (m > 0_ik) call permute_cohort_fields(cohort, perm, 1_ik, m)
+      !--- The diagnostics ride the same permutation (ed_diag_vars, principle 4).
+      call reorder_cohort_diag(cohort%diag,  perm, m)
+      call reorder_cohort_diag(cohort%sdiag, perm, m)
+      cohort%n = m
+   end subroutine reorder_cohort_block
+
+   !--- Compact by keep-mask (length n): drop the cohorts whose keep is .false., the rest in order.
+   subroutine compact_cohort_block(cohort, keep)
+      type(cohort_block), intent(inout) :: cohort
+      logical,            intent(in)    :: keep(:)
+      integer(ik) :: perm(cohort%n)
+      integer(ik) :: i, m
+      m = 0_ik
+      do i = 1_ik, cohort%n
+         if (keep(i)) then
+            m = m + 1_ik
+            perm(m) = i
+         end if
+      end do
+      call reorder_cohort_block(cohort, perm, m)
+   end subroutine compact_cohort_block
+
+   !--- Copy every field of slot src to slot dst, the diagnostics too.
+   subroutine copy_cohort(cohort, dst, src)
+      type(cohort_block), intent(inout) :: cohort
+      integer(ik),        intent(in)    :: dst, src
+      call copy_cohort_fields(cohort, dst, src)
       call copy_cohort_diag(cohort%diag,  dst, src)
       call copy_cohort_diag(cohort%sdiag, dst, src)
    end subroutine copy_cohort
