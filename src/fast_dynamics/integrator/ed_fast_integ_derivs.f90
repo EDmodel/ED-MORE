@@ -176,9 +176,11 @@ contains
    end subroutine surface_derivs
 
    !---~---
-   !   The canopy's demand at one canopy-air state: each cohort's wood and leaf energy balance, its
-   ! transpiration and its surface water's evaporation, without the ground, whose exchange the
-   ! tissues' does not depend on (surface_derivs is this and the ground and the canopy air).
+   !   The canopy's demand at one canopy-air state: each cohort's leaf energy balance, its
+   ! transpiration and its surface water's evaporation, without the wood and the ground, which a
+   ! leaf's balance does not read (surface_derivs is the leaves, the wood, the ground and the
+   ! canopy air). Of the record it fills, the leaves' members are the result; each wood is left at
+   ! its start-of-step temperature, exchanging nothing.
    !---~---
    pure subroutine canopy_demand(y, cas, tissue, veg_surface, n, f, counts)
       type(surface_state_t),    intent(in)    :: y
@@ -190,7 +192,7 @@ contains
       type(solve_counts_t), optional, intent(inout) :: counts   ! the tissue sweep's work (ed_solve_counts)
       real(wp) :: tcas, qcas, qsat_c, coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet
       call canopy_tissue_part(y, cas, tissue, veg_surface, n, f, tcas, qcas, qsat_c, coh_h, coh_qw, coh_transp,       &
-                              coh_surface_evap, coh_rnet, counts)
+                              coh_surface_evap, coh_rnet, counts, leaf_only=.true.)
    end subroutine canopy_demand
 
    !---~---
@@ -201,7 +203,7 @@ contains
    ! tissues saw, and the canopy's sums.
    !---~---
    pure subroutine canopy_tissue_part(y, cas, tissue, veg_surface, n, f, tcas, qcas, qsat_c, coh_h, coh_qw,       &
-                                      coh_transp, coh_surface_evap, coh_rnet, counts)
+                                      coh_transp, coh_surface_evap, coh_rnet, counts, leaf_only)
       type(surface_state_t),    intent(in)    :: y
       type(cas_boundary_t),     intent(in)    :: cas
       type(plant_energy_env_t), intent(in)    :: tissue
@@ -211,6 +213,7 @@ contains
       real(wp),                 intent(out)   :: tcas, qcas, qsat_c                    ! [K], [kg/kg], [kg/kg]
       real(wp),                 intent(out)   :: coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet
       type(solve_counts_t), optional, intent(inout) :: counts
+      logical,              optional, intent(in)    :: leaf_only   ! the leaves alone (canopy_tissue_energy)
       real(wp) :: dqdt, qsat_i, dqdt_i
       call ensure_surface_tend(f, n)
       tcas   = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_mixr)
@@ -227,7 +230,7 @@ contains
       call canopy_tissue_energy(tissue, veg_surface, tcas, qcas, qsat_c, dqdt, qsat_i, dqdt_i, cas%rho, n,            &
                                 f%leaf_temp, f%wood_temp, f%leaf_latent, f%wood_latent, f%transp_c,                  &
                                 f%leaf_surface_evap, f%wood_surface_evap, coh_h, coh_qw, coh_transp, coh_surface_evap, &
-                                coh_rnet, film_cut=f%film_cut, counts=counts)
+                                coh_rnet, film_cut=f%film_cut, counts=counts, leaf_only=leaf_only)
    end subroutine canopy_tissue_part
 
    !---~---

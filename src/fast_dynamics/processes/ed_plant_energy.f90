@@ -567,7 +567,7 @@ contains
    pure subroutine canopy_tissue_energy(env, veg_surface, t_cas, q_cas, qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt,  &
                                         rho, n, leaf_temp, wood_temp, leaf_latent, wood_latent, transp,              &
                                         leaf_surface_evap, wood_surface_evap, h_canopy, qw_canopy, transp_canopy,    &
-                                        veg_surface_evap, rnet_canopy, film_cut, counts)
+                                        veg_surface_evap, rnet_canopy, film_cut, counts, leaf_only)
       type(plant_energy_env_t), intent(in)    :: env    ! the cohorts' energy-balance inputs
       type(canopy_water_out_t), intent(in)    :: veg_surface   ! the surface water's wetted fractions, conductances, capture
       real(wp),                 intent(in)    :: t_cas      ! [K]       canopy-air temperature
@@ -592,13 +592,22 @@ contains
       !---~---
       real(wp),             optional, intent(out)   :: film_cut
       type(solve_counts_t), optional, intent(inout) :: counts
+      !---~---
+      !   The leaves alone: each wood keeps its start-of-step temperature and exchanges nothing.
+      ! For a caller that reads only the leaves' results (the start-of-step transpiration demand):
+      ! a leaf's balance reads its wood's only where the leaf has no area, and then transpires
+      ! nothing.
+      !---~---
+      logical,              optional, intent(in)    :: leaf_only
       type(latent_pathway_t) :: leaf_dry, leaf_wet, wood_dry, wood_wet
       type(dew_pathway_t)    :: leaf_dew
       real(wp)    :: q_def, h_evap, q_leaf, q_wood, exposed, q_def_s, slope_s
       real(wp)    :: dtl, transp_i, dh, dtw, transp_w, dh_w
       real(wp)    :: cut_w, cut_l             ! [kg/m2/s] the wood's and the leaf's surface water cut to its supply
       integer(ik) :: i, dew_w, dew_l, film_w, film_l   ! the relaxations each balance retook
-      logical     :: plateau_w, plateau_l, edge_w, edge_l, wet
+      logical     :: plateau_w, plateau_l, edge_w, edge_l, wet, with_wood
+      with_wood = .true.
+      if (present(leaf_only)) with_wood = .not. leaf_only
       q_def  = qsat_cas - q_cas
       if (present(film_cut)) film_cut = 0.0_wp
       call tally(counts, SC_TISSUE_SWEEP)
@@ -652,22 +661,34 @@ contains
             end if
          end if
          call limit_film_pathway(leaf_wet, veg_surface%f_wet_c(i), veg_surface%supply_leaf(i))
-         wood_dry = latent_pathway_t(h_vap=h_evap)                ! wood does not transpire
-         call frozen_share_saturation(env%wood_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
-                                      q_def, q_def_s, slope_s)
-         wood_wet = latent_pathway(h_evap - env%wood_surf_u0(i), rho, veg_surface%g_surf_wood(i), slope_s, q_def_s)
-         call limit_film_pathway(wood_wet, veg_surface%f_wet_c(i), veg_surface%supply_wood(i))
-         !---~---
-         !   Each tissue's net longwave is the two-stream's for the whole step, every emitter at
-         ! its start-of-step temperature (vegetation_energy_dynamics.md, "The longwave is held
-         ! over the step"). Wood: q_wood_net enters as q_extra, as qwflux_wl does for the leaf.
-         !---~---
-         call tissue_energy_balance(env%abs_sw_wood(i), env%abs_lw_wood(i), exposed * q_wood,                  &
-                                    env%h_coeff_w(i), wood_dry, wood_wet, veg_surface%f_wet_c(i), t_cas, t_cas, &
-                                    env%wood_hcap_per_dt(i), env%t_wood0(i), env%wood_melt_room(i),             &
-                                    env%wood_freeze_room(i), dtw, wood_temp(i), transp_w, wood_surface_evap(i), &
-                                    dh_w, wood_latent(i), film_cut=cut_w, n_dew_retake=dew_w,                    &
-                                    n_film_retake=film_w, plateau=plateau_w, dew_edge=edge_w)
+         if (with_wood) then
+            wood_dry = latent_pathway_t(h_vap=h_evap)                ! wood does not transpire
+            call frozen_share_saturation(env%wood_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,  &
+                                         q_def, q_def_s, slope_s)
+            wood_wet = latent_pathway(h_evap - env%wood_surf_u0(i), rho, veg_surface%g_surf_wood(i), slope_s, q_def_s)
+            call limit_film_pathway(wood_wet, veg_surface%f_wet_c(i), veg_surface%supply_wood(i))
+            !---~---
+            !   Each tissue's net longwave is the two-stream's for the whole step, every emitter at
+            ! its start-of-step temperature (vegetation_energy_dynamics.md, "The longwave is held
+            ! over the step"). Wood: q_wood_net enters as q_extra, as qwflux_wl does for the leaf.
+            !---~---
+            call tissue_energy_balance(env%abs_sw_wood(i), env%abs_lw_wood(i), exposed * q_wood,               &
+                                       env%h_coeff_w(i), wood_dry, wood_wet, veg_surface%f_wet_c(i), t_cas, t_cas, &
+                                       env%wood_hcap_per_dt(i), env%t_wood0(i), env%wood_melt_room(i),          &
+                                       env%wood_freeze_room(i), dtw, wood_temp(i), transp_w, wood_surface_evap(i), &
+                                       dh_w, wood_latent(i), film_cut=cut_w, n_dew_retake=dew_w,                 &
+                                       n_film_retake=film_w, plateau=plateau_w, dew_edge=edge_w)
+         else
+            wood_temp(i)         = env%t_wood0(i)
+            wood_latent(i)       = 0.0_wp
+            wood_surface_evap(i) = 0.0_wp
+            dh_w      = 0.0_wp
+            cut_w     = 0.0_wp
+            dew_w     = 0_ik
+            film_w    = 0_ik
+            plateau_w = .false.
+            edge_w    = .false.
+         end if
          call tissue_energy_balance(env%abs_sw(i), env%abs_lw(i), exposed * q_leaf,                            &
                                     env%h_coeff_leaf(i), leaf_dry, leaf_wet, veg_surface%f_wet_c(i), t_cas,     &
                                     wood_temp(i),                                                                &
