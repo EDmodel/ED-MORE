@@ -374,8 +374,7 @@ contains
 
       !---~---
       !   ONE declination behind both solar consumers. solar_cosz and daylength both read
-      ! solar_declination, Cooper's form (docs/science/forcing.md eq. (4)); two standard
-      ! approximations, Cooper and White (1997), differ by a 1.25-day phase offset. Each
+      ! solar_declination, Spencer's series (docs/science/forcing.md eq. (4)). Each
       ! consumer is INVERTED back to a declination rather than the formula re-implemented, so a
       ! divergence is caught even if the formula itself changes.
       !---~---
@@ -384,6 +383,12 @@ contains
          integer(ik) :: d, doy
          real(wp),    parameter :: PI_ = 3.14159265358979323846_wp
          integer(ik), parameter :: DOYS(4) = [ 46_ik, 105_ik, 196_ik, 288_ik ]
+         !--- Reference declinations [deg] (see below), and the tolerance on each [deg].
+         integer(ik),       parameter :: REF_DOY(4)  = [ 80_ik, 172_ik, 266_ik, 355_ik ]
+         character(len=18), parameter :: REF_NAME(4) = [ character(len=18) :: 'March equinox',               &
+                                                         'June solstice', 'September equinox', 'December solstice' ]
+         real(wp),          parameter :: REF_DECL(4) = [ 0.403_wp, 23.434_wp, -0.240_wp, -23.434_wp ]
+         real(wp),          parameter :: REF_TOL(4)  = [ 0.5_wp, 0.05_wp, 0.5_wp, 0.05_wp ]
          lat = 42.44_wp
          do d = 1_ik, size(DOYS, kind=ik)
             doy  = DOYS(d)
@@ -399,12 +404,18 @@ contains
             call check('daylength uses solar_declination', decl_from_dl, decl, 1.0e-12_wp)
          end do
          !---~---
-         !   The shared function is the Cooper form: zero declination at its ascending crossing
-         ! (doy 81), positive in NH summer, negative in NH winter.
+         !   The shared function is Spencer's (1971) series: on 1 January (day angle 0) it is the
+         ! sum of its cosine coefficients, -0.402449 rad. Against reference values, each UTC day's
+         ! mean declination over 2025-2028 (a leap cycle) from the Astronomical Almanac's
+         ! low-precision sun (about 0.01 deg): within 0.05 deg at the solstices, and within
+         ! 0.5 deg at the equinoxes, where the series runs about a day behind today's sun
+         ! (Cooper's one-term form missed the equinoxes by 0.8 deg).
          !---~---
-         call check('declination ~ 0 at doy 81', solar_declination(81_ik), 0.0_wp, 1.0e-3_wp)
-         call check_true('declination near +23.45 deg at the June solstice', solar_declination(172_ik) > 0.40_wp)
-         call check_true('declination near -23.45 deg at the December solstice', solar_declination(355_ik) < -0.40_wp)
+         call check('declination: Spencer on 1 January', solar_declination(1_ik), -0.402449_wp, 1.0e-12_wp)
+         do d = 1_ik, size(REF_DOY, kind=ik)
+            call check('declination [deg] against the almanac: ' // trim(REF_NAME(d)),                        &
+                       solar_declination(REF_DOY(d)) * 180.0_wp / PI_, REF_DECL(d), REF_TOL(d))
+         end do
       end block
       !---~---
       !   The day length's polar branches: a polar day at 80 N in June, a polar night in

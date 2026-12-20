@@ -159,8 +159,11 @@ def equation_of_time(doy):
 
 
 def solar_declination(doy):
-    """[rad] Cooper (1969), as ed_time%solar_declination."""
-    return 23.45 * np.pi / 180.0 * np.sin(2.0 * np.pi * (284.0 + np.asarray(doy, dtype=float)) / 365.0)
+    """[rad] Spencer's (1971) Fourier series, as ed_time%solar_declination."""
+    b = 2.0 * np.pi * (np.asarray(doy, dtype=float) - 1.0) / 365.0
+    return (0.006918 - 0.399912 * np.cos(b) + 0.070257 * np.sin(b)
+            - 0.006758 * np.cos(2.0 * b) + 0.000907 * np.sin(2.0 * b)
+            - 0.002697 * np.cos(3.0 * b) + 0.001480 * np.sin(3.0 * b))
 
 
 def earth_sun_distance_factor(stamps):

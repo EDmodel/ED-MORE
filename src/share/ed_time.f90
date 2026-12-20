@@ -77,21 +77,25 @@ contains
    end function day_of_year
 
    !---~---
-   !   The solar declination [rad], Cooper (1969): 23.45 deg sin(2 pi (284 + doy)/365)
+   !   The solar declination [rad], Spencer's (1971) Fourier series in the day angle
+   ! b = 2 pi (doy - 1)/365, the source of the equation of time below
    ! (docs/science/forcing.md eq. (4)). It is the model's only declination:
    ! solar_cosz and daylength both use it.
    !---~---
    elemental real(wp) function solar_declination(doy) result(decl)
       integer(ik), intent(in) :: doy          ! day of year (1 = 1 January)
-      decl = 23.45_wp * pi / 180.0_wp * sin(2.0_wp * pi * (284.0_wp + real(doy, wp)) / 365.0_wp)
+      real(wp) :: b
+      b = 2.0_wp * pi * real(doy - 1_ik, wp) / 365.0_wp
+      decl = 0.006918_wp - 0.399912_wp * cos(b)          + 0.070257_wp * sin(b)                     &
+                         - 0.006758_wp * cos(2.0_wp * b) + 0.000907_wp * sin(2.0_wp * b)            &
+                         - 0.002697_wp * cos(3.0_wp * b) + 0.001480_wp * sin(3.0_wp * b)
    end function solar_declination
 
    !---~---
    !   The Earth-Sun distance factor (r0/r)^2 = 1 + 0.033 cos(2 pi doy/365), Duffie & Beckman
    ! (2013), Solar Engineering of Thermal Processes, 4th ed., Wiley, §1.4
-   ! (doi:10.1002/9781118671603), the same text the declination above comes from through Cooper
-   ! (1969). The irradiance above the atmosphere is the solar constant times it: +3.3 % in early
-   ! January, -3.3 % in early July (docs/science/forcing.md §6).
+   ! (doi:10.1002/9781118671603). The irradiance above the atmosphere is the solar constant
+   ! times it: +3.3 % in early January, -3.3 % in early July (docs/science/forcing.md §6).
    !---~---
    elemental real(wp) function earth_sun_distance_factor(doy) result(f)
       integer(ik), intent(in) :: doy          ! day of year (1 = 1 January)

@@ -273,22 +273,27 @@ then the standard expression in declination $\delta$ and hour angle $h$, floored
 
 ```math
 \cos z = \sin\phi\sin\delta + \cos\phi\cos\delta\cos h, \quad
-\delta = 23.45^\circ\sin\!\frac{2\pi(284+\mathrm{doy})}{365}, \quad
-h = 2\pi\!\left(\frac{t_{solar}}{86400}-\tfrac12\right) \qquad(4)
+h = 2\pi\!\left(\frac{t_{solar}}{86400}-\tfrac12\right),
 ```
 
-`met_instant` recomputes $`\cos z`$ every sub-step from the **model** clock; it is never read from a file
-and never interpolated.
+```math
+\delta = 0.006918 - 0.399912\cos b + 0.070257\sin b - 0.006758\cos 2b + 0.000907\sin 2b
+         - 0.002697\cos 3b + 0.001480\sin 3b\ \mathrm{rad} \qquad(4)
+```
 
-That declination is `solar_declination(doy)` (Cooper 1969), and it is the **only** one in the model:
-`daylength` (the phenology's light cue counts hours of PAR) reads the same function. The other common
-form, White's (1997) $`-23.44^\circ\cos\frac{2\pi(\mathrm{doy}+9)}{365}`$, is the same function
-offset by 1.25 days ($`-\cos x = \sin(x-\pi/2)`$ puts White's ascending zero crossing at doy 82.25
-against Cooper's 81), and Cooper's is the closer to the true vernal equinox near doy 79–80. The two
-give Ithaca daylengths that differ by at most 3.7 minutes (near the equinoxes, about 0 at the
-solstices). Cooper's form is a pure sinusoid in the day of year, with no correction for the
-eccentricity of the orbit. The daylength is $`(24/\pi)\arccos(-\tan\phi\tan\delta)`$ hours, 0 in the
-polar night and 24 in the polar day.
+with $b$ the day angle of eq. (3). `met_instant` recomputes $`\cos z`$ every sub-step from the **model**
+clock; it is never read from a file and never interpolated.
+
+That declination is `solar_declination(doy)`, Spencer's (1971) Fourier series, the source of the
+equation of time (3), and it is the **only** one in the model: `daylength` (the phenology's light cue
+counts hours of PAR) reads the same function. Both series take the day of year of the UTC date, one
+value for the whole day, and divide by 365 in leap years too. Against the Astronomical
+Almanac's low-precision sun (about 0.01°), each UTC day's mean declination over 2025–2028, the series
+is within 0.49° (rms 0.34°): 0.02° at the solstices, and about a day behind the sun at the
+equinoxes. Cooper's (1969) one-term form, $`23.45^\circ\sin\frac{2\pi(284+\mathrm{doy})}{365}`$, a
+pure sinusoid with no term for the orbit's eccentricity, misses by up to 0.93° (rms 0.51°). The
+daylength is $`(24/\pi)\arccos(-\tan\phi\tan\delta)`$ hours, 0 in the polar night and 24 in the polar
+day.
 
 ## 5. Shortwave disaggregation: conserving the interval mean
 
@@ -1026,8 +1031,8 @@ each option requires are in the reference config `ed_config_main.toml` and in
 - Ambaum (2020), *Q. J. R. Meteorol. Soc.* 146:4252, doi:10.1002/qj.3899: saturation vapour pressure.
 - Brutsaert (1975), *Water Resour. Res.* 11:742: clear-sky emissivity.
 - Idso & Jackson (1969), *J. Geophys. Res.* 74:5397: temperature-only clear-sky emissivity.
-- Spencer (1971), *Search* 2:172: Fourier series for the equation of time.
-- Cooper (1969), *Solar Energy* 12:333: the declination formula of eq. (4).
+- Spencer (1971), *Search* 2:172: Fourier series for the equation of time (3) and the declination (4).
+- Cooper (1969), *Solar Energy* 12:333: the one-term declination formula §4 compares.
 - Duffie & Beckman (2013), *Solar Engineering of Thermal Processes*, 4th ed., Wiley, §1.4,
   doi:10.1002/9781118671603: the Earth–Sun distance factor of §6.
 - Jin et al. (1999): precipitation phase partitioning; ED2 `ed_met_driver.f90`.
