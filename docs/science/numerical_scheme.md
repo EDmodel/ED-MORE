@@ -50,7 +50,10 @@ ED-MORE sorts the processes into three categories.
 **Category 0 — frozen once per `dt_fast`** (`build_frozen`, `water_step`, `record_water_flows`):
 
 - leaf photosynthesis, stomatal conductance and dark respiration (GPP, $g_s$, $R_d$)
-- canopy radiative transfer (absorbed shortwave and net longwave per cohort)
+- canopy radiative transfer: the absorbed shortwave and the net longwave of each cohort's leaves and wood and of
+  each ground surface, every emitter at its start-of-step temperature. No balance carries an emission slope, so a
+  temperature change within the step reaches the longwave at the next one; the lag's size, and how it grows with
+  `dt_fast`, are in [vegetation_energy_dynamics](vegetation_energy_dynamics.md), "The longwave is held over the step"
 - stem and fine-root maintenance respiration
 - aerodynamic conductances
 - soil and plant water — the pond, the porous layers, the soil layers and every cohort's wood and leaves, solved
@@ -61,7 +64,7 @@ ED-MORE sorts the processes into three categories.
 
 Stomatal conductance responds to the leaf-to-air VPD at the leaf's start-of-step temperature, while
 the leaf's energy balance solves for its end-of-step temperature, so $g_s$ lags the leaf temperature
-by one step; the lag shrinks with `dt_fast`.
+by one step; the lag shrinks with `dt_fast`. The longwave lags the temperatures the same way.
 
 This is ED2-faithful. ED2 calls `canopy_photosynthesis` once before its RK integrator and the RK
 stages only *read* the frozen conductances; `plant_hydro.f90` freezes hydraulic fluxes per `DTLSM`
@@ -113,7 +116,7 @@ most useful facts on this page:
    switch — the frozen alternative is unstable at production step sizes on most stand heights.
 
    **The other frozen coefficients were checked and do not matter here.** Holding the stomatal
-   conductance, the leaf sensible coefficient, the longwave emission base or the wetted fraction at
+   conductance, the leaf sensible coefficient, the longwave or the wetted fraction at
    their unperturbed values each changes the amplification factor by ≤ 0.7%, against −23.2 → +0.80 for
    the conductances. See [canopy_aerodynamics](canopy_aerodynamics.md) §2 for the mechanism.
 

@@ -300,8 +300,12 @@ per-band albedos and emissivities by those shares, as flat layers lying on one a
 gaps, so a layer that comes or goes changes the ground continuously. The mixed ground emits at the
 temperature at which its emissivity emits what the surfaces emit at their own temperatures. What
 reaches the ground in each band is then shared among the surfaces at their own optics, and in their
-balances each layer forms its longwave at its own temperature
-([ground_surface_layers](ground_surface_layers.md), "The ground's radiation"). Standing water changes
+balances each layer forms its longwave at its own temperature, the one it emits at here: the layers'
+after the ground's stage, which runs before the two-stream, and the top soil node's at the step's
+start ([ground_surface_layers](ground_surface_layers.md), "The ground's radiation"). The tissues and
+the ground surfaces hold that longwave over the fast step, so the net radiation their balances book
+is the two-stream's ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), "The longwave is
+held over the step"). Standing water changes
 the albedo through the water layer's optics, and the bare soil's own albedo follows its top layer's
 water.
 
@@ -411,7 +415,7 @@ shortwave and longwave fluxes. The two-stream forms the upward flux every step a
 |---|---|
 | `mean_sw_in_vis_py`, `mean_sw_in_nir_py` | incident shortwave at canopy top, per band |
 | `mean_sw_up_vis_py`, `mean_sw_up_nir_py` | upwelling shortwave leaving the canopy top |
-| `mean_lw_up_py` | upwelling longwave, surface emission included, plus the change in emission within the step that the tissues' and the ground's balances booked, so the reported budget closes on the booked net radiation ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), "What the output reports") |
+| `mean_lw_up_py` | upwelling longwave leaving the canopy top, the two-stream's own, with every tissue and ground surface emitting at its start-of-step temperature; the reported net radiation is the sky's radiation in less these upwelling fluxes ([vegetation_energy_dynamics](vegetation_energy_dynamics.md), "What the output reports") |
 
 The output holds fluxes and not a time-averaged albedo. A period-mean albedo is the mean of a ratio,
 which is not the ratio of the means, and at night the shortwave ratio is 0/0. The albedo a reader
