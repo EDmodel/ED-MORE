@@ -170,7 +170,7 @@ contains
       real(wp),                 intent(in)  :: max_liq(2)    ! [kg/m2 of surface] capacity for liquid water
       real(wp),                 intent(in)  :: max_ice(2)    ! [kg/m2 of surface] capacity for ice
       type(canopy_water_law_t), intent(in)  :: law
-      real(wp),                 intent(in)  :: unload_frac   ! [-] the share of the ice the wind takes over the step (unload_fraction)
+      real(wp),                 intent(in)  :: unload_frac   ! [-] the ice's share the wind takes over the step (unload_fraction)
       real(wp),                 intent(in)  :: dt            ! [s]
       type(precip_stream_t),    intent(out) :: below         ! what reaches the cohort below
       real(wp),                 intent(out) :: change(2)     ! [kg/m2 ground/s] each surface's net change
@@ -360,11 +360,7 @@ contains
       real(wp),                 intent(in)    :: alpha_pi                           ! [-] the capture fraction's scale
       type(interception_structure_t), intent(inout) :: crowns
       integer(ik) :: i
-      if (allocated(crowns%f_pi)) then
-         if (size(crowns%f_pi, kind=ik) /= n) deallocate(crowns%area, crowns%f_pi, crowns%max_liq, crowns%max_ice)
-      end if
-      if (.not. allocated(crowns%f_pi)) allocate(crowns%area(2, n), crowns%f_pi(n), crowns%max_liq(2, n),          &
-                                                 crowns%max_ice(2, n))
+      call ensure_interception_structure(crowns, n)
       crowns%n = n
       do i = 1_ik, n
          crowns%area(:, i)    = [lai(i), wai(i)]
@@ -373,6 +369,17 @@ contains
          crowns%max_ice(:, i) = [leaf_ice_max(i), wood_ice_max(i)]
       end do
    end subroutine build_interception_structure
+
+   !--- The crowns' arrays for n cohorts, kept when they already hold n.
+   pure subroutine ensure_interception_structure(crowns, n)
+      type(interception_structure_t), intent(inout) :: crowns
+      integer(ik),                    intent(in)    :: n
+      if (allocated(crowns%f_pi)) then
+         if (size(crowns%f_pi, kind=ik) /= n) deallocate(crowns%area, crowns%f_pi, crowns%max_liq, crowns%max_ice)
+      end if
+      if (.not. allocated(crowns%f_pi)) allocate(crowns%area(2, n), crowns%f_pi(n), crowns%max_liq(2, n),          &
+                                                 crowns%max_ice(2, n))
+   end subroutine ensure_interception_structure
 
    !--- [-] A crown's capture fraction, alpha_pi (1 - exp(-(k_leaf LAI + k_wood WAI))).
    elemental real(wp) function capture_fraction(alpha_pi, leaf_k, lai, wood_k, wai) result(f_pi)

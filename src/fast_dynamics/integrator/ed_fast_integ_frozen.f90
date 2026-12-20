@@ -42,7 +42,7 @@ module ed_fast_integ_frozen
    use ed_pft_params,       only : leaf_photo_table_t, N_RAD_BAND_DEFAULT
    use ed_fast_integ_types,       only : fast_dynamic_state_t, fast_static_state_t, fast_forcing_t, &
                                          fast_output_t, frozen_t, frozen_plain_t, radiation_work_t, step_exports_t, &
-                                         fast_day_t, &
+                                         fast_day_t, ensure_day_capacity, &
                                          WORK_WATER_NFAIL, &
                                          WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
                                          WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, &
@@ -110,10 +110,7 @@ contains
       real(wp)    :: er(N_SOIL_POOL)   ! [-] the respired fractions, which the step does not read
       n = static%n
       day%ec = build_error_control(cfg)
-      if (allocated(day%leaf_water_sat)) then
-         if (size(day%leaf_water_sat, kind=ik) /= n) deallocate(day%leaf_water_sat)
-      end if
-      if (.not. allocated(day%leaf_water_sat)) allocate(day%leaf_water_sat(n))
+      call ensure_day_capacity(day, n)
       day%leaf_water_sat(1:n) = cfg%pft%hydraulics%pft(static%pft(1:n))%leaf_curve%water_sat * static%bleaf(1:n)
       if (cfg%canopy_water_on)                                                                                    &
          call build_interception_structure(n, static%lai, static%wai, cfg%pft%leaf_intercept_k(static%pft(1:n)),  &

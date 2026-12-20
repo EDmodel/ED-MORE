@@ -52,7 +52,7 @@ module ed_fast_integ_types
              WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, &
              WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
-   public :: ensure_report_records
+   public :: ensure_report_records, ensure_day_capacity
    public :: frozen_t, frozen_plain_t, radiation_work_t, fast_day_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
 
@@ -598,6 +598,16 @@ contains
       allocate(forcing%abs_sw(n), forcing%abs_lw(n), forcing%abs_par(n), forcing%abs_sw_wood(n),               &
                forcing%abs_lw_wood(n), forcing%par_top(n))
    end subroutine ensure_forcing_capacity
+
+   !--- The day record's per-cohort arrays for n cohorts, kept when they already hold n.
+   pure subroutine ensure_day_capacity(day, n)
+      type(fast_day_t), intent(inout) :: day
+      integer(ik),      intent(in)    :: n
+      if (allocated(day%leaf_water_sat)) then
+         if (size(day%leaf_water_sat, kind=ik) /= n) deallocate(day%leaf_water_sat)
+      end if
+      if (.not. allocated(day%leaf_water_sat)) allocate(day%leaf_water_sat(n))
+   end subroutine ensure_day_capacity
 
    !---~---
    !   Grow-only capacity of the per-cohort outputs, the aerodynamics' and, with `capture`, the

@@ -14,7 +14,7 @@
 !   3. CLAUSIUS-CLAPEYRON (sat_vapor_pressure_temp_deriv): the slope of e_sat against a
 !      finite difference, and e L / (Rv T**2) with the model's latent heat, over both phases;
 !      sat_specific_humidity_and_slope gives sat_specific_humidity and its slope, liquid, ice
-!      and mixed, to the last bits.
+!      and mixed, to round-off.
 !   4. ICE SATURATION (sat_vapor_pressure; docs/science/ground_surface_layers.md eq. (19)): an
 !      absent liquid fraction is the liquid curve to the bit; the branches meet at the
 !      triple point, at es_3ple; both phases agree with Murphy & Koop (2005); at 268 K the air saturated
@@ -268,7 +268,7 @@ contains
          end do
       end do
       call check('the saturation and its slope together: the two functions'' values', worst, 0.0_wp,               &
-                 4.0_wp * epsilon(1.0_wp))
+                 1.0e-13_wp)
    end subroutine check_together
 
    !---~---

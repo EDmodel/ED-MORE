@@ -901,10 +901,7 @@ contains
       logical,                  intent(in)    :: psi_fixed(:)         ! that potential is the day's
       type(leaf_structure_t),   intent(inout) :: s
       integer(ik) :: i
-      if (allocated(s%p)) then
-         if (size(s%p, kind=ik) /= n) deallocate(s%p, s%day, s%psi_fixed)
-      end if
-      if (.not. allocated(s%p)) allocate(s%p(n), s%day(n), s%psi_fixed(n))
+      call ensure_leaf_structure(s, n)
       s%n = n
       do i = 1_ik, n
          s%p(i)         = leaf_params_at_capacity(table, pft(i), vcmax25(i), rd25(i))
@@ -912,6 +909,16 @@ contains
          s%psi_fixed(i) = psi_fixed(i)
       end do
    end subroutine build_leaf_structure
+
+   !--- The leaves' arrays for n leaves, kept when they already hold n.
+   pure subroutine ensure_leaf_structure(s, n)
+      type(leaf_structure_t), intent(inout) :: s
+      integer(ik),            intent(in)    :: n
+      if (allocated(s%p)) then
+         if (size(s%p, kind=ik) /= n) deallocate(s%p, s%day, s%psi_fixed)
+      end if
+      if (.not. allocated(s%p)) allocate(s%p(n), s%day(n), s%psi_fixed(n))
+   end subroutine ensure_leaf_structure
 
    !---~---
    !   A cohort's leaf PAR per unit of its own leaf area [umol photon/m2 leaf/s]: abs_par is

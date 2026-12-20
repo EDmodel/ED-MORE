@@ -509,18 +509,8 @@ contains
       real(wp),               intent(in)    :: height(:)  ! [m] ascending; exact ties are co-dominant
       real(wp),               intent(in)    :: lai(:), wai(:)   ! [m2/m2]
       type(rad_structure_t),  intent(inout) :: rs
-      integer(ik) :: i, ip, n, b
-      n = max(ncoh, 1_ik)
-      if (allocated(rs%elai)) then
-         if (size(rs%elai, kind=ik) /= n) deallocate(rs%lyr, rs%nmemb, rs%elai, rs%ewai, rs%etai, rs%wl, rs%ww,  &
-                                                       rs%etai_l)
-      end if
-      if (.not. allocated(rs%elai)) allocate(rs%lyr(n), rs%nmemb(n), rs%elai(n), rs%ewai(n), rs%etai(n), rs%wl(n),  &
-                                              rs%ww(n), rs%etai_l(n))
-      if (allocated(rs%band)) then
-         if (size(rs%band, kind=ik) /= n_band) deallocate(rs%band)
-      end if
-      if (.not. allocated(rs%band)) allocate(rs%band(n_band))
+      integer(ik) :: i, ip, b
+      call ensure_rad_structure(rs, n_band, max(ncoh, 1_ik))
       rs%ncoh   = ncoh
       rs%n_band = n_band
       rs%nlayer = 0_ik
@@ -555,6 +545,22 @@ contains
          call band_diffuse_optics(optics, b, pft, rs, rs%band(b))
       end do
    end subroutine build_radiation_structure
+
+   !--- The structure's arrays for n cohorts and n_band bands, kept when they already hold them.
+   pure subroutine ensure_rad_structure(rs, n_band, n)
+      type(rad_structure_t), intent(inout) :: rs
+      integer(ik),           intent(in)    :: n_band, n
+      if (allocated(rs%elai)) then
+         if (size(rs%elai, kind=ik) /= n) deallocate(rs%lyr, rs%nmemb, rs%elai, rs%ewai, rs%etai, rs%wl, rs%ww,  &
+                                                       rs%etai_l)
+      end if
+      if (.not. allocated(rs%elai)) allocate(rs%lyr(n), rs%nmemb(n), rs%elai(n), rs%ewai(n), rs%etai(n), rs%wl(n),  &
+                                              rs%ww(n), rs%etai_l(n))
+      if (allocated(rs%band)) then
+         if (size(rs%band, kind=ik) /= n_band) deallocate(rs%band)
+      end if
+      if (.not. allocated(rs%band)) allocate(rs%band(n_band))
+   end subroutine ensure_rad_structure
 
    !---~---
    !   Solve every band for one patch (docs/science/canopy_radiation_transfer.md §4), cohorts
