@@ -588,8 +588,9 @@ contains
          call tissue_energy_balance(900.0_wp, -50.0_wp, 0.0_wp, 12.0_wp, none, held, 1.0_wp, 298.0_wp, 298.0_wp, &
                                     50.0_wp, 298.0_wp, 0.0_wp, 0.0_wp, dt_temp, t_store, transp, surface_evap, dh,       &
                                     lat)
+         !--- Far beyond its supply the pathway pays the supply itself, to round-off.
          call check_true('a held pathway pays no more than its supply, however warm the tissue', surface_evap <=      &
-                         s_rate, surface_evap)
+                         s_rate * (1.0_wp + 1.0e-12_wp), surface_evap)
          call check_true('and it pays something while it has demand', surface_evap > 0.0_wp, surface_evap)
          call check_true('the balance has found the curve: the heat the tissue is left to keep is round-off',          &
                          abs(lat) <= 1.0e-8_wp * surface_evap * H_VAP, lat)
