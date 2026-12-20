@@ -102,7 +102,8 @@ module ed_diag_vars
    !--- 4. Energy and radiation
    integer(ik), parameter, public :: CO_LEAF_TEMP    = 19_ik  ! [K]
    integer(ik), parameter, public :: CO_WOOD_TEMP    = 20_ik  ! [K]
-   integer(ik), parameter, public :: CO_ABS_PAR      = 21_ik  ! [W/m2 ground] absorbed PAR
+   integer(ik), parameter, public :: CO_ABS_PAR      = 21_ik  ! [W/m2 ground] incident-equivalent PAR: the
+                                                              ! absorbed VIS over leaf_absorptance
    integer(ik), parameter, public :: CO_ABS_SW       = 22_ik  ! [W/m2 ground] absorbed shortwave
    integer(ik), parameter, public :: CO_ABS_LW       = 23_ik  ! [W/m2 ground] net longwave
    !--- 5. Canopy environment

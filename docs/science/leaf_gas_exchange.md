@@ -538,7 +538,7 @@ selectors are in `[leaf_physiology]`.
 | $K_c,K_o,\Gamma^*$ | `[leaf_physiology]` `kc25`, `ko25`, `gstar25`, `ea_kc`, `ea_ko`, `ea_gstar` | Rubisco kinetics at 25 °C [Pa] and their activation energies |
 | none | `[leaf_physiology]` `ea_vcmax`, `ea_jmax`, `ea_rd`, `hd_*`, `ds_*` | activation, deactivation and entropy terms of the temperature responses |
 | $O$ | `[leaf_physiology]` `o2_mol_frac` | atmospheric O₂ mole fraction (0.209) |
-| $\alpha_{leaf}$, $\phi_{PSII}$ | `[leaf_physiology]` `leaf_absorptance`, `phi_psii` | leaf PAR absorptance (0.85); electrons per photon in low light, times 2 (0.74) |
+| $\alpha_{leaf}$, $\phi_{PSII}$ | `[leaf_physiology]` `leaf_absorptance`, `phi_psii` | leaf PAR absorptance (0.85), which the kernel applies to incident PAR: in the canopy the radiation divides the leaves' absorbed PAR by the same value ([canopy_radiation_transfer](canopy_radiation_transfer.md), "PAR passed to photosynthesis"), so it does not change the canopy's photosynthesis and must not be calibrated; electrons per photon in low light, times 2 (0.74) |
 | none | `[leaf_physiology]` `vpd_min` | least VPD the Medlyn and Katul models use (0.05 kPa) |
 | none | `[leaf_physiology]` `thermal_acclimation`, `acclim_*` | thermal acclimation (§2) |
 

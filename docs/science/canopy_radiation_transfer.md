@@ -401,6 +401,12 @@ $`A^{leaf}_{\mathrm{VIS}} / \alpha_{leaf}`$ as the incident-equivalent PAR. Pass
 would apply the absorptance twice. The absorbed leaf and wood shortwave and longwave go to the energy
 balance as absorbed, with no division.
 
+The division and the kernel's product cancel, in the C3 and the C4 pathway alike: the light the leaves
+use is the VIS the two-stream absorbs, whatever $`\alpha_{leaf}`$ is. So `leaf_absorptance` does not
+change the canopy's photosynthesis, apart from round-off, and must not be calibrated. It changes only the
+incident-equivalent PAR the diagnostics report (`mean_abs_par_co`, `mean_leaf_par_co`), and a leaf
+computed alone from an incident PAR, as the Python leaf API does.
+
 ## Surface radiative fluxes on the diagnostic path
 
 To compare a run with a radiometer or a satellite product, the output carries the top-of-canopy
@@ -440,7 +446,7 @@ vegetation indices are built on. A snow-covered ground raises both.
 | $`\varepsilon_{soil}`$ | `[soil].ground_emissivity` (0.96, CLM5's soil, Lawrence et al. 2018, §2.4) | the bare soil's thermal emissivity |
 | $`\alpha_{dry},\alpha_{sat}`$ | `[soil].albedo_vis_dry`, `albedo_nir_dry`, `albedo_vis_saturated`, `albedo_nir_saturated` (0.26, 0.41, 0.15, 0.30: CLM5's class 9) | the bare soil's shortwave albedo per band, dry and saturated (eq. (14)) |
 | $a, b$ | `[soil].albedo_moisture_offset`, `albedo_moisture_slope` (0.11, 0.40 per m³/m³: CLM5's) | the rise of the bare soil's albedo as its top layer dries (eq. (14)) |
-| $`\alpha_{leaf}`$ | `[leaf_physiology].leaf_absorptance` | leaf VIS absorptance (the PAR conversion above) |
+| $`\alpha_{leaf}`$ | `[leaf_physiology].leaf_absorptance` | leaf VIS absorptance (the PAR conversion above); it cancels in the canopy's photosynthesis, so it is not a calibration key |
 
 ## Code map
 
