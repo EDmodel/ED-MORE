@@ -233,13 +233,13 @@ contains
       l_b = -soil%z_node(1)
       do k = 1_ik, size(TWO, 2, kind=ik)
          call kirchhoff_face(soil, st%drive, 2_ik, TWO(1, k) * grav_head, TWO(2, k) * grav_head, q, dqa, dqb)
-         qx = rho_h2o * steady_flux_series(st%drive%porous%curve(1), st%drive%porous%kirchhoff(1),               &
+         qx = rho_h2o * steady_flux_series(st%drive%porous%curve(1), st%drive%porous_kirchhoff(1),               &
                                            soil%layer_curve(1), soil%kirchhoff(1), TWO(1, k), TWO(2, k), l_a, l_b)
          call tally_ratio(q, qx, r_lo(3), r_hi(3), signs)
       end do
       do k = 1_ik, size(POND_LIT, 2, kind=ik)
          call kirchhoff_face(soil, st%drive, POND, POND_LIT(1, k) * grav_head, POND_LIT(2, k) * grav_head, q, dqa, dqb)
-         qx = rho_h2o * steady_flux(st%drive%porous%curve(1), st%drive%porous%kirchhoff(1), POND_LIT(1, k),       &
+         qx = rho_h2o * steady_flux(st%drive%porous%curve(1), st%drive%porous_kirchhoff(1), POND_LIT(1, k),       &
                                     POND_LIT(2, k), l_a)
          call tally_ratio(q, qx, r_lo(4), r_hi(4), signs)
       end do

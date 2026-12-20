@@ -48,7 +48,7 @@ module ed_fast_integ_types
              WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
    public :: ensure_report_records
-   public :: frozen_t
+   public :: frozen_t, frozen_plain_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
 
    !---~---
@@ -490,18 +490,17 @@ module ed_fast_integ_types
    ! veg_surface, ground, snow). The CAS <-> atmosphere conductances are re-solved per stage.
    !---~---
 
-   !--- The container: everything held constant over one dt_fast, by physical content.
-   type :: frozen_t
+   !---~---
+   !   The container: everything held constant over one dt_fast, by physical content. Its plain
+   ! records (scalars and fixed arrays) are frozen_plain_t's, which one assignment sets back to
+   ! their defaults; the records with per-cohort arrays extend it, each reset by its own routine
+   ! (prepare_frozen).
+   !---~---
+   type :: frozen_plain_t
       type(cas_boundary_t)         :: cas          ! CAS <-> atmosphere boundary
-      type(plant_energy_env_t)     :: tissue       ! per-cohort leaf/wood energy coefficients + heat store
-      type(canopy_water_out_t)     :: veg_surface         ! the canopy's surface water
       type(surface_env_t)          :: ground       ! what the ground surface reads, the water layer among it
       type(water_stage_out_t)      :: stage        ! the water layer's stage: its free water, and what it moved
       real(wp) :: stage_soil_heat = 0.0_wp         ! [J/m2] the heat a film took from the top soil layer at the stage
-      type(soil_hydrology_t)       :: hydrology    ! the water network's soil flows over the step
-      type(root_zone_t)            :: roots        ! the network's root uptake and its placement by layer
-      type(plant_water_t)          :: plant        ! the network's sapflow and uptake per plant
-      type(water_drive_t)          :: water_drive  ! what drives the water network over the step
       !---~---
       !   The ground's surface layers over the step: the porous layers' energy at its start, and the
       ! water the network leaves them with their own evaporation not yet gone, which the update
@@ -513,6 +512,15 @@ module ed_fast_integ_types
       ! water [kg/m2] and energy [J/m2] the whole-column ledgers start from.
       !---~---
       type(ground_store_t)         :: surface0
+   end type frozen_plain_t
+
+   type, extends(frozen_plain_t) :: frozen_t
+      type(plant_energy_env_t)     :: tissue       ! per-cohort leaf/wood energy coefficients + heat store
+      type(canopy_water_out_t)     :: veg_surface  ! the canopy's surface water
+      type(plant_water_t)          :: plant        ! the network's sapflow and uptake per plant
+      type(water_drive_t)          :: water_drive  ! what drives the water network over the step
+      type(soil_hydrology_t)       :: hydrology    ! the water network's soil flows over the step
+      type(root_zone_t)            :: roots        ! the network's root uptake and its placement by layer
    end type frozen_t
 
    type :: fast_workspace_t

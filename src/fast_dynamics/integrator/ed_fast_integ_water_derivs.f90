@@ -604,7 +604,7 @@ contains
       if (n <= soff) then
          j = n - 1_ik
          if (drive%porous%ice(j)%theta_ice > 0.0_wp) h_cap = min(h, drive%porous%ice(j)%head_full)
-         call kirchhoff_state(drive%porous%curve(j), drive%porous%kirchhoff(j), h_cap, phi, dphi, k, dk)
+         call kirchhoff_state(drive%porous%curve(j), drive%porous_kirchhoff(drive%porous%slot(j)), h_cap, phi, dphi, k, dk)
          imp = drive%porous%ice(j)%impedance
       else
          j = n - soff

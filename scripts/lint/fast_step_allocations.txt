@@ -3,7 +3,6 @@
 # is missing or the wrong size reuses it from step to step; the others allocate every time they run.
 #
 # Allocate only when missing or resized, or outside the fast step:
-src/fast_dynamics/integrator/ed_fast_integ_frozen.f90 fit                      # the frozen record's arrays, kept at their size
 src/fast_dynamics/integrator/ed_fast_integ_water_types.f90 tend_allocate       # a network evaluation's record, when resized
 src/fast_dynamics/integrator/ed_fast_integ_types.f90 alloc_static_state        # grown by ensure_static_capacity only
 src/fast_dynamics/integrator/ed_fast_integ_types.f90 alloc_dynamic_state       # the tests' own records, outside the fast step

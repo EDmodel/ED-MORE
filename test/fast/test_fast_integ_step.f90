@@ -1228,7 +1228,7 @@ contains
                       maxval(abs(fz%tissue%q_wood_net(1:n))))
       gained = sum(fz%tissue%q_wood_net(1:n)) + sum(fz%tissue%qwflux_wl(1:n))                                      &
                + sum(fz%tissue%leaf_water_enth(1:n)) + sum(fz%tissue%wood_water_enth(1:n))
-      given  = sum(fz%roots%qloss_frozen(1:n))
+      given  = sum(fz%roots%root_heat)
       call check('refill: what the soil gives up is what the tissues and their water gain', gained, given,          &
                  1.0e-12_wp * abs(given))
    end subroutine test_refilling_wood

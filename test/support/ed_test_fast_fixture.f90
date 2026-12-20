@@ -344,10 +344,9 @@ contains
       do k = 1_ik, nsl_s
          root(k) = exp(2.0_wp * site%soil_profile%soil_layer_z(k)) - exp(2.0_wp * site%soil_profile%soil_layer_z(k+1))
       end do
-      allocate(frozen%roots%root_share(nsl_s), frozen%roots%qloss_frozen(n), frozen%roots%root_heat(nsl_s))
+      allocate(frozen%roots%root_share(nsl_s), frozen%roots%root_heat(nsl_s))
       frozen%roots%root_share = root / sum(root)
       frozen%roots%uptake = frozen%plant%uptake_frozen(1) * sum(frozen%plant%nplant)
-      frozen%roots%qloss_frozen = 0.0_wp
       frozen%roots%root_heat = 0.0_wp
       frozen%hydrology%q_top  = 1.0e-6_wp
       frozen%hydrology%t_bot   = 292.0_wp
