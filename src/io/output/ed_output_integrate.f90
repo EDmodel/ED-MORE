@@ -156,7 +156,8 @@ contains
    !   Fold a slab of n samples by direct slot index. `valid` (optional) marks the slots with
    ! something to report this step; the rest (an empty patch, PFT or class, a layer below the
    ! column) are skipped and close as _FillValue, not as a 0 a reader would take for a
-   ! measurement (docs/science/diagnostics.md §2). Without `valid` every slot is folded.
+   ! measurement (docs/science/diagnostics.md §2). Without `valid` every slot is folded. The
+   ! buffer's aggregation is one for the whole slab, so it is tested once, outside the slots.
    !---~---
    subroutine integrate_slab(buf, x, n, dt, valid)
       type(integ_buffer_t), intent(inout) :: buf
@@ -165,30 +166,41 @@ contains
       real(wp),             intent(in)    :: dt
       logical, optional,    intent(in)    :: valid(:)
       integer(ik) :: i
-      logical     :: use_v
+      logical     :: fold(n)   ! the slots folded this step
       buf%n_slab = max(buf%n_slab, n)
-      use_v = present(valid)
-      do i = 1_ik, n
-         if (use_v) then
-            if (.not. valid(i)) cycle
-         end if
-         select case (buf%agg)
-         case (AGG_MEAN)
+      if (present(valid)) then
+         fold = valid(1:n)
+      else
+         fold = .true.
+      end if
+      select case (buf%agg)
+      case (AGG_MEAN)
+         do i = 1_ik, n
+            if (.not. fold(i)) cycle
             buf%slab(i) = buf%slab(i) + x(i)
             buf%hits(i) = buf%hits(i) + 1_ik
-         case (AGG_RATE)
+         end do
+      case (AGG_RATE)
+         do i = 1_ik, n
+            if (.not. fold(i)) cycle
             buf%slab(i) = buf%slab(i) + x(i)
             buf%wsum_slab(i) = buf%wsum_slab(i) + dt
             buf%hits(i) = buf%hits(i) + 1_ik
-         case (AGG_LAST)
+         end do
+      case (AGG_LAST)
+         do i = 1_ik, n
+            if (.not. fold(i)) cycle
             buf%slab(i) = x(i)
             buf%hits(i) = buf%hits(i) + 1_ik
-         case (AGG_TMEAN)
+         end do
+      case (AGG_TMEAN)
+         do i = 1_ik, n
+            if (.not. fold(i)) cycle
             buf%slab(i) = buf%slab(i) + x(i)*dt
             buf%wsum_slab(i) = buf%wsum_slab(i) + dt
             buf%hits(i) = buf%hits(i) + 1_ik
-         end select
-      end do
+         end do
+      end select
    end subroutine integrate_slab
 
    !---~---
@@ -264,25 +276,30 @@ contains
       m = min(size(out, kind=ik), size(buf%slab, kind=ik))
       out(1:m)   = MISSING_VALUE
       valid(1:m) = .false.
-      do i = 1_ik, n_out
-         select case (buf%agg)
-         case (AGG_MEAN)
+      !--- The buffer's aggregation, tested once for the slab.
+      select case (buf%agg)
+      case (AGG_MEAN)
+         do i = 1_ik, n_out
             if (buf%hits(i) > 0_ik) then
                out(i) = buf%slab(i) / real(buf%hits(i), wp)
                valid(i) = .true.
             end if
-         case (AGG_TMEAN, AGG_RATE)
+         end do
+      case (AGG_TMEAN, AGG_RATE)
+         do i = 1_ik, n_out
             if (buf%wsum_slab(i) > 0.0_wp) then
                out(i) = buf%slab(i) / buf%wsum_slab(i)
                valid(i) = .true.
             end if
-         case (AGG_LAST)
+         end do
+      case (AGG_LAST)
+         do i = 1_ik, n_out
             if (buf%hits(i) > 0_ik) then
                out(i) = buf%slab(i)
                valid(i) = .true.
             end if
-         end select
-      end do
+         end do
+      end select
    end subroutine normalize_slab
 
    !---~---
@@ -772,7 +789,7 @@ contains
             slab(1:n) = bufs%fast_cohort_height(1:n, isub)
          case default   ! SRC_F_CO0 + CO_*: a row of the per-cohort diagnostic block
             if (allocated(bufs%fast_cohort_diag)) then
-               slab(1:n) = bufs%fast_cohort_diag(1:n, src - SRC_F_CO0, isub)
+               slab(1:n) = bufs%fast_cohort_diag(src - SRC_F_CO0, 1:n, isub)
             else
                n = 0_ik
             end if
@@ -860,7 +877,7 @@ contains
       if (nc /= poly%cohort%n) return
       call find_ids(bufs%fast_cohort_id(1:nc), poly%cohort%global_id(1:nc), at(1:nc))
       if (.not. all(at(1:nc) > 0_ik)) return
-      x(1:nc)    = bufs%fast_cohort_diag(at(1:nc), v%source_fast - SRC_F_CO0, isub)
+      x(1:nc)    = bufs%fast_cohort_diag(v%source_fast - SRC_F_CO0, at(1:nc), isub)
       w(1:nc, :) = bufs%fast_cohort_w(at(1:nc), :)
       call extract_variable(poly, bufs%diag, v, scal, slab, valid, n, cohort_x=x(1:nc), cohort_w=w(1:nc, :))
    end subroutine staged_cohort_reduced
