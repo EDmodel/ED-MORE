@@ -82,6 +82,11 @@ module ed_fast_dynamics
    !---~---
    type :: fast_threads_t
       type(fast_step_data_t), allocatable :: slot(:)
+      !---~---
+      !   The window's per-(sub-step, patch) reduction staging (N_RED, sub-step, patch), grown to
+      ! the largest window and kept: every cell a window reads it assigns first.
+      !---~---
+      real(wp), allocatable :: red_site(:,:,:)
    end type fast_threads_t
 
 contains
@@ -175,7 +180,6 @@ contains
       !   Reduction staging: one cell per (slot, sub-step, patch), assigned once in the patch loop
       ! (so never zeroed) and folded into the polygon in patch order after it.
       !---~---
-      real(wp),       allocatable :: red_site(:,:,:)                           ! (N_RED, sub-step, patch)
       real(wp),       allocatable :: red_worst_energy(:), red_worst_water(:)   ! (patch); max-folded
       type(budget_t), allocatable :: red_budget_energy(:), red_budget_water(:) ! (patch); area-merged
       type(budget_t), allocatable :: red_budget_face(:)                        ! (patch); area-merged
@@ -270,7 +274,11 @@ contains
       end if
 
       !--- The per-(sub-step, patch) reduction staging; every cell is assigned, so none is zeroed.
-      allocate(red_site(N_RED, nsub, max(npatch,1_ik)))
+      if (allocated(threads%red_site)) then
+         if (size(threads%red_site, 2, kind=ik) < nsub .or. size(threads%red_site, 3, kind=ik) < max(npatch, 1_ik)) &
+            deallocate(threads%red_site)
+      end if
+      if (.not. allocated(threads%red_site)) allocate(threads%red_site(N_RED, nsub, max(npatch, 1_ik)))
       allocate(red_budget_energy(max(npatch,1_ik)), red_budget_water(max(npatch,1_ik)))
       allocate(red_budget_face(max(npatch,1_ik)))
       allocate(red_worst_energy(max(npatch,1_ik)), red_worst_water(max(npatch,1_ik)),               &
@@ -364,9 +372,9 @@ contains
          do isub = 1_ik, nsub
             !--- The patch's forcing, the site's air temperature (thermal acclimation) and the precipitation split.
             call patch_forcing(cfg, sd%static, met_site(isub, is_p), do_forcing, site_displace(is_p), sd%forcing)
-            red_site(RED_TAIR_DAY, isub, ip) = met_site(isub, is_p)%air_temp
-            red_site(RED_RAINF,      isub, ip) = area * sd%forcing%rainfall
-            red_site(RED_SNOWFALL,   isub, ip) = area * sd%forcing%snowfall
+            threads%red_site(RED_TAIR_DAY, isub, ip) = met_site(isub, is_p)%air_temp
+            threads%red_site(RED_RAINF,      isub, ip) = area * sd%forcing%rainfall
+            threads%red_site(RED_SNOWFALL,   isub, ip) = area * sd%forcing%snowfall
             call timer_since(sd%work%times, PH_PATCH_FORCING, sub_lap)
 
             call fast_step(cfg%dt_fast, cfg, poly%site%surface(is_p), sd%static, sd%forcing, sd%dynamic,  &
@@ -375,7 +383,7 @@ contains
 
             !--- The step's work, area-weighted.
             do k = 1_ik, N_WORK
-               red_site(RED_WORK + k, isub, ip) = area * real(sd%out%report%work(k), wp)
+               threads%red_site(RED_WORK + k, isub, ip) = area * real(sd%out%report%work(k), wp)
             end do
             patch_work(:, ip) = patch_work(:, ip) + sd%out%report%work
             call record_substep(poly, ip, isub, cfg%dt_fast, sd%static, sd%dynamic, sd%forcing, sd%out,  &
@@ -421,10 +429,10 @@ contains
       do ip = 1_ik, npatch
          do isub = 1_ik, nsub
             associate (is_s => poly%patch%owner_site(ip))
-               tsum(is_s, day_seg(isub)) = tsum(is_s, day_seg(isub)) + red_site(RED_TAIR_DAY, isub, ip)
+               tsum(is_s, day_seg(isub)) = tsum(is_s, day_seg(isub)) + threads%red_site(RED_TAIR_DAY, isub, ip)
                tn(is_s, day_seg(isub))   = tn(is_s, day_seg(isub)) + 1_ik
             end associate
-            poly%work = poly%work + red_site(RED_WORK + 1_ik:RED_WORK + N_WORK, isub, ip)
+            poly%work = poly%work + threads%red_site(RED_WORK + 1_ik:RED_WORK + N_WORK, isub, ip)
          end do
       end do
       call fold_site_air_days(poly, tsum, tn, nclose)
@@ -432,13 +440,11 @@ contains
       poly%day_open_seconds = open_sec
       !--- The precipitation split each sub-step's patches received, for the forcing echo.
       allocate(rain_sub(nsub), snow_sub(nsub))
-      do isub = 1_ik, nsub
-         rain_sub(isub) = 0.0_wp
-         snow_sub(isub) = 0.0_wp
-         do ip = 1_ik, npatch
-            rain_sub(isub) = rain_sub(isub) + red_site(RED_RAINF,    isub, ip)
-            snow_sub(isub) = snow_sub(isub) + red_site(RED_SNOWFALL, isub, ip)
-         end do
+      rain_sub = 0.0_wp
+      snow_sub = 0.0_wp
+      do ip = 1_ik, npatch
+         rain_sub = rain_sub + threads%red_site(RED_RAINF,    1:nsub, ip)
+         snow_sub = snow_sub + threads%red_site(RED_SNOWFALL, 1:nsub, ip)
       end do
       call fold_window(poly, cfg%dt_fast, met_sample, met_site, rain_sub, snow_sub, do_fast, out_bufs)
 
