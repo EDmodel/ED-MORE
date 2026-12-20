@@ -125,10 +125,7 @@ contains
       ! at one temperature in both: the net radiation the balances book is the two-stream's.
       !---~---
       call ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
-      if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground%exposed,           &
-                                                         frozen%ground%water_cover,                             &
-                                                         frozen%surface%temp(1:N_POROUS),                       &
-                                                         frozen%ground%porous_cover,                            &
+      if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground, frozen%surface,   &
                                                          frozen%veg_surface%frozen_cover, forcing)
 
       !---~---
