@@ -289,23 +289,20 @@ contains
    !   A cohort's root water uptake [kg/m2/s] from one soil layer: g_rhizo K_soil times
    ! the ramp of the driving force psi_soil + grav_head z_soil - psi_wood, so a root
    ! never loses water to drier soil (docs/science/plant_hydraulics.md eq. (15)).
-   ! Outside the corner the ramp repeats smooth_max0, inlined for speed.
+   ! The ramp is smooth_max0's, written without branches so a loop over layers computes
+   ! them together: with t the force's share of the corner's width, held to [0, 1], the
+   ! ramp is force t (2 - t) and its slope t (4 - 3t), which are zero below the corner,
+   ! smooth_max0's cubic inside it and the force itself (slope one) above it, exactly.
    !---~---
    elemental subroutine root_water_uptake(g_rhizo, k_soil, psi_soil, z_soil, psi_wood, u,             &
                                           du_dpsi_soil, du_dpsi_wood, du_dk)
       real(wp), intent(in)  :: g_rhizo, k_soil, psi_soil, z_soil, psi_wood   ! [kg/m3/MPa], [m/s], [MPa], [m] (< 0), [MPa]
       real(wp), intent(out) :: u, du_dpsi_soil, du_dpsi_wood, du_dk   ! [kg/m2/s], [kg/m2/s/MPa] (twice), [kg/m2/s per m/s]
-      real(wp) :: force, drive, dramp
-      force = psi_soil + grav_head * z_soil - psi_wood
-      if (force >= UPTAKE_RAMP_WIDTH) then
-         drive = force
-         dramp = 1.0_wp
-      else if (force <= 0.0_wp) then
-         drive = 0.0_wp
-         dramp = 0.0_wp
-      else
-         call smooth_max0(force, UPTAKE_RAMP_WIDTH, drive, dramp)
-      end if
+      real(wp) :: force, t, drive, dramp
+      force = max(psi_soil + grav_head * z_soil - psi_wood, 0.0_wp)
+      t     = min(force / UPTAKE_RAMP_WIDTH, 1.0_wp)
+      drive = force * t * (2.0_wp - t)
+      dramp = t * (4.0_wp - 3.0_wp * t)
       u            = g_rhizo * k_soil * drive
       du_dpsi_soil = g_rhizo * k_soil * dramp
       du_dpsi_wood = -du_dpsi_soil
@@ -314,8 +311,9 @@ contains
 
    !---~---
    !   root_water_uptake for every layer of a cohort's profile, each layer's rhizosphere
-   ! times its roots' contact with it, and nothing from a layer without roots or contact
-   ! (their product <= 0). The wood's derivative is minus the soil's, so it is not returned.
+   ! times its roots' contact with it: a layer without roots or contact (their product
+   ! zero) gives zeros by the same formula, so the layers go through together. The wood's
+   ! derivative is minus the soil's, so it is not returned.
    !---~---
    pure subroutine root_water_uptake_profile(nsl, g_rhizo, contact, k_soil, psi_soil, z_soil, psi_wood, u, &
                                              du_dpsi_soil, du_dk)
@@ -323,18 +321,11 @@ contains
       real(wp),    intent(in)  :: g_rhizo(nsl), k_soil(nsl), psi_soil(nsl), z_soil(nsl), psi_wood   ! as root_water_uptake's
       real(wp),    intent(in)  :: contact(nsl)                                                    ! [-] root-soil contact
       real(wp),    intent(out) :: u(nsl), du_dpsi_soil(nsl), du_dk(nsl)                           ! as root_water_uptake's
-      real(wp)    :: du_dpsi_wood, g
+      real(wp)    :: du_dpsi_wood
       integer(ik) :: k
       do k = 1_ik, nsl
-         g = g_rhizo(k) * contact(k)
-         if (g <= 0.0_wp) then
-            u(k) = 0.0_wp
-            du_dpsi_soil(k) = 0.0_wp
-            du_dk(k) = 0.0_wp
-            cycle
-         end if
-         call root_water_uptake(g, k_soil(k), psi_soil(k), z_soil(k), psi_wood, u(k), du_dpsi_soil(k),       &
-                                du_dpsi_wood, du_dk(k))
+         call root_water_uptake(max(g_rhizo(k) * contact(k), 0.0_wp), k_soil(k), psi_soil(k), z_soil(k), psi_wood, &
+                                u(k), du_dpsi_soil(k), du_dpsi_wood, du_dk(k))
       end do
    end subroutine root_water_uptake_profile
 
