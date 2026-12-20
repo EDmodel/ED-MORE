@@ -462,8 +462,7 @@ contains
       if (tau <= c%se_switch) then
          !--- Dry branch: tau is the saturation itself.
          se = tau
-         call saturation_to_head(c%retention, c%par_a, c%par_n, se, head, dse_dhead)
-         call saturation_to_conductivity(c%retention, c%par_n, c%ksat, se, kcond, dk_dse)
+         call saturation_relations(c%retention, c%par_a, c%par_n, c%ksat, se, head, dse_dhead, kcond, dk_dse)
          psi    = grav_head * head
          dpsi   = grav_head / max(dse_dhead, tiny_num)   ! clamp-ok: a slope underflowed in extreme dry soil
          w      = rho_h2o * c%dz * (c%theta_res + dtheta * se)
@@ -476,8 +475,7 @@ contains
          psi   = grav_head * head
          dpsi  = grav_head * dhead
          if (head < 0.0_wp) then
-            call head_to_saturation(c%retention, c%par_a, c%par_n, head, se, dse_dhead)
-            call wet_conductivity(c, head, kcond, dk_dhead)
+            call head_relations(c, head, se, dse_dhead, kcond, dk_dhead)
             w      = rho_h2o * c%dz * (c%theta_res + dtheta * se)
             dw     = rho_h2o * c%dz * dtheta * dse_dhead * dhead
             dkcond = dk_dhead * dhead
@@ -594,19 +592,30 @@ contains
       integer(ik), intent(in)  :: retention
       real(wp),    intent(in)  :: par_a, par_n, se
       real(wp),    intent(out) :: head, dse_dhead
-      real(wp) :: m, u, logx, x
+      real(wp) :: m
       if (retention == SOIL_RETENTION_CAMPBELL) then
          head      = par_a * se ** (-par_n)
          dse_dhead = -se ** (1.0_wp + par_n) / (par_n * par_a)
       else
-         m    = 1.0_wp - 1.0_wp / par_n
-         u    = 1.0_wp - se ** (1.0_wp / m)
-         logx = (-log(se) / m + log(u)) / par_n
-         x    = exp(min(logx, LOG_HEAD_MAX))   ! clamp-ok: keeps an extreme dry head finite
-         head = -x / par_a
-         dse_dhead = par_a * m * par_n * se * u / x
+         m = 1.0_wp - 1.0_wp / par_n
+         call vg_head_at_saturation(par_a, par_n, m, se, se ** (1.0_wp / m), head, dse_dhead)
       end if
    end subroutine saturation_to_head
+
+   !---~---
+   !   saturation_to_head's van Genuchten head [m] and dSe/dhead [1/m] at saturation se, given
+   ! m = 1 - 1/n and se_1m = Se^(1/m), which saturation_relations shares with the conductivity.
+   !---~---
+   elemental subroutine vg_head_at_saturation(par_a, par_n, m, se, se_1m, head, dse_dhead)
+      real(wp), intent(in)  :: par_a, par_n, m, se, se_1m
+      real(wp), intent(out) :: head, dse_dhead
+      real(wp) :: u, logx, x
+      u    = 1.0_wp - se_1m
+      logx = (-log(se) / m + log(u)) / par_n
+      x    = exp(min(logx, LOG_HEAD_MAX))   ! clamp-ok: keeps an extreme dry head finite
+      head = -x / par_a
+      dse_dhead = par_a * m * par_n * se * u / x
+   end subroutine vg_head_at_saturation
 
    !---~---
    !   Saturation and dSe/dhead [1/m] at a head below zero, written in x = alpha |head|
@@ -617,7 +626,7 @@ contains
       integer(ik), intent(in)  :: retention
       real(wp),    intent(in)  :: par_a, par_n, head
       real(wp),    intent(out) :: se, dse_dhead
-      real(wp) :: m, x, xn, u
+      real(wp) :: m, x, u
       if (retention == SOIL_RETENTION_CAMPBELL) then
          if (head < par_a) then
             se        = (head / par_a) ** (-1.0_wp / par_n)
@@ -628,13 +637,25 @@ contains
          end if
          return
       end if
+      call vg_saturation_at_head(par_a, par_n, head, m, x, se, u, dse_dhead)
+   end subroutine head_to_saturation
+
+   !---~---
+   !   head_to_saturation's van Genuchten saturation and dSe/dhead [1/m] at a head [m] below zero,
+   ! with what the conductivity at that head shares: m = 1 - 1/n, x = alpha |head| and
+   ! u = x^n / (1 + x^n) = 1 - Se^(1/m).
+   !---~---
+   elemental subroutine vg_saturation_at_head(par_a, par_n, head, m, x, se, u, dse_dhead)
+      real(wp), intent(in)  :: par_a, par_n, head
+      real(wp), intent(out) :: m, x, se, u, dse_dhead
+      real(wp) :: xn
       m  = 1.0_wp - 1.0_wp / par_n
       x  = par_a * abs(head)
       xn = x ** par_n
       se = (1.0_wp + xn) ** (-m)
       u  = xn / (1.0_wp + xn)                      ! 1 - Se^(1/m)
       dse_dhead = par_a * m * par_n * se * u / max(x, tiny_num)
-   end subroutine head_to_saturation
+   end subroutine vg_saturation_at_head
 
    !---~---
    !   Conductivity [m/s] and dK/dSe at saturation se: van Genuchten-Mualem with L
@@ -648,21 +669,52 @@ contains
       integer(ik), intent(in)  :: retention
       real(wp),    intent(in)  :: par_n, ksat, se
       real(wp),    intent(out) :: kcond, dk_dse
-      real(wp) :: m, se_1m, se_l, u, u_m, t
+      real(wp) :: m
       if (retention == SOIL_RETENTION_CAMPBELL) then
          kcond  = ksat * se ** (2.0_wp * par_n + 3.0_wp)
          dk_dse = (2.0_wp * par_n + 3.0_wp) * kcond / se
       else
-         m     = 1.0_wp - 1.0_wp / par_n
-         se_1m = se ** (1.0_wp / m)
-         se_l  = se ** VG_PORE_CONNECTIVITY
-         u     = 1.0_wp - se_1m
-         u_m   = u ** m
-         t     = 1.0_wp - u_m
-         kcond  = ksat * se_l * t * t
-         dk_dse = ksat * (VG_PORE_CONNECTIVITY * (se_l / se) * t * t + 2.0_wp * se_l * t * (u_m / u) * (se_1m / se))
+         m = 1.0_wp - 1.0_wp / par_n
+         call vg_conductivity_at_saturation(ksat, m, se, se ** (1.0_wp / m), kcond, dk_dse)
       end if
    end subroutine saturation_to_conductivity
+
+   !---~---
+   !   saturation_to_conductivity's van Genuchten-Mualem K [m/s] and dK/dSe at saturation se, given
+   ! m = 1 - 1/n and se_1m = Se^(1/m), which saturation_relations shares with the head.
+   !---~---
+   elemental subroutine vg_conductivity_at_saturation(ksat, m, se, se_1m, kcond, dk_dse)
+      real(wp), intent(in)  :: ksat, m, se, se_1m
+      real(wp), intent(out) :: kcond, dk_dse
+      real(wp) :: se_l, u, u_m, t
+      se_l  = se ** VG_PORE_CONNECTIVITY
+      u     = 1.0_wp - se_1m
+      u_m   = u ** m
+      t     = 1.0_wp - u_m
+      kcond  = ksat * se_l * t * t
+      dk_dse = ksat * (VG_PORE_CONNECTIVITY * (se_l / se) * t * t + 2.0_wp * se_l * t * (u_m / u) * (se_1m / se))
+   end subroutine vg_conductivity_at_saturation
+
+   !---~---
+   !   A layer's head [m], dSe/dhead [1/m], K [m/s] and dK/dSe at saturation se, dry of its branch
+   ! point: saturation_to_head's and saturation_to_conductivity's, a van Genuchten curve's sharing
+   ! Se^(1/m), which both take.
+   !---~---
+   elemental subroutine saturation_relations(retention, par_a, par_n, ksat, se, head, dse_dhead, kcond, dk_dse)
+      integer(ik), intent(in)  :: retention
+      real(wp),    intent(in)  :: par_a, par_n, ksat, se
+      real(wp),    intent(out) :: head, dse_dhead, kcond, dk_dse
+      real(wp) :: m, se_1m
+      if (retention == SOIL_RETENTION_CAMPBELL) then
+         call saturation_to_head(retention, par_a, par_n, se, head, dse_dhead)
+         call saturation_to_conductivity(retention, par_n, ksat, se, kcond, dk_dse)
+         return
+      end if
+      m     = 1.0_wp - 1.0_wp / par_n
+      se_1m = se ** (1.0_wp / m)
+      call vg_head_at_saturation(par_a, par_n, m, se, se_1m, head, dse_dhead)
+      call vg_conductivity_at_saturation(ksat, m, se, se_1m, kcond, dk_dse)
+   end subroutine saturation_relations
 
    !---~---
    !   Conductivity [m/s] and dK/dhead [1/s] at a head below zero, in x = alpha |head|
@@ -692,7 +744,7 @@ contains
       integer(ik), intent(in)  :: retention
       real(wp),    intent(in)  :: par_a, par_n, ksat, head
       real(wp),    intent(out) :: kcond, dk_dhead
-      real(wp) :: m, x, xn, u, t, se, dse_dhead, dk_dse
+      real(wp) :: m, x, u, se, dse_dhead, dk_dse
       if (retention == SOIL_RETENTION_CAMPBELL) then
          call head_to_saturation(retention, par_a, par_n, head, se, dse_dhead)
          if (head < par_a) then
@@ -704,19 +756,45 @@ contains
          end if
          return
       end if
-      m  = 1.0_wp - 1.0_wp / par_n
-      x  = par_a * abs(head)
-      xn = x ** par_n
-      se = (1.0_wp + xn) ** (-m)
-      u  = xn / (1.0_wp + xn)                      ! 1 - Se^(1/m)
-      dse_dhead = par_a * m * par_n * se * u / max(x, tiny_num)
-      t     = 1.0_wp - u ** m
+      call vg_saturation_at_head(par_a, par_n, head, m, x, se, u, dse_dhead)
+      call vg_conductivity_at_head(par_a, par_n, ksat, m, x, se, u, dse_dhead, kcond, dk_dhead)
+   end subroutine head_to_conductivity
+
+   !---~---
+   !   head_to_conductivity's van Genuchten-Mualem K [m/s] and dK/dhead [1/s], from what the
+   ! saturation at that head gives (vg_saturation_at_head): m, x, Se, u and dSe/dhead.
+   !---~---
+   elemental subroutine vg_conductivity_at_head(par_a, par_n, ksat, m, x, se, u, dse_dhead, kcond, dk_dhead)
+      real(wp), intent(in)  :: par_a, par_n, ksat, m, x, se, u, dse_dhead
+      real(wp), intent(out) :: kcond, dk_dhead
+      real(wp) :: u_m, t
+      u_m   = u ** m
+      t     = 1.0_wp - u_m
       kcond = ksat * se ** VG_PORE_CONNECTIVITY * t * t
       !--- dK/dhead = dK/dSe dSe/dhead, the Mualem term rewritten in u and x.
       dk_dhead = ksat * (VG_PORE_CONNECTIVITY * t * t * se ** (VG_PORE_CONNECTIVITY - 1.0_wp) * dse_dhead          &
-                 + 2.0_wp * par_a * m * par_n * t * se ** (VG_PORE_CONNECTIVITY + 1.0_wp / m) * u ** m             &
+                 + 2.0_wp * par_a * m * par_n * t * se ** (VG_PORE_CONNECTIVITY + 1.0_wp / m) * u_m                &
                    / max(x, tiny_num))
-   end subroutine head_to_conductivity
+   end subroutine vg_conductivity_at_head
+
+   !---~---
+   !   A layer's saturation, dSe/dhead [1/m], K [m/s] and dK/dhead [1/s] at a head [m] below
+   ! zero, wet of its branch point: head_to_saturation's and wet_conductivity's, a van Genuchten
+   ! curve's below the Kirchhoff table's wet end sharing x^n, Se and u^m, which both take.
+   !---~---
+   elemental subroutine head_relations(c, head, se, dse_dhead, kcond, dk_dhead)
+      type(soil_layer_curve_t), intent(in)  :: c
+      real(wp),                 intent(in)  :: head
+      real(wp),                 intent(out) :: se, dse_dhead, kcond, dk_dhead
+      real(wp) :: m, x, u
+      if (c%retention == SOIL_RETENTION_CAMPBELL .or. head >= KIRCH_H_WET) then
+         call head_to_saturation(c%retention, c%par_a, c%par_n, head, se, dse_dhead)
+         call wet_conductivity(c, head, kcond, dk_dhead)
+         return
+      end if
+      call vg_saturation_at_head(c%par_a, c%par_n, head, m, x, se, u, dse_dhead)
+      call vg_conductivity_at_head(c%par_a, c%par_n, c%ksat, m, x, se, u, dse_dhead, kcond, dk_dhead)
+   end subroutine head_relations
 
    !--- The pond.
 
