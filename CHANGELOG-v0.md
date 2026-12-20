@@ -207,6 +207,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   as the named `UNDEFINED_RESIDUAL` (10). calibrate_fast's Priestley-Taylor evaporation reads the model's
   saturation curve and its slope where it had its own Tetens formula, which moves the PET by about 1e-3 relative
   and so can move a drought-window selection: rerun a selection you rely on. (#129)
+- A tree recruit now costs its whole plant at `min_recruit_height` (leaves, wood, fine roots, storage), not
+  its aboveground biomass, so `[pft].recruit_carbon_efficiency` buys fewer recruits: 3.8 to 5.1 times fewer
+  with example 05's BCI PFTs, 5.0 with example 04's BCI PFT, 6.3 to 10.5 with Palo Verde's and 10 to 13 with
+  the reference PFT file. Refit `recruit_carbon_efficiency`, or multiply it by that ratio, to keep a run's
+  parent-funded recruitment.
 
 ### Answer changes
 
@@ -562,6 +567,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   and the year's ET by +0.03 %; an hour's reflected shortwave by at most 0.8 W/m2 and its LE by at most 1.8 W/m2.
   The per-sample date alone moves the site's sun by 1e-8 relative, as UTC midnight falls after its sunset; it
   matters where the sun is up then, from East Asia across the Pacific to Alaska.
+- The parents and the seed rain pay for a recruit's whole plant, as for a grass or a moss and as in ED2: the
+  carbon per recruit (c_min) was a tree's aboveground biomass, and the recruitment drew the rest of the founded
+  sapling from outside the model. The recruitment now draws only heat and water, and the seed rain brings the
+  whole plant. In a year at BCI from the 2010 census (example 04), where parents fund three quarters of the
+  recruits, the recruitment falls from 0.045 to 0.017 plants m⁻² yr⁻¹, the carbon drawn at recruitment from
+  1.2e-3 kgC m⁻² to 0, LAI by 0.03 % and GPP by 0.01 %. Example 05's BCI regrowth, 99.6 % seed rain, recruits
+  0.3 % fewer over 1600-1660, with NPP within 0.1 % and the decades' AGB between -5.6 % and +0.9 % as the
+  stand's trajectory drifts. A frozen stand (Toolik, example 04) is bit for bit.
 
 ### Added
 

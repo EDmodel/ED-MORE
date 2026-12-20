@@ -1319,7 +1319,8 @@ contains
          call check(slow_ledger_failures(led, AT_BOUNDARY(k)) == 0_ik,                                     &
                     'the boundary''s '//trim(BOUNDARY_NAME(k))//' phase closes on carbon, water and energy')
       end do
-      call check(led%decl_gross(SLOW_PHASE_RECRUIT)%carbon > 0.0_wp, 'a recruit''s carbon is declared')
+      call check(led%decl_gross(SLOW_PHASE_RECRUIT)%carbon == 0.0_wp .and. led%decl_gross(SLOW_PHASE_RECRUIT)%energy > 0.0_wp, &
+                 'a recruit''s carbon is its pool''s, and its tissues'' heat is declared')
       call check(led%decl_gross(SLOW_PHASE_COHORT)%carbon > 0.0_wp, 'the cull''s dead carbon is declared')
       call check(led%decl_gross(SLOW_PHASE_DISTURB)%carbon > 0.0_wp, 'the treefall''s dead carbon is declared')
 

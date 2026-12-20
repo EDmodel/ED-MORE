@@ -413,29 +413,26 @@ contains
    ! the pool daily (accumulate_recruit_pool) and this consumes it monthly (demography.md
    ! §2-§3). It changes the cohort count, so it lives with the cohort operators.
    !---~---
-   subroutine apply_recruitment(poly, cfg, found, carbon_drawn, heat_drawn, water_drawn)
+   subroutine apply_recruitment(poly, cfg, found, heat_drawn, water_drawn)
       type(polygon_t),     intent(inout) :: poly
       type(ed_config_t),   intent(in)    :: cfg
       logical,             intent(in)    :: found(:,:)   ! (pft, patch) the pools that found a cohort
       !---~---
       !   What the recruits drew from outside the model, for the caller to declare to the
-      ! slow ledger: their carbon beyond the carbon_min per plant the pool paid for, their
-      ! tissues' heat, and the water the rooted soil could not give them. Recruitment stands
-      ! in for the sizes below each PFT's min_recruit_height, which the model does not
-      ! represent, so the draw comes from the free atmosphere, not the canopy air
-      ! (demography.md §3; conservation.md §3).
+      ! slow ledger: their tissues' heat, and the water the rooted soil could not give them.
+      ! Recruitment stands in for the sizes below each PFT's min_recruit_height, which the
+      ! model does not represent, so the draw comes from the free atmosphere, not the canopy
+      ! air (demography.md §3; conservation.md §3). Their carbon is not drawn: the pool paid
+      ! the recruit carbon per plant, the whole plant the cohort is founded with.
       !---~---
-      real(wp),            intent(out)   :: carbon_drawn  ! [kgC/m2 site]
       real(wp),            intent(out)   :: heat_drawn    ! [J/m2 site]
       real(wp),            intent(out)   :: water_drawn   ! [kg/m2 site]
       integer(ik) :: ip, pf, np, m, nspawn, n_before, k
-      real(wp)    :: recruit_diameter, endow, t_birth, psi_birth, c_tot, e_tot, w_tot, leaf_share, area
+      real(wp)    :: recruit_diameter, t_birth, psi_birth, e_tot, w_tot, leaf_share, area
       real(wp), allocatable :: demand(:), delivered(:), enthalpy(:)
 
-      c_tot = 0.0_wp
       e_tot = 0.0_wp
       w_tot = 0.0_wp
-      carbon_drawn = 0.0_wp
       heat_drawn   = 0.0_wp
       water_drawn  = 0.0_wp
       np = poly%patch%n
@@ -462,7 +459,12 @@ contains
             do pf = 1_ik, poly%n_pft
                if (.not. found(pf, ip)) cycle
                m = m + 1_ik
-               !--- Every PFT recruits at its own min_recruit_height, on its own curve.
+               !---~---
+               !   Every PFT recruits at its own min_recruit_height, on its own curve, with its
+               ! PFT's SLA (init_cohort): the four pools set_cohort_size gives it there are the
+               ! recruit carbon the pool paid per plant (recruit_endowment), so the pool's carbon
+               ! becomes the cohort's.
+               !---~---
                recruit_diameter = height_to_diameter(cohort%pft_table%allom(pf), pft%min_recruit_height(pf))
                !---~---
                !   Born in its patch's state: at the canopy-air temperature, holding the water
@@ -472,14 +474,6 @@ contains
                                          poly%site%surface(patch%owner_site(ip)), t_birth, psi_birth)
                call init_cohort(cohort, m, pft, pf, ip, patch%recruit_pool(pf, ip), recruit_diameter,   &
                                 t_birth, psi_birth)
-               !---~---
-               !   The draw: everything the new cohort holds, less the reproduction carbon the
-               ! pool paid for at carbon_min per plant.
-               !---~---
-               endow = cohort%leaf_carbon(m) + cohort%fineroot_carbon(m)                           &
-                     + cohort%wood_carbon(m) + cohort%nonstructural_carbon(m)
-               c_tot = c_tot + patch_polygon_area(poly, ip) * patch%recruit_pool(pf, ip)            &
-                             * (endow - pft%recruit_carbon(pf))
                patch%recruit_pool(pf, ip) = 0.0_wp
             end do
          end do
@@ -516,7 +510,6 @@ contains
          end do
       end associate
 
-      carbon_drawn = c_tot
       heat_drawn   = e_tot
       water_drawn  = w_tot
 

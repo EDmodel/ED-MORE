@@ -328,10 +328,10 @@ module ed_pft_params
       type(hydraulics_table_t) :: hydraulics   ! DERIVED each PFT's hydraulics and Kirchhoff lookup
       type(rad_pft_optics_t)   :: optics       ! DERIVED the two-stream's per-PFT optics
       !---~---
-      !   A recruit's carbon [kgC/plant] on its PFT's allometry (a tree's AGB at its
-      ! min_recruit_height, a grass's whole plant), the value of one plant of the recruit pool;
-      ! derived on a polygon's own copy of the table, which carries the cell's allometry
-      ! (derive_recruit_carbon).
+      !   A recruit's carbon [kgC/plant] on its PFT's allometry: the whole plant at its
+      ! min_recruit_height, the four pools it is founded with. The value of one plant of the
+      ! recruit pool, and what the parents pay per recruit; derived on a polygon's own copy of
+      ! the table, which carries the cell's allometry (derive_recruit_carbon).
       !---~---
       real(wp), allocatable :: recruit_carbon(:)   ! DERIVED (pft)
    end type pft_table_t

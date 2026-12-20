@@ -23,8 +23,7 @@ module ed_cohort_state_vars
                                     tissue_surface_state, surface_water_energy, internal_energy_liquid
    use ed_plant_hydr_lib,    only : water_curve_t, tissue_psi_to_water
    use ed_numerics,          only : pair_mean
-   use ed_allometry_lib,     only : diameter_to_height, size_to_leaf_carbon, size_to_wood_carbon,  &
-                                    carbon_to_structure, diameter_to_wai, sapwood_fraction, storage_carbon_target
+   use ed_allometry_lib,     only : size_to_carbon_pools, carbon_to_structure, diameter_to_wai, sapwood_fraction
    use ed_pft_params,        only : pft_table_t
    use ed_diag_vars,         only : cohort_diag_block, expand_cohort_diag, reorder_cohort_diag,              &
                                     copy_cohort_diag, clear_cohort_diag
@@ -636,17 +635,12 @@ contains
    subroutine set_cohort_size(cohort, i)
       type(cohort_block), intent(inout) :: cohort
       integer(ik),        intent(in)    :: i
-      real(wp)    :: height
       integer(ik) :: pf
       pf = cohort%pft(i)
       associate (pft => cohort%pft_table)
-         height = diameter_to_height(pft%allom(pf), cohort%diameter(i))
-         cohort%leaf_carbon(i)          = size_to_leaf_carbon(pft%allom(pf), cohort%diameter(i), height, cohort%sla(i))
-         cohort%wood_carbon(i)          = size_to_wood_carbon(pft%allom(pf), cohort%diameter(i), height,             &
-                                                           pft%wood_density(pf))
-         cohort%fineroot_carbon(i)      = pft%root_to_leaf_ratio(pf) * cohort%leaf_carbon(i)
-         cohort%nonstructural_carbon(i) = storage_carbon_target(pft%storage_cushion(pf), cohort%leaf_carbon(i), &
-                                                                cohort%fineroot_carbon(i))
+         call size_to_carbon_pools(pft%allom(pf), cohort%diameter(i), cohort%sla(i), pft%wood_density(pf),          &
+                                   pft%root_to_leaf_ratio(pf), pft%storage_cushion(pf), cohort%leaf_carbon(i),       &
+                                   cohort%wood_carbon(i), cohort%fineroot_carbon(i), cohort%nonstructural_carbon(i))
       end associate
       call set_cohort_size_from_carbon(cohort, i)
    end subroutine set_cohort_size

@@ -425,6 +425,8 @@ reproduction parameters are per PFT but ship uniform.
 ([plant_carbon_allocation](science/plant_carbon_allocation.md) §2). `recruit_carbon_efficiency` of that
 carbon (seed set, germination and seedling survival together) becomes recruits at the PFT's
 `min_recruit_height` [m] (one value for every PFT, or one per PFT), a share that falls as exp(−`recruit_shade_decay` × patch LAI).
+Each recruit costs the whole plant at that height on the PFT's allometry: its leaves, wood, fine roots
+and storage ([demography](science/demography.md) eq. (6)).
 `include_pft = 0` keeps a PFT from recruiting.
 
 **Growth form.** `[pft].growth_form` is `"tree"`, `"grass"` or `"moss"`, one name for every PFT or one per PFT

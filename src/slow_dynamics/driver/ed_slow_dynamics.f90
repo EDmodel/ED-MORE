@@ -259,7 +259,7 @@ contains
       type(ed_config_t),   intent(in)    :: cfg
       logical,             intent(in)    :: is_new_month, is_new_year   ! which boundary this is
       type(slow_ledger_t), intent(inout) :: ledger   ! the slow ledger; an inactive one books nothing
-      real(wp) :: cull_water, rec_carbon, rec_heat, rec_water, dist_water, frac, kill_carbon
+      real(wp) :: cull_water, rec_heat, rec_water, dist_water, frac, kill_carbon
       logical  :: monthly, yearly
       logical, allocatable :: found(:,:), survives(:)
       type(kill_report_t)  :: kills
@@ -270,15 +270,17 @@ contains
 
       !---~---
       !   Cohort restructuring (monthly): recruitment, fusion, cull, fission and sort.
-      ! Recruitment is marked on its own: it alone draws carbon and heat from outside the
-      ! model (and the water the rooted soil cannot give), checkable only if no other
-      ! operator shares its phase (docs/science/conservation.md §3).
+      ! Recruitment is marked on its own: it alone draws heat from outside the model (and the
+      ! water the rooted soil cannot give), checkable only if no other operator shares its
+      ! phase. Its carbon is the recruit pool's, which paid for the whole plant, so nothing is
+      ! declared for it and the phase's carbon residual tests that (docs/science/conservation.md
+      ! §3).
       !---~---
       if (monthly) then
          if (cfg%demography%recruitment_on) then
             call decide_recruitment(poly, cfg, found)
-            call apply_recruitment(poly, cfg, found, rec_carbon, rec_heat, rec_water)
-            call slow_ledger_declare(ledger, carbon_in = rec_carbon, energy_in = rec_heat, water_in = rec_water)
+            call apply_recruitment(poly, cfg, found, rec_heat, rec_water)
+            call slow_ledger_declare(ledger, energy_in = rec_heat, water_in = rec_water)
          end if
          call slow_ledger_heat_open(ledger, poly)
          call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_RECRUIT)
