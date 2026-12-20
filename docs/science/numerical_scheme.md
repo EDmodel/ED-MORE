@@ -62,6 +62,17 @@ ED-MORE sorts the processes into three categories.
   drainage, ground evaporation, root uptake, sapflow, transpiration) handed to the rest of the patch
   as constants, on both schemes
 
+What of the record the patch's day fixes, its cohorts and soil carbon being frozen for the day, is built
+once, when the patch is gathered (`build_day_structure`, the day record `fast_day_t`): the error
+control, the crowns' catch and capacities, the canopy's layers and diffuse optics, each leaf's
+parameters at its capacities and its stomatal control on the previous day's predawn potential, and the
+soil carbon's decomposition matrix; the driver keeps the patch's forcing heights the same way
+(`forcing_heights`). Each step's record reads them. The record also skips work whose answer is known
+exactly: a beam band with no beam is solved as a diffuse one, a leaf no PAR reaches goes straight to
+shut stomata, and a dry cohort with nothing falling catches nothing. The day record's `exact_skips`
+turns the skips off, and the fast-step guards check the step with them against the step without, bit for
+bit.
+
 Stomatal conductance responds to the leaf-to-air VPD at the leaf's start-of-step temperature, while
 the leaf's energy balance solves for its end-of-step temperature, so $g_s$ lags the leaf temperature
 by one step; the lag shrinks with `dt_fast`. The longwave lags the temperatures the same way.

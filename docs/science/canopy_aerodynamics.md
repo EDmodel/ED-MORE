@@ -458,7 +458,7 @@ The leaf width and branch diameter that set $\ell$, and the drag coefficient, ar
 | per-stage re-solve of eq. (6) | `canopy_air_conductances`, called by `refresh_cas_conductances` in `ed_fast_integ_derivs` |
 | ground conductance, eq. (7) | `canopy_aerodynamics`: `ground_sublayer_conductance`, `soil_conductance`, `ground_air_resistance`; $`\phi_m`$: `momentum_profile_slope` |
 | canopy-top wind $u_*/\beta$ and the cohorts' winds, eq. (8) | `canopy_aerodynamics` |
-| leaf and wood Nusselt boundary layer, eqs. (10)–(11) | `boundary_layer_conductance` |
+| leaf and wood Nusselt boundary layer, eqs. (10)–(11) | `boundary_layer_conductance`; the law that holds, `larger_law`, at the crossovers `derive_aero` finds (`ed_biophysics_params`) |
 | types | `ed_biophysics_params`: `aero_params_t`; `aero_env_t`, `aero_args_t`, `aero_out_t` |
 | filling the environment | `set_aero_env_atm` (the reference level), `set_aero_env_canopy` (the canopy air and ground) |
 | the drag profile, stress ratio, displacement, roughness, crown winds and the resistance of the air, eqs. (12)–(16) | `ed_canopy_flow_lib`: `drag_profile`, `stress_ratio`, `ground_stress_ratio`, `canopy_height_floor`, `flow_roughness`, `crown_wind_ratio`, `profile_integral`, `ground_eddy_resistance` |
