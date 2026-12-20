@@ -34,7 +34,8 @@ module ed_region
    use ed_polygon_state_vars,       only : polygon_t, free_polygon
    use ed_state_coupling,           only : deferred_t, raise_restructure
    use ed_init_restart,             only : restart_file_t, restart_file_open, restart_file_write, restart_file_close, &
-                                           restart_file_slots
+                                           restart_file_slots, restart_reader_t, restart_reader_open,           &
+                                           restart_reader_close
    use ed_init,                     only : init_polygon
    use ed_met_types,                only : met_source_t, met_grid_t, met_cells_t, met_month_t
    use ed_forcing_params,           only : MET_BACKEND_ERA5LAND
@@ -403,6 +404,7 @@ contains
       type(map_inputs_t),  intent(in)    :: inputs
       logical,             intent(in)    :: have_maps
       type(ed_config_t)                :: pcfg
+      type(restart_reader_t)           :: state           ! a restart's state file, opened once for every polygon
       type(ed_config_t),   allocatable :: site_cfg(:)     ! [[sites]]: each site's configuration ...
       real(wp),            allocatable :: site_area(:)    ! ... and share of the polygon
       integer(ik) :: p, n
@@ -411,33 +413,53 @@ contains
       associate (cfg => reg%cfg)
       allocate(reg%poly(n), reg%run(n), reg%out_bufs(n))
       reg%now = cfg%start_time
+      !--- A file that does not open stays closed: each polygon then tries it and says why it cannot.
+      if (cfg%init%init_mode == INIT_RESTART) call restart_reader_open(trim(cfg%init%restart_file), state)
       do p = 1_ik, n
-         associate (poly => reg%poly(p), run => reg%run(p))
-            pcfg = cfg
+         associate (run => reg%run(p))
             if (cfg%mode == RUN_MODE_REGION)                                                        &
                write(run%label,'(a,i0,a,f0.2,a,f0.2,a)') 'polygon ', ids(p), ' (', places%lat(p), ', ',  &
                                                        places%lon(p), ')'
-            if (have_maps) then
-               call apply_map_inputs(inputs, p, pcfg)
-               call validate_config(pcfg)
-            end if
-            if (allocated(site_cfg)) deallocate(site_cfg, site_area)
-            if (allocated(pcfg%sites)) call site_configs(pcfg, site_cfg, site_area)
-            call init_polygon(poly, pcfg, polygon_name(run), reg%verbose .and. n == 1_ik, slot(p), reg%now,     &
-                              ok, ids(p), places%lat(p), places%lon(p), places%elevation(p),                &
-                              site_cfg=site_cfg, site_area=site_area)
-            if (.not. ok) return
-            call polygon_prepare(cfg, reg%met_src, p, poly, run,                                       &
-                                 patch_threads=merge(cfg%n_threads, 1_ik, n == 1_ik),               &
-                                 verbose=reg%verbose .and. n == 1_ik)
          end associate
+         !---~---
+         !   A polygon starts from the run's configuration, read in place; with map inputs, from
+         ! its own copy with its cell's.
+         !---~---
+         if (have_maps) then
+            pcfg = cfg
+            call apply_map_inputs(inputs, p, pcfg)
+            call validate_config(pcfg)
+            ok = start_polygon(pcfg, p)
+         else
+            ok = start_polygon(cfg, p)
+         end if
+         if (.not. ok) exit
       end do
+      call restart_reader_close(state)
+      if (.not. ok) return
       !---~---
       !   A restart's polygons all read the restructuring their file owes; a new stand owes
       ! none.
       !---~---
       reg%deferred%restructure = reg%poly(1)%deferred%restructure
       end associate
+
+   contains
+
+      !--- Polygon p's start from the configuration pcfg, its sites' made from it, and its preparation.
+      logical function start_polygon(pcfg, p) result(started)
+         type(ed_config_t), intent(in) :: pcfg
+         integer(ik),       intent(in) :: p
+         if (allocated(site_cfg)) deallocate(site_cfg, site_area)
+         if (allocated(pcfg%sites)) call site_configs(pcfg, site_cfg, site_area)
+         call init_polygon(reg%poly(p), pcfg, polygon_name(reg%run(p)), reg%verbose .and. n == 1_ik, slot(p),     &
+                           reg%now, started, ids(p), places%lat(p), places%lon(p), places%elevation(p),           &
+                           site_cfg=site_cfg, site_area=site_area, restart=state)
+         if (.not. started) return
+         call polygon_prepare(reg%cfg, reg%met_src, p, reg%poly(p), reg%run(p),                               &
+                              patch_threads=merge(reg%cfg%n_threads, 1_ik, n == 1_ik),                        &
+                              verbose=reg%verbose .and. n == 1_ik)
+      end function start_polygon
    end function start_polygons
 
    !---~---

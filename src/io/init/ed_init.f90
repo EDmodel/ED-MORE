@@ -34,7 +34,7 @@ module ed_init
    use ed_init_bare_ground,      only : init_bare_ground, init_bare_sites, seed_bare_ground, seed_patch_stores, &
                                          N_PATCH_INIT
    use ed_init_census,           only : init_from_census, restructure_census_stand
-   use ed_init_restart,          only : read_restart_file
+   use ed_init_restart,          only : read_restart_file, restart_reader_t
    implicit none
    private
 
@@ -53,7 +53,7 @@ contains
    ! printed, naming `label`) when the start's file cannot serve it.
    !---~---
    subroutine init_polygon(poly, cfg, label, verbose, restart_row, now, ok, polygon_id, latitude_deg,     &
-                           longitude_deg, elevation_m, site_cfg, site_area)
+                           longitude_deg, elevation_m, site_cfg, site_area, restart)
       type(polygon_t),     intent(inout) :: poly
       type(ed_config_t),   intent(in)    :: cfg
       character(len=*),    intent(in)    :: label        ! the polygon's name, for messages
@@ -65,6 +65,7 @@ contains
       logical,             intent(out)   :: ok
       type(ed_config_t),   intent(in), optional :: site_cfg(:)   ! each site's configuration ...
       real(wp),            intent(in), optional :: site_area(:)  ! ... and share of the polygon
+      type(restart_reader_t), intent(in), optional :: restart    ! the state file, when the run holds it open
       character(len=:), allocatable :: msg
       type(ed_time_t)   :: restart_time
       logical           :: found
@@ -76,7 +77,7 @@ contains
       select case (cfg%init%init_mode)
       case (INIT_RESTART)
          call read_restart_file(poly, cfg, trim(cfg%init%restart_file), restart_time, found, restart_row,   &
-                                site_cfg=site_cfg, why=msg)
+                                site_cfg=site_cfg, why=msg, reader=restart)
          if (.not. found) then
             write(*,'(7a)') ' init  : restart (mode 2): cannot read ', trim(label),                       &
                             ' from the state file ', trim(cfg%init%restart_file), ', which ', msg

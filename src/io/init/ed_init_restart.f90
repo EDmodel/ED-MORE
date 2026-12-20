@@ -39,7 +39,7 @@ module ed_init_restart
    private
 
    public :: restart_file_t, restart_file_open, restart_file_write, restart_file_close
-   public :: read_restart_file, restart_file_slots
+   public :: read_restart_file, restart_file_slots, restart_reader_t, restart_reader_open, restart_reader_close
 
    character(len=*), parameter :: STATE_TITLE = 'ED-MORE instantaneous state (restart) file'
    !--- The layout written and read: the global attribute state_format, counted up by a change to it.
@@ -48,6 +48,15 @@ module ed_init_restart
    character(len=*), parameter :: SURF_WATER_UNITS  = 'kg/plant'   ! the surface water's units attribute
 
    !--- An open state file, its polygon axis ahead of every other.
+   !---~---
+   !   A state file open for reading, so a run that starts many polygons from it opens it once
+   ! (restart_reader_open) and reads each one's row from it (read_restart_file). ncid < 0: not
+   ! open, and a read opens the file itself.
+   !---~---
+   type :: restart_reader_t
+      integer(c_int) :: ncid = -1_c_int
+   end type restart_reader_t
+
    type :: restart_file_t
       integer(c_int)     :: ncid   = -1_c_int
       character(len=512) :: path   = ''
@@ -154,7 +163,7 @@ contains
    ! cannot be opened or has a PFT, site or soil-layer count unlike the run's; a file
    ! without one of the variables stops the run, naming it.
    !---~---
-   subroutine read_restart_file(poly, cfg, path, restart_time, found, polygon, site_cfg, why)
+   subroutine read_restart_file(poly, cfg, path, restart_time, found, polygon, site_cfg, why, reader)
       type(polygon_t),     intent(out) :: poly
       type(ed_config_t),   intent(in)  :: cfg
       character(len=*),    intent(in)  :: path
@@ -163,19 +172,26 @@ contains
       integer(ik),         intent(in)  :: polygon    ! its row (1-based)
       type(ed_config_t), optional, intent(in) :: site_cfg(:)   ! each site's configuration
       character(len=:), allocatable, optional, intent(out) :: why  ! why found = .false.; '' when found
+      type(restart_reader_t), optional, intent(in) :: reader      ! the file at path when the caller holds it open
       character(len=:), allocatable :: msg
       type(file_row_t) :: r
       integer(c_int)   :: ncid, st
-      logical          :: same_window
+      logical          :: same_window, own   ! own: the file is opened and closed here
 
       found = .false.
       restart_time = ed_time_t()
       if (present(why)) why = 'cannot be opened'
-      if (nc_open_f(trim(path), NC_NOWRITE, ncid) /= NC_NOERR) return
+      own = .true.
+      if (present(reader)) own = reader%ncid < 0_c_int
+      if (own) then
+         if (nc_open_f(trim(path), NC_NOWRITE, ncid) /= NC_NOERR) return
+      else
+         ncid = reader%ncid
+      end if
       r = file_row_t(ncid=ncid, row=polygon)
       call get_polygon_vars(r, poly, cfg, restart_time, msg, site_cfg)
       if (len(msg) > 0) then
-         st = nc_close(ncid)
+         if (own) st = nc_close(ncid)
          if (present(why)) why = msg
          return
       end if
@@ -186,11 +202,24 @@ contains
          call get_growth_slot(r, poly, cfg)
       end if
       if (poly%patch%n > 0_ik)  call get_patch_vars(r, poly, cfg)
-      call nc_check(nc_close(ncid), 'state nc_close (read)')
+      if (own) call nc_check(nc_close(ncid), 'state nc_close (read)')
       call derive_after_read(poly, cfg, same_window)
       if (present(why)) why = ''
       found = .true.
    end subroutine read_restart_file
+
+   !--- Open the state file at path for a run's reads; left closed (ncid < 0) when it cannot be opened.
+   subroutine restart_reader_open(path, reader)
+      character(len=*),       intent(in)    :: path
+      type(restart_reader_t), intent(inout) :: reader
+      if (nc_open_f(trim(path), NC_NOWRITE, reader%ncid) /= NC_NOERR) reader%ncid = -1_c_int
+   end subroutine restart_reader_open
+
+   subroutine restart_reader_close(reader)
+      type(restart_reader_t), intent(inout) :: reader
+      if (reader%ncid >= 0_c_int) call nc_check(nc_close(reader%ncid), 'state nc_close (read)')
+      reader%ncid = -1_c_int
+   end subroutine restart_reader_close
 
    !---~---
    !   Each polygon's row of the restart file at `path`, by its id. why = '' when the file can
@@ -353,6 +382,17 @@ contains
       call where_in_file(r, size(x, kind=ik), item, st, ct, nd)
       call nc_check(nc_get_vara_double(r%ncid, var_id(r%ncid, name), st(1:nd), ct(1:nd), x), 'get '//name)
    end subroutine get_dbl
+
+   !--- A per-cohort window variable of the polygon's row, (window, cohort), every cohort's in one read.
+   subroutine get_dbl_cohorts(r, name, x)
+      type(file_row_t), intent(in)  :: r
+      character(len=*), intent(in)  :: name
+      real(wp), contiguous, intent(out) :: x(:,:)   ! (window, cohort), the file's cohort-major order
+      integer(c_size_t) :: st(3), ct(3)
+      st = [int(r%row - 1_ik, c_size_t), 0_c_size_t, 0_c_size_t]
+      ct = [1_c_size_t, int(size(x, 2), c_size_t), int(size(x, 1), c_size_t)]
+      call nc_check(nc_get_vara_double(r%ncid, var_id(r%ncid, name), st, ct, x), 'get '//name)
+   end subroutine get_dbl_cohorts
 
    subroutine get_int(r, name, x)
       type(file_row_t), intent(in)  :: r
@@ -847,9 +887,7 @@ contains
          if (same_window) then
             call get_dbl(r, 'growth_accum_co', c%growth_accum(1:ncoh))
             call get_int(r, 'growth_count_co', c%growth_count(1:ncoh))
-            do i = 1_ik, ncoh
-               call get_dbl(r, 'growth_hist_co', c%growth_hist(1:nwin, i), item=i)
-            end do
+            call get_dbl_cohorts(r, 'growth_hist_co', c%growth_hist(1:nwin, 1:ncoh))
             call get_int(r, 'growth_hist_pos_py', gpos)
             poly%growth_hist_pos = gpos(1)
          end if
