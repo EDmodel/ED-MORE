@@ -73,7 +73,7 @@ module ed_fast_integ_frozen
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par, build_leaf_structure
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
                                 decomposition_env_scalar, decomposition_transfer_matrix, heterotrophic_respiration
-   use ed_surface, only : surface_env_t, porous_node_env_t
+   use ed_surface, only : surface_env_t, porous_node_env_t, build_surface_stack
    use ed_ground_optics, only : ground_exposed_shares
    use ed_water_layer, only : water_layer_stage, water_layer_cover_of, water_layer_exposed, pack_of
    use ed_soil_water, only : porous_cover_path, slot_evaporation_setup
@@ -1046,7 +1046,7 @@ contains
    ! flows, its faces and end-of-step water, and the free water's; the per-layer face closure;
    ! root uptake by layer and by cohort with the enthalpy it carries; sapflow and transpiration;
    ! the hydraulic diagnostics; the plant water's advective enthalpy; and the porous layers as the
-   ! ground surface's stack reads them (porous_nodes).
+   ! ground surface's stack reads them (porous_nodes), and that stack (build_surface_stack).
    !---~---
    subroutine record_water_flows(dt_fast, cfg, site, static, dynamic, water, out, frozen)
       real(wp),                   intent(in)    :: dt_fast
@@ -1175,6 +1175,8 @@ contains
          end do
       end associate
       call porous_nodes(cfg%ground_surface, dt_fast, water, frozen)
+      !--- The ground surface is now whole for the step: its stack, which every evaluation of the march reads.
+      call build_surface_stack(frozen%ground, frozen%stack)
    end subroutine record_water_flows
 
    !---~---

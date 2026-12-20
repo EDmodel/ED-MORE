@@ -26,7 +26,7 @@ module ed_fast_integ_types
    use ed_canopy_water,   only : canopy_water_out_t, interception_structure_t
    use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t, rad_structure_t
    use ed_leaf_gas_exchange, only : leaf_structure_t
-   use ed_surface, only : surface_env_t
+   use ed_surface, only : surface_env_t, surface_stack_t
    use ed_water_layer, only : water_stage_out_t
    use ed_diag_vars, only : N_CO_FAST_ROWS
    use ed_state_defaults,    only : UNSET_NEGATIVE
@@ -378,7 +378,7 @@ module ed_fast_integ_types
    !   The frozen record, by physical content (docs/science/numerical_scheme.md §2): what the
    ! pre-pass (build_frozen) evaluates once at state^n and every stage of either
    ! integrator reads. A kernel takes only the pieces it reads (surface_derivs: cas, tissue,
-   ! veg_surface, ground, snow). The CAS <-> atmosphere conductances are re-solved per stage.
+   ! veg_surface, ground and its stack). The CAS <-> atmosphere conductances are re-solved per stage.
    !---~---
 
    !---~---
@@ -390,6 +390,7 @@ module ed_fast_integ_types
    type :: frozen_plain_t
       type(cas_boundary_t)         :: cas          ! CAS <-> atmosphere boundary
       type(surface_env_t)          :: ground       ! what the ground surface reads, the water layer among it
+      type(surface_stack_t)        :: stack        ! the ground surface's stack over the step, from ground
       type(water_stage_out_t)      :: stage        ! the water layer's stage: its free water, and what it moved
       real(wp) :: stage_soil_heat = 0.0_wp         ! [J/m2] the heat a film took from the top soil layer at the stage
       !---~---

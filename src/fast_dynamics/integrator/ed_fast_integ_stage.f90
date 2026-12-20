@@ -283,7 +283,7 @@ contains
       y_stage%cas_co2 = y%cas_co2
       y_stage%cas_enthalpy = Hk
       y_stage%cas_mixr = rk
-      call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                            &
+      call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground, frozen%stack,               &
          t_ground, n, surf_tend, counts)
       nfeval = 1_ik
       call surface_residual(Hk, rk, R_H, R_W)
@@ -331,7 +331,7 @@ contains
             !---~---
             y_stage%cas_enthalpy = Ht
             y_stage%cas_mixr = rt
-            call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                      &
+            call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground, frozen%stack,         &
                t_ground, n, surf_tend, counts)
             nfeval = nfeval + 1_ik
             call surface_residual(Ht, rt, RHt, RWt)
@@ -460,13 +460,13 @@ contains
       y_stage%cas_co2 = co2
       y_stage%cas_enthalpy = Hk + dH
       y_stage%cas_mixr = rk
-      call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                            &
+      call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground, frozen%stack,               &
          t_ground, n, sfp, counts)
       slopes%dsrc_enth_dh = (sfp%src_enth - surf_tend%src_enth)/dH
       slopes%dsrc_vap_dh  = (sfp%src_vap - surf_tend%src_vap)/dH
       y_stage%cas_enthalpy = Hk
       y_stage%cas_mixr = rk + dr
-      call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                            &
+      call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground, frozen%stack,               &
          t_ground, n, sfp, counts)
       slopes%dsrc_enth_dr = (sfp%src_enth - surf_tend%src_enth)/dr
       slopes%dsrc_vap_dr  = (sfp%src_vap - surf_tend%src_vap)/dr

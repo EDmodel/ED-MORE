@@ -42,6 +42,7 @@ module ed_test_fast_fixture
                                       alloc_dynamic_state, ensure_forcing_capacity, ensure_output_capacity
    use ed_fast_integ_march,    only : march_state_t, error_control_t
    use ed_canopy_water,       only : alloc_canopy_water_out
+   use ed_surface,            only : build_surface_stack
    use ed_fast_integ_control, only : build_error_control
    use ed_fast_integ_frozen, only : build_day_structure, build_frozen, record_water_flows
    use ed_fast_integ_water, only : water_step
@@ -425,6 +426,7 @@ contains
       frozen%ground%rnet_soil = 50.0_wp
       frozen%ground%ggnet     = 0.02_wp
       frozen%ground%soil_evap = 2.0e-5_wp
+      call build_surface_stack(frozen%ground, frozen%stack)   ! bare ground: no layer over the soil
       !---~---
       !   The state: canopy air at 297 K, 12 g/kg of dry air and 410 ppm; the soil at 0.30 and 296 K cooling by
       ! 0.4 K a layer.

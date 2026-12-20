@@ -1738,7 +1738,7 @@ contains
       y_surf%cas_enthalpy = col%dynamic%cas%can_enthalpy
       y_surf%cas_mixr     = col%dynamic%cas%can_mixr
       y_surf%cas_co2      = col%dynamic%cas%can_co2
-      call surface_derivs(y_surf, fz%cas, fz%tissue, fz%veg_surface, fz%ground, tcas + 2.0_wp, col%static%n, f)
+      call surface_derivs(y_surf, fz%cas, fz%tissue, fz%veg_surface, fz%ground, fz%stack, tcas + 2.0_wp, col%static%n, f)
       call check('canopy air: the bare ground''s sensible flux over (g rho dT) is c_p,cas',                         &
                  f%h_ground / (fz%ground%ggnet * fz%cas%rho * 2.0_wp), cp_cas, 1.0e-9_wp * cp_cas)
       !---~---
