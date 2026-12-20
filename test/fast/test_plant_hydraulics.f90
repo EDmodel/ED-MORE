@@ -18,7 +18,8 @@
 !      on and off the ramp; linear in the drive past it; nothing flows backwards.
 !   6. TRANSPIRATION (supply_limited_transpiration; soil_plant_water.md eq. (3)): zero at
 !      an empty leaf, the demand above the closing water content, half of it at half, and
-!      a derivative that matches finite differences.
+!      a derivative that matches finite differences; an uptake (a demand below zero) passes
+!      whole at any water content, with zero slope.
 !   7. COHORT ROOTS (cohort_root_profile, eqs. (12)-(13)): a 35 m tree roots to ED2's 5 m,
 !      a sapling shallower than 2 m, and the depth stops at the soil column; the profile
 !      sums to one within the rooting depth.
@@ -331,7 +332,7 @@ contains
 
    !---~---
    !   A leaf transpiring 2e-5 kg/m2/s on demand, whose stomata close at a relative water content of
-   ! 0.42.
+   ! 0.42; then the same leaf taking up 3e-6 kg/m2/s.
    !---~---
    subroutine test_transpiration()
       real(wp) :: e, de, ep, em, dum, r, h
@@ -354,6 +355,23 @@ contains
       call check('transpiration: the demand stands above the closing water content', e, 2.0e-5_wp, 0.0_wp)
       call supply_limited_transpiration(2.0e-5_wp, 0.21_wp, 0.42_wp, e, de)
       call check('transpiration: half the closing water content, half the demand', e, 1.0e-5_wp, 1.0e-15_wp)
+      !---~---
+      !   A demand of -3e-6 kg/m2/s is an uptake: it passes whole at every water content, above,
+      ! inside and below the rounded corner and at an empty leaf, so its slope in r is zero.
+      !---~---
+      ok = .true.
+      do i = 0, 99
+         r = 0.01_wp * real(i, wp) + 1.0e-6_wp
+         h = 1.0e-7_wp
+         call supply_limited_transpiration(-3.0e-6_wp, r, 0.42_wp, e, de)
+         call supply_limited_transpiration(-3.0e-6_wp, r + h, 0.42_wp, ep, dum)
+         call supply_limited_transpiration(-3.0e-6_wp, r - h, 0.42_wp, em, dum)
+         if (e /= -3.0e-6_wp .or. de /= 0.0_wp) ok = .false.
+         if (.not. fd_agrees(de, (ep - em) / (2*h), 1.0e-5_wp, 1.0e-15_wp)) ok = .false.
+      end do
+      call check_true('transpiration: an uptake passes whole, its derivative zero and matching finite differences', ok)
+      call supply_limited_transpiration(-3.0e-6_wp, 0.0_wp, 0.42_wp, e, de)
+      call check('transpiration: an empty leaf takes up the whole uptake', e, -3.0e-6_wp, 0.0_wp)
    end subroutine test_transpiration
 
    !---~---

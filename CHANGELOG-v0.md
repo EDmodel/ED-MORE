@@ -546,6 +546,12 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   at the temperate forest site (Harvard) the largest relative change is 1e-5 (GPP 7e-6, H 7e-6, LE 5e-7), and the
   tundra, savanna and tropical forest sites and all four test scenarios, the default and RK45, with a zero plane
   and without, are bit-identical. (#129)
+- The leaves' supply limit, which keeps a drying leaf from losing its last water, acts on a loss only: it also
+  scaled a demand below zero, the stomatal vapour uptake of a dry leaf or moss, so the drier the leaf the less it
+  could take up. An uptake now passes whole (docs/science/soil_plant_water.md eq. (3)). At the tundra site
+  (Toolik, January to September 2019) June-August GPP rises by 0.20 %, autotrophic respiration by 0.11 % and LE
+  by 0.006 W m⁻² (at most 4.9 W m⁻² in an hour), and the ledgers close; at the tropical forest site (BCI, one
+  year) the results move at round-off only, by at most 0.04 W m⁻² in LE after a year from a last-bit start.
 
 ### Added
 
