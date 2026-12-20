@@ -8,6 +8,7 @@
 ! (docs/science/diagnostics.md §1).
 !---~---
 module ed_output_types
+   use, intrinsic :: iso_c_binding, only : c_double, c_int
    use ed_kinds,           only : wp, ik
    use ed_time,            only : ed_time_t
    use ed_constants,       only : n_soil_layer_max
@@ -215,6 +216,9 @@ module ed_output_types
       integer(ik) :: v_hour = -1_ik, v_minute = -1_ik, v_second = -1_ik   ! FAST-tier sub-daily companions
       integer(ik) :: v_ncohort = -1_ik, v_npatch = -1_ik
       integer(ik), allocatable :: vid(:)    ! (nvar) netCDF varid per registry var (-1 if not in tier)
+      !--- The writer's packing buffers, grown to the longest (axis x polygon) block written and kept.
+      real(c_double), allocatable :: xbuf(:)
+      integer(c_int), allocatable :: kbuf(:)
    end type stream_file_t
 
    !---~---

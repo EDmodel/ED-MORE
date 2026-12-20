@@ -111,10 +111,11 @@ contains
       out_bufs%fast_site = 0.0_wp
       out_bufs%fast_soil_temp = 0.0_wp
       out_bufs%fast_soil_water = 0.0_wp
-      out_bufs%fast_cohort_gpp = 0.0_wp
-      out_bufs%fast_cohort_npp = 0.0_wp
-      out_bufs%fast_cohort_height = 0.0_wp
-      if (poly%cohort%diag%active) out_bufs%fast_cohort_diag = 0.0_wp
+      !--- The live cohorts' rows only: the output reads the staged cohorts, 1 .. fast_n_cohort.
+      out_bufs%fast_cohort_gpp(1:nc, 1:nsub) = 0.0_wp
+      out_bufs%fast_cohort_npp(1:nc, 1:nsub) = 0.0_wp
+      out_bufs%fast_cohort_height(1:nc, 1:nsub) = 0.0_wp
+      if (poly%cohort%diag%active) out_bufs%fast_cohort_diag(1:nc, :, 1:nsub) = 0.0_wp
       !--- A FAST record is stamped by its sub-step's start, as the slower tiers stamp theirs.
       if (present(step_start)) then
          do isub = 1_ik, nsub
