@@ -47,6 +47,7 @@ module ed_fast_integ_types
              WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, &
              WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
+   public :: ensure_report_records
    public :: frozen_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
 
@@ -521,9 +522,12 @@ module ed_fast_integ_types
       type(esdirk2_stages_t)    :: stages                        ! the ESDIRK2 step's stages
       !---~---
       !   This thread's solve counts and patch-level phase times over the window, which the driver
-      ! sums after the patch loop: records of their own, apart from the physics.
+      ! sums after the patch loop: records of their own, apart from the physics. times%on is the
+      ! numerics report's switch. Off, the clock is not read, counts stays unallocated, which makes
+      ! it an absent argument to every solve so that nothing is counted, and the register books
+      ! nothing (ensure_report_records).
       !---~---
-      type(solve_counts_t)  :: counts
+      type(solve_counts_t), allocatable :: counts
       type(phase_times_t)   :: times
    end type fast_workspace_t
 
@@ -666,6 +670,18 @@ contains
    !   Grow-only capacity of the per-cohort outputs, the aerodynamics' and, with `capture`, the
    ! diagnostic rows; every writer loops to n.
    !---~---
+   !---~---
+   !   The numerics report's records for a step: the solve counts allocated, and the step's and the
+   ! water network's registers switched, as times%on says.
+   !---~---
+   subroutine ensure_report_records(work, out)
+      type(fast_workspace_t), intent(inout) :: work
+      type(fast_output_t),    intent(inout) :: out
+      if (work%times%on .and. .not. allocated(work%counts)) allocate(work%counts)
+      out%report%register%on = work%times%on
+      work%water%register%on = work%times%on
+   end subroutine ensure_report_records
+
    subroutine ensure_output_capacity(out, n, capture)
       type(fast_output_t), intent(inout) :: out
       integer(ik),         intent(in)    :: n

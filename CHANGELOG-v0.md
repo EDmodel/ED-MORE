@@ -812,9 +812,9 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `[run].slow_ledger_level = "closure"` closes the slow ledger once per window between fast loops, and
   `[run].state_check_every` checks each polygon's state every so many slow steps. New lints keep the register and
   its table in step and list each allocation inside the fast step with its reason; new tests check that a reused
-  or resized workspace steps as a fresh one, that the timers change nothing, that the leaf batch is the scalar
-  solve, and the ledger's closure level. The end-of-run warning now counts the enthalpy outflow-split breaches,
-  and a canopy-air CO2 below zero at a step's commit stops the run.
+  or resized workspace steps as a fresh one, that the numerics report changes nothing, that the leaf batch is
+  the scalar solve, and the ledger's closure level. The end-of-run warning now counts the enthalpy outflow-split
+  breaches, and a canopy-air CO2 below zero at a step's commit stops the run.
 
 ### Changed
 

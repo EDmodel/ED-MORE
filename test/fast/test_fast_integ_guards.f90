@@ -9,9 +9,9 @@
 !      record it rebuilds from the last step's included.
 !   2. A WARM WORKSPACE RESIZES: one warmed on two cohorts steps one, and one warmed on one steps
 !      two, bit for bit as a fresh workspace does.
-!   3. THE REPORTS CHANGE NOTHING: the step with the phase timers on is bit for bit the step with
-!      them off, the solve counts and the numerics register are the same either way, and they
-!      count what the steps did.
+!   3. THE REPORT CHANGES NOTHING: the step with the numerics report on (its phase timers, solve
+!      counts and register) is bit for bit the step with it off; off, nothing is timed, counted or
+!      booked, and on, the records count what the steps did.
 !   same_column, the bit-for-bit comparison of two columns' states and reported fluxes, is the
 ! scaffold an exact skip's test uses: the step with the skip against the step without it.
 !---~---
@@ -34,7 +34,7 @@ program test_fast_integ_guards
 
    call test_reuse_equals_fresh()
    call test_warm_resize()
-   call test_reports_change_nothing()
+   call test_report_changes_nothing()
    call test_report('test_fast_integ_guards')
 
 contains
@@ -84,13 +84,12 @@ contains
    end subroutine test_warm_resize
 
    !---~---
-   !   3. The same diurnal hours with the phase timers on and off. The step reads the clock only when
-   ! they are on, and the counts and the register only add.
+   !   3. The same diurnal hours with the numerics report on (column a) and off (column b).
    !---~---
-   subroutine test_reports_change_nothing()
+   subroutine test_report_changes_nothing()
       type(fast_column_t) :: a, b
       integer(ik) :: k
-      print '(a)', 'test_reports_change_nothing:'
+      print '(a)', 'test_report_changes_nothing:'
       call make_fast_column(a)
       call make_fast_column(b)
       a%ws%times%on = .true.
@@ -100,14 +99,14 @@ contains
          call step_column(a, DT_FAST)
          call step_column(b, DT_FAST)
       end do
-      call check_true('the timers change no state or flux', same_column(a, b))
+      call check_true('the report changes no state or flux', same_column(a, b))
       call check_true('the timers time each step''s four parts, and only when on',                            &
                       all(a%ws%times%calls([PH_STEP_FROZEN, PH_STEP_WATER, PH_STEP_MARCH, PH_STEP_COMMIT])     &
                           == int(N_STEP, lk)) .and. all(b%ws%times%calls == 0_lk))
-      call check_true('the solve counts do not depend on the timers', all(a%ws%counts%n == b%ws%counts%n))
-      call check_true('the register does not depend on the timers',                                           &
-                      all(a%out%report%register%n == b%out%report%register%n) .and.                           &
-                      all(a%out%report%register%amount == b%out%report%register%amount))
+      call check_true('off, nothing is counted or booked',                                                    &
+                      .not. allocated(b%ws%counts) .and. all(b%out%report%register%n == 0_lk))
+      call check_true('on, the counts are kept', allocated(a%ws%counts))
+      if (.not. allocated(a%ws%counts)) return
       call check_int('the counts count the fast steps', int(a%ws%counts%n(SC_FAST_STEP), ik), N_STEP)
       call check_int('... and the cohort steps', int(a%ws%counts%n(SC_COHORT_STEP), ik), N_STEP * a%static%n)
       call check_true('a march trial at least once a step', a%ws%counts%n(SC_MARCH_TRIAL) >= int(N_STEP, lk))
@@ -116,7 +115,7 @@ contains
                       a%ws%counts%n(SC_TISSUE_COHORT) == a%static%n * a%ws%counts%n(SC_TISSUE_SWEEP))
       call check_int('the register counts the held latent fluxes once a step',                                &
                      int(a%out%report%register%n(FIX_HELD_LATENT), ik), N_STEP)
-   end subroutine test_reports_change_nothing
+   end subroutine test_report_changes_nothing
 
    !--- The column's two cohorts: a canopy tree and an understory one, gathered as a run gathers them.
    subroutine two_cohorts(col)

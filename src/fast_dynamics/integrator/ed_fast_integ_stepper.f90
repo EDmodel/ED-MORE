@@ -18,6 +18,7 @@ module ed_fast_integ_stepper
    use ed_site_state_vars,    only : site_surface_t
    use ed_fast_integ_types,       only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
                                          fast_output_t, fast_workspace_t, step_exports_t, frozen_t, &
+                                         ensure_report_records, &
                                          WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_RK45_RESCUE, &
                                          WORK_CLAMP_STAGE, WORK_STACK_NEWTON, WORK_STACK_FALLBACK, &
                                          WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, &
@@ -91,6 +92,7 @@ contains
       lap = timer_tick(work%times)
       n   = static%n
       nsl = site%soil_profile%n_active
+      call ensure_report_records(work, out)
       call tally(work%counts, SC_FAST_STEP)
       call tally(work%counts, SC_COHORT_STEP, n)
       out%report%work(WORK_RK45_RESCUE) = 0_ik
@@ -186,7 +188,9 @@ contains
       call timer_since(work%times, PH_STEP_MARCH, lap)
 
       !--- The march's soil water, which the update replaces by the network's end value, for the register.
-      soil_reset = rho_h2o * sum(site%soil_profile%dz(1:nsl) * abs(frozen%hydrology%theta1(1:nsl) - y_out%theta(1:nsl)))
+      soil_reset = 0.0_wp
+      if (out%report%register%on)                                                                              &
+         soil_reset = rho_h2o * sum(site%soil_profile%dz(1:nsl) * abs(frozen%hydrology%theta1(1:nsl) - y_out%theta(1:nsl)))
       call update_dynamic_state(dt_fast, cfg, site, static, frozen, acc, dt_warm, y_out, dynamic, out, moved)
       call close_ledgers(dt_fast, site, forcing, static, frozen, y, y_out, acc, moved, ec%debug_error, out%report)
       call atm_fluxes(out%report%exports, dt_fast, out%le_flux, out%h_flux)
@@ -205,6 +209,7 @@ contains
       subroutine book_step_corrections()
          integer(ik) :: i
          real(wp)    :: plant
+         if (.not. out%report%register%on) return
          associate (reg => out%report%register, w => out%report%work, ex => out%report%exports,                   &
                     fz => work%frozen)
             call book_times(reg, FIX_HELD_LATENT, 1_ik)

@@ -539,13 +539,14 @@ contains
       end if
       if (present(run_outflow_fail)) run_outflow_fail = run_outflow_fail + sum(red_nfail_outflow(1:npatch))
       !--- The numerics report: the corrections in patch order, the counts and times over the threads.
-      if (present(run_register)) then
+      if (present(run_register) .and. times%on) then
          do ip = 1_ik, npatch
             call register_merge(run_register, red_register(ip), patch_polygon_area(poly, ip))
          end do
       end if
       do ith = 1_ik, n_thread
-         if (present(run_counts)) call solve_counts_merge(run_counts, step_data(ith)%work%counts)
+         if (present(run_counts) .and. allocated(step_data(ith)%work%counts))                                  &
+            call solve_counts_merge(run_counts, step_data(ith)%work%counts)
          if (present(run_times))  call timer_merge(run_times, step_data(ith)%work%times)
       end do
       call timer_since(times, PH_FOLD, lap)

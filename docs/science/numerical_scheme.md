@@ -566,8 +566,8 @@ network's node snaps and pond drain are summed beside the commit's loops and boo
 sub-step, since a booking inside those loops moved ifx's optimised code for them, and with it the
 results. A patch books into its own report, and the driver
 folds the patches in patch order, weighted by their area, so the totals do not move with the thread
-count; a region's report is the mean over its polygons. With `[run].numerics_report` on, the
-register is printed at the end of the run (§6b).
+count; a region's report is the mean over its polygons. The register books only with
+`[run].numerics_report` on, and is printed at the end of the run (§6b).
 
 One row per entry, the entry named as in the code; a lint (`check_register_table.py`) fails when an
 entry has no row or a row names no entry. "Ledger" is where the amount is booked, so that the
@@ -774,7 +774,9 @@ agreement of those aggregates in one realization is reassurance rather than a co
 ## 6b. Where the time and the work go: the numerics report
 
 `[run].numerics_report = true` prints three tables at the end of the run's log. The switch changes no
-result: with it off the clock is never read, and the counts and the register only add.
+result. Off, the clock is never read, the solve counts are not kept (their record is left
+unallocated, an absent argument to every solve) and the register books nothing, so the run does the
+work it did before them.
 
 **Phase timers** (`ed_phase_timers`), at three levels. The run: the configuration, the places and
 their start-up, opening the forcing and the output files, waiting for the forcing and reading ahead,

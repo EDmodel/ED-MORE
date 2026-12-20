@@ -15,7 +15,7 @@ module ed_correction_register
    implicit none
    private
 
-   public :: correction_register_t, book_amount, book_times, register_merge, register_report
+   public :: correction_register_t, book_amount, book_times, register_merge, register_clear, register_report
    public :: N_FIX, FIX_NAME, FIX_UNIT
    public :: FIX_HELD_LATENT, FIX_PLANT_WATER, FIX_SOIL_WATER, FIX_OWED_CO2, FIX_OWED_SHED,               &
              FIX_CONDENSATION, FIX_DRIP, FIX_UNLOAD, FIX_LITTER_SPILL, FIX_POND_SPILL, FIX_NODE_SNAP,      &
@@ -74,6 +74,7 @@ module ed_correction_register
       'kg/m2', 'J/m2', 'kg/m2', 'kg/m2', 'kg/m2', '-', '-', '-', 'kg/m2', '-', '-', '-', '-', '-', '-', '-']
 
    type :: correction_register_t
+      logical     :: on = .false.             ! book only with the numerics report on; off, nothing is booked
       integer(lk) :: n(N_FIX)      = 0_lk     ! [-] times the entry acted
       real(wp)    :: amount(N_FIX) = 0.0_wp   ! [FIX_UNIT] what it moved or cut, per m2 of ground, summed
    end type correction_register_t
@@ -85,6 +86,7 @@ contains
       type(correction_register_t), intent(inout) :: reg
       integer(ik),                 intent(in)    :: i
       real(wp),                    intent(in)    :: amount   ! [FIX_UNIT(i)]
+      if (.not. reg%on) return
       if (amount == 0.0_wp) return
       reg%n(i)      = reg%n(i) + 1_lk
       reg%amount(i) = reg%amount(i) + abs(amount)
@@ -95,6 +97,7 @@ contains
       type(correction_register_t), intent(inout) :: reg
       integer(ik),                 intent(in)    :: i
       integer(ik),                 intent(in)    :: k
+      if (.not. reg%on) return
       reg%n(i) = reg%n(i) + int(k, lk)
    end subroutine book_times
 
@@ -106,6 +109,13 @@ contains
       a%n      = a%n + b%n
       a%amount = a%amount + w * b%amount
    end subroutine register_merge
+
+   !--- Clear the counts and amounts, keeping the switch.
+   pure subroutine register_clear(reg)
+      type(correction_register_t), intent(inout) :: reg
+      reg%n      = 0_lk
+      reg%amount = 0.0_wp
+   end subroutine register_clear
 
    !--- One line per entry: how often it acted and, where formed, what it moved or cut.
    subroutine register_report(reg)

@@ -36,8 +36,8 @@ module ed_fast_integ_water
                                SC_WATER_REJECT_HELD_OUT, SC_WATER_REJECT_ERROR, SC_WATER_STEP_LIMITED,          &
                                SC_WATER_BACKTRACK, SC_BACKTRACK_POND, SC_BACKTRACK_POROUS, SC_BACKTRACK_SOIL,   &
                                SC_BACKTRACK_WOOD, SC_BACKTRACK_LEAF, SC_FACE_TWO_MATERIAL
-   use ed_correction_register, only : correction_register_t, book_amount, FIX_NODE_SNAP, FIX_LEAF_SNAP,           &
-                                      FIX_POND_DRAIN, FIX_TRANSP_SUPPLY
+   use ed_correction_register, only : correction_register_t, book_amount, register_clear, FIX_NODE_SNAP,          &
+                                      FIX_LEAF_SNAP, FIX_POND_DRAIN, FIX_TRANSP_SUPPLY
    implicit none
    private
 
@@ -178,7 +178,7 @@ contains
       rtol = tols%rtol(GRP_THETA)
       atol = tols%atol(GRP_THETA)
       call clear_flows(water%flows)
-      water%register = correction_register_t()
+      call register_clear(water%register)
       work_count(WORK_WATER_NSUB:WORK_WATER_NFAIL) = 0_ik
       work_count(WORK_WATER_FORCED_NEWTON:WORK_WATER_CUT_LAYER) = 0_ik
       work_count(WORK_WATER_FORCED_HELD:WORK_WATER_HELD_OUT) = 0_ik
