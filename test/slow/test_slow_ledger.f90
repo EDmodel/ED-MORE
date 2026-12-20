@@ -233,6 +233,7 @@ contains
       type(ed_config_t)   :: c
       type(polygon_t)     :: st
       type(slow_ledger_t) :: lg
+      type(slow_store_t)  :: s_now
       real(wp) :: pool, founded, paid
       c = build_test_config()
       c%pft%allom(2)%growth_form = growth_form
@@ -256,7 +257,8 @@ contains
                                                     tag // ' recruit: the whole sapling, its wood and fine roots too')
       end associate
       call check(lg%decl_gross(SLOW_PHASE_RECRUIT)%carbon == 0.0_wp, tag // ' recruit: no carbon is drawn from outside')
-      call check(abs(lg%resid_sum(SLOW_PHASE_RECRUIT)%carbon) <= 1.0e-12_wp * slow_site_store(st, c)%carbon,         &
+      s_now = slow_site_store(st, c)
+      call check(abs(lg%resid_sum(SLOW_PHASE_RECRUIT)%carbon) <= 1.0e-12_wp * s_now%carbon,                        &
                  tag // ' recruit: the pool''s carbon is the cohort''s, to round-off')
       call check(slow_ledger_failures(lg, SLOW_PHASE_RECRUIT) == 0_ik, tag // ' recruit: the recruit phase closes')
    end subroutine check_recruit_carbon_paid
