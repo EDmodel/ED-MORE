@@ -691,7 +691,7 @@ contains
          call canopy_interception(n, top, dynamic%leaf_surf_water, dynamic%wood_surf_water,                     &
                                   dynamic%leaf_surf_fliq, dynamic%wood_surf_fliq, dynamic%leaf_temp,            &
                                   dynamic%wood_temp, day%crowns, law, forcing%wind, dt_fast, veg_surface,       &
-                                  through)
+                                  through, day%exact_skips)
       end if
    end subroutine intercept_precip
 

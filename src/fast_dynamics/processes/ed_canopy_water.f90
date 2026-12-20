@@ -160,7 +160,7 @@ contains
    !---~---
    pure subroutine intercept_cohort(above, water, fliq, temp, area, f_pi, max_liq, max_ice, law, unload_frac, dt, &
                                     below, change, transfer, capture, capture_h, unload, cap, sigma,            &
-                                    frozen_cover, enth_in, drip_out)
+                                    frozen_cover, enth_in, drip_out, exact_skip)
       type(precip_stream_t),    intent(in)  :: above         ! the rain and snow reaching the cohort
       real(wp),                 intent(in)  :: water(2)      ! [kg/m2 ground] the leaves' and wood's surface water
       real(wp),                 intent(in)  :: fliq(2)       ! [-] its liquid share, its tissue's energy's
@@ -183,6 +183,7 @@ contains
       real(wp),                 intent(out) :: frozen_cover  ! [-] its frozen share
       real(wp),                 intent(out) :: enth_in       ! [W/m2] the energy the store takes from the water passing
       real(wp), optional,       intent(out) :: drip_out(2)   ! [kg/m2 ground/s] each surface's drip, the water above its capacity
+      logical,  optional,       intent(in)  :: exact_skip    ! take the dry cohort's skip (default); off only to test it
       real(wp) :: grab_rain, grab_snow, grab, w0, f_c, w_max, room, q_intr, q_snow, q_rain, w_new, over
       real(wp) :: w_kept, w_end, drip(2), liq_out, ice_out, e_liq_out, e_ice_out, pass, p
       integer(ik) :: k
@@ -202,6 +203,25 @@ contains
                          + grab_snow * dt) / (w0 + grab * dt)
       cap(:) = (f_c * max_liq(:) + (1.0_wp - f_c) * max_ice(:)) * area(:)
       w_max  = cap(LEAF) + cap(WOOD)
+      !---~---
+      !   A cohort that nothing reaches and that holds nothing, with room to hold some, keeps its
+      ! capacity and nothing else: what the lines below give it, every amount a zero, without
+      ! their work (a dry canopy between storms).
+      !---~---
+      if (above%rain == 0.0_wp .and. above%snow == 0.0_wp .and. water(LEAF) == 0.0_wp .and.                     &
+          water(WOOD) == 0.0_wp .and. w_max > tiny_num .and. law%cover_liq > 0.0_wp .and. skip_on()) then
+         capture_h    = above%rain_h
+         change(:)    = 0.0_wp
+         transfer     = 0.0_wp
+         capture(:)   = 0.0_wp
+         unload(:)    = 0.0_wp
+         sigma        = 0.0_wp
+         frozen_cover = 0.0_wp
+         enth_in      = 0.0_wp
+         if (present(drip_out)) drip_out = 0.0_wp
+         below = precip_stream_t(rain=0.0_wp, snow=0.0_wp, rain_h=above%rain_h, snow_h=above%snow_h)
+         return
+      end if
       !--- The catch, bounded by the room left, rain and snow alike, at their mix's energy.
       room = 0.0_wp
       if (w_max > tiny_num) room = max(0.0_wp, w_max - w0) / dt
@@ -264,6 +284,11 @@ contains
       below%snow = pass + ice_out
       below%snow_h = above%snow_h
       if (ice_out > 0.0_wp) below%snow_h = (pass * above%snow_h + e_ice_out) / below%snow
+   contains
+      pure logical function skip_on()
+         skip_on = .true.
+         if (present(exact_skip)) skip_on = exact_skip
+      end function skip_on
    end subroutine intercept_cohort
 
    !---~---
@@ -277,7 +302,7 @@ contains
    ! snow that reach the ground, with their energy.
    !---~---
    pure subroutine canopy_interception(n, top, leaf_water, wood_water, leaf_fliq, wood_fliq, leaf_temp,       &
-                                       wood_temp, crowns, law, wind, dt, out, through)
+                                       wood_temp, crowns, law, wind, dt, out, through, exact_skips)
       integer(ik),              intent(in)    :: n                               ! [-] number of cohorts, tallest first
       type(precip_stream_t),    intent(in)    :: top                             ! the rain and snow above the canopy
       real(wp),                 intent(in)    :: leaf_water(:), wood_water(:)    ! [kg/m2 ground] at the start
@@ -289,6 +314,7 @@ contains
       real(wp),                 intent(in)    :: dt                              ! [s]
       type(canopy_water_out_t), intent(inout) :: out                             ! allocated for n cohorts
       type(precip_stream_t),    intent(out)   :: through                         ! what reaches the ground
+      logical, optional,        intent(in)    :: exact_skips                     ! intercept_cohort's exact_skip
       type(precip_stream_t) :: above, below
       real(wp)    :: change(2), capture(2), unload(2), cap(2), enth_in, drip(2), unload_frac
       integer(ik) :: i
@@ -300,7 +326,7 @@ contains
                                [leaf_temp(i), wood_temp(i)], crowns%area(:, i), crowns%f_pi(i),                 &
                                crowns%max_liq(:, i), crowns%max_ice(:, i), law, unload_frac, dt,                &
                                below, change, out%transfer_lw(i), capture, out%capture_h(i), unload, cap,       &
-                               out%f_wet_c(i), out%frozen_cover(i), enth_in, drip)
+                               out%f_wet_c(i), out%frozen_cover(i), enth_in, drip, exact_skips)
          out%intercept_leaf(i) = change(LEAF)
          out%intercept_wood(i) = change(WOOD)
          out%capture_leaf(i)   = capture(LEAF)

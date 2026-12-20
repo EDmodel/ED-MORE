@@ -433,6 +433,8 @@ module ed_fast_integ_types
       type(error_control_t) :: ec                           ! the run's error control (build_error_control)
       real(wp), allocatable :: leaf_water_sat(:)            ! [kg/plant] each cohort's leaf water at saturation
       type(interception_structure_t) :: crowns              ! the crowns for the catch of rain and snow
+      !--- Whether the step takes its exact skips: off only in the test that checks them against the full work.
+      logical :: exact_skips = .true.
    end type fast_day_t
 
    type :: fast_workspace_t
