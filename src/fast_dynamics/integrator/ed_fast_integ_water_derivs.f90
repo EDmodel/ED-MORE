@@ -22,7 +22,7 @@ module ed_fast_integ_water_derivs
    use ed_plant_hydr_lib,        only : tissue_water_relations, tissue_water_to_rwc, tissue_rwc_to_unknown, &
                                         tissue_psi_to_rwc
    use ed_plant_hydraulics,      only : supply_limited_transpiration, root_water_uptake_profile, &
-                                        xylem_sapflow, root_water_uptake
+                                        xylem_sapflow_cohorts, root_water_uptake
    use ed_soil_water,            only : bottom_flux, dry_layer_resistance, ground_vapour, &
                                         store_vapour_path, vapour_path_t
    use ed_linear_algebra,        only : arrowhead_system_t
@@ -196,7 +196,10 @@ contains
       logical,                   intent(in)    :: with_jacobian
       logical,         optional, intent(in)    :: cut(:) ! (nsoil) nodes detached from the solve
       integer(ik) :: k, i, ca, cb, c, nsl, nsoil, n_porous, soff, nr
-      real(wp) :: q, dq_pa, dq_pb, dqa, dqb, u, s, ds_w, ds_l
+      real(wp) :: q, dq_pa, dq_pb, dqa, dqb, u, s
+      real(wp) :: ds_w(static%n), ds_l(static%n)   ! each cohort's sapflow's slopes in its wood's and leaves' potentials
+      real(wp) :: du_wood(static%n)                 ! each cohort's uptake's slope in its wood's unknown
+      real(wp) :: psi_wood(static%n), psi_leaf(static%n)   ! [MPa] each cohort's wood and leaf potentials
       real(wp) :: e, de, qbot, dsrc, e_vap(N_EVAP_MAX), de_vap(N_EVAP_MAX, N_EVAP_MAX)
       real(wp) :: psi_w, dpsi_w, u_sum, dqb_sum, du_dpsi(profile%n_active), du_dk(profile%n_active)
       integer(ik) :: m
@@ -297,7 +300,9 @@ contains
       ! times its roots' contact with it (none once it freezes), down to its deepest rooted
       ! layer (n_rooted): the layers below take nothing and carry no slopes. Its own sums are
       ! kept in scalars over its layers and written once. The roots take nothing from the
-      ! porous layers, nor from a layer detached from the solve.
+      ! porous layers, nor from a layer detached from the solve. The cohorts' sapflow is
+      ! computed for all of them together (xylem_sapflow_cohorts) between their uptake and
+      ! their transpiration.
       !---~---
       ev%root_link = 0.0_wp
       do i = 1_ik, static%n
@@ -339,11 +344,14 @@ contains
             end if
          end do
          ev%inflow_coh(WOOD, i) = ev%inflow_coh(WOOD, i) + u_sum
-         associate (hp => hyd%pft(static%pft(i)))
-            call xylem_sapflow(static%k_plant(i), ev%psi_coh(WOOD, i), ev%psi_coh(LEAF, i), static%crown_head(i),  &
-                               hp%wood_psi50, hp%wood_kexp, hp%vuln_table, s, ds_w, ds_l)
-         end associate
-         ev%sapflow(i) = s
+         du_wood(i) = dqb_sum
+         psi_wood(i) = psi_w
+         psi_leaf(i) = ev%psi_coh(LEAF, i)
+      end do
+      call xylem_sapflow_cohorts(static%n, static%pft(1:static%n), hyd%pft, static%k_plant(1:static%n), psi_wood,     &
+                                 psi_leaf, static%crown_head(1:static%n), ev%sapflow(1:static%n), ds_w, ds_l)
+      do i = 1_ik, static%n
+         s = ev%sapflow(i)
          ev%inflow_coh(WOOD, i) = ev%inflow_coh(WOOD, i) - s
          ev%inflow_coh(LEAF, i) = ev%inflow_coh(LEAF, i) + s
          call supply_limited_transpiration(drive%e_demand(i), tau_coh(LEAF, i), hyd%pft(static%pft(i))%rwc_close,   &
@@ -351,9 +359,9 @@ contains
          ev%transp(i) = e
          ev%inflow_coh(LEAF, i) = ev%inflow_coh(LEAF, i) - e
          if (with_jacobian) then
-            dqa = ds_w * ev%dpsi_coh(WOOD, i)
-            dqb = ds_l * ev%dpsi_coh(LEAF, i)
-            sys%d(WOOD, WOOD, i) = dqb_sum + dqa
+            dqa = ds_w(i) * ev%dpsi_coh(WOOD, i)
+            dqb = ds_l(i) * ev%dpsi_coh(LEAF, i)
+            sys%d(WOOD, WOOD, i) = du_wood(i) + dqa
             sys%d(WOOD, LEAF, i) = dqb
             sys%d(LEAF, WOOD, i) = -dqa
             sys%d(LEAF, LEAF, i) = -dqb + de

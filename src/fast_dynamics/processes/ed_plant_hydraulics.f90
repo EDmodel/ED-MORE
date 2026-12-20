@@ -21,7 +21,7 @@ module ed_plant_hydraulics
 
    public :: leaf_node_psi, crown_gravity_head
    public :: cohort_root_profile
-   public :: xylem_sapflow, root_water_uptake, root_water_uptake_profile
+   public :: xylem_sapflow, xylem_sapflow_cohorts, root_water_uptake, root_water_uptake_profile
    public :: supply_limited_transpiration
    public :: kirchhoff_potential   ! used only by the tests
 
@@ -268,6 +268,10 @@ contains
       real(wp),            intent(out) :: s, ds_dpsi_w, ds_dpsi_l                 ! [kg/m2/s], [kg/m2/s/MPa], [kg/m2/s/MPa]
       real(wp) :: dpsi, keff, dk_dw, dk_dl, mid, drive
       dpsi = psi_w - psi_l
+      if (quadratic_vulnerability(psi_w, psi_l, kexp)) then
+         call sapflow_quadratic(k_cond, psi_w, psi_l, grav, psi50, s, ds_dpsi_w, ds_dpsi_l)
+         return
+      end if
       if (abs(dpsi) > KIRCHHOFF_EPS) then
          keff  = k_cond * kirchhoff_difference(psi_w, psi_l, psi50, kexp, table) / dpsi
          dk_dw = (k_cond * kirchhoff_slope(psi_w, psi50, kexp, table) - keff) / dpsi
@@ -284,6 +288,68 @@ contains
       ds_dpsi_w = dk_dw * drive + keff
       ds_dpsi_l = dk_dl * drive - keff
    end subroutine xylem_sapflow
+
+   !---~---
+   !   Whether xylem_sapflow takes sapflow_quadratic: a vulnerability exponent of 2, both ends at
+   ! or below zero potential and further apart than KIRCHHOFF_EPS, the commonest case.
+   !---~---
+   elemental logical function quadratic_vulnerability(psi_w, psi_l, kexp) result(yes)
+      real(wp), intent(in) :: psi_w, psi_l, kexp   ! [MPa], [MPa], [-]
+      yes = abs(kexp - 2.0_wp) < KEXP_TOL .and. psi_w <= 0.0_wp .and. psi_l <= 0.0_wp            &
+            .and. abs(psi_w - psi_l) > KIRCHHOFF_EPS
+   end function quadratic_vulnerability
+
+   !---~---
+   !   xylem_sapflow's sapflow and slopes where quadratic_vulnerability holds: the Kirchhoff
+   ! difference one arctangent (kirchhoff_difference's) and the retained fractions 1/(1 + r^2)
+   ! (conductance_retained_fraction's), with no branch, so a loop over cohorts computes them
+   ! together (xylem_sapflow_cohorts) by the formula xylem_sapflow takes for one.
+   !---~---
+   elemental subroutine sapflow_quadratic(k_cond, psi_w, psi_l, grav, psi50, s, ds_dpsi_w, ds_dpsi_l)
+      real(wp), intent(in)  :: k_cond, psi_w, psi_l, grav, psi50   ! as xylem_sapflow's
+      real(wp), intent(out) :: s, ds_dpsi_w, ds_dpsi_l             ! as xylem_sapflow's
+      real(wp) :: dpsi, r_w, r_l, keff, dk_dw, dk_dl, drive
+      dpsi  = psi_w - psi_l
+      r_w   = psi_w / psi50
+      r_l   = psi_l / psi50
+      keff  = k_cond * (psi50 * atan((r_w - r_l) / (1.0_wp + r_w * r_l))) / dpsi
+      dk_dw = (k_cond * (1.0_wp / (1.0_wp + r_w * r_w)) - keff) / dpsi
+      dk_dl = (keff - k_cond * (1.0_wp / (1.0_wp + r_l * r_l))) / dpsi
+      keff  = keff + k_cond * XYLEM_RETAINED_MIN
+      drive = dpsi - grav
+      s         = keff * drive
+      ds_dpsi_w = dk_dw * drive + keff
+      ds_dpsi_l = dk_dl * drive - keff
+   end subroutine sapflow_quadratic
+
+   !---~---
+   !   xylem_sapflow for n cohorts at once, cohort i of PFT pft(i) with hydraulics p(pft(i)): every
+   ! cohort goes through sapflow_quadratic together, one outside quadratic_vulnerability with
+   ! stand-in ends a unit apart, and each of those then through xylem_sapflow itself, which
+   ! replaces its stand-in numbers.
+   !---~---
+   pure subroutine xylem_sapflow_cohorts(n, pft, p, k_cond, psi_w, psi_l, grav, s, ds_dpsi_w, ds_dpsi_l)
+      integer(ik),            intent(in)  :: n
+      integer(ik),            intent(in)  :: pft(n)                                    ! each cohort's PFT
+      type(hydraulics_pft_t), intent(in)  :: p(:)                                      ! the PFTs' hydraulics
+      real(wp),               intent(in)  :: k_cond(n), psi_w(n), psi_l(n), grav(n)    ! as xylem_sapflow's
+      real(wp),               intent(out) :: s(n), ds_dpsi_w(n), ds_dpsi_l(n)          ! as xylem_sapflow's
+      real(wp)    :: psi50(n), end_w(n), end_l(n)
+      logical     :: common(n)
+      integer(ik) :: i
+      do i = 1_ik, n
+         psi50(i)  = p(pft(i))%wood_psi50
+         common(i) = quadratic_vulnerability(psi_w(i), psi_l(i), p(pft(i))%wood_kexp)
+         end_w(i)  = merge(psi_w(i), 0.0_wp, common(i))
+         end_l(i)  = merge(psi_l(i), -1.0_wp, common(i))
+      end do
+      call sapflow_quadratic(k_cond, end_w, end_l, grav, psi50, s, ds_dpsi_w, ds_dpsi_l)
+      do i = 1_ik, n
+         if (common(i)) cycle
+         call xylem_sapflow(k_cond(i), psi_w(i), psi_l(i), grav(i), psi50(i), p(pft(i))%wood_kexp,              &
+                            p(pft(i))%vuln_table, s(i), ds_dpsi_w(i), ds_dpsi_l(i))
+      end do
+   end subroutine xylem_sapflow_cohorts
 
    !---~---
    !   A cohort's root water uptake [kg/m2/s] from one soil layer: g_rhizo K_soil times
