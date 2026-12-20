@@ -1007,11 +1007,21 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   check each skip bit for bit against the work it skips. It evaluates once what it evaluated several
   times: each leaf's water potential, the saturation humidity with its slope, Vcmax's temperature factor
   for TPU and the PEPcase slope, and each tissue's T⁴; and the boundary layer evaluates only the Nusselt
-  law that holds at its Reynolds and Grashof numbers. Built with gfortran, BCI, Toolik and region 06 are
-  bit for bit apart from the Vcmax factor and the Nusselt laws; the optimised ifx build moves results at
-  round-off. The frozen record's share of the fast step falls by 9–11 % at BCI and in region 06; BCI's
-  year on 40 threads takes 2 % less CPU and wall time, region 06 over January and February 3 % less
-  CPU and 2 % less wall time, a 10-day BCI run on one thread 2–3 % less.
+  law that holds at its Reynolds and Grashof numbers. The march builds the ground's stack once per step
+  (`build_surface_stack`), not at every evaluation, and each soil layer's profile holds its saturated
+  thermal conductivities all liquid and all ice. In the water network each cohort's uptake runs over its
+  rooted layers only, by a ramp without branches; the cohorts' sapflow is taken together by
+  `xylem_sapflow`'s own formula (`xylem_sapflow_cohorts`); a soil layer's head and conductivity share
+  their powers on either branch, the dry branch's from two logarithms; the roots' uptake is summed once
+  per step; and the step's finite tests read the numbers' exponent bits inline. `exp_minus_one`'s series
+  takes multiplications only, and `supply_limit` takes its slope below a tenth of its supply from it
+  rather than from an exponential. The output staging tests its aggregation once per slab and keeps a
+  cohort's staged rows together. Built with gfortran, BCI, Toolik and region 06 are bit for bit apart
+  from the Vcmax factor, the Nusselt laws, `exp_minus_one`'s series and the dry branch's logarithms; the
+  optimised ifx build moves results at round-off. The fast step takes 11 % less thread time at BCI and
+  in region 06: the frozen record 13–16 % less, the march 11–14 %, the water network 2–11 %. BCI's year
+  on 40 threads takes 8 % less CPU and 6 % less wall time, region 06 over January and February 11 % less
+  CPU and 10 % less wall time, a 10-day BCI run on one thread 11 % less.
 
 ### Fixed
 
