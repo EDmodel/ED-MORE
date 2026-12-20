@@ -620,6 +620,9 @@ Below the work itself (the sub-steps, rejections and Newton iterations at the to
 nonzero count is a step the model took off its own equations, though the budgets still close. The
 stage, soil-heat and stack counts are of the accepted sub-steps of the committed march, and the stage
 and soil-heat counts are of the ESDIRK2 march only.
+For the work of every trial, the rejected ones included, and for the amount each correction moved or
+cut, the run's log has the numerics report (`[run].numerics_report`;
+[numerical_scheme](numerical_scheme.md) §5c, §6b), which writes nothing to these files.
 The surface water above a capacity drips to the ground at the next step's capture, with its own
 energy; `mean_veg_surface_drip_py` reports it. It is inside the throughfall, so the budgets above carry
 no term for it.

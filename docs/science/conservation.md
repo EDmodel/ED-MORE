@@ -9,7 +9,8 @@ reached, and how to read the report.
   ([numerical_scheme](numerical_scheme.md) §5b).
 - **The slow ledger** (`[run].slow_ledger_on`, default on) snapshots the polygon's store before and
   after each operator of the slow step, and attributes what the operator could not account for to that
-  operator.
+  operator. At `[run].slow_ledger_level = "closure"` it closes only each window between two fast loops,
+  as one (§5).
 
 Both are checks of bookkeeping, not of plausibility. Several real leaks have sat behind budgets that
 balanced, because the budget declared the same quantity it consumed (§6).
@@ -222,6 +223,15 @@ How the report works:
   tolerance, so a NaN or an infinite residual, or a NaN store, fails it. The step's end check also
   stops the run on a non-finite slow-ledger sum or soil-carbon seam check, as it does for the fast
   ledgers. A run of many polygons prints each polygon's slow-ledger failures beside its fast ones.
+
+**The level.** `[run].slow_ledger_level` sets how finely the ledger closes. At `"stages"`, the default,
+each phase of §3 closes at its own mark, as above. At `"closure"` the marks inside a window between
+two fast loops only note that the window holds an operator; the marks that end it, soil carbon (the
+slow step's last) and tissue water (the next fast loop's first), take the store and book everything
+since the window opened as one phase, `window closure`, with every term the window's operators
+declared. Its residual is the sum of the residuals the stages level gives its phases, so a leak is
+still found, though not the operator that made it; the passes over the stores fall from seven a day
+(eleven on a month boundary) to three. The plausibility check (§6) runs at the marks that take the store.
 
 ## 6. Plausibility
 

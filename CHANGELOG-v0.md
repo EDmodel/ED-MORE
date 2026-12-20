@@ -803,6 +803,18 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - The science pages state the evidence for the night-time settings `zeta_max_stable`, `ustmin` and `ugbmin`
   (`docs/science/canopy_aerodynamics.md`), and that carrying specific humidity unchanged to the reference
   height neglects the surface layer's humidity gradient (`docs/science/forcing.md`). (#129)
+- Measurement and checks for the performance work, all off or at today's behaviour by default, so results are bit
+  for bit (docs/configuration.md, "Checks and reports"). `[run].numerics_report = true` prints at the end of the
+  run phase timers for the run, the polygon's day and the patch's step, every fast solve's iterations, retakes,
+  rejections and skips (the tissue sweep's cohorts by regime, the store behind each water-network backtrack, the
+  ground stack, soil heat and canopy-air iterations among them), and the numerics register: each post-hoc
+  correction of the fast step with a count and an amount, one row each in `docs/science/numerical_scheme.md` §5c.
+  `[run].slow_ledger_level = "closure"` closes the slow ledger once per window between fast loops, and
+  `[run].state_check_every` checks each polygon's state every so many slow steps. New lints keep the register and
+  its table in step and list each allocation inside the fast step with its reason; new tests check that a reused
+  or resized workspace steps as a fresh one, that the timers change nothing, that the leaf batch is the scalar
+  solve, and the ledger's closure level. The end-of-run warning now counts the enthalpy outflow-split breaches,
+  and a canopy-air CO2 below zero at a step's commit stops the run.
 
 ### Changed
 
