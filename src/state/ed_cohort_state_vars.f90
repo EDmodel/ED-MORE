@@ -23,7 +23,7 @@ module ed_cohort_state_vars
    use ed_therm_lib,         only : tissue_heat_capacity, tissue_dry_heat_capacity, tissue_surface_energy, &
                                     tissue_surface_state, surface_water_energy, internal_energy_liquid
    use ed_plant_hydr_lib,    only : water_curve_t, tissue_psi_to_water
-   use ed_numerics,          only : pair_mean
+   use ed_numerics,          only : pair_mean, moved_window
    use ed_allometry_lib,     only : size_to_carbon_pools, carbon_to_structure, diameter_to_wai, sapwood_fraction
    use ed_pft_params,        only : pft_table_t
    use ed_diag_vars,         only : cohort_diag_block, expand_cohort_diag, reorder_cohort_diag,              &
@@ -586,13 +586,17 @@ contains
 
    !---~---
    !   Put old slot perm(k) at slot k, for k = 1..m, in every cohort field and in the diagnostics,
-   ! and make m the count. Every structural change goes through here.
+   ! and make m the count. Every structural change goes through here. Only the slots the
+   ! permutation moves are copied, so an order that did not change -- a sort of a sorted stand,
+   ! most days -- copies nothing.
    !---~---
    subroutine reorder_cohort_block(cohort, perm, m)
       type(cohort_block), intent(inout) :: cohort
       integer(ik),        intent(in)    :: perm(:)
       integer(ik),        intent(in)    :: m
-      if (m > 0_ik) call permute_cohort_fields(cohort, perm, 1_ik, m)
+      integer(ik) :: lo, hi
+      call moved_window(perm, m, lo, hi)
+      if (lo <= hi) call permute_cohort_fields(cohort, perm, lo, hi)
       !--- The diagnostics ride the same permutation (ed_diag_vars, principle 4).
       call reorder_cohort_diag(cohort%diag,  perm, m)
       call reorder_cohort_diag(cohort%sdiag, perm, m)

@@ -34,13 +34,12 @@ contains
    !---~---
    subroutine sort_cohorts(poly)
       type(polygon_t), intent(inout) :: poly
-      integer(ik), allocatable :: perm(:)
+      integer(ik) :: perm(poly%cohort%n)
       integer(ik) :: ip, i0, i1, i, j, key
       integer(ik) :: n
 
       n = poly%cohort%n
       if (n < 1_ik) return
-      allocate(perm(n))
       do i = 1_ik, n
          perm(i) = i
       end do

@@ -213,8 +213,8 @@ contains
    !--- Rebuild the CSR patch map by stably regrouping cohorts by owner_patch (counting sort).
    subroutine rebuild_cohort_map(poly)
       type(polygon_t), intent(inout) :: poly
-      integer(ik), allocatable :: perm(:), pos(:), slot(:)
-      integer(ik)              :: i, ip, np, nc
+      integer(ik) :: perm(poly%cohort%n), pos(poly%patch%n), slot(poly%cohort%n)
+      integer(ik) :: i, ip, np, nc
       np = poly%patch%n
       nc = poly%cohort%n
       if (np < 1_ik) then                                  ! no patches: nothing to group
@@ -232,7 +232,6 @@ contains
          poly%patch%cohort_offset(ip) = poly%patch%cohort_offset(ip-1) + poly%patch%cohort_count(ip-1)
       end do
       !--- Stable placement: preserve within-patch order.
-      allocate(pos(np), slot(nc), perm(nc))
       pos(1:np) = poly%patch%cohort_offset(1:np)
       do i = 1_ik, nc
          ip = poly%cohort%owner_patch(i)

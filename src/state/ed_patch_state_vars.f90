@@ -20,7 +20,7 @@ module ed_patch_state_vars
    use ed_constants,          only : n_soil_layer_max, tiny_num, t_3ple, rho_h2o, cp_organic, c2b, mmdry
    use ed_therm_lib,          only : internal_energy_to_temp, cas_enthalpy_to_temp, cas_temp_to_enthalpy,          &
                                      specific_humidity_to_mixing_ratio
-   use ed_numerics,           only : within_roundoff
+   use ed_numerics,           only : within_roundoff, moved_window
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, soil_head_to_theta
    use ed_ground_surface_lib, only : porous_layer_depth, porous_layer_capacity, porous_layer_temp,              &
                                      porous_layer_energy, porous_layer_matter, matrix_depth_update,           &
@@ -1118,13 +1118,16 @@ contains
 
    !---~---
    !   Put old patch perm(k) at position k, k = 1..m, in every per-patch field and the
-   ! diagnostics, and make m the count (as reorder_cohort_block).
+   ! diagnostics, and make m the count (as reorder_cohort_block): only the slots the
+   ! permutation moves are copied.
    !---~---
    subroutine reorder_patch_block(patch, perm, m)
       type(patch_block), intent(inout) :: patch
       integer(ik),       intent(in)    :: perm(:)
       integer(ik),       intent(in)    :: m
-      if (m > 0_ik) call permute_patch_fields(patch, perm, 1_ik, m)
+      integer(ik) :: lo, hi
+      call moved_window(perm, m, lo, hi)
+      if (lo <= hi) call permute_patch_fields(patch, perm, lo, hi)
       call reorder_patch_diag(patch%diag, perm, m)
       patch%n = m
    end subroutine reorder_patch_block
