@@ -38,15 +38,14 @@ module ed_fast_integ_stepper
    use ed_fast_integ_update,        only : commit_amounts_t, update_dynamic_state, close_ledgers
    use ed_plant_hydraulics, only : leaf_node_psi
    use ed_canopy_water,     only : absorb_surface_water
-   use ed_ground_surface_params, only : N_POROUS
    use ed_fast_integ_water_types, only : WOOD, LEAF
    use ed_phase_timers,     only : timer_tick, timer_since, PH_STEP_FROZEN, PH_STEP_WATER, PH_STEP_MARCH,      &
                                    PH_STEP_COMMIT
    use ed_solve_counts,     only : tally, SC_FAST_STEP, SC_COHORT_STEP, SC_MARCH_TRIAL, SC_MARCH_REJECT_ERROR,   &
                                    SC_MARCH_REJECT_NONFINITE
-   use ed_correction_register, only : correction_register_t, book_amount, book_times, register_merge,            &
+   use ed_correction_register, only : book_amount, book_times, register_merge,                                  &
                                       FIX_HELD_LATENT, FIX_PLANT_WATER, FIX_SOIL_WATER, FIX_OWED_CO2,              &
-                                      FIX_OWED_SHED, FIX_CONDENSATION, FIX_DRIP, FIX_UNLOAD, FIX_LITTER_SPILL,     &
+                                      FIX_OWED_SHED, FIX_CONDENSATION, FIX_DRIP, FIX_UNLOAD,                       &
                                       FIX_POND_SPILL, FIX_THIN_SNOW, FIX_FILM_SUPPLY, FIX_AERO_FLOOR,              &
                                       FIX_STOMATAL_FLOOR, FIX_NEG_WATER_READ, FIX_WATER_HOLD, FIX_WATER_HELD_OUT,   &
                                       FIX_CAS_UNCONVERGED, FIX_STACK_FALLBACK, FIX_SOIL_HEAT_UNCONVERGED,           &
@@ -84,7 +83,7 @@ contains
       type(commit_amounts_t) :: moved
       type(error_control_t)  :: ec, ec_rk45
       real(wp)    :: dt0, dt_warm
-      real(wp)    :: soil_reset, porous_spill   ! [kg/m2] the register's amounts read before the update
+      real(wp)    :: soil_reset   ! [kg/m2] the soil water the network's end value replaced (the register's)
       integer(ik) :: jcoh, n, nsl, nsteps, nrej
       integer(lk) :: lap                        ! [clock ticks] the phase timers' lap (0 with the report off)
       logical     :: kept
@@ -186,13 +185,8 @@ contains
       out%report%work(WORK_SOIL_HEAT_UNCONVERGED) = acc%soil_heat_unconverged
       call timer_since(work%times, PH_STEP_MARCH, lap)
 
-      !---~---
-      !   Two of the register's amounts read what the update overwrites: the march's soil water, which
-      ! the network's end value replaces, and the porous layers' water before the spill took what
-      ! their pores could not hold (ground_stage).
-      !---~---
+      !--- The march's soil water, which the update replaces by the network's end value, for the register.
       soil_reset = rho_h2o * sum(site%soil_profile%dz(1:nsl) * abs(frozen%hydrology%theta1(1:nsl) - y_out%theta(1:nsl)))
-      porous_spill = sum(dynamic%ground_surface%water(1:N_POROUS) - frozen%surface%water(1:N_POROUS))
       call update_dynamic_state(dt_fast, cfg, site, static, frozen, acc, dt_warm, y_out, dynamic, out, moved)
       call close_ledgers(dt_fast, site, forcing, static, frozen, y, y_out, acc, moved, ec%debug_error, out%report)
       call atm_fluxes(out%report%exports, dt_fast, out%le_flux, out%h_flux)
@@ -226,7 +220,6 @@ contains
             call book_amount(reg, FIX_CONDENSATION, acc%whole_cond)
             call book_amount(reg, FIX_DRIP, ex%veg_surface_drip_export)
             call book_amount(reg, FIX_UNLOAD, ex%canopy_unload_export)
-            call book_amount(reg, FIX_LITTER_SPILL, porous_spill)
             call book_amount(reg, FIX_POND_SPILL, ex%runoff_surf_export)
             call book_amount(reg, FIX_THIN_SNOW, fz%stage%film_heat)
             call book_amount(reg, FIX_FILM_SUPPLY, acc%film_cut)

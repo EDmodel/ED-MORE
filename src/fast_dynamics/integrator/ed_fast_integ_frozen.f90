@@ -21,6 +21,7 @@ module ed_fast_integ_frozen
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,              only : wp, ik
    use ed_solve_counts,       only : solve_counts_t
+   use ed_correction_register, only : book_amount, FIX_LITTER_SPILL
    use ed_constants,          only : tiny_num, rho_h2o, pi, r_gas, cp_organic,                            &
                                      kgcday_2_umols, latent_heat_fusion
    use ed_diag_vars,          only : CO_ANET, CO_AGROSS, CO_GSW, CO_GBW, CO_CI, CO_CS, CO_RD, CO_BETA_STOM,     &
@@ -254,6 +255,8 @@ contains
       call intercept_precip(dt_fast, cfg, static, forcing, dynamic, frozen%veg_surface, through)
       frozen%surface = dynamic%ground_surface
       call spill_surface_layer_water(frozen%surface, cfg%ground_surface)
+      call book_amount(out%report%register, FIX_LITTER_SPILL,                                                    &
+                       sum(dynamic%ground_surface%water(1:N_POROUS) - frozen%surface%water(1:N_POROUS)))
       call pack_of(frozen%surface, frozen%ground%pack, frozen%ground%n_snow)
       frozen%ground%params = cfg%ground_surface%water
       frozen%ground%dt     = dt_fast
