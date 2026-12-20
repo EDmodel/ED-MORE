@@ -206,7 +206,7 @@ contains
       real(wp), intent(in)  :: supply   ! [flux] the most the store can give over the step, as a rate
       real(wp), intent(out) :: ratio    ! [-] the share of the demand that passes
       real(wp), intent(out) :: dratio   ! [-] d (limited flux) / d demand
-      real(wp) :: x
+      real(wp) :: x, em
       if (demand <= 0.0_wp) then
          ratio  = 1.0_wp
          dratio = 1.0_wp
@@ -222,8 +222,10 @@ contains
             ratio  = 1.0_wp - 0.5_wp * x * (1.0_wp - x / 3.0_wp)   ! the series; the quotient below is 0/0 at x = 0
             dratio = exp(-x)
          else if (x < 0.1_wp) then
-            ratio  = -exp_minus_one(-x) / x   ! exp_minus_one's series: exp(-x) - 1 would cancel
-            dratio = exp(-x)
+            !--- exp_minus_one's series, where exp(-x) - 1 would cancel; exp(-x) is one plus it.
+            em     = exp_minus_one(-x)
+            ratio  = -em / x
+            dratio = 1.0_wp + em
          else
             !--- One exponential for both: exp(-x) - 1 is what exp_minus_one takes here.
             dratio = exp(-x)
@@ -331,13 +333,16 @@ contains
    elemental pure function exp_minus_one(x) result(y)
       real(wp), intent(in) :: x
       real(wp)             :: y
+      !--- 1/n! for n = 2..10, the series' coefficients, so it takes multiplications only.
+      real(wp), parameter :: INV_FACTORIAL(2:10) = 1.0_wp / [2.0_wp, 6.0_wp, 24.0_wp, 120.0_wp, 720.0_wp,   &
+                                                             5040.0_wp, 40320.0_wp, 362880.0_wp, 3628800.0_wp]
       integer(ik)          :: n
       if (abs(x) < 0.1_wp) then
-         y = 1.0_wp
-         do n = 10_ik, 2_ik, -1_ik
-            y = 1.0_wp + x * y / real(n, wp)
+         y = INV_FACTORIAL(10)
+         do n = 9_ik, 2_ik, -1_ik
+            y = INV_FACTORIAL(n) + x * y
          end do
-         y = x * y
+         y = x * (1.0_wp + x * y)
       else
          y = exp(x) - 1.0_wp
       end if
