@@ -366,7 +366,8 @@ contains
             red_budget_energy(ip) = ledgers%whole_energy
             red_budget_water(ip)  = ledgers%whole_water
             red_budget_face(ip)   = ledgers%soil_face_mass
-            red_nfail(ip)         = ledgers%whole_energy%n_fail + ledgers%whole_water%n_fail
+            red_nfail(ip)         = ledgers%whole_energy%n_fail + ledgers%whole_water%n_fail                &
+                                    + ledgers%outflow_split%n_fail
          end associate
          end associate
          call system_clock(tick1)

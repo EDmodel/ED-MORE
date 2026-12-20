@@ -17,8 +17,8 @@
 module ed_patch_state_vars
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : n_soil_layer_max, tiny_num, t_3ple, rho_h2o, cp_organic, c2b
-   use ed_therm_lib,          only : cas_molar_density, internal_energy_to_temp, cas_enthalpy_to_temp
+   use ed_constants,          only : n_soil_layer_max, tiny_num, t_3ple, rho_h2o, cp_organic, c2b, mmdry
+   use ed_therm_lib,          only : internal_energy_to_temp, cas_enthalpy_to_temp
    use ed_numerics,           only : within_roundoff
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, soil_head_to_theta
    use ed_ground_surface_lib, only : porous_layer_depth, porous_layer_capacity, porous_layer_temp,              &
@@ -46,7 +46,7 @@ module ed_patch_state_vars
    public :: pack_total_depth
    public :: set_litter_layer_from_carbon, set_surface_layer_water, spill_surface_layer_water
    public :: decomp_xi_t, litter_input_t
-   public :: blend_cas, cas_set_depth, cas_capacities, cas_capacity_change
+   public :: blend_cas, cas_set_depth, cas_dry_air_mass, cas_capacity_change
    public :: blend_ground_surface, blend_soil, blend_soil_carbon
    public :: soil_water_store, soil_energy_store
    public :: blend_decomp_xi, blend_litter_input, blend_patch_stores, settle_patch_stores, add_shed_water
@@ -61,17 +61,18 @@ module ed_patch_state_vars
    integer(ik), parameter :: DIST_TREEFALL = 2_ik   ! treefall-gap (age-0) patch
 
    !---~---
-   !   The canopy air: three prognostic twins, the depth that sizes the box, and the capacities
-   ! the patch's last fast step held (docs/science/canopy_air_space_biophysics.md).
+   !   The canopy air: three prognostic twins, each per unit of dry air, the depth that sizes the
+   ! box, and the dry-air mass the patch's last fast step held
+   ! (docs/science/canopy_air_space_biophysics.md).
    !---~---
    type :: cas_state_t
-      real(wp) :: can_enthalpy = 0.0_wp                     ! [J/kg]     specific enthalpy (prognostic)
-      real(wp) :: can_shv      = 0.0_wp                     ! [kg/kg]    specific humidity (prognostic)
+      real(wp) :: can_enthalpy = 0.0_wp                     ! [J/kg dry air] enthalpy per kg of dry air (prognostic)
+      real(wp) :: can_mixr     = 0.0_wp                     ! [kg/kg dry air] vapour mixing ratio (prognostic)
       real(wp) :: can_co2      = CAN_CO2_UNSEEDED           ! [umol/mol] CO2 mixing ratio in dry air (prognostic)
       real(wp) :: can_temp     = UNSET_POSITIVE             ! [K]        diagnosed; unset until a start seeds it
       real(wp) :: can_depth    = CAN_DEPTH_UNSET            ! [m]        tallest cohort + freeboard, set by the slow step
-      real(wp) :: air_mass_capacity  = 0.0_wp               ! [kg/m2]    the last fast step's capacities, which the
-      real(wp) :: air_molar_capacity = 0.0_wp               ! [mol/m2]   next step's change is booked from; 0 = none yet
+      real(wp) :: dry_air_mass = 0.0_wp                     ! [kg dry air/m2] the last fast step's, which the next
+                                                            !            step's change is booked from; 0 = none yet
    end type cas_state_t
 
    !---~---
@@ -245,36 +246,31 @@ contains
    !---~---
 
    !---~---
-   !   Mix two canopy airs on what each quantity is per. Enthalpy and humidity are per kg of
-   ! air, so they mix on the air's mass, area x depth (the site's air density cancels). CO2
-   ! is per mole of dry air, so it mixes on the dry air's moles, the mass's dry share
-   ! (1 - humidity). The depth is area-weighted, the merged volume over the merged ground,
-   ! and that is also the total mass weight.
+   !   Mix two canopy airs on what each quantity is per: enthalpy, vapour and CO2 are all per
+   ! unit of dry air, so they mix on the dry air's mass, area x depth (the site's dry-air density
+   ! cancels). The depth is area-weighted, the merged volume over the merged ground, and that is
+   ! also the total mass weight.
    !---~---
    pure function blend_cas(w1, a, w2, b) result(c)
       real(wp),          intent(in) :: w1, w2
       type(cas_state_t), intent(in) :: a, b
       type(cas_state_t)             :: c
-      real(wp) :: m1, m2, mt, n1, n2
+      real(wp) :: m1, m2, mt
       m1 = w1 * a%can_depth
       m2 = w2 * b%can_depth
       mt = m1 + m2
       c%can_depth = mt                                   ! = w1*d1 + w2*d2, the area-weighted depth
-      !--- The last step's capacities add by area; with either unset the blend stays unset.
-      if (a%air_mass_capacity > 0.0_wp .and. b%air_mass_capacity > 0.0_wp) then
-         c%air_mass_capacity  = w1 * a%air_mass_capacity  + w2 * b%air_mass_capacity
-         c%air_molar_capacity = w1 * a%air_molar_capacity + w2 * b%air_molar_capacity
-      end if
+      !--- The last step's dry-air mass adds by area; with either unset the blend stays unset.
+      if (a%dry_air_mass > 0.0_wp .and. b%dry_air_mass > 0.0_wp)                                    &
+         c%dry_air_mass = w1 * a%dry_air_mass + w2 * b%dry_air_mass
       if (mt > tiny_num) then        ! below it, a blend has no air mass to conserve
          c%can_enthalpy = (m1 * a%can_enthalpy + m2 * b%can_enthalpy) / mt
-         c%can_shv      = (m1 * a%can_shv      + m2 * b%can_shv     ) / mt
-         n1 = m1 * (1.0_wp - a%can_shv)
-         n2 = m2 * (1.0_wp - b%can_shv)
-         c%can_co2      = (n1 * a%can_co2      + n2 * b%can_co2     ) / (n1 + n2)
+         c%can_mixr     = (m1 * a%can_mixr     + m2 * b%can_mixr    ) / mt
+         c%can_co2      = (m1 * a%can_co2      + m2 * b%can_co2     ) / mt
       else
          !--- both boxes are empty: nothing to conserve, so area weights
          c%can_enthalpy = w1 * a%can_enthalpy + w2 * b%can_enthalpy
-         c%can_shv      = w1 * a%can_shv      + w2 * b%can_shv
+         c%can_mixr     = w1 * a%can_mixr     + w2 * b%can_mixr
          c%can_co2      = w1 * a%can_co2      + w2 * b%can_co2
       end if
    end function blend_cas
@@ -283,69 +279,59 @@ contains
    !   Resize the canopy-air box when the canopy height changes. The box is open: a
    ! deeper canopy entrains air from above at the canopy-air state, so the intensive
    ! state stays and the content changes. The optional *_open outputs, which need
-   ! rho_air, report that exchange for a caller to book
+   ! rho_dry, report that exchange for a caller to book
    ! (docs/science/canopy_air_space_biophysics.md, the canopy air's three variables).
    !---~---
-   pure subroutine cas_set_depth(cas, depth_new, rho_air, de_open, dw_open, dc_open)
+   pure subroutine cas_set_depth(cas, depth_new, rho_dry, de_open, dw_open, dc_open)
       type(cas_state_t),  intent(inout) :: cas
       real(wp),           intent(in)    :: depth_new  ! [m] new CAS depth
-      real(wp), optional, intent(in)    :: rho_air    ! [kg/m3]
+      real(wp), optional, intent(in)    :: rho_dry    ! [kg dry air/m3] the dry air's density
       real(wp), optional, intent(out)   :: de_open    ! [J/m2]     energy    entrained (+) / detrained (-)
       real(wp), optional, intent(out)   :: dw_open    ! [kg/m2]    vapour    entrained (+) / detrained (-)
       real(wp), optional, intent(out)   :: dc_open    ! [umol/m2]  CO2       entrained (+) / detrained (-)
-      real(wp) :: dmass, dmol
+      real(wp) :: dmass
       dmass = 0.0_wp
-      dmol = 0.0_wp
-      if (present(rho_air)) then
-         dmass = rho_air * (depth_new - cas%can_depth)
-         dmol  = cas_molar_density(rho_air, cas%can_shv) * (depth_new - cas%can_depth)
-      end if
+      if (present(rho_dry)) dmass = cas_dry_air_mass(rho_dry, depth_new - cas%can_depth)
       if (present(de_open)) de_open = dmass * cas%can_enthalpy
-      if (present(dw_open)) dw_open = dmass * cas%can_shv
-      if (present(dc_open)) dc_open = dmol  * cas%can_co2
+      if (present(dw_open)) dw_open = dmass * cas%can_mixr
+      if (present(dc_open)) dc_open = dmass / mmdry * cas%can_co2
       cas%can_depth = depth_new
    end subroutine cas_set_depth
 
    !---~---
-   !   The canopy air's capacities for its three variables: its air mass [kg/m2] and its dry-air
-   ! moles [mol/m2], the depth times the density and the dry-air molar density at its humidity
+   !   The canopy air's dry-air mass [kg dry air/m2], the capacity of its three variables: the
+   ! dry air's density times the depth; over mmdry it is the dry air's moles, CO2's capacity
    ! (docs/science/canopy_air_space_biophysics.md eq. (1)). The fast step and the slow ledger
-   ! both take them from here.
+   ! both take it from here.
    !---~---
-   elemental subroutine cas_capacities(rho_air, shv, depth, molar_density, mass_capacity, molar_capacity)
-      real(wp), intent(in)  :: rho_air          ! [kg/m3]  air density
-      real(wp), intent(in)  :: shv              ! [kg/kg]  specific humidity
-      real(wp), intent(in)  :: depth            ! [m]      canopy-air depth
-      real(wp), intent(out) :: molar_density    ! [mol/m3] dry-air molar density
-      real(wp), intent(out) :: mass_capacity    ! [kg/m2]
-      real(wp), intent(out) :: molar_capacity   ! [mol/m2]
-      molar_density  = cas_molar_density(rho_air, shv)
-      mass_capacity  = rho_air * depth
-      molar_capacity = molar_density * depth
-   end subroutine cas_capacities
+   elemental real(wp) function cas_dry_air_mass(rho_dry, depth) result(dry_air_mass)
+      real(wp), intent(in) :: rho_dry   ! [kg dry air/m3] the dry air's density
+      real(wp), intent(in) :: depth     ! [m]             canopy-air depth
+      dry_air_mass = rho_dry * depth
+   end function cas_dry_air_mass
 
    !---~---
-   !   The canopy air's content change when its capacities move between fast steps: its density
-   ! follows its temperature, humidity and pressure, and the slow step resizes its depth. Each
-   ! step closes its own budgets at its own capacities, so the change between two steps is booked
-   ! here, as a budget term: this step's capacities less the last step's, times the content per
-   ! unit at this step's start (the open box takes in or gives up air at its own state). Zero until
-   ! a step has set the capacities (docs/science/canopy_air_space_biophysics.md eq. (3)).
+   !   The canopy air's content change when its dry-air mass moves between fast steps: the dry
+   ! air's density follows the canopy air's temperature, humidity and pressure, and the slow step
+   ! resizes its depth. Each step closes its own budgets at its own mass, so the change between
+   ! two steps is booked here, as a budget term: this step's dry-air mass less the last step's,
+   ! times the content per unit of dry air at this step's start (the open box takes in or gives
+   ! up air at its own state). Zero until a step has set the mass
+   ! (docs/science/canopy_air_space_biophysics.md eq. (3)).
    !---~---
-   elemental subroutine cas_capacity_change(cas, mass_capacity, molar_capacity, d_energy, d_water, d_co2)
+   elemental subroutine cas_capacity_change(cas, dry_air_mass, d_energy, d_water, d_co2)
       type(cas_state_t), intent(in)  :: cas
-      real(wp),          intent(in)  :: mass_capacity    ! [kg/m2]   this step's
-      real(wp),          intent(in)  :: molar_capacity   ! [mol/m2]  this step's
+      real(wp),          intent(in)  :: dry_air_mass     ! [kg dry air/m2] this step's
       real(wp),          intent(out) :: d_energy         ! [J/m2]    + gained
       real(wp),          intent(out) :: d_water          ! [kg/m2]   + gained
       real(wp),          intent(out) :: d_co2            ! [umol/m2] + gained
       d_energy = 0.0_wp
       d_water  = 0.0_wp
       d_co2    = 0.0_wp
-      if (cas%air_mass_capacity <= 0.0_wp .or. cas%air_molar_capacity <= 0.0_wp) return
-      d_energy = (mass_capacity  - cas%air_mass_capacity)  * cas%can_enthalpy
-      d_water  = (mass_capacity  - cas%air_mass_capacity)  * cas%can_shv
-      d_co2    = (molar_capacity - cas%air_molar_capacity) * cas%can_co2
+      if (cas%dry_air_mass <= 0.0_wp) return
+      d_energy = (dry_air_mass - cas%dry_air_mass) * cas%can_enthalpy
+      d_water  = (dry_air_mass - cas%dry_air_mass) * cas%can_mixr
+      d_co2    = (dry_air_mass - cas%dry_air_mass) / mmdry * cas%can_co2
    end subroutine cas_capacity_change
 
    !---~---
@@ -1121,7 +1107,7 @@ contains
       type(cas_state_t), intent(in) :: cas
       real(wp)    :: x(3)
       integer(ik) :: j
-      x = [cas%can_enthalpy, cas%can_shv, cas%can_co2]
+      x = [cas%can_enthalpy, cas%can_mixr, cas%can_co2]
       k = 0_ik
       do j = 1_ik, size(x, kind=ik)
          if (.not. ieee_is_finite(x(j))) then
@@ -1135,7 +1121,7 @@ contains
    pure function canopy_air_field_name(k) result(nm)
       integer(ik), intent(in) :: k
       character(len=12)       :: nm
-      character(len=12), parameter :: NAMES(3) = [character(len=12) :: 'can_enthalpy', 'can_shv', 'can_co2']
+      character(len=12), parameter :: NAMES(3) = [character(len=12) :: 'can_enthalpy', 'can_mixr', 'can_co2']
       nm = '(none)'
       if (k >= 1_ik .and. k <= size(NAMES, kind=ik)) nm = NAMES(k)
    end function canopy_air_field_name
@@ -1169,7 +1155,7 @@ contains
    !---~---
    !   After a patch's blends: what its blended amounts imply, read off them, so that the stored
    ! state is consistent before anything reads it.
-   !   1. The canopy air's temperature, from its enthalpy and humidity.
+   !   1. The canopy air's temperature, from its enthalpy and mixing ratio.
    !   2. Each soil layer's temperature and liquid fraction, from its energy and water.
    !   3. Each porous surface layer's depth, from its dry matter; each surface layer's
    !      temperature and liquid fraction, from its energy.
@@ -1182,7 +1168,7 @@ contains
       type(ground_surface_layer_params_t), intent(in)    :: params
       integer(ik) :: n
       !--- 1. The canopy air.
-      patch%cas(ip)%can_temp = cas_enthalpy_to_temp(patch%cas(ip)%can_enthalpy, patch%cas(ip)%can_shv)
+      patch%cas(ip)%can_temp = cas_enthalpy_to_temp(patch%cas(ip)%can_enthalpy, patch%cas(ip)%can_mixr)
       !--- 2. The soil.
       n = surf%soil_profile%n_active
       call porous_layer_temp(patch%soil(ip)%energy(1:n), patch%soil(ip)%theta(1:n),                          &

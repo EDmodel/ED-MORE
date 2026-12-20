@@ -12,9 +12,8 @@
 !---~---
 module ed_canopy_aerodynamics
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : grav, pi, tiny_num, von_karman, safe_exp, virtual_temp_factor
+   use ed_constants,          only : grav, pi, tiny_num, von_karman, safe_exp, virtual_temp_factor, mmdry
    use ed_biophysics_params, only : aero_params_t
-   use ed_therm_lib,          only : cas_molar_density
    use ed_numerics,           only : cbrt
    use ed_canopy_flow_lib,    only : drag_profile, flow_roughness, crown_wind_ratio, canopy_height_floor, ground_eddy_resistance
    implicit none
@@ -126,18 +125,18 @@ contains
 
    !---~---
    !   The canopy-air <-> atmosphere bulk conductances (docs/science/canopy_aerodynamics.md
-   ! eq. (6)), for enthalpy and vapour [kg/m2/s] and for CO2 [mol/m2/s].
+   ! eq. (6)): the dry air the turbulence exchanges across the canopy-air top, for enthalpy and
+   ! vapour [kg dry air/m2/s], and its moles for CO2 [mol/m2/s].
    !---~---
-   pure subroutine cas_atm_conductances(rho, can_dmol, ustar, temp_heat, temp_vapour, g_atm_heat, g_atm_vapour, g_atm_co2)
-      real(wp), intent(in)  :: rho          ! [kg/m3]  canopy-air density
-      real(wp), intent(in)  :: can_dmol     ! [mol/m3] canopy-air dry-air molar density
+   pure subroutine cas_atm_conductances(rho_dry, ustar, temp_heat, temp_vapour, g_atm_heat, g_atm_vapour, g_atm_co2)
+      real(wp), intent(in)  :: rho_dry      ! [kg dry air/m3] the canopy air's dry-air density
       real(wp), intent(in)  :: ustar        ! [m/s]    friction velocity
       real(wp), intent(in)  :: temp_heat    ! [-]      scalar profile factor for heat (heat_transfer_factor)
       real(wp), intent(in)  :: temp_vapour  ! [-]      scalar profile factor for vapour / CO2 (vapour_transfer_factor)
-      real(wp), intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2   ! [kg/m2/s], [kg/m2/s], [mol/m2/s]
-      g_atm_heat = rho      * ustar * temp_heat
-      g_atm_vapour = rho      * ustar * temp_vapour
-      g_atm_co2 = can_dmol * ustar * temp_vapour
+      real(wp), intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2   ! [kg dry air/m2/s] (two), [mol/m2/s]
+      g_atm_heat   = rho_dry * ustar * temp_heat
+      g_atm_vapour = rho_dry * ustar * temp_vapour
+      g_atm_co2    = g_atm_vapour / mmdry
    end subroutine cas_atm_conductances
 
    !---~---
@@ -586,23 +585,21 @@ contains
    ! humidity (docs/science/canopy_aerodynamics.md eq. (6)): the surface layer solved again
    ! against that state, with the reference level in env and the canopy geometry in geom, so
    ! the conductances follow the canopy air's own stability. Vapour and CO2 take the heat
-   ! factor (z0q = z0h); CO2 uses the dry-air molar density at that humidity.
+   ! factor (z0q = z0h); all three are of the same dry air, whose density is the caller's.
    !---~---
-   pure subroutine canopy_air_conductances(cfg, env, geom, rho, can_temp, can_shv, g_atm_heat,       &
+   pure subroutine canopy_air_conductances(cfg, env, geom, rho_dry, can_temp, can_shv, g_atm_heat,   &
                                            g_atm_vapour, g_atm_co2)
       type(aero_params_t), intent(in)  :: cfg        ! aerodynamic parameters
       type(aero_env_t),    intent(in)  :: env        ! the reference level (its canopy-air fields are not read)
       type(aero_args_t),   intent(in)  :: geom       ! the canopy's geometry and flow
-      real(wp),            intent(in)  :: rho        ! [kg/m3]  canopy-air density
+      real(wp),            intent(in)  :: rho_dry    ! [kg dry air/m3] the canopy air's dry-air density
       real(wp),            intent(in)  :: can_temp   ! [K]      canopy-air temperature
       real(wp),            intent(in)  :: can_shv    ! [kg/kg]  canopy-air specific humidity
-      real(wp),            intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2   ! [kg/m2/s], [kg/m2/s], [mol/m2/s]
-      real(wp) :: ustar, heat_factor, zeta, rib, obu, can_dmol
+      real(wp),            intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2   ! [kg dry air/m2/s] (two), [mol/m2/s]
+      real(wp) :: ustar, heat_factor, zeta, rib, obu
       call mo_surface_layer(cfg, env%u_ref, env%zref_wind, env%zref_scalar, geom%displace, geom%rough,        &
                             env%theta_atm, env%shv_atm, can_temp, can_shv, ustar, heat_factor, zeta, rib, obu)
-      can_dmol = cas_molar_density(rho, can_shv)
-      call cas_atm_conductances(rho, can_dmol, ustar, heat_factor, heat_factor, g_atm_heat, g_atm_vapour,  &
-                                g_atm_co2)
+      call cas_atm_conductances(rho_dry, ustar, heat_factor, heat_factor, g_atm_heat, g_atm_vapour, g_atm_co2)
    end subroutine canopy_air_conductances
 
 end module ed_canopy_aerodynamics

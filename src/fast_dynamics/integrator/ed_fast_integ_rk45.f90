@@ -69,13 +69,14 @@ contains
       type(surface_tend_t),  intent(in)  :: surf_tend
       type(stage_bflux_t),   intent(out) :: bf
       real(wp) :: gah, gaw, gac, e_drain
-      call cas_conductances(frozen%cas, y_stage%cas_enthalpy, y_stage%cas_shv, gah, gaw, gac)
+      call cas_conductances(frozen%cas, y_stage%cas_enthalpy, y_stage%cas_mixr, gah, gaw, gac)
       e_drain = k%drainage_rate * internal_energy_liquid(frozen%hydrology%t_bot)
       call canopy_air_bflux(frozen, surf_tend, int(size(surf_tend%leaf_surface_evap), ik), gah, gaw, gac,        &
-                            y_stage%cas_enthalpy, y_stage%cas_shv, y_stage%cas_co2, bf)
+                            y_stage%cas_enthalpy, y_stage%cas_mixr, y_stage%cas_co2, bf)
       bf%soil_enth_in   = k%g_top + k%g_bottom
       bf%soil_enth_out  = sum(frozen%roots%root_heat) + e_drain
       bf%whole_enth_in  = bf%rad_net + k%g_bottom
+      bf%drain_enth_out = e_drain
       bf%whole_enth_out = bf%whole_enth_out + e_drain
    end subroutine explicit_stage_bflux
 
@@ -279,6 +280,10 @@ contains
                             + B6*s(6)%atm_heat_out) * dt
       acc%atm_vap_out    = (B1*s(1)%atm_vap_out    + B3*s(3)%atm_vap_out    + B4*s(4)%atm_vap_out              &
                             + B6*s(6)%atm_vap_out) * dt
+      acc%atm_vap_enth_out = (B1*s(1)%atm_vap_enth_out + B3*s(3)%atm_vap_enth_out + B4*s(4)%atm_vap_enth_out   &
+                              + B6*s(6)%atm_vap_enth_out) * dt
+      acc%drain_enth_out = (B1*s(1)%drain_enth_out + B3*s(3)%drain_enth_out + B4*s(4)%drain_enth_out           &
+                            + B6*s(6)%drain_enth_out) * dt
       acc%rad_net        = (B1*s(1)%rad_net        + B3*s(3)%rad_net        + B4*s(4)%rad_net                  &
                             + B6*s(6)%rad_net) * dt
    end subroutine bflux_cash_karp
@@ -295,7 +300,7 @@ contains
       integer(ik),          intent(in) :: nsl
       logical :: railed
       real(wp) :: t_cas, t_soil(nsl), f_liq(nsl)
-      t_cas = cas_enthalpy_to_temp(y_out%cas_enthalpy, y_out%cas_shv)
+      t_cas = cas_enthalpy_to_temp(y_out%cas_enthalpy, y_out%cas_mixr)
       call diagnose_soil_temps(y_out, site%soil_profile, nsl, t_soil, f_liq)
       railed = at_temp_bound(t_cas) .or. any(at_temp_bound(t_soil))
    end function rk45_state_railed

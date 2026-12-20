@@ -9,7 +9,7 @@
 !---~---
 module ed_fast_integ_update
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : rho_h2o, tiny_num, mmh2o, t_3ple
+   use ed_constants,          only : rho_h2o, tiny_num, mmh2o, mmdry, t_3ple
    use ed_config,             only : ed_config_t
    use ed_site_state_vars,    only : site_surface_t
    use ed_fast_integ_types,       only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
@@ -98,9 +98,8 @@ contains
       end if
       call unpack_column_state(y_out, n, nsl, dynamic)
       out%report%work(WORK_TISSUE_OVERFULL) = count_overfull_cohorts(cfg, static, dynamic)
-      !--- The capacities this step held, which the next step books its change from.
-      dynamic%cas%air_mass_capacity  = frozen%cas%box%air_mass_capacity
-      dynamic%cas%air_molar_capacity = frozen%cas%box%air_molar_capacity
+      !--- The dry-air mass this step held, which the next step books its change from.
+      dynamic%cas%dry_air_mass = frozen%cas%box%dry_air_mass
       call diagnose_soil_temps(y_out, site%soil_profile, nsl, dynamic%soil%temp,                    &
                                dynamic%soil%fliq)
       t_leaf_avg(1:n) = acc%tissue_leaf_int(1:n) / dt_fast
@@ -198,7 +197,8 @@ contains
    !   close_ledgers -- the seven conservation ledgers, from the march's b-weighted boundary-flux
    ! amounts, which close to round-off (docs/science/numerical_scheme.md §5b): the canopy air's
    ! energy, water and CO2, the soil's energy and water, and the whole column's water and
-   ! energy; and the step's canopy-air -> atmosphere exports. y is the march's start state and
+   ! energy; the split of the column's enthalpy outflow into its named parts; and the step's
+   ! canopy-air -> atmosphere exports. y is the march's start state and
    ! y_out the committed end. With halt ([fast].debug_error) a budget that does not close stops
    ! the run; the tolerance scales with the boundary flux, not the store.
    !---~---
@@ -213,7 +213,8 @@ contains
       type(commit_amounts_t),    intent(in)    :: moved
       logical,                   intent(in)    :: halt
       type(step_report_t),       intent(inout) :: report
-      real(wp)    :: cas_mass_capacity, cas_molar_capacity, enth0, shv0, co20, enth1, shv1, co21
+      real(wp)    :: dry_air_mass, cas_molar_capacity   ! [kg dry air/m2], [mol/m2] the canopy air's capacities
+      real(wp)    :: enth0, mixr0, co20, enth1, mixr1, co21
       real(wp)    :: fliq   ! [-] liquid share of the exported vapour
       real(wp)    :: e_soil0, e_soil1, w_soil0, w_soil1, w_plant0, w_plant1
       real(wp)    :: surf_water0, surf_water1, intercept_total
@@ -222,13 +223,13 @@ contains
 
       n   = static%n
       nsl = site%soil_profile%n_active
-      cas_mass_capacity  = frozen%cas%box%air_mass_capacity
-      cas_molar_capacity = frozen%cas%box%air_molar_capacity
+      dry_air_mass  = frozen%cas%box%dry_air_mass
+      cas_molar_capacity = dry_air_mass / mmdry
       enth0 = y%cas_enthalpy
-      shv0  = y%cas_shv
+      mixr0  = y%cas_mixr
       co20  = y%cas_co2
       enth1 = y_out%cas_enthalpy
-      shv1  = y_out%cas_shv
+      mixr1  = y_out%cas_mixr
       co21  = y_out%cas_co2
       e_soil0 = soil_energy_store(y%soil_energy,     site%soil_profile%dz, nsl)
       e_soil1 = soil_energy_store(y_out%soil_energy, site%soil_profile%dz, nsl)
@@ -270,7 +271,7 @@ contains
       else
          fliq = 1.0_wp
       end if
-      report%exports%atm_le_export = acc%atm_vap_out * latent_heat_vap(cas_enthalpy_to_temp(enth1, shv1), fliq)
+      report%exports%atm_le_export = acc%atm_vap_out * latent_heat_vap(cas_enthalpy_to_temp(enth1, mixr1), fliq)
       !---~---
       !   The vapour sources the canopy air was credited (surface_derivs' src_vap): transpiration,
       ! the surface water's, the ground's at the network's rate held over the step, and the snow pack's;
@@ -297,30 +298,42 @@ contains
       !--- The surface water above capacity that dripped to the ground this step (inside the throughfall, no export).
       report%exports%veg_surface_drip_export      = sum(frozen%veg_surface%drip_leaf(1:n)                       &
                                                         + frozen%veg_surface%drip_wood(1:n)) * dt_fast
-      report%exports%water_store_gain    = (w_soil1 + cas_mass_capacity*shv1 + w_plant1 + surf_water1 + ground_w1)  &
-                                           - (w_soil0 + cas_mass_capacity*shv0 + w_plant0 + surf_water0 + ground_w0)
+      report%exports%water_store_gain    = (w_soil1 + dry_air_mass*mixr1 + w_plant1 + surf_water1 + ground_w1)  &
+                                           - (w_soil0 + dry_air_mass*mixr0 + w_plant0 + surf_water0 + ground_w0)
       report%exports%veg_surface_water_store          = surf_water1
       report%exports%soil_water_store    = w_soil1
       report%exports%plant_water_store   = w_plant1
       report%exports%heat_bottom_export  = acc%whole_enth_in - acc%rad_net
       report%exports%precip_enth_export  = frozen%veg_surface%enth_in*dt_fast                                     &
                                            + frozen%stage%inflow_enth
-      report%exports%outflow_enth_export = acc%whole_enth_out - acc%atm_heat_out - report%exports%atm_le_export  &
-                                           + frozen%hydrology%runoff_enth*dt_fast
+      !---~---
+      !   The outflows' enthalpy beyond LE, each part accumulated as it left: the exported vapour's
+      ! own enthalpy, the drainage's and the runoff's (docs/science/diagnostics.md §4).
+      !---~---
+      report%exports%outflow_enth_export = acc%atm_vap_enth_out - report%exports%atm_le_export                  &
+                                           + acc%drain_enth_out + frozen%hydrology%runoff_enth*dt_fast
       report%exports%heat_gain_soil      = e_soil1 - (e_soil0 + frozen%stage_soil_heat)
-      report%exports%heat_gain_canopy    = cas_mass_capacity*(enth1 - enth0) + moved%tissue_store1 - moved%tissue_store0
+      report%exports%heat_gain_canopy    = dry_air_mass*(enth1 - enth0) + moved%tissue_store1 - moved%tissue_store0
       report%exports%heat_gain_surface   = ground_e1 - ground_e0
       report%exports%h_canopy_export     = acc%h_canopy
       report%exports%h_ground_export     = acc%h_ground
       call budget_check(report%ledgers%cas_energy,                                                           &
-                        cas_mass_capacity*enth0, cas_mass_capacity*enth1, acc%cas_enth_in, acc%cas_enth_out, &
+                        dry_air_mass*enth0, dry_air_mass*enth1, acc%cas_enth_in, acc%cas_enth_out, &
                         dt_fast, BUDGET_ENERGY_RATE_FLOOR, 'cas_energy', halt)
       call budget_check(report%ledgers%cas_water,                                                            &
-                        cas_mass_capacity*shv0,  cas_mass_capacity*shv1,  acc%cas_vap_in,  acc%cas_vap_out,  &
+                        dry_air_mass*mixr0,  dry_air_mass*mixr1,  acc%cas_vap_in,  acc%cas_vap_out,  &
                         dt_fast, BUDGET_WATER_RATE_FLOOR, 'cas_water', halt)
       call budget_check(report%ledgers%cas_co2,                                                              &
                         cas_molar_capacity*co20, cas_molar_capacity*co21, acc%cas_co2_in,  acc%cas_co2_out,  &
                         dt_fast, BUDGET_CO2_RATE_FLOOR, 'cas_co2', halt)
+      !---~---
+      !   The column's enthalpy outflow is the reported sensible heat, the exported vapour's enthalpy
+      ! and the drainage's, and nothing else: a check with no store, so that a term missing from the
+      ! canopy air's balance shows here and is not absorbed by the reported outflow enthalpy.
+      !---~---
+      call budget_check(report%ledgers%outflow_split, 0.0_wp, 0.0_wp,                                         &
+                        acc%atm_heat_out + acc%atm_vap_enth_out + acc%drain_enth_out, acc%whole_enth_out,       &
+                        dt_fast, BUDGET_ENERGY_RATE_FLOOR, 'outflow_split', halt)
       call budget_check(report%ledgers%soil_energy, e_soil0, e_soil1, acc%soil_enth_in,                            &
                         acc%soil_enth_out, dt_fast, BUDGET_ENERGY_RATE_FLOOR, 'soil_energy', halt)
       !---~---
@@ -338,8 +351,8 @@ contains
       ! water is its own through the water network, so neither needs a term.
       !---~---
       call budget_check(report%ledgers%whole_water,                                                                &
-                        w_soil0 + cas_mass_capacity*shv0 + w_plant0 + surf_water0 + ground_w0,             &
-                        w_soil1 + cas_mass_capacity*shv1 + w_plant1 + surf_water1 + ground_w1,             &
+                        w_soil0 + dry_air_mass*mixr0 + w_plant0 + surf_water0 + ground_w0,             &
+                        w_soil1 + dry_air_mass*mixr1 + w_plant1 + surf_water1 + ground_w1,             &
                         acc%whole_wat_in + (forcing%rainfall + forcing%snowfall + static%shed_water_rate)*dt_fast, &
                         acc%whole_wat_out + (frozen%hydrology%runoff_surf + frozen%hydrology%drainage)*dt_fast, &
                         dt_fast, BUDGET_WATER_RATE_FLOOR, 'whole_water', halt)
@@ -350,9 +363,9 @@ contains
       ! at its own (veg_surface%enth_in), and the runoff (at the free water's temperature) leaves.
       !---~---
       call budget_check(report%ledgers%whole_energy,                                                               &
-                        e_soil0 + frozen%stage_soil_heat + cas_mass_capacity*enth0 + moved%tissue_store0      &
+                        e_soil0 + frozen%stage_soil_heat + dry_air_mass*enth0 + moved%tissue_store0      &
                         + ground_e0,                                                                       &
-                        e_soil1 + cas_mass_capacity*enth1 + moved%tissue_store1 + ground_e1,              &
+                        e_soil1 + dry_air_mass*enth1 + moved%tissue_store1 + ground_e1,              &
                         acc%whole_enth_in + frozen%veg_surface%enth_in*dt_fast                                 &
                                           + frozen%stage%inflow_enth,                                         &
                         acc%whole_enth_out + frozen%hydrology%runoff_enth*dt_fast,         &
@@ -427,9 +440,9 @@ contains
       integer(ik),                intent(in)    :: n, nsl
       type(fast_dynamic_state_t), intent(inout) :: dynamic
       dynamic%cas%can_enthalpy = y_out%cas_enthalpy
-      dynamic%cas%can_shv = y_out%cas_shv
+      dynamic%cas%can_mixr = y_out%cas_mixr
       dynamic%cas%can_co2 = y_out%cas_co2
-      dynamic%cas%can_temp = cas_enthalpy_to_temp(y_out%cas_enthalpy, y_out%cas_shv)
+      dynamic%cas%can_temp = cas_enthalpy_to_temp(y_out%cas_enthalpy, y_out%cas_mixr)
       dynamic%soil%energy(1:nsl) = y_out%soil_energy(1:nsl)
       dynamic%soil%theta(1:nsl)       = y_out%theta(1:nsl)
       dynamic%leaf_water_mass(1:n) = y_out%leaf_water_mass(1:n)

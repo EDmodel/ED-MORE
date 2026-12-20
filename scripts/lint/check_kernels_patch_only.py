@@ -31,7 +31,7 @@ OPERATORS = ("src/slow_dynamics/driver/ed_slow_update.f90",)  # they apply what 
 PATCH_STORE_TYPES = {"cas_state_t", "soil_state_t",
                      "soil_carbon_state_t", "decomp_xi_t", "litter_input_t", "blend_cas",
                      "blend_soil", "blend_soil_carbon", "blend_decomp_xi",
-                     "blend_litter_input", "cas_set_depth", "cas_capacities", "cas_capacity_change",
+                     "blend_litter_input", "cas_set_depth", "cas_dry_air_mass", "cas_capacity_change",
                      "soil_water_store", "soil_energy_store",
                      "ground_store_t", "surface_layer_t", "ground_surface_state_t", "surface_layer_of",
                      "put_surface_layer", "blend_ground_surface", "ground_store_present", "surface_layer_totals",
