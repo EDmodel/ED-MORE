@@ -15,6 +15,7 @@ module ed_output_extract
    use ed_output_types,     only : var_desc_t, diag_setup_t, DIM_COHORT, DIM_PATCH, DIM_SOIL, DIM_PFT,            &
                                    DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE
    use ed_polygon_state_vars,   only : polygon_t
+   use ed_work_counters,        only : N_WORK
    use ed_diag_vars,            only : N_CO_FAST_ROWS, N_CO_ROWS, N_PA_ROWS, N_PY_ROWS, cohort_diag_value, patch_diag_value, &
                                        patch_diag_slow_row, polygon_diag_value, N_SI_ROWS, site_diag_value
    use ed_state_defaults,       only : is_unset_positive
@@ -50,25 +51,7 @@ module ed_output_extract
    public :: FLD_L_SOIL_TEMP, FLD_L_SOIL_WATER, FLD_L_SOIL_PSI, FLD_L_SOIL_WETNESS, FLD_L_SOIL_FLIQ
    !--- The polygon's own scalars (4000-4999).
    public :: SRC_PY_N_COHORT, SRC_PY_N_PATCH, SRC_PY_CANOPY_HEIGHT, SRC_PY_ECO_CARBON
-   public :: SRC_PY_WORK_STEPS, SRC_PY_WORK_REJ, SRC_PY_WORK_WATER_NSUB,                              &
-             SRC_PY_WORK_WATER_NEWTON, SRC_PY_WORK_WATER_NFAIL, SRC_PY_WORK_WATER_REJECT
-   public :: SRC_PY_WORK_RK45_RESCUE, SRC_PY_WORK_CLAMP_STAGE
-   public :: SRC_PY_WORK_STAGE_UNCONVERGED,                                                                  &
-             SRC_PY_WORK_STAGE_SINGULAR,                                                                  &
-             SRC_PY_WORK_MARCH_FLOOR_ERROR,                                                                  &
-             SRC_PY_WORK_MARCH_NONFINITE,                                                                  &
-             SRC_PY_WORK_MARCH_TRIAL_CAP,                                                                  &
-             SRC_PY_WORK_SOIL_HEAT_UNCONVERGED,                                                                  &
-             SRC_PY_WORK_STACK_FALLBACK,                                                                  &
-             SRC_PY_WORK_STACK_SWEEP_CAP,                                                                  &
-             SRC_PY_WORK_WATER_FORCED_NEWTON,                                                                  &
-             SRC_PY_WORK_WATER_FORCED_HELD,                                                                  &
-             SRC_PY_WORK_WATER_HELD_OUT,                                                                  &
-             SRC_PY_WORK_AERO_USTAR_FLOOR, SRC_PY_WORK_AERO_ZETA_HELD, SRC_PY_WORK_AERO_WIND_FLOOR, &
-             SRC_PY_WORK_AERO_GROUND_STAB_CAP, SRC_PY_WORK_AERO_COHORT_WIND_FLOOR, SRC_PY_WORK_AERO_GBH_FLOOR, &
-             SRC_PY_WORK_LEAF_AT_G0, SRC_PY_WORK_LEAF_VPD_FLOOR,  &
-             SRC_PY_WORK_WATER_NEG_READ, SRC_PY_WORK_LEAF_UNCONVERGED, SRC_PY_WORK_TISSUE_OVERFULL, &
-             SRC_PY_WORK_AERO_REF_HEIGHT_FLOOR
+   public :: SRC_PY_WORK0
    !--- FAST-tier sources (5000-5999): read from the fast loop's staging.
    public :: SRC_F_SOIL_TEMP, SRC_F_SOIL_WATER, SRC_F_SOIL_LAYER
    public :: SRC_F_COH_GPP, SRC_F_COH_HEIGHT, SRC_F_COH_NPP, SRC_F_CO0
@@ -194,37 +177,11 @@ module ed_output_extract
    integer(ik), parameter :: SRC_PY_N_PATCH          = 4003_ik
    integer(ik), parameter :: SRC_PY_CANOPY_HEIGHT    = 4004_ik ! [m] tallest live cohort
    integer(ik), parameter :: SRC_PY_ECO_CARBON       = 4008_ik ! [kgC/m2] live vegetation + soil carbon
-   integer(ik), parameter :: SRC_PY_WORK_STEPS       = 4030_ik
-   integer(ik), parameter :: SRC_PY_WORK_REJ         = 4031_ik
-   integer(ik), parameter :: SRC_PY_WORK_WATER_NSUB   = 4032_ik
-   integer(ik), parameter :: SRC_PY_WORK_WATER_NEWTON = 4033_ik
-   integer(ik), parameter :: SRC_PY_WORK_WATER_NFAIL  = 4034_ik
-   integer(ik), parameter :: SRC_PY_WORK_RK45_RESCUE = 4035_ik
-   integer(ik), parameter :: SRC_PY_WORK_CLAMP_STAGE = 4036_ik
-   integer(ik), parameter :: SRC_PY_WORK_WATER_REJECT = 4040_ik
-   integer(ik), parameter :: SRC_PY_WORK_STAGE_UNCONVERGED = 4041_ik
-   integer(ik), parameter :: SRC_PY_WORK_STAGE_SINGULAR = 4042_ik
-   integer(ik), parameter :: SRC_PY_WORK_MARCH_FLOOR_ERROR = 4043_ik
-   integer(ik), parameter :: SRC_PY_WORK_MARCH_NONFINITE = 4044_ik
-   integer(ik), parameter :: SRC_PY_WORK_MARCH_TRIAL_CAP = 4045_ik
-   integer(ik), parameter :: SRC_PY_WORK_SOIL_HEAT_UNCONVERGED = 4046_ik
-   integer(ik), parameter :: SRC_PY_WORK_STACK_FALLBACK = 4047_ik
-   integer(ik), parameter :: SRC_PY_WORK_STACK_SWEEP_CAP = 4048_ik
-   integer(ik), parameter :: SRC_PY_WORK_WATER_FORCED_NEWTON = 4049_ik
-   integer(ik), parameter :: SRC_PY_WORK_WATER_FORCED_HELD = 4050_ik
-   integer(ik), parameter :: SRC_PY_WORK_WATER_HELD_OUT = 4051_ik
-   integer(ik), parameter :: SRC_PY_WORK_AERO_USTAR_FLOOR = 4052_ik
-   integer(ik), parameter :: SRC_PY_WORK_AERO_ZETA_HELD = 4053_ik
-   integer(ik), parameter :: SRC_PY_WORK_AERO_WIND_FLOOR = 4054_ik
-   integer(ik), parameter :: SRC_PY_WORK_AERO_GROUND_STAB_CAP = 4055_ik
-   integer(ik), parameter :: SRC_PY_WORK_AERO_COHORT_WIND_FLOOR = 4056_ik
-   integer(ik), parameter :: SRC_PY_WORK_AERO_GBH_FLOOR = 4057_ik
-   integer(ik), parameter :: SRC_PY_WORK_LEAF_AT_G0 = 4058_ik
-   integer(ik), parameter :: SRC_PY_WORK_LEAF_VPD_FLOOR = 4059_ik
-   integer(ik), parameter :: SRC_PY_WORK_WATER_NEG_READ = 4060_ik
-   integer(ik), parameter :: SRC_PY_WORK_LEAF_UNCONVERGED = 4061_ik
-   integer(ik), parameter :: SRC_PY_WORK_TISSUE_OVERFULL = 4062_ik
-   integer(ik), parameter :: SRC_PY_WORK_AERO_REF_HEIGHT_FLOOR = 4063_ik
+   !---~---
+   !   The fast step's work counters (4200+, among the polygon's own scalars), read from
+   ! poly%work: the id is SRC_PY_WORK0 + the counter's index (ed_work_counters, WORK_*).
+   !---~---
+   integer(ik), parameter :: SRC_PY_WORK0            = 4200_ik
 
    !---~---
    !   FAST-tier staged sources (SRCK_FAST): read from the fast loop's staging, never from the
@@ -740,72 +697,12 @@ contains
          else
             val = 0.0_wp
          end if
-      case (SRC_PY_WORK_STEPS)
-         val = poly%work_integ_steps
-      case (SRC_PY_WORK_REJ)
-         val = poly%work_integ_rej
-      case (SRC_PY_WORK_WATER_NSUB)
-         val = poly%work_water_nsub
-      case (SRC_PY_WORK_WATER_NEWTON)
-         val = poly%work_water_newton
-      case (SRC_PY_WORK_WATER_NFAIL)
-         val = poly%work_water_nfail
-      case (SRC_PY_WORK_WATER_REJECT)
-         val = poly%work_water_reject
-      case (SRC_PY_WORK_RK45_RESCUE)
-         val = poly%work_rk45_rescue
-      case (SRC_PY_WORK_CLAMP_STAGE)
-         val = poly%work_clamp_stage
-      case (SRC_PY_WORK_STAGE_UNCONVERGED)
-         val = poly%work_stage_unconverged
-      case (SRC_PY_WORK_STAGE_SINGULAR)
-         val = poly%work_stage_singular
-      case (SRC_PY_WORK_MARCH_FLOOR_ERROR)
-         val = poly%work_march_floor_error
-      case (SRC_PY_WORK_MARCH_NONFINITE)
-         val = poly%work_march_nonfinite
-      case (SRC_PY_WORK_MARCH_TRIAL_CAP)
-         val = poly%work_march_trial_cap
-      case (SRC_PY_WORK_SOIL_HEAT_UNCONVERGED)
-         val = poly%work_soil_heat_unconverged
-      case (SRC_PY_WORK_STACK_FALLBACK)
-         val = poly%work_stack_fallback
-      case (SRC_PY_WORK_STACK_SWEEP_CAP)
-         val = poly%work_stack_sweep_cap
-      case (SRC_PY_WORK_WATER_FORCED_NEWTON)
-         val = poly%work_water_forced_newton
-      case (SRC_PY_WORK_WATER_FORCED_HELD)
-         val = poly%work_water_forced_held
-      case (SRC_PY_WORK_WATER_HELD_OUT)
-         val = poly%work_water_held_out
-      case (SRC_PY_WORK_AERO_USTAR_FLOOR)
-         val = poly%work_aero_ustar_floor
-      case (SRC_PY_WORK_AERO_ZETA_HELD)
-         val = poly%work_aero_zeta_held
-      case (SRC_PY_WORK_AERO_WIND_FLOOR)
-         val = poly%work_aero_wind_floor
-      case (SRC_PY_WORK_AERO_GROUND_STAB_CAP)
-         val = poly%work_aero_stab_cap
-      case (SRC_PY_WORK_AERO_COHORT_WIND_FLOOR)
-         val = poly%work_aero_coh_wind_floor
-      case (SRC_PY_WORK_AERO_GBH_FLOOR)
-         val = poly%work_aero_gbh_floor
-      case (SRC_PY_WORK_LEAF_AT_G0)
-         val = poly%work_leaf_at_g0
-      case (SRC_PY_WORK_LEAF_VPD_FLOOR)
-         val = poly%work_leaf_vpd_floor
-      case (SRC_PY_WORK_WATER_NEG_READ)
-         val = poly%work_water_neg_read
-      case (SRC_PY_WORK_LEAF_UNCONVERGED)
-         val = poly%work_leaf_unconverged
-      case (SRC_PY_WORK_TISSUE_OVERFULL)
-         val = poly%work_tissue_overfull
-      case (SRC_PY_WORK_AERO_REF_HEIGHT_FLOOR)
-         val = poly%work_aero_ref_height_floor
       case default
          if (source_id > FLD_PY_DIAG0 .and. source_id <= FLD_PY_DIAG0 + N_PY_ROWS) then
             val = MISSING_VALUE
             if (poly%diag%active) val = polygon_diag_value(poly%diag, source_id - FLD_PY_DIAG0)
+         else if (source_id > SRC_PY_WORK0 .and. source_id <= SRC_PY_WORK0 + N_WORK) then
+            val = poly%work(source_id - SRC_PY_WORK0)
          else
             val = MISSING_VALUE
          end if

@@ -28,21 +28,7 @@ module ed_fast_dynamics
    use ed_fast_integ_types,         only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
                                            fast_output_t, fast_workspace_t, step_report_t, &
                                            ensure_static_capacity, ensure_dynamic_capacity, &
-                                           ensure_forcing_capacity, ensure_output_capacity, N_WORK, &
-                                           WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB, &
-                                           WORK_WATER_NEWTON, WORK_WATER_REJECT, WORK_WATER_NFAIL, &
-                                           WORK_RK45_RESCUE, WORK_CLAMP_STAGE, WORK_STAGE_UNCONVERGED, &
-                                           WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR, &
-                                           WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, &
-                                           WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_FALLBACK, &
-                                           WORK_STACK_SWEEP_CAP, WORK_WATER_FORCED_NEWTON, &
-                                           WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT, &
-                                           WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, &
-                                           WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP, &
-                                           WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, &
-                                           WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, &
-                                           WORK_LEAF_UNCONVERGED, &
-                                           WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
+                                           ensure_forcing_capacity, ensure_output_capacity, N_WORK
    use ed_fast_integ_march,         only : surface_source_slopes_t
    use ed_fast_integ_stepper,          only : fast_step
    use ed_fast_state,           only : gather_patch, scatter_patch, accumulate_fast_to_slow,  &
@@ -431,76 +417,14 @@ contains
       ! (docs/science/numerical_scheme.md §6a). A site's patches share its air temperature,
       ! so the mean over (patch, sub-step) samples is the daily mean.
       !---~---
-      poly%work_integ_steps    = 0.0_wp
-      poly%work_integ_rej      = 0.0_wp
-      poly%work_water_nsub     = 0.0_wp
-      poly%work_water_newton   = 0.0_wp
-      poly%work_water_nfail    = 0.0_wp
-      poly%work_water_reject   = 0.0_wp
-      poly%work_rk45_rescue    = 0.0_wp
-      poly%work_clamp_stage    = 0.0_wp
-      poly%work_stage_unconverged    = 0.0_wp
-      poly%work_stage_singular       = 0.0_wp
-      poly%work_march_floor_error    = 0.0_wp
-      poly%work_march_nonfinite      = 0.0_wp
-      poly%work_march_trial_cap      = 0.0_wp
-      poly%work_soil_heat_unconverged= 0.0_wp
-      poly%work_stack_fallback       = 0.0_wp
-      poly%work_stack_sweep_cap      = 0.0_wp
-      poly%work_water_forced_newton  = 0.0_wp
-      poly%work_water_forced_held    = 0.0_wp
-      poly%work_water_held_out       = 0.0_wp
-      poly%work_aero_ustar_floor = 0.0_wp
-      poly%work_aero_zeta_held = 0.0_wp
-      poly%work_aero_wind_floor = 0.0_wp
-      poly%work_aero_stab_cap = 0.0_wp
-      poly%work_aero_coh_wind_floor = 0.0_wp
-      poly%work_aero_gbh_floor = 0.0_wp
-      poly%work_leaf_at_g0 = 0.0_wp
-      poly%work_leaf_vpd_floor = 0.0_wp
-      poly%work_water_neg_read = 0.0_wp
-      poly%work_leaf_unconverged = 0.0_wp
-      poly%work_tissue_overfull = 0.0_wp
-      poly%work_aero_ref_height_floor = 0.0_wp
+      poly%work = 0.0_wp
       do ip = 1_ik, npatch
          do isub = 1_ik, nsub
             associate (is_s => poly%patch%owner_site(ip))
                tsum(is_s, day_seg(isub)) = tsum(is_s, day_seg(isub)) + red_site(RED_TAIR_DAY, isub, ip)
                tn(is_s, day_seg(isub))   = tn(is_s, day_seg(isub)) + 1_ik
             end associate
-            associate (w => red_site(RED_WORK + 1_ik:RED_WORK + N_WORK, isub, ip))
-               poly%work_integ_steps  = poly%work_integ_steps  + w(WORK_INTEG_STEPS)
-               poly%work_integ_rej    = poly%work_integ_rej    + w(WORK_INTEG_REJECT)
-               poly%work_water_nsub   = poly%work_water_nsub   + w(WORK_WATER_NSUB)
-               poly%work_water_newton = poly%work_water_newton + w(WORK_WATER_NEWTON)
-               poly%work_water_reject = poly%work_water_reject + w(WORK_WATER_REJECT)
-               poly%work_water_nfail  = poly%work_water_nfail  + w(WORK_WATER_NFAIL)
-               poly%work_rk45_rescue  = poly%work_rk45_rescue  + w(WORK_RK45_RESCUE)
-               poly%work_clamp_stage  = poly%work_clamp_stage  + w(WORK_CLAMP_STAGE)
-               poly%work_stage_unconverged    = poly%work_stage_unconverged + w(WORK_STAGE_UNCONVERGED)
-               poly%work_stage_singular       = poly%work_stage_singular + w(WORK_STAGE_SINGULAR)
-               poly%work_march_floor_error    = poly%work_march_floor_error + w(WORK_MARCH_FLOOR_ERROR)
-               poly%work_march_nonfinite      = poly%work_march_nonfinite + w(WORK_MARCH_NONFINITE)
-               poly%work_march_trial_cap      = poly%work_march_trial_cap + w(WORK_MARCH_TRIAL_CAP)
-               poly%work_soil_heat_unconverged= poly%work_soil_heat_unconverged + w(WORK_SOIL_HEAT_UNCONVERGED)
-               poly%work_stack_fallback       = poly%work_stack_fallback + w(WORK_STACK_FALLBACK)
-               poly%work_stack_sweep_cap      = poly%work_stack_sweep_cap + w(WORK_STACK_SWEEP_CAP)
-               poly%work_water_forced_newton  = poly%work_water_forced_newton + w(WORK_WATER_FORCED_NEWTON)
-               poly%work_water_forced_held    = poly%work_water_forced_held + w(WORK_WATER_FORCED_HELD)
-               poly%work_water_held_out       = poly%work_water_held_out + w(WORK_WATER_HELD_OUT)
-               poly%work_aero_ustar_floor = poly%work_aero_ustar_floor + w(WORK_AERO_USTAR_FLOOR)
-               poly%work_aero_zeta_held = poly%work_aero_zeta_held + w(WORK_AERO_ZETA_HELD)
-               poly%work_aero_wind_floor = poly%work_aero_wind_floor + w(WORK_AERO_WIND_FLOOR)
-               poly%work_aero_stab_cap = poly%work_aero_stab_cap + w(WORK_AERO_GROUND_STAB_CAP)
-               poly%work_aero_coh_wind_floor = poly%work_aero_coh_wind_floor + w(WORK_AERO_COHORT_WIND_FLOOR)
-               poly%work_aero_gbh_floor = poly%work_aero_gbh_floor + w(WORK_AERO_GBH_FLOOR)
-               poly%work_leaf_at_g0 = poly%work_leaf_at_g0 + w(WORK_LEAF_AT_G0)
-               poly%work_leaf_vpd_floor = poly%work_leaf_vpd_floor + w(WORK_LEAF_VPD_FLOOR)
-               poly%work_water_neg_read = poly%work_water_neg_read + w(WORK_WATER_NEG_READ)
-               poly%work_leaf_unconverged = poly%work_leaf_unconverged + w(WORK_LEAF_UNCONVERGED)
-               poly%work_tissue_overfull = poly%work_tissue_overfull + w(WORK_TISSUE_OVERFULL)
-               poly%work_aero_ref_height_floor = poly%work_aero_ref_height_floor + w(WORK_AERO_REF_HEIGHT_FLOOR)
-            end associate
+            poly%work = poly%work + red_site(RED_WORK + 1_ik:RED_WORK + N_WORK, isub, ip)
          end do
       end do
       call fold_site_air_days(poly, tsum, tn, nclose)

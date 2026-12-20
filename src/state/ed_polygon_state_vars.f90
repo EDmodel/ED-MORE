@@ -11,6 +11,7 @@ module ed_polygon_state_vars
    use ed_diag_vars,            only : polygon_diag_block, reset_cohort_diag, reset_patch_diag,          &
                                        reset_polygon_diag, reset_site_diag
    use ed_kinds,                only : wp, ik
+   use ed_work_counters,        only : N_WORK
    use ed_pft_params,           only : pft_table_t
    use ed_pft_derive,           only : derive_recruit_carbon
    use ed_cohort_state_vars,    only : cohort_block, cohort_deriv_block, alloc_cohort_block, free_cohort_block, reorder_cohort_block
@@ -95,58 +96,13 @@ module ed_polygon_state_vars
       !---~---
       type(polygon_diag_block) :: diag
       !---~---
-      !   Integrator WORK accumulators: summed over patches and fast sub-steps within a slow
-      ! step, reset each step. These are the COST axis of a scheme comparison
-      ! wall-clock is too coarse and too machine-dependent to rank integrators, whereas
-      ! step/sub-solver counts are exact and reproducible. Transient (diagnostic only,
-      ! never restarted). Real-valued so the output integrators can average them over a
-      ! period like any other diagnostic.
+      !   The fast step's work counters (ed_work_counters, WORK_*), summed over the patches and
+      ! sub-steps of the day's window and reset each window: the cost axis of a scheme comparison,
+      ! exact and reproducible where wall-clock time is neither, and the integrator's health, how
+      ! often a scheme left its own model to stay standing (docs/science/numerical_scheme.md §3).
+      ! Diagnostic only, never restarted; real so the output can average them over a period.
       !---~---
-      real(wp)           :: work_integ_steps = 0.0_wp   ! accepted integrator sub-steps
-      real(wp)           :: work_integ_rej   = 0.0_wp   ! rejected integrator steps
-      !---~---
-      !   The soil-plant water network's work. A nonzero work_water_nfail is also a correctness
-      ! flag: a sub-step taken at the shortest length although Newton had not converged keeps
-      ! water exactly but leaves the stores off their curves.
-      !---~---
-      real(wp)           :: work_water_nsub   = 0.0_wp   ! accepted sub-steps
-      real(wp)           :: work_water_newton = 0.0_wp   ! Newton iterations
-      real(wp)           :: work_water_reject = 0.0_wp   ! rejected sub-steps
-      real(wp)           :: work_water_nfail  = 0.0_wp   ! sub-steps taken although unconverged
-      !---~---
-      !   INTEGRATOR-HEALTH accumulators. Same cadence and area weighting as the work
-      ! counters above, but these measure CORRECTNESS rather than cost: how often a scheme
-      ! had to leave its own model to stay standing, and how much mass/energy that cost
-      ! outside the conservation ledger. Without them a run cannot report whether it
-      ! actually ran the integrator it was configured for (docs/science/numerical_scheme.md
-      ! §3, `rk45`).
-      !---~---
-      real(wp)           :: work_rk45_rescue = 0.0_wp   ! dt_fast steps RK45 abandoned and redid with the ESDIRK2
-      real(wp)           :: work_clamp_stage = 0.0_wp   ! stage-input clamp activations (throwaway states)
-      !--- Where the numerics settled for an unconverged or capped answer (docs/science/diagnostics.md §5).
-      real(wp)           :: work_stage_unconverged    = 0.0_wp   ! ESDIRK2 stages whose canopy-air Newton did not converge
-      real(wp)           :: work_stage_singular       = 0.0_wp   ! stages that took the singular-Jacobian step
-      real(wp)           :: work_march_floor_error    = 0.0_wp   ! sub-steps accepted at the floor length with an error above 1
-      real(wp)           :: work_march_nonfinite      = 0.0_wp   ! non-finite sub-steps committed at the floor length
-      real(wp)           :: work_march_trial_cap      = 0.0_wp   ! marches that stopped at the trial cap before the interval end
-      real(wp)           :: work_soil_heat_unconverged= 0.0_wp   ! stages whose soil-heat Newton did not converge
-      real(wp)           :: work_stack_fallback       = 0.0_wp   ! ground surface stack evaluations that fell back to sweeps
-      real(wp)           :: work_stack_sweep_cap      = 0.0_wp   ! ground surface stack evaluations whose sweeps reached their cap
-      real(wp)           :: work_water_forced_newton  = 0.0_wp   ! forced water sub-steps whose Newton had not converged
-      real(wp)           :: work_water_forced_held    = 0.0_wp   ! forced water sub-steps over which the network held still
-      real(wp)           :: work_water_held_out       = 0.0_wp   ! water core nodes held out for the rest of a step
-      real(wp)           :: work_aero_ustar_floor = 0.0_wp   ! surface-layer solves whose friction velocity sat at its floor
-      real(wp)           :: work_aero_zeta_held = 0.0_wp   ! surface-layer solves in which a sweep held the stability at a bound
-      real(wp)           :: work_aero_wind_floor = 0.0_wp   ! solves whose reference wind was raised to its floor
-      real(wp)           :: work_aero_stab_cap = 0.0_wp   ! solves whose ground stability sat at its cap
-      real(wp)           :: work_aero_coh_wind_floor = 0.0_wp   ! cohorts whose in-canopy wind was raised to its floor
-      real(wp)           :: work_aero_gbh_floor = 0.0_wp   ! leaf and wood boundary-layer conductances at their floor
-      real(wp)           :: work_leaf_at_g0 = 0.0_wp   ! leaf solves whose stomata sat at the cuticular conductance
-      real(wp)           :: work_leaf_vpd_floor = 0.0_wp   ! leaf solves whose vapour deficit was raised to its floor
-      real(wp)           :: work_water_neg_read = 0.0_wp   ! cohorts whose tissue or surface water read negative
-      real(wp)           :: work_leaf_unconverged = 0.0_wp   ! leaf solves whose Ci solve did not meet its tolerance
-      real(wp)           :: work_tissue_overfull = 0.0_wp   ! cohorts whose leaf or wood store ended above saturation
-      real(wp)           :: work_aero_ref_height_floor = 0.0_wp   ! solves whose reference height was raised to its floor
+      real(wp) :: work(N_WORK) = 0.0_wp
    end type polygon_t
 
 contains
