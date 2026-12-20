@@ -20,7 +20,7 @@
 !      canopy air, with the canopy air's own specific heat; from a base below dry, evaluated at
 !      the clamped canopy air, its vapour still balances from the base itself, and an evaluation
 !      point at the base's own canopy air changes nothing.
-!   5. THE STATE VECTOR (state_init, state_sub, zero_like, state_err_diff, state_accum,
+!   5. THE STATE VECTOR (state_init, state_sub, state_zero, state_err_diff, state_accum,
 !      state_extrap, unpack_column_state, state_to_array, state_entry_rules): every field,
 !      every layer and every cohort, through every operation; what each leaves out on
 !      purpose is asserted left out.
@@ -57,7 +57,7 @@ program test_fast_integ_kernels
                                       ensure_forcing_capacity
    use ed_fast_integ_march,    only : surface_state_t, surface_tend_t, march_state_t, march_tend_t, &
                                       error_control_t, tol_set_t, GRP_ENTH, GRP_MIXR, GRP_CO2, GRP_SE, &
-                                      GRP_THETA, state_init, state_sub, state_err_diff, zero_like, &
+                                      GRP_THETA, state_init, state_sub, state_err_diff, state_zero, &
                                       state_accum, state_extrap, state_to_array, state_entry_rules, &
                                       surface_source_slopes_t, stage_bflux_t, clamp_cas_point, &
                                       cas_extrapolate
@@ -749,15 +749,15 @@ contains
       call same_state('state_sub', out, expect)
 
       !---~---
-      !   zero_like allocates and zeroes every field: surface water left unallocated is a field the norm
+      !   state_zero allocates and zeroes every field: surface water left unallocated is a field the norm
       ! cannot read, so the allocation is asserted, not just the values.
       !---~---
-      out = zero_like(a, N, NL)
-      call check_true('zero_like: the tissue-water and surface-water fields allocated',                                    &
+      call state_zero(N, NL, out)
+      call check_true('state_zero: the tissue-water and surface-water fields allocated',                                    &
                       allocated(out%leaf_water_mass) .and. allocated(out%wood_water_mass)                          &
                       .and. allocated(out%leaf_surf_water) .and. allocated(out%wood_surf_water))
       call fill_state(expect, 0.0_wp)
-      call same_state('zero_like', out, expect)
+      call same_state('state_zero', out, expect)
 
       !---~---
       !   state_err_diff: (a - b) - (b - a) = 2 (a - b) in the canopy air and the soil heat, which
@@ -971,7 +971,7 @@ contains
    !---~---
    subroutine test_error_norm()
       integer(ik), parameter :: N = 2_ik, N_MANY = 6_ik
-      type(march_state_t) :: y, a, y_neg, y_many, a_many
+      type(march_state_t) :: y, a, y_neg, y_zero, y_many, a_many
       type(frozen_t)      :: frozen
       type(tol_set_t)     :: t_abs, t_rel
       real(wp)            :: e1
@@ -1018,7 +1018,8 @@ contains
       e1 = state_wrms_grouped(a, y, y, N, nsl, t_rel)
       call check('state_wrms_grouped: one rtol of |y_ref| in every counted entry is 1', e1, 1.0_wp, 1.0e-9_wp)
       !--- The relative part scales with y_ref's magnitude, whatever its sign.
-      call state_sub(zero_like(y, N, nsl), y, N, nsl, y_neg)
+      call state_zero(N, nsl, y_zero)
+      call state_sub(y_zero, y, N, nsl, y_neg)
       call check('state_wrms_grouped: the relative scale is |y_ref|', state_wrms_grouped(a, y, y_neg, N, nsl, t_rel), &
                  e1, 1.0e-12_wp)
       !---~---

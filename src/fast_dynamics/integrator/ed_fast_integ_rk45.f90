@@ -17,7 +17,8 @@ module ed_fast_integ_rk45
    use ed_fast_integ_types,       only : frozen_t
    use ed_fast_integ_march,       only : march_state_t, march_tend_t, surface_tend_t, stage_bflux_t, &
                                          boundary_flux_t, state_init, state_accum, state_sub, clamp_cas, &
-                                         diagnose_soil_temps, at_temp_bound
+                                         diagnose_soil_temps, at_temp_bound, amounts_zero, ensure_bflux_cohorts, &
+                                         boundary_amounts_t
    implicit none
    private
 
@@ -100,7 +101,7 @@ contains
       integer(ik),           intent(in)  :: n, nsl
       real(wp),              intent(in)  :: dt
       type(march_state_t),  intent(out) :: y_out, y_err
-      type(boundary_flux_t), optional, intent(out) :: bf   ! b-weighted boundary-flux amounts over dt (ledger)
+      type(boundary_flux_t), optional, intent(inout) :: bf   ! b-weighted boundary-flux amounts over dt (ledger)
       !--- Stage-clamp count (the report's WORK_CLAMP_STAGE), expected on an oversized trial.
       integer(ik), optional, intent(inout) :: clamp_stage_n
       type(solve_counts_t), optional, intent(inout) :: counts   ! the stages' solves (ed_solve_counts)
@@ -207,13 +208,13 @@ contains
       call state_sub(y_out, y_4th, n, nsl, y_err)   ! y_err := y_5th - y_4th (the embedded estimate)
 
       if (present(bf)) then
-         call bflux_cash_karp(s, dt, bf)
-         allocate(bf%tissue_leaf_int(n), bf%tissue_wood_int(n), bf%transp_coh(n))
+         call amounts_zero(bf%boundary_amounts_t)
+         call bflux_cash_karp(s, dt, bf%boundary_amounts_t)
+         call ensure_bflux_cohorts(bf, n)
          bf%tissue_leaf_int(1:n) = dt * (B1*tleaf_s(1:n,1) + B3*tleaf_s(1:n,3)                       &
                                          + B4*tleaf_s(1:n,4) + B6*tleaf_s(1:n,6))
          bf%tissue_wood_int(1:n) = dt * (B1*twood_s(1:n,1) + B3*twood_s(1:n,3)                       &
                                          + B4*twood_s(1:n,4) + B6*twood_s(1:n,6))
-         allocate(bf%tissue_leaf_latent(n), bf%tissue_wood_latent(n))
          bf%tissue_leaf_latent(1:n) = dt * (B1*lleaf_s(1:n,1) + B3*lleaf_s(1:n,3)                    &
                                             + B4*lleaf_s(1:n,4) + B6*lleaf_s(1:n,6))
          bf%tissue_wood_latent(1:n) = dt * (B1*lwood_s(1:n,1) + B3*lwood_s(1:n,3)                    &
@@ -230,7 +231,7 @@ contains
    pure subroutine bflux_cash_karp(s, dt, acc)
       type(stage_bflux_t),  intent(in)    :: s(6)
       real(wp),             intent(in)    :: dt
-      type(boundary_flux_t), intent(inout) :: acc
+      type(boundary_amounts_t), intent(inout) :: acc
       acc%cas_enth_in    = (B1*s(1)%cas_enth_in    + B3*s(3)%cas_enth_in    + B4*s(4)%cas_enth_in              &
                             + B6*s(6)%cas_enth_in) * dt
       acc%cas_enth_out   = (B1*s(1)%cas_enth_out   + B3*s(3)%cas_enth_out   + B4*s(4)%cas_enth_out             &

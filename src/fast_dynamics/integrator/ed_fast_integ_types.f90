@@ -27,7 +27,7 @@ module ed_fast_integ_types
    use ed_water_layer, only : water_stage_out_t
    use ed_diag_vars, only : N_CO_FAST_ROWS
    use ed_state_defaults,    only : UNSET_NEGATIVE
-   use ed_fast_integ_march,      only : cas_boundary_t, esdirk2_stages_t, march_state_t
+   use ed_fast_integ_march,      only : cas_boundary_t, esdirk2_stages_t, march_state_t, boundary_flux_t, surface_tend_t
    use ed_fast_integ_water_types, only : plant_water_t, root_zone_t, soil_hydrology_t, water_drive_t, &
                                         water_work_t
    implicit none
@@ -528,6 +528,9 @@ module ed_fast_integ_types
       type(frozen_t)        :: frozen                        ! the frozen record (prepare_frozen resets it)
       type(march_state_t)  :: y_march, y_new, y_err, y_lo   ! the ESDIRK2 march's state and trial step
       type(esdirk2_stages_t)    :: stages                        ! the ESDIRK2 step's stages
+      type(march_state_t)  :: y_start, y_end                ! the step's march: its start (build_frozen) and end
+      type(boundary_flux_t) :: step_flux, trial_flux        ! the boundary-flux amounts of the step and of a trial
+      type(surface_tend_t) :: demand_tend                   ! the start-of-step surface solve's (transpiration_demand)
       !---~---
       !   This thread's solve counts and patch-level phase times over the window, which the driver
       ! sums after the patch loop: records of their own, apart from the physics. times%on is the

@@ -26,7 +26,8 @@ module ed_fast_integ_march
    public :: error_control_t, surface_state_t, surface_tend_t, cas_boundary_t, esdirk2_stages_t
    public :: surface_source_slopes_t, march_state_t, march_tend_t, stage_bflux_t, boundary_flux_t
    public :: state_to_array, state_entry_rules, state_init, state_accum, state_extrap, state_sub
-   public :: state_err_diff, zero_like, bflux_zero, bflux_add, bflux_bweight, clamp_cas, clamp_cas_point
+   public :: state_err_diff, state_zero, bflux_zero, bflux_add, bflux_bweight, clamp_cas, clamp_cas_point
+   public :: boundary_amounts_t, amounts_zero, ensure_bflux_cohorts, ensure_cohort_arrays
    public :: cas_extrapolate, diagnose_soil_temps, at_temp_bound, STATE_TEMP_MIN, STATE_TEMP_MAX
 
    !---~---
@@ -278,7 +279,12 @@ module ed_fast_integ_march
       real(wp) :: rad_net = 0.0_wp                               ! [W/m2]
    end type stage_bflux_t
 
-   type :: boundary_flux_t                                  ! accumulated AMOUNTS (J/m2, kg/m2, umol/m2)
+   !---~---
+   !   The boundary-flux amounts of a step or a sub-step: the column's (boundary_amounts_t, plain,
+   ! so one assignment resets them) and each cohort's (boundary_flux_t, which extends them, its
+   ! arrays sized by bflux_zero and ensure_bflux_cohorts and kept from step to step).
+   !---~---
+   type :: boundary_amounts_t                               ! accumulated AMOUNTS (J/m2, kg/m2, umol/m2)
       real(wp) :: cas_enth_in = 0.0_wp, cas_enth_out = 0.0_wp
       real(wp) :: cas_vap_in  = 0.0_wp, cas_vap_out  = 0.0_wp
       real(wp) :: cas_co2_in  = 0.0_wp, cas_co2_out  = 0.0_wp
@@ -311,6 +317,9 @@ module ed_fast_integ_march
       real(wp) :: atm_vap_enth_out = 0.0_wp   ! [J/m2] the enthalpy that vapour carried
       real(wp) :: drain_enth_out   = 0.0_wp   ! [J/m2] the drainage's liquid enthalpy
       real(wp) :: rad_net      = 0.0_wp    ! [J/m2]  net radiation the canopy and the ground booked (reported)
+   end type boundary_amounts_t
+
+   type, extends(boundary_amounts_t) :: boundary_flux_t
       !---~---
       !   Per-cohort tissue-temperature time integrals [K*s], b-weighted over the stages and summed
       ! over the accepted sub-steps. A tissue's energy is committed from this time average, the
@@ -495,7 +504,7 @@ contains
    ! times dt); zero an accumulator; add one sub-step's amounts.
    !---~---
    pure subroutine bflux_bweight(acc, s2, s3, dt, gam)
-      type(boundary_flux_t), intent(out) :: acc
+      type(boundary_amounts_t), intent(out) :: acc
       type(stage_bflux_t),  intent(in)  :: s2, s3
       real(wp),             intent(in)  :: dt, gam
       real(wp) :: b2, b3
@@ -538,20 +547,36 @@ contains
       acc%rad_net       = b2*s2%rad_net       + b3*s3%rad_net
    end subroutine bflux_bweight
 
+   !--- Every amount of n cohorts zero, the per-cohort arrays kept when they already hold n.
    pure subroutine bflux_zero(acc, n)
-      type(boundary_flux_t), intent(out) :: acc
-      integer(ik), optional, intent(in) :: n   ! allocate + zero the per-cohort tissue integrals
-      !--- intent(out) zeroes the scalars; no empty structure constructor (docs/building.md traps).
-      if (present(n)) then
-         allocate(acc%tissue_leaf_int(n), acc%tissue_wood_int(n), acc%transp_coh(n))
-         allocate(acc%tissue_leaf_latent(n), acc%tissue_wood_latent(n))
-         acc%tissue_leaf_int = 0.0_wp
-         acc%tissue_wood_int = 0.0_wp
-         acc%tissue_leaf_latent = 0.0_wp
-         acc%tissue_wood_latent = 0.0_wp
-         acc%transp_coh = 0.0_wp
-      end if
+      type(boundary_flux_t), intent(inout) :: acc
+      integer(ik),           intent(in)    :: n
+      call amounts_zero(acc%boundary_amounts_t)
+      call ensure_bflux_cohorts(acc, n)
+      acc%tissue_leaf_int = 0.0_wp
+      acc%tissue_wood_int = 0.0_wp
+      acc%tissue_leaf_latent = 0.0_wp
+      acc%tissue_wood_latent = 0.0_wp
+      acc%transp_coh = 0.0_wp
    end subroutine bflux_zero
+
+   !--- Every amount zero, by intent(out) (an empty constructor is a docs/building.md trap).
+   pure subroutine amounts_zero(acc)
+      type(boundary_amounts_t), intent(out) :: acc
+   end subroutine amounts_zero
+
+   !--- The per-cohort arrays of n cohorts, kept when they already hold n; their values are the caller's to set.
+   pure subroutine ensure_bflux_cohorts(acc, n)
+      type(boundary_flux_t), intent(inout) :: acc
+      integer(ik),           intent(in)    :: n
+      if (allocated(acc%tissue_leaf_int)) then
+         if (size(acc%tissue_leaf_int, kind=ik) == n) return
+         deallocate(acc%tissue_leaf_int, acc%tissue_wood_int, acc%transp_coh, acc%tissue_leaf_latent,           &
+                    acc%tissue_wood_latent)
+      end if
+      allocate(acc%tissue_leaf_int(n), acc%tissue_wood_int(n), acc%transp_coh(n))
+      allocate(acc%tissue_leaf_latent(n), acc%tissue_wood_latent(n))
+   end subroutine ensure_bflux_cohorts
 
    pure subroutine bflux_add(acc, s)
       type(boundary_flux_t), intent(inout) :: acc
@@ -735,17 +760,16 @@ contains
    end subroutine state_sub
 
    !---~---
-   !   A state for n cohorts with every field zero, so the step-size norm can read an error that
-   ! is already a difference (state_wrms_grouped takes two states).
+   !   A state for n cohorts with every field zero, filled in place, so the step-size norm can
+   ! read an error that is already a difference (state_wrms_grouped takes two states).
    !---~---
-   pure function zero_like(ref, n, nsl) result(z)
-      type(march_state_t), intent(in) :: ref
-      integer(ik),          intent(in) :: n, nsl
-      type(march_state_t) :: z
+   pure subroutine state_zero(n, nsl, z)
+      integer(ik),          intent(in)    :: n, nsl
+      type(march_state_t), intent(inout) :: z
       real(wp) :: v(3_ik + 2_ik*nsl + 4_ik*n)
       v = 0.0_wp
       call array_to_state(v, n, nsl, z)
-   end function zero_like
+   end subroutine state_zero
 
    !--- Re-diagnose every layer's temperature and liquid fraction from the committed energy + water.
    pure subroutine diagnose_soil_temps(y_out, profile, nsl, soil_temp, soil_fliq)

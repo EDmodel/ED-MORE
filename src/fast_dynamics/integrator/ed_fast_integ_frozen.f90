@@ -44,7 +44,7 @@ module ed_fast_integ_frozen
                                          WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, &
                                          WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, &
                                          WORK_WATER_NEG_READ, WORK_AERO_REF_HEIGHT_FLOOR
-   use ed_fast_integ_march,       only : march_state_t, surface_state_t, surface_tend_t, cas_boundary_t
+   use ed_fast_integ_march,       only : march_state_t, surface_state_t, surface_tend_t, cas_boundary_t, ensure_cohort_arrays
    use ed_fast_integ_water_types, only : plant_water_t, water_work_t, POND, WOOD, ensure_plant_water, reset_water_drive, &
                                          reset_soil_hydrology, reset_root_zone
    use ed_fast_integ_derivs, only : canopy_demand
@@ -94,7 +94,7 @@ contains
    ! aerodynamics, the per-cohort rates, the step's GPP, NEE and decomposition scalars, and,
    ! with out%capture, the per-cohort diagnostics (docs/science/diagnostics.md §1, stage [2]).
    !---~---
-   subroutine build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, water, frozen, y, counts)
+   subroutine build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, water, frozen, y, demand_tend, counts)
       real(wp),                   intent(in)    :: dt_fast
       type(ed_config_t),          intent(in)    :: cfg
       type(site_surface_t),       intent(in)    :: site
@@ -104,7 +104,8 @@ contains
       type(fast_output_t),        intent(inout) :: out
       type(water_work_t),         intent(inout) :: water    ! the soil-plant water network
       type(frozen_t),             intent(inout) :: frozen
-      type(march_state_t),       intent(out)   :: y
+      type(march_state_t),        intent(inout) :: y          ! the march's start, filled in place
+      type(surface_tend_t),       intent(inout) :: demand_tend   ! the start-of-step surface solve's, reused
       type(solve_counts_t), optional, intent(inout) :: counts   ! the solves' work (ed_solve_counts)
       !---~---
       !   The canopy air's temperature and specific humidity at the start state, its pressure, density
@@ -220,7 +221,7 @@ contains
       call ground_inflow(site%soil_profile, forcing, dynamic, out%aero%ggnet, qcas, rho, &
                          t_soil_top, nsl, cfg%ground_surface, frozen)
       frozen%water_drive%pond_capacity = cfg%ground_surface%water%pond_capacity
-      call transpiration_demand(dt_fast, n, dynamic, frozen, counts)
+      call transpiration_demand(dt_fast, n, dynamic, frozen, demand_tend, counts)
       call porous_network_drive(cfg%ground_surface, frozen)
 
       !--- The start states: the water network's, from the stores' state^n water and an empty pond, and the march's.
@@ -815,14 +816,14 @@ contains
    ! The leaf is credited the liquid enthalpy of the sapflow that replaces its transpiration,
    ! as the stages will, estimated as if the sapflow matched it, and the surface is solved again.
    !---~---
-   subroutine transpiration_demand(dt_fast, n, dynamic, frozen, counts)
+   subroutine transpiration_demand(dt_fast, n, dynamic, frozen, sf0, counts)
       real(wp),                   intent(in)    :: dt_fast
       integer(ik),                intent(in)    :: n
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       type(frozen_t),      intent(inout) :: frozen
+      type(surface_tend_t),       intent(inout) :: sf0   ! the solve's tendencies: the thread's, reused
       type(solve_counts_t), optional, intent(inout) :: counts   ! the tissue sweeps' work (ed_solve_counts)
       type(surface_state_t) :: y_stage
-      type(surface_tend_t)  :: sf0
       type(cas_boundary_t)  :: cas_start   ! the boundary with the pre-pass's conductances
       real(wp)    :: t_up_wl
       integer(ik) :: i
@@ -966,11 +967,13 @@ contains
       real(wp),                   intent(in)  :: dz1         ! [m] the top soil layer's thickness
       real(wp),                   intent(in)  :: film_heat   ! [J/m2] what a film took from it
       integer(ik),                intent(in)  :: n, nsl
-      type(march_state_t),       intent(out) :: y
-      allocate(y%leaf_water_mass(n), y%wood_water_mass(n), y%leaf_surf_water(n), y%wood_surf_water(n))
+      type(march_state_t),        intent(inout) :: y   ! filled in place; its soil layers past nsl are 0
+      call ensure_cohort_arrays(y, n)
       y%cas_enthalpy = dynamic%cas%can_enthalpy
       y%cas_mixr = dynamic%cas%can_mixr
       y%cas_co2 = dynamic%cas%can_co2
+      y%soil_energy = 0.0_wp
+      y%theta = 0.0_wp
       y%soil_energy(1:nsl) = dynamic%soil%energy(1:nsl)
       y%soil_energy(1)     = y%soil_energy(1) - film_heat / dz1
       y%theta(1:nsl)       = dynamic%soil%theta(1:nsl)

@@ -284,7 +284,8 @@ contains
       h = DT_FAST
       if (present(dt)) h = dt
       ec = build_error_control(col%cfg)
-      call build_frozen(h, col%cfg, col%site, col%static, col%forcing, col%dynamic, col%out, col%ws%water, fz, ys)
+      call build_frozen(h, col%cfg, col%site, col%static, col%forcing, col%dynamic, col%out, col%ws%water, fz, ys,    &
+                        col%ws%demand_tend)
       call water_step(h, col%static, col%site%soil_profile, col%site%soil, col%cfg%pft%hydraulics, fz%water_drive,  &
                       ec%tols, col%ws%water, col%out%report%work)
       call record_water_flows(h, col%cfg, col%site, col%static, col%dynamic, col%ws%water, col%out, fz)
