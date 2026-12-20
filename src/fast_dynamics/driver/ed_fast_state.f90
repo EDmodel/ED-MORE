@@ -397,9 +397,7 @@ contains
          !---~---
          static%sap_volume(j)          = cohort%sapwood_carbon(i) * c2b / (1.0e3_wp * pft%wood_density(pf))
          static%root_resp_factor25(j)  = pft%root_resp_factor25(pf)
-         static%leaf_emissivity(j)     = pft%leaf_emissivity(pf)
          static%leaf_stomata_sides(j)        = pft%leaf_stomata_sides(pf)
-         static%wood_emissivity(j)     = pft%wood_emissivity(pf)
       end do
       end associate
       call ascending_order(static%height, ncoh, static%order)

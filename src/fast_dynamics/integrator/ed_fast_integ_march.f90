@@ -257,7 +257,8 @@ module ed_fast_integ_march
       real(wp) :: atm_vap_out  = 0.0_wp                          ! [kg/m2/s] g_atm_vapour*(q_cas - q_atm)
       !---~---
       !   The net radiation the canopy and the ground absorbed, as their balances booked it: the
-      ! reported net radiation (docs/science/vegetation_energy_dynamics.md, "The emission base").
+      ! reported net radiation, which is the two-stream's
+      ! (docs/science/vegetation_energy_dynamics.md, "The longwave is held over the step").
       !---~---
       real(wp) :: rad_net = 0.0_wp                               ! [W/m2]
    end type stage_bflux_t

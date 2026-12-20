@@ -53,7 +53,7 @@ module ed_test_fast_fixture
    public :: fast_column_t
    public :: make_fast_column, gather_column, reset_column, step_column
    public :: set_diurnal_forcing, set_noon_forcing, set_coldsnap_forcing, set_air, set_ground_tiles
-   public :: frozen_record, all_ledgers_closed, kernel_record
+   public :: frozen_record, all_ledgers_closed, kernel_record, kernel_lai
    public :: N_COH, NSL, DT_FAST, STEPS_PER_HOUR, STEPS_PER_DAY, T0, THETA0, LAT, SIM_DATE, SHV_AIR
 
    !---~---
@@ -310,7 +310,7 @@ contains
    !---~---
    !   The kernel and scheme tests' record: n cohorts over the site's soil, a representative
    ! daytime state, every coefficient set by hand. The tissues hold no heat (zero capacity) and
-   ! take their longwave about 298.5 K; the canopy-air box has a 20 m depth and its atmospheric
+   ! start at 298.5 K; the canopy-air box has a 20 m depth and its atmospheric
    ! conductances held (mo_live off), so the CO2 twin is a decoupled affine equation; the leaves
    ! transpire at the frozen sapflow, held as the water network holds it; no water flows through
    ! the soil (theta_rate 0), because these marches run for hours on one record, which a run
@@ -350,27 +350,25 @@ contains
       ! longwave; a series transpiration conductance of 4 mm/s per unit leaf area; no wood area.
       !---~---
       allocate(frozen%tissue%h_coeff_leaf(n), frozen%tissue%g_transp_leaf(n), frozen%tissue%abs_sw(n),          &
-               frozen%tissue%abs_lw(n), frozen%tissue%lai(n), frozen%tissue%h_coeff_w(n),                       &
-               frozen%tissue%abs_sw_wood(n), frozen%tissue%abs_lw_wood(n), frozen%tissue%wai(n),                &
+               frozen%tissue%abs_lw(n), frozen%tissue%h_coeff_w(n),                                             &
+               frozen%tissue%abs_sw_wood(n), frozen%tissue%abs_lw_wood(n),                                      &
                frozen%tissue%leaf_hcap_per_dt(n), frozen%tissue%wood_hcap_per_dt(n), frozen%tissue%t_leaf0(n),  &
                frozen%tissue%t_wood0(n), frozen%tissue%qwflux_wl(n), frozen%tissue%q_wood_net(n),               &
-               frozen%tissue%leaf_emiss(n), frozen%tissue%wood_emiss(n), frozen%tissue%transp_net(n),           &
+               frozen%tissue%transp_net(n),                                                                     &
                frozen%tissue%buried(n), frozen%tissue%leaf_humidity(n))
       allocate(frozen%tissue%leaf_surf_u0(n), frozen%tissue%wood_surf_u0(n), frozen%tissue%leaf_melt_room(n),    &
                frozen%tissue%leaf_freeze_room(n), frozen%tissue%wood_melt_room(n), frozen%tissue%wood_freeze_room(n), &
                frozen%tissue%leaf_surf_fliq0(n), frozen%tissue%wood_surf_fliq0(n))
       frozen%tissue%leaf_humidity = 1.0_wp
       do i = 1_ik, n
-         frozen%tissue%lai(i)    = 2.0_wp - 0.5_wp * real(i - 1_ik, wp)
          frozen%tissue%abs_sw(i) = 250.0_wp - 50.0_wp * real(i - 1_ik, wp)
       end do
       frozen%tissue%abs_lw = -30.0_wp
-      frozen%tissue%h_coeff_leaf  = 2.0_wp * frozen%tissue%lai * 0.03_wp * rho * cp_air
-      frozen%tissue%g_transp_leaf = 0.004_wp * frozen%tissue%lai
+      frozen%tissue%h_coeff_leaf  = 2.0_wp * kernel_lai(n) * 0.03_wp * rho * cp_air
+      frozen%tissue%g_transp_leaf = 0.004_wp * kernel_lai(n)
       frozen%tissue%h_coeff_w   = 0.0_wp
       frozen%tissue%abs_sw_wood = 0.0_wp
       frozen%tissue%abs_lw_wood = 0.0_wp
-      frozen%tissue%wai         = 0.0_wp
       frozen%tissue%leaf_hcap_per_dt = 0.0_wp
       frozen%tissue%wood_hcap_per_dt = 0.0_wp
       frozen%tissue%t_leaf0 = 298.5_wp
@@ -387,8 +385,6 @@ contains
       frozen%tissue%qwflux_wl  = 0.0_wp
       frozen%tissue%q_wood_net = 0.0_wp
       frozen%tissue%buried     = 0.0_wp
-      frozen%tissue%leaf_emiss = 0.95_wp
-      frozen%tissue%wood_emiss = 0.95_wp
       frozen%tissue%transp_net = frozen%plant%sapflow_frozen * frozen%plant%nplant
       frozen%tissue%transp_held = .true.
       !--- No surface water.
@@ -429,5 +425,13 @@ contains
          y%wood_water_mass(i) = tissue_psi_to_water(-0.5_wp, hyd%pft(1)%wood_curve, 7.0_wp)   ! 5 sapwood, 2 root
       end do
    end subroutine kernel_record
+
+   !--- [m2/m2] The kernel record's leaf area index per cohort: 2.0, 1.5, ... from the top.
+   pure function kernel_lai(n) result(lai)
+      integer(ik), intent(in) :: n
+      real(wp)    :: lai(n)
+      integer(ik) :: i
+      lai = [(2.0_wp - 0.5_wp * real(i - 1_ik, wp), i = 1_ik, n)]
+   end function kernel_lai
 
 end module ed_test_fast_fixture

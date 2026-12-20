@@ -72,9 +72,9 @@ contains
 
    !---~---
    !   surface_derivs -- the CAS surface-block RHS (leaf/wood energy balance + ground skin + the three
-   ! CAS twins), side-effect-free. Every tissue flux is linearized about the current tcas, which is
-   ! also the longwave emission base (docs/science/vegetation_energy_dynamics.md eqs. (1)-(2)); the
-   ! twins' tendencies are docs/science/canopy_air_space_biophysics.md eq. (1).
+   ! CAS twins), side-effect-free. Every tissue's turbulent flux is linearized about the current
+   ! tcas, and its net longwave is held over the step (docs/science/vegetation_energy_dynamics.md
+   ! eqs. (1)-(2)); the twins' tendencies are docs/science/canopy_air_space_biophysics.md eq. (1).
    !---~---
    pure subroutine surface_derivs(y, cas, tissue, veg_surface, ground, t_ground, n, f)
       type(surface_state_t),        intent(in)  :: y

@@ -5,8 +5,7 @@
 ! frozen record, the water network's step, the march under ESDIRK2 or RK45, the update and
 ! the seven ledgers. A scenario that both schemes take runs on both.
 !   1. THE COLUMN (static_state_fixture, build_frozen): the gathered view brings the
-!      sapwood area in m2, the PFT's aboveground fraction and its leaf and wood
-!      emissivities to the step.
+!      sapwood area in m2 and the PFT's aboveground fraction to the step.
 !   2. A DIURNAL DAY with a morning rain (ESDIRK2): every ledger closes; the canopy air,
 !      the leaf, the soil and the leaf potential follow the sun; midday is unstable and
 !      photosynthesis draws the canopy CO2 down; the soil's swing damps with depth.
@@ -34,7 +33,9 @@
 !      in a cold snap, and the dry soil's uptake seam.
 !   9. THE REPORTED NET RADIATION (fast_step's out%rnet) counts the wood: with the leaves
 !      and the ground dark, shortwave on the wood alone raises it by what the wood
-!      absorbs, less only the warmer wood's extra emission, on both schemes.
+!      absorbs, on both schemes. Under a live sky it is the two-stream's: the sky's
+!      radiation in less out at the canopy's top, the upwelling longwave the two-stream's
+!      own, over bare soil, a litter in cold rain and a snow pack.
 !  10. THE CANOPY AIR'S PROPERTIES IN THE CONDUCTANCES (build_frozen, surface_derivs): a
 !      leaf's molar conductances become velocities at the canopy air's molar density,
 !      whatever the leaf's temperature, and every sensible coefficient takes the canopy
@@ -147,6 +148,7 @@ program test_fast_integ_step
    call test_rk45_dense_cold()
    call test_rk45_dry_seam()
    call test_rnet_counts_wood()
+   call test_rnet_is_the_two_streams()
    call test_cas_capacity_budget()
    call test_canopy_air_properties()
 
@@ -314,7 +316,6 @@ contains
    subroutine test_the_column()
       type(frozen_t)      :: fz
       type(march_state_t) :: ys
-      real(wp) :: eps_leaf0(col%cfg%pft%n), eps_wood0(col%cfg%pft%n)
       print '(a)', 'test_the_column:'
       !---~---
       !   The hydraulics take the sapwood area in m2; the cohort keeps it in cm2. Passed through
@@ -329,25 +330,6 @@ contains
       !---~---
       call check('the PFT''s aboveground fraction reaches the view', col%static%aboveground_frac(1),             &
                  col%cfg%pft%allom(1)%aboveground_frac, 1.0e-14_wp)
-      !---~---
-      !   The energy balance's emission slope 4 eps sigma T^3 takes each cohort's PFT leaf and wood
-      ! emissivity, the ones the radiation solver emits with. Distinct values catch a swap.
-      !---~---
-      eps_leaf0 = col%cfg%pft%leaf_emissivity
-      eps_wood0 = col%cfg%pft%wood_emissivity
-      col%cfg%pft%leaf_emissivity = 0.93_wp
-      col%cfg%pft%wood_emissivity = 0.87_wp
-      call gather_column(col)
-      call reset_column(col)
-      call set_noon_forcing(col)
-      call frozen_record(col, fz, ys)
-      call check('build_frozen: the energy balance takes the PFT''s leaf emissivity', fz%tissue%leaf_emiss(1),   &
-                 0.93_wp, 0.0_wp)
-      call check('build_frozen: the energy balance takes the PFT''s wood emissivity', fz%tissue%wood_emiss(1),   &
-                 0.87_wp, 0.0_wp)
-      col%cfg%pft%leaf_emissivity = eps_leaf0
-      col%cfg%pft%wood_emissivity = eps_wood0
-      call gather_column(col)
       !---~---
       !   A leaf with stomata takes Kelvin's humidity at the potential of its water, as a moss does: it is
       ! below 1 at a potential below zero, and is the helper's value at the leaf's temperature.
@@ -1504,14 +1486,14 @@ contains
    !---~---
    !   9. THE REPORTED NET RADIATION. The step reports the net radiation the ground, the leaves
    ! and the wood absorbed, as their balances booked it (out%rnet, the output's net radiation;
-   ! docs/science/vegetation_energy_dynamics.md, "The emission base"). One step from the fresh
-   ! column under the noon air, its leaves and ground given no radiation, twice: the wood
-   ! absorbing nothing, then 40 W/m2 of shortwave. The second reports 40 W/m2 more, less only
-   ! what the wood, warmed over the step, emits beyond the first (well under 2 %). Leaving the
-   ! wood out of the sum would report no change at all.
+   ! docs/science/vegetation_energy_dynamics.md, "The longwave is held over the step"). One
+   ! step from the fresh column under the noon air, its leaves and ground given no radiation,
+   ! twice: the wood absorbing nothing, then 40 W/m2 of shortwave. The second reports 40 W/m2
+   ! more: the warmed wood's emission does not change within the step. Leaving the wood out of
+   ! the sum would report no change at all.
    !---~---
    subroutine test_rnet_counts_wood()
-      real(wp), parameter :: SW_WOOD = 40.0_wp, AGREE = 0.02_wp   ! [W/m2], [-]
+      real(wp), parameter :: SW_WOOD = 40.0_wp   ! [W/m2]
       real(wp)    :: rnet(2)
       integer(ik) :: is, k
       print '(a)', 'test_rnet_counts_wood:'
@@ -1533,12 +1515,106 @@ contains
          end do
          print '(3a,2f10.4,a)', '   ', scheme_name(SCHEMES(is)), ': net radiation, the wood dark and lit ', rnet, ' W/m2'
          call check_true(trim(scheme_name(SCHEMES(is)))//': the reported net radiation counts what the wood absorbs', &
-                         rnet(2) - rnet(1) <= SW_WOOD * (1.0_wp + 1.0e-12_wp)                                       &
-                         .and. rnet(2) - rnet(1) >= (1.0_wp - AGREE) * SW_WOOD, rnet(2) - rnet(1))
+                         abs(rnet(2) - rnet(1) - SW_WOOD) < 1.0e-10_wp * SW_WOOD, rnet(2) - rnet(1))
       end do
       col%forcing%abs_sw_wood = 0.0_wp
       call use_scheme(INTEG_ESDIRK2)
    end subroutine test_rnet_counts_wood
+
+   !---~---
+   !   The column under a live sky, the step running the two-stream: a morning sun over a column
+   ! that starts at one temperature, so its leaves and ground warm within every step. Every
+   ! emitter's longwave is the two-stream's for the step, so each step, with either scheme, every
+   ! ledger closes and the net radiation the balances booked is the two-stream's: what the ground,
+   ! the leaves and the wood absorbed, and the sky's radiation in less out at the canopy's top
+   ! with the two-stream's own upwelling longwave, the one the output reports. Over bare soil,
+   ! over a litter that cold rain cools within the ground's stage, before it emits, and over a
+   ! snow pack.
+   !---~---
+   subroutine test_rnet_is_the_two_streams()
+      real(wp), parameter :: CLOSE_TOL = 1.0e-9_wp   ! [W/m2]
+      character(len=*), parameter :: GROUND(3) = [character(len=11) :: 'bare soil', 'wet litter', 'snow pack']
+      real(wp)    :: worst_top, worst_abs, absorbed
+      integer(ik) :: is, ig, istep, n
+      logical     :: closed
+      print '(a)', 'test_rnet_is_the_two_streams:'
+      n = col%static%n
+      do is = 1_ik, size(SCHEMES, kind=ik)
+         call use_scheme(SCHEMES(is))
+         do ig = 1_ik, 3_ik
+            call reset_column(col)
+            call seed_ground(litter=merge(0.5_wp, 0.0_wp, ig == 2_ik), snow=merge(20.0_wp, 0.0_wp, ig == 3_ik))
+            call set_noon_forcing(col)
+            col%forcing%sky_live    = .true.
+            col%forcing%cosz        = 0.7_wp
+            col%forcing%par_beam    = 180.0_wp
+            col%forcing%par_diffuse = 60.0_wp
+            col%forcing%nir_beam    = 200.0_wp
+            col%forcing%nir_diffuse = 50.0_wp
+            col%forcing%lw_down     = 340.0_wp
+            if (ig == 2_ik) then
+               call set_air(col%forcing, T0 - 8.0_wp, 0.5_wp * SHV_AIR)
+               col%forcing%rainfall = 5.0e-4_wp
+            end if
+            worst_top = 0.0_wp
+            worst_abs = 0.0_wp
+            closed    = .true.
+            do istep = 1_ik, 4_ik
+               call step_column(col, DT_FAST)
+               closed    = closed .and. all_ledgers_closed(col%out%report)
+               absorbed  = col%forcing%abs_sw_ground + col%forcing%abs_lw_ground                                   &
+                           + sum(col%forcing%abs_sw(1:n) + col%forcing%abs_lw(1:n))                                &
+                           + sum(col%forcing%abs_sw_wood(1:n) + col%forcing%abs_lw_wood(1:n))
+               worst_abs = max(worst_abs, abs(col%out%rnet - absorbed))
+               worst_top = max(worst_top, abs(col%out%rnet - top_of_canopy_net(col)))
+            end do
+            print '(5a,2es10.3,a)', '   ', scheme_name(SCHEMES(is)), ', ', GROUND(ig),                              &
+                  ': net radiation off the two-stream''s absorbed and its top-of-canopy net by ', worst_abs,       &
+                  worst_top, ' W/m2'
+            call check_true(trim(scheme_name(SCHEMES(is)))//', '//trim(GROUND(ig))//': every ledger closes under '// &
+                            'a live sky', closed)
+            call check_true(trim(scheme_name(SCHEMES(is)))//', '//trim(GROUND(ig))//': the net radiation booked '//  &
+                            'is what the two-stream gave the ground, the leaves and the wood', worst_abs < CLOSE_TOL, &
+                            worst_abs)
+            call check_true(trim(scheme_name(SCHEMES(is)))//', '//trim(GROUND(ig))//': SWin - SWup + LWdown - '//    &
+                            'LWup = Rnet with the two-stream''s upwelling longwave', worst_top < CLOSE_TOL, worst_top)
+         end do
+      end do
+      col%forcing%sky_live = .false.
+      col%forcing%rainfall = 0.0_wp
+      call use_scheme(INTEG_ESDIRK2)
+   end subroutine test_rnet_is_the_two_streams
+
+   !--- [W/m2] The sky's radiation in less out at the canopy's top, as the output reports them.
+   real(wp) function top_of_canopy_net(c) result(net)
+      type(fast_column_t), intent(in) :: c
+      net = c%forcing%sw_in_vis - c%forcing%sw_up_vis + c%forcing%sw_in_nir - c%forcing%sw_up_nir                &
+            + c%forcing%lw_down - c%forcing%lw_up
+   end function top_of_canopy_net
+
+   !---~---
+   !   The fresh column's ground: a litter layer of the given dry matter [kg/m2] at T0, moist, and
+   ! a pack of the given water [kg/m2] at 270 K, seeded as the model seeds its first one.
+   !---~---
+   subroutine seed_ground(litter, snow)
+      real(wp), intent(in) :: litter, snow
+      associate (gs => col%dynamic%ground_surface, o => col%cfg%ground_surface)
+         if (snow > 0.0_wp) then
+            gs%water(WATER_LAYER)  = snow
+            gs%energy(WATER_LAYER) = temp_to_internal_energy(0.0_wp, snow, 270.0_wp, 0.0_wp)
+            gs%depth(WATER_LAYER)  = snow / 250.0_wp
+         end if
+         if (litter > 0.0_wp) then
+            gs%dry_mass(LITTER_LAYER) = litter
+            gs%water(LITTER_LAYER)    = 0.06_wp * rho_h2o * litter / o%porous(LITTER_LAYER)%bulk_density
+         end if
+         call set_surface_layer_depth(gs, o)
+         if (litter > 0.0_wp)                                                                                     &
+            gs%energy(LITTER_LAYER) = surface_layer_energy_at(surface_layer_of(gs, LITTER_LAYER),                 &
+                                                             o%porous(LITTER_LAYER), T0)
+         call set_surface_layer_temps(gs, o)
+      end associate
+   end subroutine seed_ground
 
    !---~---
    !   The canopy air's content adds up across steps (docs/science/canopy_air_space_biophysics.md
