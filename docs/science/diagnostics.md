@@ -471,8 +471,9 @@ entries are formed there for a reason:
   nonlinear in temperature, so the VPD of the mean state is not the mean VPD (as for the skin
   temperature above).
 - **NEE** is the flux that drives the canopy air's CO₂ box, positive to the atmosphere, so the
-  reported flux and the CO₂ it changes cannot disagree. Ecosystem respiration is formed from it,
-  $`R_{eco} = \mathrm{NEE} + \mathrm{GPP}`$, not summed a second way.
+  reported flux and the CO₂ it changes cannot disagree. Ecosystem respiration (`mean_reco_py`) is
+  summed from the parts NEE is made of, the autotrophic and the heterotrophic respiration, and a check
+  (`nee_split`) holds it to $`\mathrm{NEE} + \mathrm{GPP}`$ every fast step.
 - **NPP** is GPP net of the maintenance respiration of leaves, stems and roots, on every tier. The
   slow allocator charges growth respiration once a day, and it is not in NPP.
 - **ET's sources** are the vapour the canopy air was credited over the sub-step, as its ledger
@@ -485,8 +486,8 @@ entries are formed there for a reason:
 - **Respiration** is split as the fast loop booked it. Leaf, stem and fine-root maintenance
   respiration (`mean_leaf_resp_py`, `mean_stem_resp_py`, `mean_root_resp_py`) are the cohorts'
   summed per ground area; heterotrophic respiration (`mean_rhet_py`) is the soil's over the sub-step;
-  and autotrophic respiration is formed as the rest of the ecosystem's,
-  $`R_{aut} = R_{eco} - R_{het}`$ (`mean_raut_py`), so the three always add up.
+  and autotrophic respiration (`mean_raut_py`) is the cohorts' maintenance respiration and the growth
+  respiration the slow step hands down, as NEE took them, so $`R_{eco} = R_{aut} + R_{het}`$.
 - **The budget residuals** (`mean_resid_energy_py`, `mean_resid_water_py`) are each sub-step's signed
   whole-column imbalance over the sub-step: a leak rate in W m⁻² or kg m⁻² s⁻¹, positive when a store
   appears from nowhere.
@@ -514,7 +515,8 @@ P + S - \mathrm{ET} - R - \Delta W = -\epsilon_W
 - $`\epsilon_W`$, the residual (`mean_resid_water_py`).
 
 The water's paths inside the column are written too, though they cancel in the budget: interception
-and throughfall (`mean_intercept_py`, `mean_throughfall_py`, which add up to the precipitation),
+and throughfall (`mean_intercept_py`, `mean_throughfall_py`; the throughfall is the rain and snow that
+pass the shortest cohort, and a check, `precip_split`, holds the two to the precipitation every fast step),
 infiltration (the pond's into the ground: into the litter where there is one, else
 into the top soil layer), the water layer's meltwater and vapour (`mean_infiltration_py`, `mean_ice_melt_py`,
 `mean_water_layer_evap_py`), and the stores themselves (`mean_veg_surface_water_py`, `mean_soil_water_total_py`,
@@ -536,7 +538,9 @@ R_n + G_b + P_e - H - \lambda E - O_e - \Delta E_{soil} - \Delta E_{canopy} - \D
 ```
 
 - $`R_n`$, the net all-wave radiation (`mean_rnet_py`); $`G_b`$, the heat into the soil column through
-  its bottom (`mean_heat_bottom_py`, 0 with an insulated bottom);
+  its bottom (`mean_heat_bottom_py`, 0 with an insulated bottom), summed from the bottom face's flux as
+  the soil heat solve booked it. A check (`inflow_split`) holds $`R_n + G_b`$ every fast step to the
+  column's enthalpy inflow other than the precipitation's, as the integrator booked it;
 - $`H`$ and $`\lambda E`$, the reported sensible and latent heat (`mean_h_py`, `mean_le_py`);
 - $`P_e`$, the enthalpy the precipitation carries in (`mean_precip_enth_py`): the rain the leaves
   and wood catch, the snowfall onto the pack and the rain and snow reaching the ground;
@@ -548,8 +552,8 @@ R_n + G_b + P_e - H - \lambda E - O_e - \Delta E_{soil} - \Delta E_{canopy} - \D
   water in the model's datum (ice at 0 K holds no energy), about 40 % of $`\lambda E`$. Each part is
   summed directly from the fluxes, and a budget (`outflow_split`) checks every fast step that $`H`$,
   the exported vapour's enthalpy and the drainage's add up to the enthalpy the column exported
-  ([canopy_air_space_biophysics](canopy_air_space_biophysics.md) eq. (1a)); a step that fails it counts
-  among the run's budget failures;
+  ([canopy_air_space_biophysics](canopy_air_space_biophysics.md) eq. (1a)). A step that fails this
+  check, or the inflow's, the precipitation's or NEE's above, counts among the run's budget failures;
 - $`\Delta E`$, the energy gains of the soil column, of the canopy air and the tissues, and of the
   ground's surface layers, the water layer with its pond and the litter (`mean_heat_gain_soil_py`, `mean_heat_gain_canopy_py`,
   `mean_heat_gain_surface_py`);

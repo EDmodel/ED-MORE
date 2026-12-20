@@ -6,7 +6,11 @@ reached, and how to read the report.
 
 - **The fast budgets.** Every store of the fast loop closes a budget over every `dt_fast` step: the
   change of the store against the fluxes that crossed its boundary during the step
-  ([numerical_scheme](numerical_scheme.md) §5b).
+  ([numerical_scheme](numerical_scheme.md) §5b). Four more checks have no store: each holds a reported
+  diagnostic, summed from the fluxes that make it, to the remainder it would otherwise be (the
+  outflows' enthalpy, the heat through the soil's bottom, the throughfall and the ecosystem's
+  respiration), so that none of them can absorb a leak unseen ([numerical_scheme](numerical_scheme.md)
+  §5c).
 - **The slow ledger** (`[run].slow_ledger_on`, default on) snapshots the polygon's store before and
   after each operator of the slow step, and attributes what the operator could not account for to that
   operator. At `[run].slow_ledger_level = "closure"` it closes only each window between two fast loops,
