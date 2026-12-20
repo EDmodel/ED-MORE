@@ -436,6 +436,9 @@ module ed_fast_integ_types
       type(interception_structure_t) :: crowns              ! the crowns for the catch of rain and snow
       type(rad_structure_t) :: rad                          ! the canopy for the two-stream, bottom to top
       type(leaf_structure_t) :: leaf                        ! the leaves for their gas exchange
+      !--- The soil carbon's decomposition on the day's pools (decomposition_transfer_matrix).
+      real(wp) :: decomp_a(N_SOIL_POOL, N_SOIL_POOL) = 0.0_wp   ! [-] the transfer matrix A
+      real(wp) :: decomp_k(N_SOIL_POOL) = 0.0_wp                ! [1/day] the decay diagonal K
       !--- Whether the step takes its exact skips: off only in the test that checks them against the full work.
       logical :: exact_skips = .true.
    end type fast_day_t

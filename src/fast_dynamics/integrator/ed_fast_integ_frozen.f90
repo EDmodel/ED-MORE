@@ -96,9 +96,9 @@ contains
    !   build_day_structure -- the patch's day (fast_day_t), from the run's configuration and the
    ! patch as gathered: the error control, each cohort's leaf water at saturation, which a moss's
    ! cells fill to, the crowns the rain and snow meet, the canopy the two-stream solves, its
-   ! cohorts bottom to top (static%order), and the leaves' parameters at their capacities, with
-   ! the stomatal control on the predawn potential where the patch has one. Its arrays are kept
-   ! when they still fit.
+   ! cohorts bottom to top (static%order), the leaves' parameters at their capacities, with the
+   ! stomatal control on the predawn potential where the patch has one, and the decomposition of
+   ! the soil carbon's frozen pools. Its arrays are kept when they still fit.
    !---~---
    subroutine build_day_structure(cfg, static, day)
       type(ed_config_t),         intent(in)    :: cfg
@@ -107,6 +107,7 @@ contains
       integer(ik) :: n, j
       integer(ik) :: pft_bt(static%n)
       real(wp)    :: lai_bt(static%n), wai_bt(static%n), hgt_bt(static%n)
+      real(wp)    :: er(N_SOIL_POOL)   ! [-] the respired fractions, which the step does not read
       n = static%n
       day%ec = build_error_control(cfg)
       if (allocated(day%leaf_water_sat)) then
@@ -131,6 +132,8 @@ contains
       call build_radiation_structure(cfg%pft%optics, N_RAD_BAND_DEFAULT, n, pft_bt, hgt_bt, lai_bt, wai_bt, day%rad)
       call build_leaf_structure(static%leaf_photo, n, static%pft, static%vcmax25, static%rd25,                    &
                                 static%dmax_psi_leaf, .not. is_unset_negative(static%dmax_psi_leaf(1:n)), day%leaf)
+      if (cfg%soil_carbon%soil_carbon_on)                                                                          &
+         call decomposition_transfer_matrix(static%soil_carbon, cfg%soil_carbon, day%decomp_a, day%decomp_k, er)
    end subroutine build_day_structure
 
    !---~---
@@ -224,13 +227,13 @@ contains
                                           dynamic%wood_temp, dynamic%soil%temp, ra_stem, ra_root,                &
                                           out%stem_resp_coh, out%root_resp_coh)
       if (dynamic%ground_surface%dry_mass(LITTER_LAYER) > 0.0_wp) then
-         call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, t_ground, soil_temp_root, &
-                                              theta_mean, rh, out%report%exports,                                 &
+         call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, day, t_ground,           &
+                                              soil_temp_root, theta_mean, rh, out%report%exports,                 &
                                               surf_rel=porous_layers_wetness(dynamic%ground_surface,               &
                                                                              cfg%ground_surface))
       else
-         call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, t_ground, soil_temp_root, &
-                                              theta_mean, rh, out%report%exports)
+         call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, day, t_ground,           &
+                                              soil_temp_root, theta_mean, rh, out%report%exports)
       end if
       !---~---
       !   The biotic CO2 source (docs/science/plant_respiration.md eq. (7)), positive to the canopy
@@ -645,28 +648,28 @@ contains
    !   patch_heterotrophic_respiration -- Rh [umol/m2/s] from the CENTURY matrix on the patch's frozen
    ! pools (docs/science/soil_carbon.md §7, eq. (2)), so the day's fast Rh equals the daily step's
    ! pool debit by construction; xi goes to exports%xi_step for the caller to accumulate. Zero with
-   ! soil carbon off.
+   ! soil carbon off. The matrix of the day's pools is the day's (build_day_structure).
    !---~---
-   subroutine patch_heterotrophic_respiration(cfg, soil, soil_carbon, t_ground, soil_temp_root,          &
+   subroutine patch_heterotrophic_respiration(cfg, soil, soil_carbon, day, t_ground, soil_temp_root,     &
                                               theta_mean, rh, exports, surf_rel)
       type(ed_config_t),    intent(in)    :: cfg
       type(soil_profile_t), intent(in)    :: soil          ! the surface layer's retention limits
       type(soil_carbon_state_t),  intent(in)    :: soil_carbon
+      type(fast_day_t),     intent(in)    :: day             ! decomp_a, decomp_k
       real(wp),             intent(in)    :: t_ground, soil_temp_root, theta_mean
       real(wp),             intent(out)   :: rh              ! [umol/m2/s]
       type(step_exports_t), intent(inout) :: exports
       real(wp), optional,   intent(in)    :: surf_rel        ! [-] the porous layers' wetness (pools 1 and 3)
-      real(wp) :: xi(N_SOIL_POOL), a_mat(N_SOIL_POOL, N_SOIL_POOL), k_diag(N_SOIL_POOL), er(N_SOIL_POOL)
+      real(wp) :: xi(N_SOIL_POOL)
       real(wp) :: rh_kgc                                     ! [kgC/m2/day] the matrix's own currency
       if (cfg%soil_carbon%soil_carbon_on) then
          call decomposition_env_scalar(t_ground, soil_temp_root, theta_mean, soil%theta_res(1),                    &
                                   soil%theta_sat(1), soil_carbon, cfg%soil_carbon, xi, surf_rel)
-         call decomposition_transfer_matrix(soil_carbon, cfg%soil_carbon, a_mat, k_diag, er)
          !---~---
          !   The matrix returns kgC/m2/day, the pools' currency, which exports%rh_matrix_step keeps for
          ! the seam check; the canopy air gets umol/m2/s (docs/science/soil_carbon.md §7).
          !---~---
-         rh_kgc = heterotrophic_respiration(a_mat, k_diag, xi, soil_carbon)
+         rh_kgc = heterotrophic_respiration(day%decomp_a, day%decomp_k, xi, soil_carbon)
          exports%xi_step        = xi
          exports%rh_matrix_step = rh_kgc                           ! [kgC/m2/day] -- the seam's currency
          rh = rh_kgc * kgcday_2_umols                              ! [umol/m2/s]  -- what the CAS gets
