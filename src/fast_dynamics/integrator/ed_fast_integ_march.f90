@@ -27,7 +27,7 @@ module ed_fast_integ_march
    public :: surface_source_slopes_t, march_state_t, march_tend_t, stage_bflux_t, boundary_flux_t
    public :: state_to_array, state_entry_rules, state_init, state_accum, state_extrap, state_sub
    public :: state_err_diff, state_zero, bflux_zero, bflux_add, bflux_bweight, clamp_cas, clamp_cas_point
-   public :: boundary_amounts_t, amounts_zero, ensure_bflux_cohorts, ensure_cohort_arrays
+   public :: boundary_amounts_t, amounts_zero, ensure_bflux_cohorts, ensure_cohort_arrays, counted_length
    public :: cas_extrapolate, diagnose_soil_temps, at_temp_bound, STATE_TEMP_MIN, STATE_TEMP_MAX
 
    !---~---
@@ -347,12 +347,13 @@ contains
    pure subroutine state_to_array(y, n, nsl, v)
       type(march_state_t), intent(in)  :: y
       integer(ik),          intent(in)  :: n, nsl
-      real(wp),             intent(out) :: v(:)
+      real(wp),             intent(out) :: v(:)   ! the whole layout, or its counted_length(nsl) leading entries
       integer(ik) :: i, o
       v(1) = y%cas_enthalpy
       v(2) = y%cas_mixr
       v(3) = y%cas_co2
       v(4:3+nsl)       = y%soil_energy(1:nsl)
+      if (size(v, kind=ik) == counted_length(nsl)) return
       v(4+nsl:3+2*nsl) = y%theta(1:nsl)
       o = 3_ik + 2_ik*nsl
       do i = 1_ik, n
@@ -441,7 +442,7 @@ contains
       else if (j == 3_ik) then
          norm_group = GRP_CO2
          in_embedded_error = .true.
-      else if (j <= 3_ik + nsl) then
+      else if (j <= counted_length(nsl)) then
          norm_group = GRP_SE
          in_embedded_error = .true.
       else if (j <= o) then
@@ -455,6 +456,15 @@ contains
          in_embedded_error = .false.         ! surface water
       end if
    end subroutine state_entry_rules
+
+   !---~---
+   !   How many of the layout's entries the embedded error counts (state_entry_rules): they lead
+   ! it, the canopy air's and the soil energy's, so the error norm packs those alone.
+   !---~---
+   pure integer(ik) function counted_length(nsl)
+      integer(ik), intent(in) :: nsl
+      counted_length = 3_ik + nsl
+   end function counted_length
 
    !--- Allocate a state's per-cohort arrays for n cohorts, unless they already are.
    pure subroutine ensure_cohort_arrays(y, n)
