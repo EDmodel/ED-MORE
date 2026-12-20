@@ -18,7 +18,7 @@
 !---~---
 program test_fast_integ_schemes
    use ed_kinds,                only : wp, ik
-   use ed_constants,            only : tiny_num
+   use ed_constants,            only : tiny_num, mmdry
    use ed_fast_params,          only : INTEG_ESDIRK2, INTEG_RK45, RK45_RTOL
    use ed_therm_lib,            only : cas_enthalpy_to_temp, cas_temp_to_enthalpy
    use ed_ground_surface_lib,   only : porous_layer_temp
@@ -139,7 +139,7 @@ contains
       !--- Stiffness: a day of the adaptive march stays physical and bounded.
       ec = default_error_control(1.0e-3_wp)
       call adaptive_march(INTEG_ESDIRK2, y, frozen, col%site, N, nsl, 86400.0_wp, ec, 300.0_wp, ytmp, col%ws, ns, nr)
-      tcas = cas_enthalpy_to_temp(ytmp%cas_enthalpy, ytmp%cas_shv)
+      tcas = cas_enthalpy_to_temp(ytmp%cas_enthalpy, ytmp%cas_mixr)
       print '(a,i0,a,i0)', '   adaptive ESDIRK2, 24 h: steps = ', ns, ', rejects = ', nr
       call check_true('adaptive_march (ESDIRK2): a day stays bounded (280 < T_cas < 320 K)',                       &
                       tcas > 280.0_wp .and. tcas < 320.0_wp, tcas)
@@ -169,9 +169,9 @@ contains
       ec = default_error_control(1.0e-6_wp)
       call adaptive_march(INTEG_ESDIRK2, y, frozen, col%site, N, nsl, 1800.0_wp, ec, 50.0_wp, y2, col%ws, ns2, nr2)
       call march_esdirk2(y, frozen, 2.0_wp, 900_ik, yr)
-      tc1 = cas_enthalpy_to_temp(y1%cas_enthalpy, y1%cas_shv)
-      tc2 = cas_enthalpy_to_temp(y2%cas_enthalpy, y2%cas_shv)
-      tcr = cas_enthalpy_to_temp(yr%cas_enthalpy, yr%cas_shv)
+      tc1 = cas_enthalpy_to_temp(y1%cas_enthalpy, y1%cas_mixr)
+      tc2 = cas_enthalpy_to_temp(y2%cas_enthalpy, y2%cas_mixr)
+      tcr = cas_enthalpy_to_temp(yr%cas_enthalpy, yr%cas_mixr)
       print '(a,i0,a,i0,a)', '   steps: rtol = 1e-3 -> ', ns1, ', rtol = 1e-6 -> ', ns2, '; fixed 2 s -> 900'
       call check_true('adaptive_march (ESDIRK2): rtol = 1e-3 agrees with the fine fixed march (< 0.5 K)',          &
                       abs(tc1 - tcr) < 0.5_wp, tc1 - tcr)
@@ -280,8 +280,8 @@ contains
       col%cfg%rtol = RK45_RTOL
       col%cfg%atol_scale = 1.0_wp
       call march_rk45_on(ys, fz, n, 1.0_wp, 900_ik, yr)
-      d1 = abs(cas_enthalpy_to_temp(y1%cas_enthalpy, y1%cas_shv) - cas_enthalpy_to_temp(yr%cas_enthalpy, yr%cas_shv))
-      d2 = abs(cas_enthalpy_to_temp(y2%cas_enthalpy, y2%cas_shv) - cas_enthalpy_to_temp(yr%cas_enthalpy, yr%cas_shv))
+      d1 = abs(cas_enthalpy_to_temp(y1%cas_enthalpy, y1%cas_mixr) - cas_enthalpy_to_temp(yr%cas_enthalpy, yr%cas_mixr))
+      d2 = abs(cas_enthalpy_to_temp(y2%cas_enthalpy, y2%cas_mixr) - cas_enthalpy_to_temp(yr%cas_enthalpy, yr%cas_mixr))
       print '(a,i0,a,i0,a,i0,a,i0,a,2es10.3)', '   RK45 steps (rejects): rtol 1e-4 -> ', ns1, ' (', nr1,             &
             '), 1e-7 -> ', ns2, ' (', nr2, '); canopy-air T error', d1, d2
       call check_true('adaptive_march (RK45): within 0.01 K of the fine march at its shipped rtol', d1 < 1.0e-2_wp, d1)
@@ -290,10 +290,10 @@ contains
       call check_true('adaptive_march (RK45): a tighter tolerance takes more steps', ns2 > ns1, real(ns2 - ns1, wp))
       call check_true('adaptive_march (RK45): the first trial over the whole step was rejected (the next is live)',  &
                       nr1 > 0_ik, real(nr1, wp))
-      cap_m = fz%cas%box%air_mass_capacity
-      cap_c = fz%cas%box%air_molar_capacity
+      cap_m = fz%cas%box%dry_air_mass
+      cap_c = cap_m / mmdry
       r_enth = cap_m * (y1%cas_enthalpy - ys%cas_enthalpy) - (acc%cas_enth_in - acc%cas_enth_out)
-      r_vap  = cap_m * (y1%cas_shv - ys%cas_shv) - (acc%cas_vap_in - acc%cas_vap_out)
+      r_vap  = cap_m * (y1%cas_mixr - ys%cas_mixr) - (acc%cas_vap_in - acc%cas_vap_out)
       r_co2  = cap_c * (y1%cas_co2 - ys%cas_co2) - (acc%cas_co2_in - acc%cas_co2_out)
       call check_true('adaptive_march (RK45): only accepted steps are summed (canopy-air energy closes)',           &
                       abs(r_enth) < 1.0e-9_wp * max(abs(acc%cas_enth_in), 1.0_wp), r_enth)
@@ -315,7 +315,7 @@ contains
    subroutine set_cas(y, t, q)
       type(march_state_t), intent(inout) :: y
       real(wp),            intent(in)    :: t, q
-      y%cas_shv = q
+      y%cas_mixr = q
       y%cas_enthalpy = cas_temp_to_enthalpy(t, q)
    end subroutine set_cas
 

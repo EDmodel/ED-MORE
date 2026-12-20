@@ -22,7 +22,7 @@ module test_slow_dynamics_ledger_paths
    use ed_allometry_lib,        only : GROWTH_GRASS, GROWTH_MOSS
    use ed_constants,            only : n_soil_layer_max, rho_h2o
    use ed_test_support, only : banner, build_test_config, check, check_close
-   use ed_constants,          only : rho_air_ref, day_sec
+   use ed_constants,          only : rho_dry_air_ref, day_sec
    use ed_diag_vars,          only : alloc_cohort_diag, CO_FROZEN_GROWTH, CO_PHENO_TEMP, CO_PHENO_LIGHT
    implicit none
    private
@@ -32,7 +32,7 @@ module test_slow_dynamics_ledger_paths
    real(wp)    :: soil_bottoms(n_soil_layer_max)   ! [m] the column's layer bottoms, as the ledger builds them
    integer(ik) :: n_soil_layer
 
-   real(wp), parameter  :: RHO = rho_air_ref    ! the density the canopy-air store is valued at
+   real(wp), parameter  :: RHO = rho_dry_air_ref    ! the density the canopy-air store is valued at
    type(ed_config_t)    :: cfg
    type(polygon_t)      :: poly
    type(soil_profile_t) :: soil
@@ -63,7 +63,7 @@ contains
       poly%patch%soil(1)%energy(1:soil%n_active) = 5.0e7_wp
       poly%patch%ground_surface(1)%water(WATER_LAYER)  = 5.0_wp
       poly%patch%ground_surface(1)%energy(WATER_LAYER) = -1.0e6_wp
-      poly%patch%cas(1)%can_shv      = 0.008_wp
+      poly%patch%cas(1)%can_mixr      = 0.008_wp
       poly%patch%cas(1)%can_enthalpy = 2.9e5_wp
       poly%patch%cas(1)%can_co2      = 400.0_wp
       poly%patch%cas(1)%can_depth    = 20.0_wp

@@ -46,7 +46,7 @@ program test_slow_ledger
    use ed_plant_hydr_lib,       only : water_curve_t, tissue_water_to_psi
    use ed_constants,            only : grav_head, n_soil_layer_max, umol_2_kgc, rho_h2o
    use ed_test_support, only : banner, build_test_config, check, check_close
-   use ed_constants,          only : rho_air_ref
+   use ed_constants,          only : rho_dry_air_ref
    implicit none
    type(kill_report_t)  :: kills   ! what the cull and the treefall killed
    type(slow_ledger_t) :: no_ledger    ! inactive: a test step books nothing
@@ -57,7 +57,7 @@ program test_slow_ledger
    real(wp)    :: soil_bottoms(n_soil_layer_max)   ! [m] the column's layer bottoms, as the ledger builds them
    integer(ik) :: n_soil_layer
 
-   real(wp), parameter  :: RHO = rho_air_ref    ! the density the canopy-air store is valued at
+   real(wp), parameter  :: RHO = rho_dry_air_ref    ! the density the canopy-air store is valued at
    type(ed_config_t)    :: cfg
    type(polygon_t)      :: poly
    type(soil_profile_t) :: soil
@@ -88,7 +88,7 @@ program test_slow_ledger
    poly%patch%soil(1)%energy(1:soil%n_active) = 5.0e7_wp
    poly%patch%ground_surface(1)%water(WATER_LAYER)  = 5.0_wp
    poly%patch%ground_surface(1)%energy(WATER_LAYER) = -1.0e6_wp
-   poly%patch%cas(1)%can_shv      = 0.008_wp
+   poly%patch%cas(1)%can_mixr      = 0.008_wp
    poly%patch%cas(1)%can_enthalpy = 2.9e5_wp
    poly%patch%cas(1)%can_co2      = 400.0_wp
    poly%patch%cas(1)%can_depth    = 20.0_wp
@@ -154,7 +154,7 @@ program test_slow_ledger
 
    !--- 3. The canopy-air OPEN-VOLUME terms must equal the store change they explain.
    s0 = slow_site_store(poly, cfg)
-   call cas_set_depth(poly%patch%cas(1), 8.0_wp, rho_air=RHO, de_open=de, dw_open=dw, dc_open=dc)
+   call cas_set_depth(poly%patch%cas(1), 8.0_wp, rho_dry=RHO, de_open=de, dw_open=dw, dc_open=dc)
    s1 = slow_site_store(poly, cfg)
    call check_close(s1%energy - s0%energy, de,             1.0e-6_wp, 'de_open explains the canopy energy change')
    call check_close(s1%water  - s0%water,  dw,             1.0e-12_wp, 'dw_open explains the canopy vapour change')
@@ -608,7 +608,7 @@ contains
    poly%patch%ground_surface(1)%water(WATER_LAYER) = poly%patch%ground_surface(1)%water(WATER_LAYER) + 1.0_wp
    end subroutine perturb_swe
    subroutine perturb_shv()
-   poly%patch%cas(1)%can_shv = poly%patch%cas(1)%can_shv + 0.001_wp
+   poly%patch%cas(1)%can_mixr = poly%patch%cas(1)%can_mixr + 0.001_wp
    end subroutine perturb_shv
    !--- The members of a group, one at a time: `which` picks the tissue, pool or PFT.
    subroutine perturb_tissue_water()
