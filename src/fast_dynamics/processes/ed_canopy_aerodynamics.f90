@@ -334,7 +334,8 @@ contains
       coupling_prev = -1.0_wp
       zeta_held = .false.
       do it = 1_ik, cfg%n_iter_mo
-         ustar   = max(cfg%ustmin, von_karman * um / d_mom(zeta, zldis, z0m, cfg))
+         ustar_raw = von_karman * um / d_mom(zeta, zldis, z0m, cfg)
+         ustar     = max(cfg%ustmin, ustar_raw)
          heat_transfer_factor   = von_karman / d_heat(zeta * height_ratio, zldis_t, z0m, cfg)
          if (abs(ustar * heat_transfer_factor - coupling_prev) <= MO_TOL * ustar * heat_transfer_factor) exit
          coupling_prev = ustar * heat_transfer_factor
@@ -363,10 +364,15 @@ contains
       end do
       if (present(n_sweep)) n_sweep = min(it, cfg%n_iter_mo)
       if (present(capped))  capped  = it > cfg%n_iter_mo
-      !--- ustar and heat_transfer_factor at the last sweep's zeta.
-      ustar_raw = von_karman * um / d_mom(zeta, zldis, z0m, cfg)
-      ustar = max(cfg%ustmin, ustar_raw)
-      heat_transfer_factor = von_karman / d_heat(zeta * height_ratio, zldis_t, z0m, cfg)
+      !---~---
+      !   ustar and heat_transfer_factor at the last sweep's zeta: a settled coupling exits with
+      ! them, its sweep's; sweeps that ran out moved zeta after the last, so they are taken again.
+      !---~---
+      if (it > cfg%n_iter_mo) then
+         ustar_raw = von_karman * um / d_mom(zeta, zldis, z0m, cfg)
+         ustar = max(cfg%ustmin, ustar_raw)
+         heat_transfer_factor = von_karman / d_heat(zeta * height_ratio, zldis_t, z0m, cfg)
+      end if
       if (present(held)) then
          held(1) = merge(1_ik, 0_ik, ustar_raw < cfg%ustmin)
          held(2) = merge(1_ik, 0_ik, zeta_held)
