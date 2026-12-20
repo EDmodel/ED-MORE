@@ -8,7 +8,7 @@
 ! and ledgers.
 !---~---
 module ed_polygon_state_vars
-   use ed_diag_vars,            only : polygon_diag_block, reset_cohort_diag, reset_patch_diag,          &
+   use ed_diag_vars,            only : polygon_diag_block, reset_diag_block,                            &
                                        reset_polygon_diag, reset_site_diag
    use ed_kinds,                only : wp, ik
    use ed_work_counters,        only : N_WORK
@@ -255,8 +255,8 @@ contains
    !---~---
    subroutine reset_step_diagnostics(poly)
       type(polygon_t), intent(inout) :: poly
-      call reset_cohort_diag(poly%cohort%diag)
-      call reset_patch_diag(poly%patch%diag)
+      call reset_diag_block(poly%cohort%diag)
+      call reset_diag_block(poly%patch%diag)
       call reset_polygon_diag(poly%diag)
       call reset_site_diag(poly%site%diag)
    end subroutine reset_step_diagnostics

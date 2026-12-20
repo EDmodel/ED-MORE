@@ -35,7 +35,7 @@ module ed_fast_diag
                                        PA_Z_CAS_TOP, PY_SW_IN, PY_PRECIP, PY_TAIR, PY_QAIR, PY_PSURF, PY_WIND,   &
                                        PY_LWDOWN, PY_PAR_BEAM, PY_PAR_DIFFUSE, PY_NIR_BEAM, PY_NIR_DIFFUSE,      &
                                        PY_SNOWFALL, PY_CO2, PY_COSZ, PY_RHO_AIR, PY_RAINF, N_PY_ROWS,            &
-                                       expand_cohort_diag, expand_patch_diag, site_diag_block, SI_SW_IN,         &
+                                       expand_diag_block, site_diag_block, SI_SW_IN,                            &
                                        SI_PAR_BEAM, SI_NIR_BEAM, SI_LWDOWN, SI_TAIR, SI_QAIR, SI_PSURF,          &
                                        SI_RHO_AIR, N_SI_ROWS
    use ed_met_types,            only : met_forcing_t
@@ -67,11 +67,11 @@ contains
       integer(ik) :: ip, is, isub, ks, nl, npatch, nc
       npatch = poly%patch%n
       if (poly%cohort%diag%active) then
-         call expand_cohort_diag(poly%cohort%diag, max(poly%cohort%n, 1_ik))
+         call expand_diag_block(poly%cohort%diag, max(poly%cohort%n, 1_ik))
          poly%cohort%diag%n = poly%cohort%n
       end if
       if (poly%patch%diag%active) then
-         call expand_patch_diag(poly%patch%diag, max(npatch, 1_ik))
+         call expand_diag_block(poly%patch%diag, max(npatch, 1_ik))
          poly%patch%diag%n = npatch
       end if
       if (.not. do_fast) return

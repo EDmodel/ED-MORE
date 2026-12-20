@@ -10,7 +10,7 @@ module ed_slow_diag
    use ed_kinds,                only : wp, ik
    use ed_config,               only : ed_config_t
    use ed_polygon_state_vars,   only : polygon_t
-   use ed_diag_vars,            only : expand_cohort_diag, reset_cohort_diag, PA_LITTER_LEAF,            &
+   use ed_diag_vars,            only : expand_diag_block, reset_diag_block, PA_LITTER_LEAF,            &
                                        PA_LITTER_FINEROOT, PA_LITTER_WOOD, PA_LITTER_REPRO,              &
                                        PA_LITTER_STRUCT, PA_RECRUIT_NPLANT
    implicit none
@@ -24,8 +24,8 @@ contains
    subroutine open_slow_cohort_rows(poly)
       type(polygon_t), intent(inout) :: poly
       if (.not. poly%cohort%sdiag%active) return
-      call expand_cohort_diag(poly%cohort%sdiag, max(poly%cohort%n, 1_ik))
-      call reset_cohort_diag(poly%cohort%sdiag)
+      call expand_diag_block(poly%cohort%sdiag, max(poly%cohort%n, 1_ik))
+      call reset_diag_block(poly%cohort%sdiag)
       poly%cohort%sdiag%n = poly%cohort%n
    end subroutine open_slow_cohort_rows
 

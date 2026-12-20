@@ -93,7 +93,7 @@ program test_fast_driver
    use ed_fast_state,            only : plan_day_closes, close_cohort_day
    use ed_plant_traits,          only : acclimate_leaf_photo_table
    use ed_state_defaults,        only : is_unset_positive
-   use ed_diag_vars,             only : alloc_patch_diag, reset_patch_diag, patch_diag_value, PA_SHED_WATER, PA_NEE,  &
+   use ed_diag_vars,             only : alloc_patch_diag, reset_diag_block, patch_diag_value, PA_SHED_WATER, PA_NEE,  &
                                         PA_USTAR, PA_DISPLACE,  &
                                         PY_TAIR, PY_QAIR, PY_PAR_BEAM, PY_COSZ, PY_SW_IN, PY_LWDOWN, PY_PAR_DIFFUSE, PY_RHO_AIR, &
                                         PY_WIND, PA_CAS_TEMP, PA_SKIN_TEMP, PA_LW_UP
@@ -999,7 +999,7 @@ program test_fast_driver
                  .and. all(poly%patch%owed(1:2)%co2_rate == 0.0_wp), 'owed rates: the window cleared every channel')
       call patch_diag_value(poly%patch%diag, PA_NEE, x, np, 0.0_wp)
       nee_owed = x(2)
-      call reset_patch_diag(poly%patch%diag)
+      call reset_diag_block(poly%patch%diag)
       call site_cursor(cur)
       call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=NOON)
       call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)
@@ -1041,7 +1041,7 @@ program test_fast_driver
          call add_owed_rates(poly%patch, ip, owed_w(ip), owed_h(ip), owed_c(ip))
       end do
       owed_w = poly%patch%owed(1:2)%water_rate
-      call reset_patch_diag(poly%patch%diag)      ! the step's own window is not the one measured
+      call reset_diag_block(poly%patch%diag)      ! the step's own window is not the one measured
       call site_cursor(cur)
       call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY)
       call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)

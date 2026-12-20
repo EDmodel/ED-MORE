@@ -26,7 +26,7 @@ module ed_cohort_state_vars
    use ed_numerics,          only : pair_mean, moved_window
    use ed_allometry_lib,     only : size_to_carbon_pools, carbon_to_structure, diameter_to_wai, sapwood_fraction
    use ed_pft_params,        only : pft_table_t
-   use ed_diag_vars,         only : cohort_diag_block, expand_cohort_diag, reorder_cohort_diag,              &
+   use ed_diag_vars,         only : cohort_diag_block, expand_diag_block, reorder_diag_block,              &
                                     copy_cohort_diag, clear_cohort_diag
    use ed_state_defaults,    only : UNSET_POSITIVE, UNSET_NEGATIVE, DMAX_PSI_LEAF_ACCUM_RESET,            &
                                     PHENO_FLUSH_INIT, PHENO_SHED_INIT
@@ -576,8 +576,8 @@ contains
       integer(ik)                       :: newcap
       if (need <= cohort%cap) return
       newcap = max(need, (cohort%cap * 3_ik) / 2_ik + 1_ik)
-      call expand_cohort_diag(cohort%diag,  newcap)
-      call expand_cohort_diag(cohort%sdiag, newcap)
+      call expand_diag_block(cohort%diag,  newcap)
+      call expand_diag_block(cohort%sdiag, newcap)
       call alloc_cohort_block(tmp, newcap, int(size(cohort%growth_hist, 1), ik))  ! keep the window size
       tmp%n = cohort%n
       call copy_cohort_prefix(tmp, cohort, cohort%n)
@@ -598,8 +598,8 @@ contains
       call moved_window(perm, m, lo, hi)
       if (lo <= hi) call permute_cohort_fields(cohort, perm, lo, hi)
       !--- The diagnostics ride the same permutation (ed_diag_vars, principle 4).
-      call reorder_cohort_diag(cohort%diag,  perm, m)
-      call reorder_cohort_diag(cohort%sdiag, perm, m)
+      call reorder_diag_block(cohort%diag,  perm, m)
+      call reorder_diag_block(cohort%sdiag, perm, m)
       cohort%n = m
    end subroutine reorder_cohort_block
 

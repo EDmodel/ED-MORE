@@ -28,7 +28,7 @@ module ed_patch_state_vars
                                      refrozen_grain_radius
    use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, LITTER_LAYER, &
                                         WATER_LAYER, N_WATER_MAX, N_SURFACE_LAYER_MAX, MASS_FROM_METABOLIC_LITTER
-   use ed_diag_vars,          only : patch_diag_block, expand_patch_diag, reorder_patch_diag
+   use ed_diag_vars,          only : patch_diag_block, expand_diag_block, reorder_diag_block
    use ed_state_defaults,     only : UNSET_POSITIVE, CAN_CO2_UNSEEDED, CAN_DEPTH_UNSET
    use ed_state_coupling,     only : owed_t, owe, clear_owed, blend_owed
    use ed_soil_derive,        only : top_soil_psi
@@ -1109,7 +1109,7 @@ contains
       integer(ik)                      :: newcap
       if (need <= patch%cap) return
       newcap = max(need, (patch%cap * 3_ik) / 2_ik + 1_ik)
-      call expand_patch_diag(patch%diag, newcap)      ! in place; the move below leaves it alone
+      call expand_diag_block(patch%diag, newcap)      ! in place; the move below leaves it alone
       call alloc_patch_block(tmp, newcap, n_pft)
       tmp%n = patch%n
       call copy_patch_prefix(tmp, patch, patch%n)
@@ -1128,7 +1128,7 @@ contains
       integer(ik) :: lo, hi
       call moved_window(perm, m, lo, hi)
       if (lo <= hi) call permute_patch_fields(patch, perm, lo, hi)
-      call reorder_patch_diag(patch%diag, perm, m)
+      call reorder_diag_block(patch%diag, perm, m)
       patch%n = m
    end subroutine reorder_patch_block
 

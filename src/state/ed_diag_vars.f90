@@ -58,11 +58,9 @@ module ed_diag_vars
 
    public :: cohort_diag_block, patch_diag_block, polygon_diag_block, site_diag_block
    public :: reset_polygon_diag, polygon_diag_value, alloc_site_diag, reset_site_diag, site_diag_value
-   public :: alloc_cohort_diag, expand_cohort_diag, reset_cohort_diag
-   public :: reorder_cohort_diag, copy_cohort_diag, fuse_cohort_diag, clear_cohort_diag
-   public :: alloc_patch_diag, expand_patch_diag, reset_patch_diag
-   public :: reorder_patch_diag, blend_patch_diag
-   public :: inherit_patch_diag
+   public :: alloc_cohort_diag, alloc_patch_diag, expand_diag_block, reset_diag_block, reorder_diag_block
+   public :: copy_cohort_diag, fuse_cohort_diag, clear_cohort_diag
+   public :: blend_patch_diag, inherit_patch_diag
    public :: cohort_diag_value, patch_diag_value, patch_diag_slow_row
 
    !--- Fusion kinds (principle 6 above).
@@ -415,25 +413,27 @@ module ed_diag_vars
    !   The blocks themselves. `v` is (field, slot): field-major so a lockstep permutation of the
    ! SLOT axis is one contiguous whole-array statement (principle 4). Extraction reads one field
    ! across slots, which is strided -- acceptable, because this is the once-per-step diagnostic
-   ! path, not the inner integrator.
+   ! path, not the inner integrator. The cohort and the patch blocks are one shape, a slot per
+   ! cohort or patch, with one lifecycle (alloc_diag_block, expand_diag_block, reset_diag_block,
+   ! reorder_diag_block); they differ in their rows and in how two slots fuse.
    !---~---
-   type :: cohort_diag_block
+   type :: slot_diag_block
       integer(ik) :: n = 0_ik, cap = 0_ik
       logical     :: active = .false.        ! .false. => every entry point is a no-op, nothing allocated
-      real(wp), allocatable :: v(:,:)        ! (rows, cap) running Sum(x*dt): the fast rows, or the slow rows
-      real(wp), allocatable :: w(:)          ! (cap)         running Sum(dt)
+      real(wp), allocatable :: v(:,:)        ! (rows, cap) running Sum(x*dt)
+      real(wp), allocatable :: w(:)          ! (cap)       running Sum(dt)
+   end type slot_diag_block
+
+   !--- A cohort's: the fast rows (diag), or the slow rows (sdiag).
+   type, extends(slot_diag_block) :: cohort_diag_block
    end type cohort_diag_block
 
-   type :: patch_diag_block
-      integer(ik) :: n = 0_ik, cap = 0_ik
-      logical     :: active = .false.
+   type, extends(slot_diag_block) :: patch_diag_block
       !---~---
       !   Whether the fast loop fills the block. A slow-only run fills only the slow operators'
       ! rows (patch_diag_slow_row); the rest are not simulated and read as missing.
       !---~---
       logical     :: fast_rows = .true.
-      real(wp), allocatable :: v(:,:)        ! (N_PA_ROWS, cap) running Sum(x*dt)
-      real(wp), allocatable :: w(:)          ! (cap)          running Sum(dt)
    end type patch_diag_block
 
    !--- One slot: the polygon. Fixed size, so nothing to allocate or blend.
@@ -453,24 +453,15 @@ module ed_diag_vars
 contains
 
    !---~---
-   !   COHORT block lifecycle. Every routine no-ops while `active` is .false., so a run that
-   ! reports no per-cohort ecophysiology never allocates and never pays.
+   !   The slot blocks' lifecycle. Every routine no-ops while `active` is .false., so a run that
+   ! reports no per-cohort or per-patch ecophysiology never allocates and never pays.
    !---~---
 
-   subroutine alloc_cohort_diag(d, cap, active, slow_rows)
-      type(cohort_diag_block), intent(inout) :: d
-      integer(ik),             intent(in)    :: cap
-      logical,                 intent(in)    :: active
-      logical, optional,       intent(in)    :: slow_rows   ! the slow step's rows (default: the fast loop's)
-      integer(ik) :: first, last
-      first = 1_ik
-      last  = N_CO_FAST_ROWS
-      if (present(slow_rows)) then
-         if (slow_rows) then
-            first = N_CO_FAST_ROWS + 1_ik
-            last  = N_CO_ROWS
-         end if
-      end if
+   !--- Allocate rows first..last of `cap` slots, every slot empty.
+   subroutine alloc_diag_block(d, first, last, cap, active)
+      class(slot_diag_block), intent(inout) :: d
+      integer(ik),            intent(in)    :: first, last, cap
+      logical,                intent(in)    :: active
       d%active = active
       if (.not. active) return
       if (allocated(d%v)) deallocate(d%v)
@@ -480,13 +471,36 @@ contains
       d%w = 0.0_wp          ! the first window starts empty: nothing zeroes it later
       d%cap = max(cap, 1_ik)
       d%n = 0_ik
-      call reset_cohort_diag(d)
+   end subroutine alloc_diag_block
+
+   !--- A cohort block: the fast loop's rows, or with slow_rows the slow step's.
+   subroutine alloc_cohort_diag(d, cap, active, slow_rows)
+      type(cohort_diag_block), intent(inout) :: d
+      integer(ik),             intent(in)    :: cap
+      logical,                 intent(in)    :: active
+      logical, optional,       intent(in)    :: slow_rows   ! the slow step's rows (default: the fast loop's)
+      logical :: slow
+      slow = .false.
+      if (present(slow_rows)) slow = slow_rows
+      if (slow) then
+         call alloc_diag_block(d, N_CO_FAST_ROWS + 1_ik, N_CO_ROWS, cap, active)
+      else
+         call alloc_diag_block(d, 1_ik, N_CO_FAST_ROWS, cap, active)
+      end if
    end subroutine alloc_cohort_diag
 
+   !--- A patch block: every row, the fast loop's and the slow step's.
+   subroutine alloc_patch_diag(d, cap, active)
+      type(patch_diag_block), intent(inout) :: d
+      integer(ik),            intent(in)    :: cap
+      logical,                intent(in)    :: active
+      call alloc_diag_block(d, 1_ik, N_PA_ROWS, cap, active)
+   end subroutine alloc_patch_diag
+
    !--- Grow to at least `need` slots, preserving the live prefix (the ensure_capacity twin).
-   subroutine expand_cohort_diag(d, need)
-      type(cohort_diag_block), intent(inout) :: d
-      integer(ik),             intent(in)    :: need
+   subroutine expand_diag_block(d, need)
+      class(slot_diag_block), intent(inout) :: d
+      integer(ik),            intent(in)    :: need
       real(wp), allocatable :: v2(:,:), w2(:)
       integer(ik) :: m
       if (.not. d%active) return
@@ -506,32 +520,32 @@ contains
       call move_alloc(v2, d%v)
       call move_alloc(w2, d%w)
       d%cap = need
-   end subroutine expand_cohort_diag
+   end subroutine expand_diag_block
 
    !--- Zero the whole block for a fresh slow step.
-   subroutine reset_cohort_diag(d)
-      type(cohort_diag_block), intent(inout) :: d
+   subroutine reset_diag_block(d)
+      class(slot_diag_block), intent(inout) :: d
       if (.not. d%active) return
       if (allocated(d%v)) d%v = 0.0_wp
       if (allocated(d%w)) d%w = 0.0_wp
-   end subroutine reset_cohort_diag
+   end subroutine reset_diag_block
 
    !---~---
-   !   Permute the live prefix in lockstep with the cohort SoA. ONE statement -- it cannot
-   ! omit a field, which is the whole point of the 2-D layout (principle 4).
+   !   Permute the live prefix in lockstep with the cohort or patch SoA. ONE statement -- it
+   ! cannot omit a field, which is the whole point of the 2-D layout (principle 4).
    !
-   !   THE COUNT RIDES THE LOCKSTEP TOO. `m` is the post-operator cohort count, and
-   ! reorder_cohort_block sets cohort%n = m right after calling this; a block that kept its
-   ! old d%n would claim more live slots than the cohort array has. Everything
+   !   THE COUNT RIDES THE LOCKSTEP TOO. `m` is the post-operator count, and
+   ! reorder_cohort_block (reorder_patch_block) sets the count to m right after calling this;
+   ! a block that kept its old d%n would claim more live slots than the array has. Everything
    ! downstream believes d%n: cohort_diag_value fills 1..d%n into a caller buffer
    ! that extract_variable sizes from cohort%n, so after any operator that SHRINKS
    ! the array -- a cull is the common one -- that write would run off the end: an
    ! out-of-bounds WRITE, silent in Release. Assigned BEFORE the m <= 0 bail, so
    ! emptying the block records the emptying.
    !---~---
-   subroutine reorder_cohort_diag(d, perm, m)
-      type(cohort_diag_block), intent(inout) :: d
-      integer(ik),             intent(in)    :: perm(:), m
+   subroutine reorder_diag_block(d, perm, m)
+      class(slot_diag_block), intent(inout) :: d
+      integer(ik),            intent(in)    :: perm(:), m
       integer(ik) :: lo, hi
       if (.not. d%active) return
       d%n = max(m, 0_ik)
@@ -539,7 +553,7 @@ contains
       if (lo > hi) return
       d%v(:, lo:hi) = d%v(:, perm(lo:hi))
       d%w(lo:hi)    = d%w(perm(lo:hi))
-   end subroutine reorder_cohort_diag
+   end subroutine reorder_diag_block
 
    subroutine copy_cohort_diag(d, dst, src)
       type(cohort_diag_block), intent(inout) :: d
@@ -615,64 +629,6 @@ contains
       if (.not. d%active) return
       call slot_means(d%v(field, :), d%w, d%n, x, n, empty)
    end subroutine cohort_diag_value
-
-   !--- PATCH block lifecycle -- the same shape, one axis smaller.
-
-   subroutine alloc_patch_diag(d, cap, active)
-      type(patch_diag_block), intent(inout) :: d
-      integer(ik),            intent(in)    :: cap
-      logical,                intent(in)    :: active
-      d%active = active
-      if (.not. active) return
-      if (allocated(d%v)) deallocate(d%v)
-      if (allocated(d%w)) deallocate(d%w)
-      allocate(d%v(N_PA_ROWS, max(cap,1_ik)), d%w(max(cap,1_ik)))
-      d%v = 0.0_wp
-      d%w = 0.0_wp          ! as alloc_cohort_diag
-      d%cap = max(cap, 1_ik)
-      d%n = 0_ik
-      call reset_patch_diag(d)
-   end subroutine alloc_patch_diag
-
-   subroutine expand_patch_diag(d, need)
-      type(patch_diag_block), intent(inout) :: d
-      integer(ik),            intent(in)    :: need
-      real(wp), allocatable :: v2(:,:), w2(:)
-      integer(ik) :: m
-      if (.not. d%active) return
-      if (need <= d%cap) return
-      m = d%cap                              ! every existing slot (see expand_cohort_diag)
-      allocate(v2(N_PA_ROWS, need), w2(need))
-      v2 = 0.0_wp
-      w2 = 0.0_wp
-      if (m > 0_ik) then
-         v2(:, 1:m) = d%v(:, 1:m)
-         w2(1:m) = d%w(1:m)
-      end if
-      call move_alloc(v2, d%v)
-      call move_alloc(w2, d%w)
-      d%cap = need
-   end subroutine expand_patch_diag
-
-   subroutine reset_patch_diag(d)
-      type(patch_diag_block), intent(inout) :: d
-      if (.not. d%active) return
-      if (allocated(d%v)) d%v = 0.0_wp
-      if (allocated(d%w)) d%w = 0.0_wp
-   end subroutine reset_patch_diag
-
-   !--- The patch analogue, and the count rides it for the same reason.
-   subroutine reorder_patch_diag(d, perm, m)
-      type(patch_diag_block), intent(inout) :: d
-      integer(ik),            intent(in)    :: perm(:), m
-      integer(ik) :: lo, hi
-      if (.not. d%active) return
-      d%n = max(m, 0_ik)
-      call moved_window(perm, m, lo, hi)
-      if (lo > hi) return
-      d%v(:, lo:hi) = d%v(:, perm(lo:hi))
-      d%w(lo:hi)    = d%w(perm(lo:hi))
-   end subroutine reorder_patch_diag
 
    !---~---
    !   Area-weighted blend on patch fusion. Every patch diagnostic is per m2 of ITS OWN
@@ -759,8 +715,8 @@ contains
    ! a slot with no samples reading `empty`. `n` is what the caller may READ, and it is bounded
    ! by the caller's array as well as by the block's count: a kernel that writes past a caller's
    ! buffer on a count mismatch should not be possible, and this costs nothing on the
-   ! once-per-step diagnostic path. With the count riding the lockstep (reorder_cohort_diag,
-   ! reorder_patch_diag) the clamp never bites; it is what turns the next instance of that class
+   ! once-per-step diagnostic path. With the count riding the lockstep (reorder_diag_block,
+   ! reorder_diag_block) the clamp never bites; it is what turns the next instance of that class
    ! into a short read instead of memory corruption.
    !---~---
    pure subroutine slot_means(sums, w, n_live, x, n, empty)
