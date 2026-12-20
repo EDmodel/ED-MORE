@@ -9,7 +9,7 @@ module ed_fast_forcing
    use ed_kinds,                only : wp, ik
    use ed_config,               only : ed_config_t
    use ed_forcing_params,       only : forcing_params_t
-   use ed_therm_lib,            only : cas_temp_to_enthalpy, precip_phase
+   use ed_therm_lib,            only : cas_temp_to_enthalpy, precip_phase, specific_humidity_to_mixing_ratio
    use ed_time,                 only : ed_time_t, time_advance_seconds, seconds_into_day, slope_incidence_cosz, day_of_year,   &
                                        earth_sun_distance_factor
    use ed_met_types,            only : met_source_t, met_cursor_t, met_forcing_t
@@ -145,15 +145,17 @@ contains
    end subroutine patch_forcing
 
    !---~---
-   !   The patch's air from the sub-step's record: its enthalpy, humidity and CO2, the wind,
+   !   The patch's air from the sub-step's record: its enthalpy and mixing ratio per unit of dry
+   ! air, as the canopy air exchanges them, its specific humidity, as the surfaces read it, its CO2, the wind,
    ! pressure the patch reads, and the precipitation.
    !---~---
    subroutine fill_forcing(forcing, met, fcfg)
       type(fast_forcing_t),   intent(inout) :: forcing
       type(met_forcing_t),    intent(in)    :: met
       type(forcing_params_t), intent(in)    :: fcfg   ! the rain/snow ramp
-      forcing%enthalpy_atm = cas_temp_to_enthalpy(met%air_temp, met%air_shv)
       forcing%shv_atm      = met%air_shv
+      forcing%mixr_atm     = specific_humidity_to_mixing_ratio(met%air_shv)
+      forcing%enthalpy_atm = cas_temp_to_enthalpy(met%air_temp, forcing%mixr_atm)
       forcing%co2_atm      = met%co2
       forcing%wind         = met%wind
       forcing%press        = met%air_pressure

@@ -498,10 +498,10 @@ contains
          real(wp)    :: keep
          integer(ik) :: k
          if (allocated(poly%patch%cas)) then
-            keep = poly%patch%cas(1)%can_shv
-            poly%patch%cas(1)%can_shv = ieee_value(keep, ieee_quiet_nan)
+            keep = poly%patch%cas(1)%can_mixr
+            poly%patch%cas(1)%can_mixr = ieee_value(keep, ieee_quiet_nan)
             call check(canopy_air_bad_field(poly%patch%cas(1)) == 2_ik, 'a NaN canopy-air humidity is caught')
-            poly%patch%cas(1)%can_shv = keep
+            poly%patch%cas(1)%can_mixr = keep
             call check(canopy_air_bad_field(poly%patch%cas(1)) == 0_ik, 'the restored canopy air passes')
          end if
          keep = poly%cohort%leaf_energy(1)

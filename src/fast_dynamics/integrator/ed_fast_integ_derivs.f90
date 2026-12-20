@@ -14,12 +14,13 @@
 module ed_fast_integ_derivs
    use ed_kinds, only : wp, ik
    use ed_constants,   only : tiny_num
-   use ed_therm_lib,   only : cas_enthalpy_to_temp, sat_specific_humidity, sat_specific_humidity_temp_deriv
+   use ed_therm_lib,   only : cas_enthalpy_to_temp, sat_specific_humidity, sat_specific_humidity_temp_deriv, &
+                              mixing_ratio_to_specific_humidity, specific_humidity_to_mixing_ratio
    use ed_soil_heat,   only : soil_heat_env_t, soil_energy_time_deriv, set_soil_heat_env
    use ed_ground_surface_lib, only : porous_layer_temp
    use ed_surface, only : surface_env_t, ground_surface_exchange, N_SURFACE_STORE
    use ed_patch_state_vars,   only : soil_state_t
-   use ed_canopy_air_space, only : cas_env_t, cas_box_time_deriv, cas_condensation
+   use ed_canopy_air_space, only : cas_env_t, cas_box_time_deriv, cas_condensation, cas_atm_export
    use ed_canopy_aerodynamics, only : canopy_air_conductances
    use ed_plant_energy,   only : plant_energy_env_t, canopy_tissue_energy
    use ed_canopy_water,   only : canopy_water_out_t
@@ -38,18 +39,18 @@ contains
    !   refresh_cas_conductances -- re-solve only the bulk Monin-Obukhov surface layer at a live canopy-
    ! air state for the three CAS <-> atmosphere conductances (docs/science/canopy_aerodynamics.md
    ! eq. (6)). The per-cohort boundary layers stay frozen (docs/science/numerical_scheme.md §2), as do
-   ! the geometry and the reference-level state: only (T_cas, q_cas) is live. Vapour and CO2 reuse the
-   ! heat transfer factor (z0q = z0h), CO2 on the molar capacity at the live humidity.
+   ! the geometry, the reference-level state and the canopy air's dry-air density: only the
+   ! stability's (T_cas, q_cas) is live. Vapour and CO2 reuse the heat transfer factor (z0q = z0h).
    !---~---
-   pure subroutine refresh_cas_conductances(cas, cas_enthalpy, cas_shv, g_atm_heat, g_atm_vapour, g_atm_co2)
+   pure subroutine refresh_cas_conductances(cas, cas_enthalpy, cas_mixr, g_atm_heat, g_atm_vapour, g_atm_co2)
       type(cas_boundary_t),   intent(in)  :: cas
-      real(wp),               intent(in)  :: cas_enthalpy, cas_shv
+      real(wp),               intent(in)  :: cas_enthalpy, cas_mixr   ! [J/kg], [kg/kg] of dry air
       real(wp),               intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2
       real(wp) :: tcas
-      tcas = cas_enthalpy_to_temp(cas_enthalpy, cas_shv)
+      tcas = cas_enthalpy_to_temp(cas_enthalpy, cas_mixr)
       !--- The pre-pass solved at tcas too, so only the state differs from its solve.
-      call canopy_air_conductances(cas%aero_cfg, cas%env, cas%geom, cas%rho, tcas, cas_shv,              &
-                                   g_atm_heat, g_atm_vapour, g_atm_co2)
+      call canopy_air_conductances(cas%aero_cfg, cas%env, cas%geom, cas%rho_dry, tcas,                   &
+                                   mixing_ratio_to_specific_humidity(cas_mixr), g_atm_heat, g_atm_vapour, g_atm_co2)
    end subroutine refresh_cas_conductances
 
    !---~---
@@ -57,12 +58,12 @@ contains
    ! solve when the bundle carries live MO inputs, else the bundle's own values. One rule keeps a
    ! tendency and the boundary flux charged against it in agreement (explicit_stage_bflux, RK45).
    !---~---
-   pure subroutine cas_conductances(cas, cas_enthalpy, cas_shv, g_atm_heat, g_atm_vapour, g_atm_co2)
+   pure subroutine cas_conductances(cas, cas_enthalpy, cas_mixr, g_atm_heat, g_atm_vapour, g_atm_co2)
       type(cas_boundary_t),   intent(in)  :: cas
-      real(wp),               intent(in)  :: cas_enthalpy, cas_shv
+      real(wp),               intent(in)  :: cas_enthalpy, cas_mixr   ! [J/kg], [kg/kg] of dry air
       real(wp),               intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2
       if (cas%mo_live) then
-         call refresh_cas_conductances(cas, cas_enthalpy, cas_shv, g_atm_heat, g_atm_vapour, g_atm_co2)
+         call refresh_cas_conductances(cas, cas_enthalpy, cas_mixr, g_atm_heat, g_atm_vapour, g_atm_co2)
       else
          g_atm_heat = cas%box%atm_conductance_enthalpy
          g_atm_vapour = cas%box%atm_conductance_vapor
@@ -125,9 +126,11 @@ contains
 
       !---~---
       !   The condensation sink (dew, fog; ed_canopy_air_space), taken from the canopy air's vapour
-      ! and, as the condensate's liquid enthalpy, from its enthalpy.
+      ! and, as the condensate's liquid enthalpy, from its enthalpy: on the mixing ratio's excess
+      ! over saturation, the saturation the tissues saw as a mixing ratio.
       !---~---
-      call cas_condensation(cas%box%air_mass_capacity, y%cas_shv, qsat_c, tcas, f%cond, f%cond_enth)
+      call cas_condensation(cas%box%dry_air_mass, y%cas_mixr, specific_humidity_to_mixing_ratio(qsat_c), tcas,   &
+                            f%cond, f%cond_enth)
       f%src_vap  = f%src_vap  - f%cond
       f%src_enth = f%src_enth - f%cond_enth
 
@@ -144,12 +147,12 @@ contains
       ! here. ESDIRK2 arrives with mo_live cleared on its stage copy, having solved once for the
       ! stage, so its Newton's residual evaluations reuse that value.
       !---~---
-      call cas_conductances(cas, y%cas_enthalpy, y%cas_shv, gah_l, gaw_l, gac_l)
+      call cas_conductances(cas, y%cas_enthalpy, y%cas_mixr, gah_l, gaw_l, gac_l)
       cas_env%atm_conductance_enthalpy = gah_l
       cas_env%atm_conductance_vapor    = gaw_l
       cas_env%atm_conductance_co2      = gac_l
-      call cas_box_time_deriv(y%cas_enthalpy, y%cas_shv, y%cas_co2, cas_env,                 &
-                                 f%d_cas_enthalpy, f%d_cas_shv, f%d_cas_co2)
+      call cas_box_time_deriv(y%cas_enthalpy, y%cas_mixr, y%cas_co2, cas_env,                 &
+                                 f%d_cas_enthalpy, f%d_cas_mixr, f%d_cas_co2)
    end subroutine surface_derivs
 
    !--- Allocate a surface-tendency record's per-cohort arrays for n cohorts, unless they are.
@@ -172,8 +175,10 @@ contains
 
    !---~---
    !   Every cohort's wood and leaf at this canopy air (docs/science/vegetation_energy_dynamics.md);
-   ! with canopy_water_on off, f_wet_c = 0 and the surface water's pathway vanishes. Returns the
-   ! canopy air's temperature, humidity and saturation the tissues saw, and the canopy's sums.
+   ! with canopy_water_on off, f_wet_c = 0 and the surface water's pathway vanishes. The surfaces
+   ! read the canopy air's specific humidity, converted here from its mixing ratio at every
+   ! evaluation. Returns the canopy air's temperature, specific humidity and saturation the
+   ! tissues saw, and the canopy's sums.
    !---~---
    pure subroutine canopy_tissue_part(y, cas, tissue, veg_surface, n, f, tcas, qcas, qsat_c, coh_h, coh_qw,       &
                                       coh_transp, coh_surface_evap, coh_rnet)
@@ -187,8 +192,8 @@ contains
       real(wp),                 intent(out)   :: coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet
       real(wp) :: dqdt, qsat_i, dqdt_i
       call ensure_surface_tend(f, n)
-      tcas   = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_shv)
-      qcas   = y%cas_shv
+      tcas   = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_mixr)
+      qcas   = mixing_ratio_to_specific_humidity(y%cas_mixr)
       qsat_c = sat_specific_humidity(tcas, cas%press)
       dqdt   = sat_specific_humidity_temp_deriv(tcas, cas%press)
       !--- Over ice too, where some tissue's surface water is frozen.
@@ -229,33 +234,35 @@ contains
    !   canopy_air_bflux -- the boundary-flux rates of one stage that belong to the canopy air and the
    ! surface block: the canopy air's three boxes (the surface's source and the exchange with the
    ! atmosphere at the stage's conductances and the canopy air state it charges, cas_enthalpy,
-   ! cas_shv and cas_co2), the condensate, the surface stores' work and exchange, the surface
-   ! water's evaporation and dew, the sensible heat, the reported H and LE and the net radiation.
+   ! cas_mixr and cas_co2), the condensate, the surface stores' work and exchange, the surface
+   ! water's evaporation and dew, the sensible heat, the reported H and LE, the enthalpy the
+   ! exported vapour carries, and the net radiation.
    ! The two schemes' stages share it (backward_euler_stage and explicit_stage_bflux) and each adds
    ! its own soil-heat terms, the bottom face and the drainage. whole_enth_out is the exchange with
    ! the atmosphere only; a stage adds the drainage's enthalpy. Soil water is the network's, booked
    ! once per step by close_ledgers, so the per-stage soil-water amounts and the whole-column
    ! water in are zero.
    !---~---
-   pure subroutine canopy_air_bflux(frozen, surf_tend, n, g_atm_heat, g_atm_vapour, g_atm_co2, cas_enthalpy, cas_shv,    &
+   pure subroutine canopy_air_bflux(frozen, surf_tend, n, g_atm_heat, g_atm_vapour, g_atm_co2, cas_enthalpy, cas_mixr,    &
                                     cas_co2, bf)
       type(frozen_t),        intent(in)    :: frozen
       type(surface_tend_t),  intent(in)    :: surf_tend      ! the stage's surface tendencies
       integer(ik),           intent(in)    :: n              ! number of cohorts
       real(wp),              intent(in)    :: g_atm_heat, g_atm_vapour, g_atm_co2   ! the conductances the stage used
-      real(wp),              intent(in)    :: cas_enthalpy, cas_shv, cas_co2        ! the canopy air the exchange is charged at
+      real(wp),              intent(in)    :: cas_enthalpy, cas_mixr, cas_co2        ! the canopy air the exchange is charged at
       type(stage_bflux_t),   intent(inout) :: bf
+      type(cas_env_t) :: box   ! the canopy air's box at the stage's conductances
       bf%cas_enth_in   = surf_tend%src_enth + g_atm_heat*frozen%cas%box%atm_enthalpy
       bf%cas_enth_out  = g_atm_heat*cas_enthalpy
-      bf%cas_vap_in    = surf_tend%src_vap  + g_atm_vapour*frozen%cas%box%atm_specific_humidity
-      bf%cas_vap_out   = g_atm_vapour*cas_shv
+      bf%cas_vap_in    = surf_tend%src_vap  + g_atm_vapour*frozen%cas%box%atm_mixing_ratio
+      bf%cas_vap_out   = g_atm_vapour*cas_mixr
       bf%cas_co2_in    = frozen%cas%nee_biotic + g_atm_co2*frozen%cas%box%atm_co2
       bf%cas_co2_out   = g_atm_co2*cas_co2
       bf%soil_wat_in   = 0.0_wp
       bf%soil_wat_out  = 0.0_wp
       bf%whole_enth_out = g_atm_heat*(cas_enthalpy - frozen%cas%box%atm_enthalpy)
       bf%whole_wat_in  = 0.0_wp
-      bf%whole_wat_out = g_atm_vapour*(cas_shv - frozen%cas%box%atm_specific_humidity)
+      bf%whole_wat_out = g_atm_vapour*(cas_mixr - frozen%cas%box%atm_mixing_ratio)
       bf%whole_cond    = surf_tend%cond                  ! put in the water layer, not lost
       bf%whole_cond_enth = surf_tend%cond_enth           ! exactly what surface_derivs debited from the CAS
       bf%stores        = surf_tend%stores
@@ -266,9 +273,15 @@ contains
       bf%leaf_dew      = -sum(min(surf_tend%leaf_surface_evap(1:n), 0.0_wp))
       bf%h_canopy      = surf_tend%h_canopy
       bf%h_ground      = surf_tend%h_ground
-      !--- The reported H against theta_atm (T at zref), the ledger's basis, at the canopy air's specific heat.
-      bf%atm_heat_out  = g_atm_heat*frozen%cas%cp*(cas_enthalpy_to_temp(cas_enthalpy, cas_shv) - frozen%cas%env%theta_atm)
-      bf%atm_vap_out   = g_atm_vapour*(cas_shv - frozen%cas%box%atm_specific_humidity)
+      !---~---
+      !   The reported H against theta_atm (T at zref), the ledger's basis, the net vapour export and
+      ! the enthalpy it carries (cas_atm_export; docs/science/canopy_air_space_biophysics.md eq. (1a)).
+      !---~---
+      box = frozen%cas%box
+      box%atm_conductance_enthalpy = g_atm_heat
+      box%atm_conductance_vapor    = g_atm_vapour
+      call cas_atm_export(box, cas_enthalpy_to_temp(cas_enthalpy, cas_mixr), cas_mixr, frozen%cas%env%theta_atm,   &
+                          bf%atm_heat_out, bf%atm_vap_out, bf%atm_vap_enth_out)
       bf%rad_net       = surf_tend%coh_rnet + surf_tend%ground_rad
    end subroutine canopy_air_bflux
 
@@ -308,12 +321,12 @@ contains
 
       !--- 1. Surface block (leaf + ground + CAS twins).
       y_stage%cas_enthalpy = y%cas_enthalpy
-      y_stage%cas_shv = y%cas_shv
+      y_stage%cas_mixr = y%cas_mixr
       y_stage%cas_co2 = y%cas_co2
       call surface_derivs(y_stage, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground,                 &
                           t_ground, n, surf_tend)
       f%d_cas_enthalpy = surf_tend%d_cas_enthalpy
-      f%d_cas_shv = surf_tend%d_cas_shv
+      f%d_cas_mixr = surf_tend%d_cas_mixr
       f%d_cas_co2 = surf_tend%d_cas_co2
       f%g_top = surf_tend%g_top
       f%leaf_temp(1:n) = surf_tend%leaf_temp(1:n)

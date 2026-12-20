@@ -15,7 +15,7 @@
 module ed_slow_update
    use ed_kinds,                only : wp, ik
    use ed_state_coupling,       only : next_growth_slot
-   use ed_constants,            only : tiny_num, lnexp_min, lnexp_max, yr_sec, rho_air_ref, umol_2_kgc, c2b
+   use ed_constants,            only : tiny_num, lnexp_min, lnexp_max, yr_sec, rho_dry_air_ref, umol_2_kgc, c2b
    use ed_ground_surface_params, only : ground_surface_layer_params_t
    use ed_biogeochem_params,    only : IP_FAST_GRND
    use ed_numerics,             only : equal_height_layers
@@ -394,7 +394,7 @@ contains
          depth_new = max(cfg%aero%min_canopy_depth, h_top + cfg%aero%canopy_freeboard)
          if (book) then
             !--- Air entrained or detrained is declared (conservation.md §3).
-            call cas_set_depth(poly%patch%cas(ip), depth_new, rho_air=rho_air_ref,                 &
+            call cas_set_depth(poly%patch%cas(ip), depth_new, rho_dry=rho_dry_air_ref,             &
                                de_open=de, dw_open=dw, dc_open=dc)
             call slow_ledger_declare(ledger,                                                       &
                      energy_in=patch_polygon_area(poly, ip) * de, water_in=patch_polygon_area(poly, ip) * dw, &

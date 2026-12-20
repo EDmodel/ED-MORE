@@ -212,6 +212,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   with example 05's BCI PFTs, 5.0 with example 04's BCI PFT, 6.3 to 10.5 with Palo Verde's and 10 to 13 with
   the reference PFT file. Refit `recruit_carbon_efficiency`, or multiply it by that ratio, to keep a run's
   parent-funded recruitment.
+- State files are `state_format` 2: the canopy air is held per kilogram of dry air, as
+  `cas_can_mixr_pa`, `cas_can_dry_enthalpy_pa` and `cas_dry_air_mass_pa`, where `cas_can_shv_pa`,
+  `cas_can_enthalpy_pa` and the two `cas_air_*_capacity_pa` were. An earlier state file still loads and is
+  converted exactly as it is read; a state file this version writes is not read by an earlier one. The
+  outputs `mean_cas_shv_*` and `mean_cas_vpd_*` keep their names and units.
 
 ### Answer changes
 
@@ -575,6 +580,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   1.2e-3 kgC m⁻² to 0, LAI by 0.03 % and GPP by 0.01 %. Example 05's BCI regrowth, 99.6 % seed rain, recruits
   0.3 % fewer over 1600-1660, with NPP within 0.1 % and the decades' AGB between -5.6 % and +0.9 % as the
   stand's trajectory drifts. A frozen stand (Toolik, example 04) is bit for bit.
+- The reported sensible heat (`mean_h_py`) falls and the canopy air cools slightly, with the canopy air now
+  counted per kilogram of dry air (see Fixed). In a year at the tropical forest site (BCI): H 72.5 to
+  65.0 W/m2 (midday 277 to 255), LE 66.4 to 65.7 W/m2, net radiation +0.15 W/m2, GPP +0.2 %, canopy-air
+  temperature -0.03 K, and the annual Rnet - H - LE from -7.7 to +0.5 W/m2. At the tundra site
+  (January-September): H 2.7 to 0.8 W/m2 and LE 26.4 to 25.8 W/m2. Every flux-site fit predates this.
 
 ### Added
 
@@ -1088,6 +1098,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   temperature read: the stage fuses it into its neighbour, or lets a lone one skip the compaction and grain growth
   that read it (a Debug build stopped on the overflow). Water and energy are conserved exactly; only runs that
   leave such a layer differ, at round-off. (#125)
+- The canopy air is counted per kilogram of dry air (a mixing ratio, an enthalpy per kilogram of dry air
+  and one dry-air mass), so evaporation adds vapour to the box without displacing air from it. Counted per
+  kilogram of moist air at a fixed mass, the box pushed out as much air as the vapour it took in, and
+  that air's enthalpy (about 8 W/m2 at 3 mm/day of evaporation) was reported as sensible heat and taken
+  back in the outflow-enthalpy term, where the energy budget closed over it. The outflow enthalpy is now
+  summed from its fluxes, and a new budget checks every step that the reported H, the exported vapour's
+  enthalpy and the drainage's are all the enthalpy the column exported.
 
 ## [0.4.1] - 2026-10-26
 

@@ -9,7 +9,7 @@
 module ed_fast_diag
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : stefan_boltzmann, n_soil_layer_max, kgcday_2_umols
-   use ed_therm_lib,            only : specific_humidity_to_vpd
+   use ed_therm_lib,            only : specific_humidity_to_vpd, mixing_ratio_to_specific_humidity
    use ed_time,                 only : ed_time_t, time_advance_seconds
    use ed_output_types,         only : output_buffers_t
    use ed_state_reduce,         only : W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB, N_WEIGHT
@@ -170,7 +170,8 @@ contains
          call patch_diag_row(prow, dt_fast, out%le_flux, out%h_flux, rnet,                              &
                              forcing%abs_sw_ground, forcing%abs_lw_ground,                              &
                              out%aero%ustar, out%aero%ggnet, out%aero%rough, out%aero%displace,         &
-                             dynamic%cas%can_temp, dynamic%cas%can_shv, dynamic%cas%can_co2,            &
+                             dynamic%cas%can_temp, mixing_ratio_to_specific_humidity(dynamic%cas%can_mixr),               &
+                             dynamic%cas%can_co2,                                                       &
                              gpp_patch, out%report%exports%nee_last, npp_patch,                         &
                              dynamic%soil%temp(1), out%report%ledgers%whole_energy%resid,   &
                              out%report%ledgers%whole_water%resid, forcing%wind, forcing%air_temp,      &

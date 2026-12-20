@@ -10,7 +10,7 @@
 module ed_init_bare_ground
    use ed_kinds,        only : wp, ik
    use ed_config,       only : ed_config_t, growth_window_steps
-   use ed_therm_lib,    only : cas_temp_to_enthalpy
+   use ed_therm_lib,    only : cas_temp_to_enthalpy, specific_humidity_to_mixing_ratio
    use ed_ground_surface_lib, only : porous_layer_energy, porous_layer_temp
    use ed_met_types,    only : met_forcing_t
    use ed_allometry_lib, only : height_to_diameter
@@ -106,9 +106,9 @@ contains
                call porous_layer_temp(soil%energy(k), surf%theta_start(k), surf%soil_profile%dry_heat_capacity(k), &
                                     surf%soil_profile%layer_curve(k), soil%temp(k), soil%fliq(k))
             end do
-            cas%can_shv      = ref%air_shv
+            cas%can_mixr     = specific_humidity_to_mixing_ratio(ref%air_shv)
             cas%can_co2      = cfg%forcing%co2_const
-            cas%can_enthalpy = cas_temp_to_enthalpy(ref%air_temp, ref%air_shv)
+            cas%can_enthalpy = cas_temp_to_enthalpy(ref%air_temp, cas%can_mixr)
             cas%can_temp     = ref%air_temp
          end associate
       end do

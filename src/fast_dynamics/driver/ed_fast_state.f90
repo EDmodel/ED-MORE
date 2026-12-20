@@ -24,7 +24,8 @@ module ed_fast_state
    use ed_soil_params,           only : soil_profile_t
    use ed_plant_hydraulics,      only : cohort_root_profile, crown_gravity_head
    use ed_plant_hydr_lib,        only : plant_max_conductance, rhizosphere_conductance
-   use ed_therm_lib,             only : tissue_dry_heat_capacity, cas_temp_to_enthalpy
+   use ed_therm_lib,             only : tissue_dry_heat_capacity, cas_temp_to_enthalpy,                   &
+                                        specific_humidity_to_mixing_ratio
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
                                         set_cohort_tissue_temps, hold_cohort_tissue_temps
    use ed_met_types,             only : met_forcing_t
@@ -67,9 +68,9 @@ contains
       do ip = 1_ik, poly%patch%n
          associate (cas => poly%patch%cas(ip), m => met_first(poly%patch%owner_site(ip)))
             cas%can_temp     = m%air_temp
-            cas%can_shv      = m%air_shv
+            cas%can_mixr     = specific_humidity_to_mixing_ratio(m%air_shv)
             cas%can_co2      = m%co2
-            cas%can_enthalpy = cas_temp_to_enthalpy(m%air_temp, m%air_shv)
+            cas%can_enthalpy = cas_temp_to_enthalpy(m%air_temp, cas%can_mixr)
             do i = poly%patch%cohort_offset(ip), poly%patch%cohort_offset(ip) + poly%patch%cohort_count(ip) - 1_ik
                poly%cohort%leaf_temp(i) = m%air_temp
                poly%cohort%wood_temp(i) = m%air_temp

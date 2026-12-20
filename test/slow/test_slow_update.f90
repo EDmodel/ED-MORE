@@ -1378,7 +1378,7 @@ contains
       end associate
       !--- The canopy air.
       associate (cas => poly%patch%cas(1))
-         call check(cas%can_temp == cas_enthalpy_to_temp(cas%can_enthalpy, cas%can_shv),                       &
+         call check(cas%can_temp == cas_enthalpy_to_temp(cas%can_enthalpy, cas%can_mixr),                       &
                     'the fused canopy air''s temperature is its enthalpy''s')
       end associate
    end subroutine check_fusion_settles

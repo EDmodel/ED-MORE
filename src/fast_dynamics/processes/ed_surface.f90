@@ -110,7 +110,7 @@ module ed_surface
       real(wp) :: can_temp = 273.16_wp, can_shv = 0.0_wp ! [K],[kg/kg] the canopy air's temperature and specific humidity
       real(wp) :: ggnet    = 0.0_wp                     ! [m/s] ground to canopy-air conductance, heat and vapour alike
       real(wp) :: rho_air  = 1.2_wp, press = 101325.0_wp ! [kg/m3],[Pa] the canopy air's density and pressure
-      real(wp) :: cp_cas   = cp_air                     ! [J/kg/K] its specific heat (cas_heat_capacity); dry until set
+      real(wp) :: cp_cas   = cp_air                     ! [J/kg/K] its specific heat per kg of moist air; dry until set
       real(wp) :: t_soil_top = 273.16_wp                ! [K] top soil node's temperature
       !---~---
       !   The thermal resistance from the ground's surface down to the top soil node, its depth

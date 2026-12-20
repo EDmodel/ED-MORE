@@ -53,9 +53,9 @@ its share of it:
 - **The recruit pool is a store only this ledger sees.** Leaving it out would report a real
   carry-forward as a leak.
 - **The lignin is not summed.** It is a sub-state of the structural pools, not carbon of its own.
-- **The canopy air is valued at one air density**, `rho_air_ref`. No fast step runs inside the
+- **The canopy air is valued at one dry-air density**, `rho_dry_air_ref`. No fast step runs inside the
   window, so the before-and-after difference is the true change of the canopy air's content. The fast
-  loop values it at each step's own capacity and books the change between steps as a budget term
+  loop values it at each step's own dry-air mass and books the change between steps as a budget term
   ([canopy-air-space biophysics](canopy_air_space_biophysics.md) eq. (3)).
 - **The shed water is not a store, though it looks like one** (§3, the shed water).
 
@@ -252,7 +252,7 @@ All three are in [soil_carbon](soil_carbon.md) §6–§7, §9.
 |---|---|
 | the ledger, its phases and report, eqs. (1)–(2) | `ed_slow_ledger`: `slow_ledger_open`, `slow_ledger_mark`, `slow_ledger_declare`, `slow_ledger_report` |
 | an operator's thermal-mass exchange, §4 | `ed_slow_ledger`: `slow_ledger_heat_open`, `slow_ledger_heat_close` |
-| the store | `ed_slow_ledger`: `slow_site_store`, `slow_tissue_energy`; `ed_patch_state_vars`: `soil_water_store`, `soil_energy_store`, `cas_capacities` |
+| the store | `ed_slow_ledger`: `slow_site_store`, `slow_tissue_energy`; `ed_patch_state_vars`: `soil_water_store`, `soil_energy_store`, `cas_dry_air_mass` |
 | the tolerance's flux scale, $`\epsilon_{\mathrm{flux}}`$ | `ed_budget_check`: `BUDGET_RTOL_FLUX` |
 | the fast loop's net carbon, the CO₂ owed, the litter | `ed_slow_ledger`: `slow_fast_carbon_handover`, `slow_co2_handoff`, `litter_carbon_total` |
 | plausibility | `ed_slow_ledger`: `check_plausible`; `ed_soil_carbon`: `soil_carbon_bad_pool` |

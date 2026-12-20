@@ -51,7 +51,7 @@ growth, mortality, recruitment and disturbance.
 |---|---|---|
 | Radiation (§2.1) | equal; better | ED2's `ICANRAD = 2` two-stream for every band. Better: leaf and wood each with their own angle distribution and clumping, snow in the crowns, crowns buried in part, ED2's defects avoided (§9). ED2 only: horizontal shading, finite crowns, big leaf, shortwave into the snow pack, a soil-colour map |
 | Canopy aerodynamics (§2.2) | equal; different by design | ED2's Massman closure with ED2's constants. Different: a constant drag coefficient, CLM5's surface layer and ground sublayer, the leaf boundary layer's Reynolds number and Churchill's combination |
-| Canopy air space (§2.3) | equal; different by design | the same three prognostic variables and capacity bookkeeping. Different: its depth and a condensation sink |
+| Canopy air space (§2.3) | equal; different by design | the same capacity bookkeeping. Different: its state per kilogram of dry air, its depth and a condensation sink |
 | Leaf gas exchange (§2.4) | different by design; better | Farquhar–von Caemmerer–Berry with TPU; two water-stress limbs on the leaf water potential. Equal at a setting: Leuning stomata with the leaf boundary layer, two-sided conifer leaves, the tropical cold limit. Better: Medlyn stomata, Kelvin humidity, thermal acclimation |
 | Tissue energy, intercepted water (§2.5) | better | separate leaf and wood energies relaxed exactly; per-PFT catch, liquid and snow capacities, unloading, a supply limit on evaporation. Interception is on by default and a setting turns it off. ED2 only: dew on dry wood |
 | Ground surface (§2.6) | better; different by design | a litter layer ED2 does not have. Different: the pond inside the water solve; the ground's evaporation |
@@ -163,9 +163,9 @@ non-zero.
 
 | | ED2 | ED-MORE | Status |
 |---|---|---|---|
-| State | enthalpy, specific humidity and CO₂, in the integrator's state | the same three, implicit in each stage's exchange with the atmosphere ([canopy_air_space_biophysics](science/canopy_air_space_biophysics.md), "The canopy air's three variables") | equal |
+| State | enthalpy and specific humidity per kilogram of moist air, and CO₂, in the integrator's state | the enthalpy and the vapour per kilogram of dry air (a mixing ratio), and CO₂, implicit in each stage's exchange with the atmosphere; evaporation adds vapour to the box's dry air and displaces none ([canopy_air_space_biophysics](science/canopy_air_space_biophysics.md), "The canopy air's three variables") | different by design |
 | Depth | the canopy cohorts' mean height weighted by basal area, at least 5 m (`update_patch_derived_props`) | the tallest cohort plus `[aerodynamics].canopy_freeboard` (5 m), at least `min_canopy_depth` (5 m) | different by design |
-| Change of depth | the air's capacity change booked in the budgets | the same, `cas_capacity_change`, written as `mean_budget_cas_cap_*_py` ("The capacity between steps") | equal |
+| Change of depth | the air's capacity change booked in the budgets | the same on the box's dry-air mass, `cas_capacity_change`, written as `mean_budget_cas_cap_*_py` ("The dry-air mass between steps") | equal |
 | Saturated air | `supersat_ok = .false.`: evaporation into saturated air stops; no sink | supersaturated air condenses through a sink of time scale 300 s (`cas_condensation`); the condensate joins the ground's water layer | different by design |
 
 ### 2.4 Leaf gas exchange
@@ -336,7 +336,7 @@ first.
 | Soil water | in the integrator's state | the soil–plant water network, once per step, on both integrators ([soil_plant_water](science/soil_plant_water.md) §3) | different by design |
 | Frozen coefficients | photosynthesis and plant hydraulics once per step, before the integrator | the same (`build_frozen`, §2) | equal |
 | Fast step | `DTLSM` (600 s) | `[fast].dt_fast`, required (900 s in the shipped configs), an accuracy setting (§5a) | equal |
-| Budgets | energy, water, CO₂ and carbon every step, relative tolerances; a breach stops the run | seven ledgers every fast step (the canopy air's energy, water and CO₂; the soil's energy and water; the whole patch's energy and water), the soil faces' water, and a slow-step ledger; a breach is reported, and stops the run with `[fast].debug_error = true` (§5b; [conservation](science/conservation.md)) | better: more ledgers, the slow step's too |
+| Budgets | energy, water, CO₂ and carbon every step, relative tolerances; a breach stops the run | seven ledgers every fast step (the canopy air's energy, water and CO₂; the soil's energy and water; the whole patch's energy and water), the split of the enthalpy outflow into its named parts, the soil faces' water, and a slow-step ledger; a breach is reported, and stops the run with `[fast].debug_error = true` (§5b; [conservation](science/conservation.md)) | better: more ledgers, the slow step's too |
 | Work counters | error tallies (not compared) | `mean_work_*_py` outputs, written by default ([diagnostics](science/diagnostics.md) §4, "The numerics counters") | better |
 | Vapour pressure | Murphy and Koop (2005); latent heat linear in temperature | Ambaum (2020) over liquid and ice, blended on the liquid fraction; latent heat linear in temperature | different by design |
 

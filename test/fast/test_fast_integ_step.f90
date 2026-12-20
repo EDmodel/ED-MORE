@@ -38,7 +38,7 @@
 !  10. THE CANOPY AIR'S PROPERTIES IN THE CONDUCTANCES (build_frozen, surface_derivs): a
 !      leaf's molar conductances become velocities at the canopy air's molar density,
 !      whatever the leaf's temperature, and every sensible coefficient takes the canopy
-!      air's specific heat (cas_heat_capacity).
+!      air's specific heat (moist_air_heat_capacity).
 ! The building blocks are test_fast_integ_kernels'; the schemes' orders and the adaptive
 ! march are test_fast_integ_schemes'.
 !---~---
@@ -51,7 +51,8 @@ program test_fast_integ_step
    use ed_time,                 only : solar_cosz
    use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid, sat_specific_humidity,     &
                                        tissue_temp_to_energy, tissue_dry_heat_capacity, air_density,              &
-                                       cas_enthalpy_to_temp, cas_heat_capacity, kelvin_humidity
+                                       cas_enthalpy_to_temp, moist_air_heat_capacity, kelvin_humidity,                 &
+                                       mixing_ratio_to_specific_humidity, sat_mixing_ratio, dry_air_density
    use ed_soil_hydr_lib,        only : SOIL_RETENTION_CAMPBELL, SOIL_SPECIFIC_STORAGE, soil_theta_to_head
    use ed_soil_params,          only : soil_params_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER
    use ed_site_state_vars,      only : make_site_surface
@@ -229,8 +230,8 @@ contains
          call step_column(col, DT_FAST)
          if (d%dark_step) then
             d%h_first   = col%out%h_flux
-            !--- The canopy air's own density sets the exchange conductance (its end state: a scale here).
-            d%gah_first = air_density(col%dynamic%cas%can_temp, col%forcing%press, col%dynamic%cas%can_shv)   &
+            !--- The canopy air's own dry-air density sets the exchange conductance (its end state: a scale here).
+            d%gah_first = dry_air_density(col%dynamic%cas%can_temp, col%forcing%press, col%dynamic%cas%can_mixr) &
                           * col%out%aero%ustar * col%out%aero%heat_transfer_factor
             exit
          end if
@@ -250,12 +251,12 @@ contains
             d%pond_peak  = max(d%pond_peak, col%out%report%exports%free_water)
             d%ood_peak   = max(d%ood_peak, col%out%report%theta_ood_max)
             d%wood_lag   = max(d%wood_lag, abs(dy%wood_temp(1) - dy%cas%can_temp))
-            qsat = sat_specific_humidity(dy%cas%can_temp, col%forcing%press)
-            d%worst_super = max(d%worst_super, dy%cas%can_shv - qsat)
+            qsat = sat_mixing_ratio(dy%cas%can_temp, col%forcing%press)
+            d%worst_super = max(d%worst_super, dy%cas%can_mixr - qsat)
             psi = tissue_water_to_psi(dy%leaf_water_mass(1), col%cfg%pft%hydraulics%pft(1)%leaf_curve,             &
                                       col%static%bleaf(1))
             d%physical = d%physical .and. dy%cas%can_temp > 270.0_wp .and. dy%cas%can_temp < 325.0_wp              &
-                         .and. dy%cas%can_shv > 0.0_wp .and. dy%leaf_temp(1) > 250.0_wp .and. dy%leaf_temp(1) < 340.0_wp &
+                         .and. dy%cas%can_mixr > 0.0_wp .and. dy%leaf_temp(1) > 250.0_wp .and. dy%leaf_temp(1) < 340.0_wp &
                          .and. all(dy%soil%theta(1:NSL) > 0.0_wp) .and. all(dy%soil%theta(1:NSL) < 0.6_wp) &
                          .and. all(dy%soil%temp(1:NSL) > 260.0_wp)                                   &
                          .and. all(dy%soil%temp(1:NSL) < 340.0_wp)                                   &
@@ -560,6 +561,18 @@ contains
                          real(col%out%report%ledgers%cas_energy%n_check, wp))
          call check_true(trim(tag)//' dry day: canopy-air energy closes to round-off',                            &
                          col%out%report%ledgers%cas_energy%worst < 1.0e-3_wp, col%out%report%ledgers%cas_energy%worst)
+         !---~---
+         !   The column's enthalpy outflow, the canopy air's exchange and the drainage's, is the
+         ! reported sensible heat, the exported vapour's enthalpy and the drainage's on every step:
+         ! no term of the canopy air's balance is left for the reported outflow enthalpy to absorb.
+         !---~---
+         call check_true(trim(tag)//' dry day: the enthalpy outflow is its named parts on every dispatched dt_fast', &
+                         col%out%report%ledgers%outflow_split%n_check == STEPS_PER_DAY .and.                        &
+                         col%out%report%ledgers%outflow_split%n_fail == 0_ik,                                       &
+                         real(col%out%report%ledgers%outflow_split%n_fail, wp))
+         call check_true(trim(tag)//' dry day: ... to round-off',                                                 &
+                         col%out%report%ledgers%outflow_split%worst < 1.0e-3_wp,                                    &
+                         col%out%report%ledgers%outflow_split%worst)
          call check_true(trim(tag)//' dry day: whole-column energy closes within 1 J',                            &
                          col%out%report%ledgers%whole_energy%worst < 1.0_wp, col%out%report%ledgers%whole_energy%worst)
          call check_true(trim(tag)//' dry day: the state stays physical (canopy air, leaf, soil, plant water)',    &
@@ -1567,19 +1580,19 @@ contains
          call set_diurnal_forcing(col, t_sec)
          if (istep == 12_ik * STEPS_PER_HOUR) call cas_set_depth(col%dynamic%cas, col%dynamic%cas%can_depth + 0.5_wp)
          h0 = col%dynamic%cas%can_enthalpy
-         q0 = col%dynamic%cas%can_shv
+         q0 = col%dynamic%cas%can_mixr
          c0 = col%dynamic%cas%can_co2
          call step_column(col, DT_FAST)
          associate (cas => col%dynamic%cas, ex => col%out%report%exports)
             if (istep == 1_ik) then
                call check('CAPACITY: the first step books nothing', abs(ex%cas_capacity_energy), 0.0_wp, 0.0_wp)
-               e_first = cas%air_mass_capacity * cas%can_enthalpy
-               w_first = cas%air_mass_capacity * cas%can_shv
-               c_first = cas%air_molar_capacity * cas%can_co2
+               e_first = cas%dry_air_mass * cas%can_enthalpy
+               w_first = cas%dry_air_mass * cas%can_mixr
+               c_first = cas%dry_air_mass / mmdry * cas%can_co2
             else
-               gain_e = gain_e + cas%air_mass_capacity * (cas%can_enthalpy - h0)
-               gain_w = gain_w + cas%air_mass_capacity * (cas%can_shv - q0)
-               gain_c = gain_c + cas%air_molar_capacity * (cas%can_co2 - c0)
+               gain_e = gain_e + cas%dry_air_mass * (cas%can_enthalpy - h0)
+               gain_w = gain_w + cas%dry_air_mass * (cas%can_mixr - q0)
+               gain_c = gain_c + cas%dry_air_mass / mmdry * (cas%can_co2 - c0)
                book_e = book_e + ex%cas_capacity_energy
                book_w = book_w + ex%cas_capacity_water
                book_c = book_c + ex%cas_capacity_co2
@@ -1587,9 +1600,9 @@ contains
             end if
          end associate
       end do
-      e_last = col%dynamic%cas%air_mass_capacity * col%dynamic%cas%can_enthalpy
-      w_last = col%dynamic%cas%air_mass_capacity * col%dynamic%cas%can_shv
-      c_last = col%dynamic%cas%air_molar_capacity * col%dynamic%cas%can_co2
+      e_last = col%dynamic%cas%dry_air_mass * col%dynamic%cas%can_enthalpy
+      w_last = col%dynamic%cas%dry_air_mass * col%dynamic%cas%can_mixr
+      c_last = col%dynamic%cas%dry_air_mass / mmdry * col%dynamic%cas%can_co2
       call check('CAPACITY: enthalpy content = the steps'' gains + the booked terms', e_last - e_first,       &
                  gain_e + book_e, 1.0e-9_wp * abs(e_first))
       call check('CAPACITY: vapour content = the steps'' gains + the booked terms', w_last - w_first,         &
@@ -1608,7 +1621,7 @@ contains
    ! P/(R T) and R_d differ from M_dry by 2.5e-5. The leaf's boundary-layer conductance in mol is
    ! its velocity times P/(R T_cas). The leaf's and the wood's sensible coefficients over
    ! (area g_bh rho), and the bare ground's sensible flux over (g rho dT), are the canopy air's
-   ! specific heat at its humidity, 0.7 % above the dry air's at 8 g/kg.
+   ! specific heat per kg of moist air at its specific humidity, 0.7 % above the dry air's at 8 g/kg.
    !---~---
    subroutine test_canopy_air_properties()
       real(wp), parameter :: DT_LEAF(2) = [5.0_wp, -3.0_wp]   ! [K] the leaf over the canopy air
@@ -1623,9 +1636,9 @@ contains
       call reset_column(col)
       call set_noon_forcing(col)
       call ensure_output_capacity(col%out, col%static%n, .true.)   ! the leaf solve's conductances
-      tcas   = cas_enthalpy_to_temp(col%dynamic%cas%can_enthalpy, col%dynamic%cas%can_shv)
-      qcas   = col%dynamic%cas%can_shv
-      cp_cas = cas_heat_capacity(qcas)
+      tcas   = cas_enthalpy_to_temp(col%dynamic%cas%can_enthalpy, col%dynamic%cas%can_mixr)
+      qcas   = mixing_ratio_to_specific_humidity(col%dynamic%cas%can_mixr)
+      cp_cas = moist_air_heat_capacity(qcas)
       m_air  = mmdry / (1.0_wp + virtual_temp_factor * qcas)
       do k = 1_ik, size(DT_LEAF, kind=ik)
          col%dynamic%leaf_temp(1) = tcas + DT_LEAF(k)
@@ -1647,7 +1660,7 @@ contains
                  fz%tissue%h_coeff_w(1) / (pi * col%static%wai(1) * col%out%aero%wood_gbh(1) * fz%cas%rho),        &
                  cp_cas, 1.0e-12_wp * cp_cas)
       y_surf%cas_enthalpy = col%dynamic%cas%can_enthalpy
-      y_surf%cas_shv      = qcas
+      y_surf%cas_mixr     = col%dynamic%cas%can_mixr
       y_surf%cas_co2      = col%dynamic%cas%can_co2
       call surface_derivs(y_surf, fz%cas, fz%tissue, fz%veg_surface, fz%ground, tcas + 2.0_wp, col%static%n, f)
       call check('canopy air: the bare ground''s sensible flux over (g rho dT) is c_p,cas',                         &

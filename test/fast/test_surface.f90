@@ -89,7 +89,7 @@ program test_surface
    use ed_constants,          only : t_3ple, stefan_boltzmann, cp_organic, cp_ice, latent_heat_fusion
    use ed_numerics,           only : supply_limit
    use ed_therm_lib,          only : temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,      &
-                                     internal_energy_liquid, sat_specific_humidity, cas_heat_capacity,     &
+                                     internal_energy_liquid, sat_specific_humidity, moist_air_heat_capacity,     &
                                      enthalpy_vapor, sat_specific_humidity_temp_deriv
    use ed_patch_state_vars,   only : ground_store_t, surface_layer_t, ground_surface_state_t, &
                                      ground_store_present, surface_layer_curve, set_surface_layer_temps, &
@@ -941,7 +941,7 @@ contains
       type(store_exchange_t) :: stores
       integer(ik) :: it_stack, fb_stack
       print '(a)', 'test_ground_balance:'
-      cp_cas = cas_heat_capacity(Q_CAS)
+      cp_cas = moist_air_heat_capacity(Q_CAS)
       call ground_surface_fluxes(T_GROUND, T_GROUND, GGNET, RHO, cp_cas, 0.0_wp, h_bare, le_soil)
       call check_true('H_bare = 0 (no gradient)', abs(h_bare) < 1.0e-9_wp, h_bare)
       call check_true('LE_soil = 0 (no evap)',    abs(le_soil) < 1.0e-30_wp, le_soil)

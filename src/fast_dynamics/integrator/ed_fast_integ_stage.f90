@@ -12,7 +12,7 @@
 module ed_fast_integ_stage
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,                 only : wp, ik
-   use ed_constants,             only : tiny_num, cp_air, cp_vap, tsupercool_vap
+   use ed_constants,             only : tiny_num, cp_vap, tsupercool_vap
    use ed_soil_heat,             only : soil_heat_env_t, soil_heat_out_t, soil_energy_step_implicit, &
                                         set_soil_heat_env
    use ed_ground_surface_lib,    only : porous_layer_temp
@@ -34,21 +34,21 @@ module ed_fast_integ_stage
 
    !---~---
    !   The canopy-air Newton (newton_surface_solve). A stage's balance counts as solved when its
-   ! enthalpy and humidity residuals, as changes of the canopy air over the stage, are within
-   ! these absolute tolerances plus SURFACE_RTOL of the state: 50 J/kg is about 0.05 K of
+   ! enthalpy and vapour residuals, as changes of the canopy air's enthalpy and mixing ratio over
+   ! the stage, are within these absolute tolerances plus SURFACE_RTOL of the state: 50 J/kg is about 0.05 K of
    ! canopy-air temperature. A solve takes fresh source slopes at most SURFACE_NEWTON_MAX times,
    ! once more when its last step was on held ones; it halves a step at most SURFACE_LS_MAX times
    ! and stops at SURFACE_FEVAL_MAX evaluations of the surface, which also bounds its steps on held
    ! slopes.
    !---~---
    real(wp),    parameter :: SURFACE_RTOL      = 1.0e-7_wp
-   real(wp),    parameter :: SURFACE_ATOL_ENTH = 5.0e1_wp    ! [J/kg]
-   real(wp),    parameter :: SURFACE_ATOL_SHV  = 1.0e-6_wp   ! [kg/kg]
+   real(wp),    parameter :: SURFACE_ATOL_ENTH = 5.0e1_wp    ! [J/kg dry air]
+   real(wp),    parameter :: SURFACE_ATOL_MIXR = 1.0e-6_wp   ! [kg/kg dry air]
    integer(ik), parameter :: SURFACE_NEWTON_MAX = 4_ik
    integer(ik), parameter :: SURFACE_LS_MAX     = 6_ik
    integer(ik), parameter :: SURFACE_FEVAL_MAX  = 24_ik
    !---~---
-   !   [-] The most of its way to zero a canopy-air Newton step may take the canopy air's humidity
+   !   [-] The most of its way to zero a canopy-air Newton step may take the canopy air's mixing ratio
    ! or its absolute temperature (fraction to the boundary, as STEP_MAX_SHARE in the water
    ! network's Newton), so every trial the line search evaluates is a state the canopy air can
    ! hold.
@@ -70,13 +70,13 @@ contains
    ! atmospheric exchange through the coupled 2x2 Newton, and soil heat (implicit,
    ! Thomas). Soil water moves at the water network's steady rate; plant water is passed
    ! through and advanced once (advance_plant_water). The base y is where the stage's stores
-   ! start; ESDIRK2's extrapolated base is evaluated at the canopy air eval_enthalpy, eval_shv
+   ! start; ESDIRK2's extrapolated base is evaluated at the canopy air eval_enthalpy, eval_mixr
    ! instead (cas_extrapolate): the conductances to the
    ! atmosphere and the Newton's first iterate, while the stores still start from y, so the
    ! stage's fluxes account for all of its change.
    !---~---
    subroutine backward_euler_stage(y, frozen, site, ec, n, nsl, dt, slopes, y_out, surf_tend, bf,             &
-                                   eval_enthalpy, eval_shv)
+                                   eval_enthalpy, eval_mixr)
       type(march_state_t),  intent(in)  :: y
       type(frozen_t), intent(in)  :: frozen
       type(site_surface_t),  intent(in)  :: site
@@ -92,32 +92,31 @@ contains
       type(march_state_t),  intent(inout) :: y_out
       type(surface_tend_t),  intent(inout) :: surf_tend
       type(stage_bflux_t), optional, intent(out) :: bf  ! per-stage boundary-flux rates for the ESDIRK2 ledger
-      real(wp),            optional, intent(in)  :: eval_enthalpy, eval_shv   ! [J/kg], [kg/kg] (default y's)
+      real(wp),            optional, intent(in)  :: eval_enthalpy, eval_mixr   ! [J/kg], [kg/kg] of dry air (default y's)
 
       type(cas_boundary_t)       :: cas_stage   ! the CAS boundary with this stage's conductances
       type(soil_state_t) :: se
       type(soil_heat_env_t)     :: eforc
       type(soil_heat_out_t)        :: eflux
-      real(wp)    :: t_ground, fliq1, cas_mass_capacity, cas_molar_capacity, g_atm_heat, g_atm_vapour, g_atm_co2
-      real(wp)    :: enth1, shv1, e_drain, water_heat(nsl)
-      real(wp)    :: co21, enth_newton, shv_newton
-      real(wp)    :: enth_e, shv_e   ! [J/kg], [kg/kg] the canopy air the stage is evaluated from
+      real(wp)    :: t_ground, fliq1, dry_air_mass, g_atm_heat, g_atm_vapour, g_atm_co2
+      real(wp)    :: enth1, mixr1, e_drain, water_heat(nsl)
+      real(wp)    :: co21, enth_newton, mixr_newton
+      real(wp)    :: enth_e, mixr_e   ! [J/kg], [kg/kg] of dry air: the canopy air the stage is evaluated from
       integer(ik) :: newton_steps
       integer(ik) :: singular_steps
       logical     :: converged, soil_heat_open
 
       call state_init(y, n, nsl, y_out)
       enth_e = y%cas_enthalpy
-      shv_e  = y%cas_shv
+      mixr_e  = y%cas_mixr
       if (present(eval_enthalpy)) enth_e = eval_enthalpy
-      if (present(eval_shv))      shv_e  = eval_shv
+      if (present(eval_mixr))      mixr_e  = eval_mixr
 
       !--- diagnose the soil-top temperature so the ground's surface exchange sees the current state.
       call porous_layer_temp(y%soil_energy(1), y%theta(1), site%soil_profile%dry_heat_capacity(1),                &
                            site%soil_profile%layer_curve(1), t_ground, fliq1)
 
-      cas_mass_capacity = frozen%cas%box%air_mass_capacity
-      cas_molar_capacity = frozen%cas%box%air_molar_capacity
+      dry_air_mass = frozen%cas%box%dry_air_mass
       cas_stage = frozen%cas              ! plain scalars: a cheap copy, overridden with this stage's conductances below
 
       !---~---
@@ -126,7 +125,7 @@ contains
       ! the Newton and the ledger all read these values. cas_stage carries them with mo_live cleared,
       ! so surface_derivs does not re-solve on each Newton residual evaluation.
       !---~---
-      call cas_conductances(frozen%cas, enth_e, shv_e, g_atm_heat, g_atm_vapour, g_atm_co2)
+      call cas_conductances(frozen%cas, enth_e, mixr_e, g_atm_heat, g_atm_vapour, g_atm_co2)
       cas_stage%box%atm_conductance_enthalpy = g_atm_heat
       cas_stage%box%atm_conductance_vapor = g_atm_vapour
       cas_stage%box%atm_conductance_co2 = g_atm_co2
@@ -137,16 +136,16 @@ contains
       ! commit and the soil sinks, one flux per interface. Its solution and step count are the
       ! tests'; the box commit reads surf_tend.
       !---~---
-      call newton_surface_solve(y, cas_stage, frozen, t_ground, n, dt, cas_mass_capacity, g_atm_heat, g_atm_vapour, &
-                                slopes, surf_tend, enth_newton, shv_newton, newton_steps, converged,          &
-                                first_enthalpy=enth_e, first_shv=shv_e, singular_steps=singular_steps)
+      call newton_surface_solve(y, cas_stage, frozen, t_ground, n, dt, dry_air_mass, g_atm_heat, g_atm_vapour, &
+                                slopes, surf_tend, enth_newton, mixr_newton, newton_steps, converged,          &
+                                first_enthalpy=enth_e, first_mixr=mixr_e, singular_steps=singular_steps)
       !---~---
       !   One box commit for all three twins, in flux form, so the budgets close for any surf_tend:
-      ! CO2 rides the same box as enthalpy and humidity.
+      ! CO2 rides the same box as enthalpy and vapour.
       !---~---
-      call cas_box_commit(y%cas_enthalpy, y%cas_shv, y%cas_co2, surf_tend, cas_stage, dt, enth1, shv1, co21)
+      call cas_box_commit(y%cas_enthalpy, y%cas_mixr, y%cas_co2, surf_tend, cas_stage, dt, enth1, mixr1, co21)
       y_out%cas_enthalpy = enth1
-      y_out%cas_shv      = shv1
+      y_out%cas_mixr      = mixr1
       y_out%cas_co2      = co21
 
       !--- Soil heat: implicit backward Euler, Thomas solve.
@@ -191,7 +190,7 @@ contains
       ! esdirk2_step and adaptive_march b-weight and accumulate telescope to closure.
       !---~---
       if (present(bf)) then
-         call canopy_air_bflux(frozen, surf_tend, n, g_atm_heat, g_atm_vapour, g_atm_co2, enth1, shv1, y_out%cas_co2, bf)
+         call canopy_air_bflux(frozen, surf_tend, n, g_atm_heat, g_atm_vapour, g_atm_co2, enth1, mixr1, y_out%cas_co2, bf)
          !---~---
          !   The bottom face the soil solve committed (zero on the adiabatic base, the conduction
          ! to deep_temp under the Dirichlet anchor) crosses both the soil's and the column's book.
@@ -204,6 +203,7 @@ contains
          ! runoff are added once at the outer level (docs/science/numerical_scheme.md §5b).
          !---~---
          bf%whole_enth_in = bf%rad_net - eflux%bottom_heat
+         bf%drain_enth_out = e_drain
          bf%whole_enth_out = bf%whole_enth_out + e_drain
          bf%stage_unconverged = 0_ik
          if (.not. converged) bf%stage_unconverged = 1_ik
@@ -216,48 +216,48 @@ contains
 
    !---~---
    !   newton_surface_solve -- a direct 2x2 Newton solve of the coupled backward-Euler canopy-air block
-   ! {R_H, R_q} = 0 in (cas_enthalpy, cas_shv), whose surface sources depend on both through tcas,
+   ! {R_H, R_W} = 0 in (cas_enthalpy, cas_mixr), whose surface sources depend on both through tcas,
    ! qcas and qsat; robust near saturation, where a leaf <-> CAS Picard iteration is not. The
    ! Jacobian (surface_jacobian) is the box's own terms, exact at every stage, less the surface's
-   ! source slopes (surface_source_slopes), which capture the strong VPD self-limiting d src_vap/dq.
+   ! source slopes (surface_source_slopes), which capture the strong VPD self-limiting d src_vap/dr.
    ! The slopes change slowly over a patch's day, so a solve steps on the set it is handed and takes
    ! one afresh at the iterate only when none is held or a step on the held set converges poorly
    ! (docs/science/numerical_scheme.md §3, "The stage Newton"). A singular-Jacobian fallback, a
    ! line search and an evaluation cap; it never stops the run. Returns surf_tend at the solution,
    ! from which backward_euler_stage commits the box, the solution itself, the steps taken and
    ! whether it converged. The balance's stores start from y; its first iterate is y's canopy air,
-   ! or first_enthalpy, first_shv when given (the extrapolated base's, in the logarithm).
+   ! or first_enthalpy, first_mixr when given (the extrapolated base's, in the logarithm).
    !---~---
-   subroutine newton_surface_solve(y, cas, frozen, t_ground, n, dt, cas_mass_capacity, g_atm_heat, g_atm_vapour, &
-                                   slopes, surf_tend, cas_enthalpy, cas_shv, steps, ok, first_enthalpy, first_shv,   &
+   subroutine newton_surface_solve(y, cas, frozen, t_ground, n, dt, dry_air_mass, g_atm_heat, g_atm_vapour, &
+                                   slopes, surf_tend, cas_enthalpy, cas_mixr, steps, ok, first_enthalpy, first_mixr,   &
                                    singular_steps)
       type(march_state_t),   intent(in)    :: y
       type(cas_boundary_t),   intent(in)    :: cas      ! the stage's CAS boundary (its own conductances)
       type(frozen_t),  intent(in)    :: frozen   ! tissue / veg_surface / ground / snow for surface_derivs
       real(wp),               intent(in)    :: t_ground
       integer(ik),            intent(in)    :: n
-      real(wp),               intent(in)    :: dt, cas_mass_capacity, g_atm_heat, g_atm_vapour
+      real(wp),               intent(in)    :: dt, dry_air_mass, g_atm_heat, g_atm_vapour
       type(surface_source_slopes_t), intent(inout) :: slopes   ! reused when held, taken afresh here when not
       type(surface_tend_t),   intent(inout) :: surf_tend   ! the evaluation at the solution, on return
-      real(wp),               intent(out)   :: cas_enthalpy, cas_shv   ! [J/kg], [kg/kg] the solution
+      real(wp),               intent(out)   :: cas_enthalpy, cas_mixr   ! [J/kg], [kg/kg] of dry air: the solution
       integer(ik),            intent(out)   :: steps      ! the Newton steps taken
       logical,                intent(out)   :: ok         ! the balance is solved
-      real(wp),     optional, intent(in)    :: first_enthalpy, first_shv   ! [J/kg], [kg/kg] the first iterate
+      real(wp),     optional, intent(in)    :: first_enthalpy, first_mixr   ! [J/kg], [kg/kg] of dry air: the first iterate
       integer(ik),  optional, intent(out)   :: singular_steps   ! the steps that took the damped-diagonal fallback
 
       type(surface_state_t) :: y_stage
-      real(wp)    :: H0, q0, Hk, qk, R_H, R_q, J11, J12, J21, J22, detJ, delH, delq
-      real(wp)    :: lam, rn0, Ht, qt, RHt, Rqt, scaled, scaled_new
+      real(wp)    :: H0, r0, Hk, rk, R_H, R_W, J11, J12, J21, J22, detJ, delH, delr
+      real(wp)    :: lam, rn0, Ht, rt, RHt, RWt, scaled, scaled_new
       integer(ik) :: ls, nfeval, fresh
       logical     :: reused
       real(wp),    parameter :: DETEPS = 1.0e-30_wp
 
       H0 = y%cas_enthalpy
-      q0 = y%cas_shv
+      r0 = y%cas_mixr
       Hk = H0
-      qk = q0
+      rk = r0
       if (present(first_enthalpy)) Hk = first_enthalpy
-      if (present(first_shv))      qk = first_shv
+      if (present(first_mixr))      rk = first_mixr
       steps = 0_ik
       if (present(singular_steps)) singular_steps = 0_ik
       fresh = 0_ik
@@ -265,13 +265,13 @@ contains
       reused = .false.
       y_stage%cas_co2 = y%cas_co2
       y_stage%cas_enthalpy = Hk
-      y_stage%cas_shv = qk
+      y_stage%cas_mixr = rk
       call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                            &
          t_ground, n, surf_tend)
       nfeval = 1_ik
-      R_H = cas_mass_capacity*(Hk - H0)/dt - surf_tend%src_enth - g_atm_heat*(cas%box%atm_enthalpy - Hk)
-      R_q = cas_mass_capacity*(qk - q0)/dt - surf_tend%src_vap  - g_atm_vapour*(cas%box%atm_specific_humidity  - qk)
-      scaled = surface_residual_scaled(R_H, R_q, Hk, qk, dt, cas_mass_capacity)
+      R_H = dry_air_mass*(Hk - H0)/dt - surf_tend%src_enth - g_atm_heat*(cas%box%atm_enthalpy - Hk)
+      R_W = dry_air_mass*(rk - r0)/dt - surf_tend%src_vap  - g_atm_vapour*(cas%box%atm_mixing_ratio  - rk)
+      scaled = surface_residual_scaled(R_H, R_W, Hk, rk, dt, dry_air_mass)
 
       do
          if (scaled <= 1.0_wp) then
@@ -282,7 +282,7 @@ contains
          if (.not. slopes%valid) then
             !--- Fresh slopes at most SURFACE_NEWTON_MAX times, and once more after a step on held ones.
             if (fresh > SURFACE_NEWTON_MAX .or. (fresh == SURFACE_NEWTON_MAX .and. .not. reused)) exit
-            call surface_source_slopes(Hk, qk, y%cas_co2, cas, frozen, t_ground, surf_tend, n, slopes)
+            call surface_source_slopes(Hk, rk, y%cas_co2, cas, frozen, t_ground, surf_tend, n, slopes)
             nfeval = nfeval + 2_ik
             fresh = fresh + 1_ik
             reused = .false.
@@ -290,44 +290,44 @@ contains
             reused = .true.
          end if
          steps = steps + 1_ik
-         call surface_jacobian(slopes, cas_mass_capacity/dt, g_atm_heat, g_atm_vapour, J11, J12, J21, J22)
+         call surface_jacobian(slopes, dry_air_mass/dt, g_atm_heat, g_atm_vapour, J11, J12, J21, J22)
          detJ = J11*J22 - J12*J21
          if (detJ <= DETEPS*abs(J11*J22) .or. detJ <= 0.0_wp) then       ! singular / sign-flipped guard
             delH = -R_H / max(J11, tiny_num)                             ! damped-diagonal (Picard-like) fallback
-            delq = -R_q / max(J22, tiny_num)
+            delr = -R_W / max(J22, tiny_num)
             if (present(singular_steps)) singular_steps = singular_steps + 1_ik
          else
-            delH = (-R_H*J22 + R_q*J12)/detJ
-            delq = (-R_q*J11 + R_H*J21)/detJ
+            delH = (-R_H*J22 + R_W*J12)/detJ
+            delr = (-R_W*J11 + R_H*J21)/detJ
          end if
-         lam = surface_domain_step(Hk, qk, delH, delq)
-         rn0 = surface_residual_merit(R_H, R_q, Hk, qk, dt, cas_mass_capacity)
+         lam = surface_domain_step(Hk, rk, delH, delr)
+         rn0 = surface_residual_merit(R_H, R_W, Hk, rk, dt, dry_air_mass)
          Ht = Hk
-         qt = qk
+         rt = rk
          RHt = R_H
-         Rqt = R_q
+         RWt = R_W
          do ls = 1_ik, SURFACE_LS_MAX
             Ht = Hk + lam*delH
-            qt = qk + lam*delq
+            rt = rk + lam*delr
             !---~---
             !   No supersaturation clamp on the state: a jump there inflates the embedded error near
             ! RH = 1. Transient supersaturation is relaxed by surface_derivs' condensation sink.
             !---~---
             y_stage%cas_enthalpy = Ht
-            y_stage%cas_shv = qt
+            y_stage%cas_mixr = rt
             call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                      &
                t_ground, n, surf_tend)
             nfeval = nfeval + 1_ik
-            RHt = cas_mass_capacity*(Ht - H0)/dt - surf_tend%src_enth - g_atm_heat*(cas%box%atm_enthalpy - Ht)
-            Rqt = cas_mass_capacity*(qt - q0)/dt - surf_tend%src_vap  - g_atm_vapour*(cas%box%atm_specific_humidity  - qt)
-            if (sufficient_decrease(surface_residual_merit(RHt, Rqt, Ht, qt, dt, cas_mass_capacity), rn0, lam)) exit
+            RHt = dry_air_mass*(Ht - H0)/dt - surf_tend%src_enth - g_atm_heat*(cas%box%atm_enthalpy - Ht)
+            RWt = dry_air_mass*(rt - r0)/dt - surf_tend%src_vap  - g_atm_vapour*(cas%box%atm_mixing_ratio  - rt)
+            if (sufficient_decrease(surface_residual_merit(RHt, RWt, Ht, rt, dt, dry_air_mass), rn0, lam)) exit
             lam = 0.5_wp*lam
          end do
          Hk = Ht
-         qk = qt
+         rk = rt
          R_H = RHt
-         R_q = Rqt
-         scaled_new = surface_residual_scaled(R_H, R_q, Hk, qk, dt, cas_mass_capacity)
+         R_W = RWt
+         scaled_new = surface_residual_scaled(R_H, R_W, Hk, rk, dt, dry_air_mass)
          !---~---
          !   A step on held slopes that converged poorly -- shortened by the line search, or a fall
          ! of the residual below SLOPES_MIN_FALL while still unsolved -- has them taken afresh.
@@ -337,28 +337,28 @@ contains
          scaled = scaled_new
       end do
       cas_enthalpy = Hk
-      cas_shv = qk
+      cas_mixr = rk
       !---~---
-      !   surf_tend holds the last evaluation, which is at (Hk, qk): the start when the first test
+      !   surf_tend holds the last evaluation, which is at (Hk, rk): the start when the first test
       ! passes, else the accepted line-search trial. The caller commits the box from it.
       !---~---
    end subroutine newton_surface_solve
 
    !---~---
-   !   [-] The share of a canopy-air Newton step (dh, dq from the state h, q) the line search starts
-   ! from: the whole step, or less where it would take the canopy air's humidity or its absolute
+   !   [-] The share of a canopy-air Newton step (dh, dr from the state h, r) the line search starts
+   ! from: the whole step, or less where it would take the canopy air's mixing ratio or its absolute
    ! temperature more than SURFACE_STEP_MAX_SHARE of its way to zero. The temperature along the
-   ! step, T = (h + q c_v T_v) / c_p(q) (cas_enthalpy_to_temp), is a ratio of two functions linear
-   ! in the share, so the share at which it reaches its floor is in closed form.
+   ! step, T = (h + r c_v T_v) / (c_d + r c_v) (cas_enthalpy_to_temp), is a ratio of two functions
+   ! linear in the share, so the share at which it reaches its floor is in closed form.
    !---~---
-   pure real(wp) function surface_domain_step(h, q, dh, dq) result(lam)
-      real(wp), intent(in) :: h, q, dh, dq   ! [J/kg], [kg/kg] the state and the step
+   pure real(wp) function surface_domain_step(h, r, dh, dr) result(lam)
+      real(wp), intent(in) :: h, r, dh, dr   ! [J/kg], [kg/kg] of dry air: the state and the step
       real(wp) :: num0, dnum, den0, dden, t_floor
-      lam = min(1.0_wp, fraction_to_boundary(q, dq, SURFACE_STEP_MAX_SHARE))
-      num0 = h + q * cp_vap * tsupercool_vap
-      dnum = dh + dq * cp_vap * tsupercool_vap
-      den0 = cas_heat_capacity(q)
-      dden = dq * (cp_vap - cp_air)
+      lam = min(1.0_wp, fraction_to_boundary(r, dr, SURFACE_STEP_MAX_SHARE))
+      num0 = h + r * cp_vap * tsupercool_vap
+      dnum = dh + dr * cp_vap * tsupercool_vap
+      den0 = cas_heat_capacity(r)
+      dden = dr * cp_vap
       t_floor = (1.0_wp - SURFACE_STEP_MAX_SHARE) * num0 / den0
       if (dnum - t_floor * dden < 0.0_wp) lam = min(lam, (t_floor * den0 - num0) / (dnum - t_floor * dden))
    end function surface_domain_step
@@ -367,27 +367,27 @@ contains
    !   The canopy-air balance's residuals as changes of the canopy air over the stage, each over its
    ! tolerance; the larger of the two. At or below one the balance is solved.
    !---~---
-   pure real(wp) function surface_residual_scaled(r_h, r_q, h, q, dt, cas_mass_capacity) result(scaled)
-      real(wp), intent(in) :: r_h, r_q                 ! [W/m2], [kg/m2/s] the residuals
-      real(wp), intent(in) :: h, q                     ! [J/kg], [kg/kg] the canopy air's state
-      real(wp), intent(in) :: dt, cas_mass_capacity    ! [s], [kg/m2]
-      scaled = max(abs(r_h)*dt/cas_mass_capacity / (SURFACE_ATOL_ENTH + SURFACE_RTOL*abs(h)),                   &
-                   abs(r_q)*dt/cas_mass_capacity / (SURFACE_ATOL_SHV + SURFACE_RTOL*abs(q)))
+   pure real(wp) function surface_residual_scaled(res_h, res_w, h, r, dt, dry_air_mass) result(scaled)
+      real(wp), intent(in) :: res_h, res_w                 ! [W/m2], [kg/m2/s] the residuals
+      real(wp), intent(in) :: h, r                     ! [J/kg], [kg/kg] of dry air: the canopy air's state
+      real(wp), intent(in) :: dt, dry_air_mass         ! [s], [kg dry air/m2]
+      scaled = max(abs(res_h)*dt/dry_air_mass / (SURFACE_ATOL_ENTH + SURFACE_RTOL*abs(h)),                   &
+                   abs(res_w)*dt/dry_air_mass / (SURFACE_ATOL_MIXR + SURFACE_RTOL*abs(r)))
    end function surface_residual_scaled
 
    !---~---
    !   The line search's merit: the sum of the squares of the two residuals, each over its tolerance
-   ! as surface_residual_scaled has it, so the humidity counts as much as the enthalpy. In their
-   ! own units the enthalpy residual (W/m2) outweighs the humidity's (kg/m2/s) by some six orders,
-   ! and a step that moves the humidity toward its balance is refused for the enthalpy's
-   ! round-off, however far the humidity is from it.
+   ! as surface_residual_scaled has it, so the vapour counts as much as the enthalpy. In their
+   ! own units the enthalpy residual (W/m2) outweighs the vapour's (kg/m2/s) by some six orders,
+   ! and a step that moves the vapour toward its balance is refused for the enthalpy's
+   ! round-off, however far the vapour is from it.
    !---~---
-   pure real(wp) function surface_residual_merit(r_h, r_q, h, q, dt, cas_mass_capacity) result(merit)
-      real(wp), intent(in) :: r_h, r_q                 ! [W/m2], [kg/m2/s] the residuals
-      real(wp), intent(in) :: h, q                     ! [J/kg], [kg/kg] the canopy air's state
-      real(wp), intent(in) :: dt, cas_mass_capacity    ! [s], [kg/m2]
-      merit = (r_h * dt / cas_mass_capacity / (SURFACE_ATOL_ENTH + SURFACE_RTOL * abs(h))) ** 2                &
-              + (r_q * dt / cas_mass_capacity / (SURFACE_ATOL_SHV + SURFACE_RTOL * abs(q))) ** 2
+   pure real(wp) function surface_residual_merit(res_h, res_w, h, r, dt, dry_air_mass) result(merit)
+      real(wp), intent(in) :: res_h, res_w                 ! [W/m2], [kg/m2/s] the residuals
+      real(wp), intent(in) :: h, r                     ! [J/kg], [kg/kg] of dry air: the canopy air's state
+      real(wp), intent(in) :: dt, dry_air_mass         ! [s], [kg dry air/m2]
+      merit = (res_h * dt / dry_air_mass / (SURFACE_ATOL_ENTH + SURFACE_RTOL * abs(h))) ** 2                &
+              + (res_w * dt / dry_air_mass / (SURFACE_ATOL_MIXR + SURFACE_RTOL * abs(r))) ** 2
    end function surface_residual_merit
 
    !---~---
@@ -395,8 +395,8 @@ contains
    ! cas_box_step_implicit (ed_canopy_air_space; docs/science/canopy_air_space_biophysics.md
    ! eq. (2)): one implementation of the box, not a copy of its formulas here.
    !---~---
-   pure subroutine cas_box_commit(h0, q0, c0, surf_tend, cas, dt, h1, q1, c1)
-      real(wp),               intent(in)  :: h0, q0, c0, dt
+   pure subroutine cas_box_commit(h0, r0, c0, surf_tend, cas, dt, h1, q1, c1)
+      real(wp),               intent(in)  :: h0, r0, c0, dt
       type(surface_tend_t),   intent(in)  :: surf_tend
       type(cas_boundary_t),   intent(in)  :: cas        ! the stage's boundary: its box carries the stage's conductances
       real(wp),               intent(out) :: h1, q1, c1
@@ -405,58 +405,58 @@ contains
       env%surface_enthalpy_source = surf_tend%src_enth
       env%surface_vapor_source    = surf_tend%src_vap
       env%biotic_co2_source       = cas%nee_biotic
-      call cas_box_step_implicit(h0, q0, c0, env, dt, h1, q1, c1)
+      call cas_box_step_implicit(h0, r0, c0, env, dt, h1, q1, c1)
    end subroutine cas_box_commit
 
    !---~---
-   !   The surface's source slopes at (Hk, qk), by forward differences of surface_derivs from its
+   !   The surface's source slopes at (Hk, rk), by forward differences of surface_derivs from its
    ! evaluation there (surf_tend): how src_enth and src_vap respond to the canopy air's enthalpy
-   ! and humidity. Two evaluations of the surface; the set is marked held.
+   ! and mixing ratio. Two evaluations of the surface; the set is marked held.
    !---~---
-   subroutine surface_source_slopes(Hk, qk, co2, cas, frozen, t_ground, surf_tend, n, slopes)
-      real(wp),               intent(in)    :: Hk, qk, co2
+   subroutine surface_source_slopes(Hk, rk, co2, cas, frozen, t_ground, surf_tend, n, slopes)
+      real(wp),               intent(in)    :: Hk, rk, co2
       type(cas_boundary_t),   intent(in)    :: cas
       type(frozen_t),         intent(in)    :: frozen
       real(wp),               intent(in)    :: t_ground
-      type(surface_tend_t),   intent(in)    :: surf_tend         ! the evaluation at (Hk, qk)
+      type(surface_tend_t),   intent(in)    :: surf_tend         ! the evaluation at (Hk, rk)
       integer(ik),            intent(in)    :: n
       type(surface_source_slopes_t), intent(inout) :: slopes
       type(surface_state_t) :: y_stage
       type(surface_tend_t)  :: sfp
-      real(wp) :: dH, dq
+      real(wp) :: dH, dr
       !--- The difference steps: the square root of the machine epsilon of each variable's scale.
-      real(wp), parameter :: SQEPS = 1.4901161e-8_wp, HSCALE = 1.0e4_wp, QSCALE = 1.0e-3_wp
+      real(wp), parameter :: SQEPS = 1.4901161e-8_wp, HSCALE = 1.0e4_wp, RSCALE = 1.0e-3_wp
       dH = SQEPS * max(abs(Hk), HSCALE)
-      dq = SQEPS * max(abs(qk), QSCALE)
+      dr = SQEPS * max(abs(rk), RSCALE)
       y_stage%cas_co2 = co2
       y_stage%cas_enthalpy = Hk + dH
-      y_stage%cas_shv = qk
+      y_stage%cas_mixr = rk
       call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                            &
          t_ground, n, sfp)
       slopes%dsrc_enth_dh = (sfp%src_enth - surf_tend%src_enth)/dH
       slopes%dsrc_vap_dh  = (sfp%src_vap - surf_tend%src_vap)/dH
       y_stage%cas_enthalpy = Hk
-      y_stage%cas_shv = qk + dq
+      y_stage%cas_mixr = rk + dr
       call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                            &
          t_ground, n, sfp)
-      slopes%dsrc_enth_dq = (sfp%src_enth - surf_tend%src_enth)/dq
-      slopes%dsrc_vap_dq  = (sfp%src_vap - surf_tend%src_vap)/dq
+      slopes%dsrc_enth_dr = (sfp%src_enth - surf_tend%src_enth)/dr
+      slopes%dsrc_vap_dr  = (sfp%src_vap - surf_tend%src_vap)/dr
       slopes%valid = .true.
    end subroutine surface_source_slopes
 
    !---~---
-   !   The 2x2 Jacobian of (R_H, R_q) in (H, q): the box's own terms, its capacity over the stage
-   ! (capacity_rate, cas_mass_capacity/dt) and its conductances to the atmosphere, both exact at
+   !   The 2x2 Jacobian of (R_H, R_W) in (H, r): the box's own terms, its capacity over the stage
+   ! (capacity_rate, dry_air_mass/dt) and its conductances to the atmosphere, both exact at
    ! every stage, less the surface's source slopes.
    !---~---
    pure subroutine surface_jacobian(slopes, capacity_rate, g_atm_heat, g_atm_vapour, J11, J12, J21, J22)
       type(surface_source_slopes_t), intent(in) :: slopes
-      real(wp),               intent(in)  :: capacity_rate, g_atm_heat, g_atm_vapour   ! [kg/m2/s]
+      real(wp),               intent(in)  :: capacity_rate, g_atm_heat, g_atm_vapour   ! [kg dry air/m2/s]
       real(wp),               intent(out) :: J11, J12, J21, J22
       J11 = capacity_rate + g_atm_heat - slopes%dsrc_enth_dh
-      J12 =                            - slopes%dsrc_enth_dq
+      J12 =                            - slopes%dsrc_enth_dr
       J21 =                            - slopes%dsrc_vap_dh
-      J22 = capacity_rate + g_atm_vapour - slopes%dsrc_vap_dq
+      J22 = capacity_rate + g_atm_vapour - slopes%dsrc_vap_dr
    end subroutine surface_jacobian
 
    !---~---

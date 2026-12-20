@@ -363,7 +363,9 @@ A file holds every group, and the reader requires each variable: a file that lac
 naming it. The global attribute `state_format` numbers the file's layout, and a run stops on a file of
 a later format than the one it writes. A file without the attribute is read as the earlier layout: the
 reader says so and converts it (its snow pack and its pond join the water layer, and the few stores
-that layout lacks are started from what it holds). The one other adaptation is the growth window: a run
+that layout lacks are started from what it holds). A `state_format` 1 file holds the canopy air per
+kilogram of moist air; the reader converts it to the same air per kilogram of dry air
+([canopy_air_space_biophysics](canopy_air_space_biophysics.md), "The start"). The one other adaptation is the growth window: a run
 whose `[demography].growth_memory_days`
 ([allocation](plant_carbon_allocation.md)) is another length than its file's fills the ring buffer
 with the saved `growth_avg`.
