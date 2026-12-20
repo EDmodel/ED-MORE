@@ -46,7 +46,7 @@ module ed_patch_state_vars
    public :: pack_total_depth
    public :: set_litter_layer_from_carbon, set_surface_layer_water, spill_surface_layer_water
    public :: decomp_xi_t, litter_input_t
-   public :: blend_cas, cas_set_depth, cas_dry_air_mass, cas_capacity_change
+   public :: blend_cas, cas_set_depth, cas_dry_air_mass, cas_content, cas_capacity_change
    public :: blend_ground_surface, blend_soil, blend_soil_carbon
    public :: soil_water_store, soil_energy_store
    public :: blend_decomp_xi, blend_litter_input, blend_patch_stores, settle_patch_stores, add_shed_water
@@ -289,12 +289,13 @@ contains
       real(wp), optional, intent(out)   :: de_open    ! [J/m2]     energy    entrained (+) / detrained (-)
       real(wp), optional, intent(out)   :: dw_open    ! [kg/m2]    vapour    entrained (+) / detrained (-)
       real(wp), optional, intent(out)   :: dc_open    ! [umol/m2]  CO2       entrained (+) / detrained (-)
-      real(wp) :: dmass
+      real(wp) :: dmass, de, dw, dc
       dmass = 0.0_wp
       if (present(rho_dry)) dmass = cas_dry_air_mass(rho_dry, depth_new - cas%can_depth)
-      if (present(de_open)) de_open = dmass * cas%can_enthalpy
-      if (present(dw_open)) dw_open = dmass * cas%can_mixr
-      if (present(dc_open)) dc_open = dmass / mmdry * cas%can_co2
+      call cas_content(cas, dmass, de, dw, dc)
+      if (present(de_open)) de_open = de
+      if (present(dw_open)) dw_open = dw
+      if (present(dc_open)) dc_open = dc
       cas%can_depth = depth_new
    end subroutine cas_set_depth
 
@@ -309,6 +310,22 @@ contains
       real(wp), intent(in) :: depth     ! [m]             canopy-air depth
       dry_air_mass = rho_dry * depth
    end function cas_dry_air_mass
+
+   !---~---
+   !   What a dry-air mass holds at the canopy air's state: its energy and its vapour, per kg of
+   ! dry air, and its CO2, per mole of dry air (over mmdry). The air a depth change entrains and
+   ! the change between two steps' masses both take it from here.
+   !---~---
+   elemental subroutine cas_content(cas, dry_air_mass, energy, water, co2)
+      type(cas_state_t), intent(in)  :: cas
+      real(wp),          intent(in)  :: dry_air_mass   ! [kg dry air/m2] (< 0: air given up)
+      real(wp),          intent(out) :: energy         ! [J/m2]
+      real(wp),          intent(out) :: water          ! [kg/m2]
+      real(wp),          intent(out) :: co2            ! [umol/m2]
+      energy = dry_air_mass * cas%can_enthalpy
+      water  = dry_air_mass * cas%can_mixr
+      co2    = dry_air_mass / mmdry * cas%can_co2
+   end subroutine cas_content
 
    !---~---
    !   The canopy air's content change when its dry-air mass moves between fast steps: the dry
@@ -329,9 +346,7 @@ contains
       d_water  = 0.0_wp
       d_co2    = 0.0_wp
       if (cas%dry_air_mass <= 0.0_wp) return
-      d_energy = (dry_air_mass - cas%dry_air_mass) * cas%can_enthalpy
-      d_water  = (dry_air_mass - cas%dry_air_mass) * cas%can_mixr
-      d_co2    = (dry_air_mass - cas%dry_air_mass) / mmdry * cas%can_co2
+      call cas_content(cas, dry_air_mass - cas%dry_air_mass, d_energy, d_water, d_co2)
    end subroutine cas_capacity_change
 
    !---~---

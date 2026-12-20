@@ -220,7 +220,7 @@ is read as the same air, $`r=q/(1-q)`$ and $`h=H\,(1+r)`$, at the same temperatu
 | the canopy air's enthalpy, mixing ratio and CO₂ (two-form box), eqs. (1)–(2) | `ed_canopy_air_space`: `cas_box_step_implicit`, `cas_box_time_deriv` |
 | what the box reads: dry-air mass, conductances, the atmosphere, the sources | `ed_canopy_air_space`: `cas_env_t` |
 | the reported H and the exported vapour's enthalpy, eq. (1a) | `ed_canopy_air_space`: `cas_atm_export`; checked by the `outflow_split` budget (`update_dynamic_state`, `ed_fast_integ_update`) |
-| dry-air mass $`M_d`$ | `ed_patch_state_vars`: `cas_dry_air_mass` (the frozen build and the slow ledger) |
+| dry-air mass $`M_d`$, and what a dry-air mass holds | `ed_patch_state_vars`: `cas_dry_air_mass` (the frozen build and the slow ledger), `cas_content` (`cas_set_depth`, `cas_capacity_change`) |
 | conductances, eq. (6) of canopy_aerodynamics | `ed_canopy_aerodynamics`: `cas_atm_conductances`, `canopy_air_conductances` |
 | condensation sink | `ed_canopy_air_space`: `cas_condensation` |
 | temperature ↔ enthalpy, $r$ ↔ $q$, dry-air density | `ed_therm_lib`: `cas_temp_to_enthalpy`, `cas_enthalpy_to_temp`, `cas_heat_capacity`, `mixing_ratio_to_specific_humidity`, `specific_humidity_to_mixing_ratio`, `sat_mixing_ratio`, `dry_air_density`, `latent_heat_vap` |
