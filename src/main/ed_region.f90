@@ -47,6 +47,7 @@ module ed_region
    use ed_slow_ledger,              only : slow_ledger_total_failures
    use ed_state_reduce,            only : reduce_cohort_to_polygon, W_BASAL_AREA, total_area, total_agb, total_lai,         &
                                            total_nplant
+   use ed_fast_dynamics,            only : fast_threads_t
    use ed_polygon,                  only : polygon_run_t, polygon_prepare, polygon_step, polygon_report,  &
                                            RUN_OK, RUN_FINISHED, RUN_ERR_NAN, RUN_ERR_AREA, RUN_ERR_BOUNDS
    use ed_output_types,             only : output_files_t, output_buffers_t
@@ -134,6 +135,12 @@ module ed_region
       type(phase_times_t)   :: times
       integer(lk)           :: tick_open = 0_lk
       real(wp),    allocatable :: poly_seconds(:), thread_seconds(:)
+      !---~---
+      !   The fast loop's step data, one per thread of the polygon loop, kept over the run: a
+      ! polygon's step takes its thread's, and a lone polygon's patch loop uses the first's
+      ! slots, one per thread (ed_fast_dynamics).
+      !---~---
+      type(fast_threads_t), allocatable :: threads(:)
    end type ed_region_t
 
 contains
@@ -222,6 +229,7 @@ contains
       allocate(reg%cost(places%ncell), source=0.0_wp)
       allocate(reg%poly_seconds(places%ncell), source=0.0_wp)
       allocate(reg%thread_seconds(cfg%n_threads), source=0.0_wp)
+      allocate(reg%threads(cfg%n_threads))
 
       if (reg%verbose) then
          write(*,'(a)') '==================== ED-MORE run ===================='
@@ -744,9 +752,11 @@ contains
          if (.not. was_running(p)) cycle
          call use_abrupt_underflow()   ! the mode belongs to the thread (ed_float_mode)
          call system_clock(tick0, tick_rate)
+         ith = 1_ik
+         !$ ith = int(omp_get_thread_num(), ik) + 1_ik
          do s = 1_ik, nstep
             call polygon_step(cfg, reg%met_src, reg%out_files, reg%out_bufs(p), reg%poly(p), reg%run(p),  &
-                              steps(s), st)
+                              reg%threads(ith), steps(s), st)
             if (st /= RUN_OK) then
                failed_step(p) = s
                exit
@@ -755,8 +765,6 @@ contains
          call system_clock(tick1)
          reg%cost(p) = real(tick1 - tick0, wp) / real(max(tick_rate, 1_ik), wp)
          !--- The run's compute seconds by polygon and by thread (each thread its own slot).
-         ith = 1_ik
-         !$ ith = int(omp_get_thread_num(), ik) + 1_ik
          reg%poly_seconds(p) = reg%poly_seconds(p) + reg%cost(p)
          reg%thread_seconds(ith) = reg%thread_seconds(ith) + reg%cost(p)
       end do

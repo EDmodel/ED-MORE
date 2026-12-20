@@ -454,6 +454,7 @@ module test_slow_state_carbon
                                record_wood_potential, draw_root_zone_water, shed_excess_tissue_water
    use ed_test_stand, only : one_stand
    use ed_stepper,                only : advance_one_step, run_ledgers_t
+   use ed_fast_dynamics,          only : fast_threads_t
    use ed_test_support, only : banner, build_test_config, check, check_close
    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan, ieee_positive_inf
    use ed_slow_ledger,  only : slow_ledger_t
@@ -467,6 +468,7 @@ module test_slow_state_carbon
 
    type(ed_config_t)   :: cfg
    type(polygon_t)     :: poly
+   type(fast_threads_t) :: threads   ! the fast loop's step data, kept over the steps as a run keeps it
    real(wp)    :: wood0, diameter0
    integer(ik) :: istep
 
@@ -482,7 +484,7 @@ contains
       wood0 = poly%cohort%wood_carbon(1)
       diameter0 = poly%cohort%diameter(1)
       do istep = 1_ik, 30_ik
-         call advance_one_step(poly, cfg, ledgers)                  ! growth + mortality only
+         call advance_one_step(poly, cfg, ledgers, threads)                  ! growth + mortality only
       end do
       call check(poly%cohort%wood_carbon(1) > wood0, 'carbon growth did not add wood_carbon')
       call check(poly%cohort%diameter(1) > diameter0,          'diameter did not increase with wood_carbon (the flip)')

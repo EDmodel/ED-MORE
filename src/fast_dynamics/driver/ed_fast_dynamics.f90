@@ -53,7 +53,7 @@ module ed_fast_dynamics
    implicit none
    private
 
-   public :: fast_dynamics
+   public :: fast_dynamics, fast_threads_t
 
    !---~---
    !   Slots of the reduction staging: each (patch, sub-step) writes its own cells, folded in patch
@@ -71,7 +71,7 @@ module ed_fast_dynamics
    !---~---
    !   Everything one fast step reads and writes besides cfg and the site, one per thread: the
    ! patch's static and dynamic state, its forcing, the step's output and its workspace.
-   ! Each is sized once per window, to the largest patch, and every reader loops to the
+   ! Each is sized to the largest patch its thread has met, and every reader loops to the
    ! active count, never to size().
    !---~---
    type :: fast_step_data_t
@@ -86,6 +86,17 @@ module ed_fast_dynamics
       !---~---
       type(fast_workspace_t), allocatable :: work
    end type fast_step_data_t
+
+   !---~---
+   !   The patch loop's step data, one slot per thread, kept over the run: its own thread sizes
+   ! a slot and writes it first (ensure_step_data, in the loop), so its memory is that thread's
+   ! and a window allocates nothing the last one had. A step reads nothing a patch leaves in
+   ! them: every record the step reads it sets first (docs/science/numerical_scheme.md §6a).
+   ! A region keeps one per thread of its polygon loop (polygon_step); a test keeps its own.
+   !---~---
+   type :: fast_threads_t
+      type(fast_step_data_t), allocatable :: slot(:)
+   end type fast_threads_t
 
 contains
 
@@ -131,12 +142,13 @@ contains
    ! (poly%deferred%seed_canopy_air) puts the canopy air at the window's first sample and clears
    ! the flag.
    !---~---
-   subroutine fast_dynamics(poly, cfg, met_src, met_cur, step_start, worst_energy, worst_water,  &
+   subroutine fast_dynamics(poly, cfg, threads, met_src, met_cur, step_start, worst_energy, worst_water,  &
                             n_budget_fail, out_bufs, run_energy_budget, run_water_budget,      &
                             run_face_budget, patch_threads, run_work, run_outflow_fail, run_times,     &
                             run_counts, run_register)
       type(polygon_t),      intent(inout) :: poly
       type(ed_config_t),  intent(in)      :: cfg
+      type(fast_threads_t), intent(inout) :: threads              ! the patch loop's step data, kept over the run
       type(met_source_t), optional, intent(in)    :: met_src       ! the run's forcing source (read-only here)
       type(met_cursor_t), optional, intent(inout) :: met_cur       ! this polygon's cursor (per-sub-step met)
       type(ed_time_t),    optional, intent(in)    :: step_start    ! calendar time at the start of this slow step
@@ -187,12 +199,6 @@ contains
       integer(ik),    allocatable :: patch_work(:,:)                             ! (N_WORK, patch) work over the steps
       real(wp),       allocatable :: rain_sub(:), snow_sub(:)                  ! (sub-step) the patches' split
       type(budget_t) :: site_energy_budget, site_water_budget, site_face_budget
-      !---~---
-      !   The step data: one per thread, indexed by thread number and aliased with `associate`
-      ! in the loop. An array, not OpenMP private copies or BLOCK locals, which ifx builds
-      ! through shared compiler-made storage (docs/building.md, "Compilers").
-      !---~---
-      type(fast_step_data_t), allocatable :: step_data(:)
       real(wp)    :: area
       real(wp)    :: t_buried   ! [K] the ground's surface, where a buried crown sits
       integer(ik) :: ip, isub, npatch, ncoh_max, nsub, n_thread, ith, is_p, k, iv
@@ -285,16 +291,20 @@ contains
                red_nfail(max(npatch,1_ik)), patch_work(N_WORK, max(npatch,1_ik)))
       allocate(red_nfail_outflow(max(npatch,1_ik)), red_register(max(npatch,1_ik)))
 
-      !--- The step data, sized to the largest patch.
+      !---~---
+      !   The step data: a slot per thread, indexed by thread number and aliased with `associate`
+      ! in the loop, which its thread sizes to the largest patch. An array, not OpenMP private
+      ! copies or BLOCK locals, which ifx builds through shared compiler-made storage
+      ! (docs/building.md, "Compilers").
+      !---~---
       ncoh_max = 0_ik
       do ip = 1_ik, npatch
          ncoh_max = max(ncoh_max, poly%patch%cohort_count(ip))
       end do
-      allocate(step_data(n_thread))
-      do ith = 1_ik, n_thread
-         call ensure_step_data(step_data(ith), ncoh_max, poly%cohort%diag%active)
-         step_data(ith)%work%times%on = times%on
-      end do
+      if (allocated(threads%slot)) then
+         if (size(threads%slot) < n_thread) deallocate(threads%slot)
+      end if
+      if (.not. allocated(threads%slot)) allocate(threads%slot(n_thread))
 
       !---~---
       !   A tower's sensor stands a fixed height above the site's mean zero plane, so each patch's
@@ -311,8 +321,9 @@ contains
          do iv = 1_ik, npatch
             ith = 1_ik
             !$ ith = int(omp_get_thread_num(), ik) + 1_ik
-            call gather_patch(poly, cfg, iv, step_data(ith)%static, step_data(ith)%dynamic)
-            patch_displace(iv) = step_data(ith)%static%displace
+            call ensure_step_data(threads%slot(ith), ncoh_max, poly%cohort%diag%active, times%on)
+            call gather_patch(poly, cfg, iv, threads%slot(ith)%static, threads%slot(ith)%dynamic)
+            patch_displace(iv) = threads%slot(ith)%static%displace
          end do
          call site_mean_displacement(poly, patch_displace, site_displace)
       end if
@@ -349,7 +360,8 @@ contains
          !--- This thread's step data; without OpenMP the `!$` line is a comment: slot 1.
          ith = 1_ik
          !$ ith = int(omp_get_thread_num(), ik) + 1_ik
-         associate (sd => step_data(ith))
+         call ensure_step_data(threads%slot(ith), ncoh_max, poly%cohort%diag%active, times%on)
+         associate (sd => threads%slot(ith))
          is_p = poly%patch%owner_site(ip)
          area = patch_polygon_area(poly, ip)
          sub_lap = timer_tick(sd%work%times)
@@ -545,27 +557,34 @@ contains
          end do
       end if
       do ith = 1_ik, n_thread
-         if (present(run_counts) .and. allocated(step_data(ith)%work%counts))                                  &
-            call solve_counts_merge(run_counts, step_data(ith)%work%counts)
-         if (present(run_times))  call timer_merge(run_times, step_data(ith)%work%times)
+         if (.not. allocated(threads%slot(ith)%work)) cycle   ! a thread that ran no patch
+         associate (work => threads%slot(ith)%work)
+            if (allocated(work%counts)) then
+               if (present(run_counts)) call solve_counts_merge(run_counts, work%counts)
+               work%counts = solve_counts_t()
+            end if
+            if (present(run_times)) call timer_merge(run_times, work%times)
+            work%times = phase_times_t()   ! the thread's records start the next window empty
+         end associate
       end do
       call timer_since(times, PH_FOLD, lap)
       if (present(run_times)) call timer_merge(run_times, times)
    end subroutine fast_dynamics
 
    !---~---
-   !   Size one thread's step data for patches of up to n cohorts; capture turns the per-cohort
-   ! diagnostic capture on.
+   !   Size one thread's step data for patches of up to n cohorts, keeping what already holds
+   ! them; capture turns the per-cohort diagnostic capture on, timed the phase timers.
    !---~---
-   subroutine ensure_step_data(sd, n, capture)
+   subroutine ensure_step_data(sd, n, capture, timed)
       type(fast_step_data_t), intent(inout) :: sd
       integer(ik),            intent(in)    :: n
-      logical,                intent(in)    :: capture
+      logical,                intent(in)    :: capture, timed
       call ensure_static_capacity(sd%static, n)
       call ensure_dynamic_capacity(sd%dynamic, n)
       call ensure_forcing_capacity(sd%forcing, n)
       call ensure_output_capacity(sd%out, n, capture)
       if (.not. allocated(sd%work)) allocate(sd%work)
+      sd%work%times%on = timed
    end subroutine ensure_step_data
 
 end module ed_fast_dynamics

@@ -748,9 +748,13 @@ the last month.
 Each thread's per-patch scratch is an explicit pool indexed by thread number rather than an OpenMP
 `private` clause, because ifx builds private copies of a derived type through a static mold that every
 thread writes: a data race that gives exactly the thread-count-dependent answers the patch-order fold
-exists to prevent (`docs/building.md`, the portability traps). The stage Newton's source slopes (§3)
-live in that pool too, and are cleared when each patch's day starts, so a patch never starts from
-slopes another patch left on its thread.
+exists to prevent (`docs/building.md`, the portability traps). The pool is kept over the run, one
+per thread of a region's polygon loop, and each thread sizes its own slot to the largest patch it
+has met and writes it first, so its memory sits by that thread and a day allocates nothing the last
+one had. A step sets every record it reads before reading it, so a patch reads nothing another patch,
+or another polygon, left on its thread. The stage Newton's source slopes (§3) live in that pool too,
+and are cleared when each patch's day starts, so a patch never starts from slopes another patch left
+on its thread.
 
 ### What threading buys
 

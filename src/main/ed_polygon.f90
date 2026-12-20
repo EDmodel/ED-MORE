@@ -25,6 +25,7 @@ module ed_polygon
    use ed_polygon_state_vars,         only : polygon_t, reset_step_diagnostics
    use ed_state_coupling,             only : restructure_due, raise_restructure
    use ed_stepper,                    only : run_ledgers_t, advance_one_step
+   use ed_fast_dynamics,              only : fast_threads_t
    use ed_fast_integ_types,           only : WORK_WATER_NFAIL, WORK_WATER_FORCED_NEWTON, WORK_WATER_FORCED_FAST,   &
                                              WORK_WATER_FORCED_CUT, WORK_WATER_FORCED_COHORT,                      &
                                              WORK_WATER_NODE_UNSOLVED, WORK_STACK_NEWTON, WORK_STACK_FALLBACK,     &
@@ -115,15 +116,17 @@ contains
    ! in the order of processes), the output tick, the step's diagnostics zeroed and the
    ! restructuring a month boundary owes, and the state guard. The step's forcing is
    ! already loaded into `met_src`; closed output records are queued in the polygon's
-   ! buffers, `out_bufs`.
+   ! buffers, `out_bufs`. `threads` is the fast loop's step data of the thread that runs
+   ! the step, kept over the run.
    !---~---
-   subroutine polygon_step(cfg, met_src, out_files, out_bufs, poly, run, step, status)
+   subroutine polygon_step(cfg, met_src, out_files, out_bufs, poly, run, threads, step, status)
       type(ed_config_t),      intent(in)    :: cfg
       type(met_source_t),     intent(in)    :: met_src
       type(output_files_t),   intent(in)    :: out_files
       type(output_buffers_t), intent(inout) :: out_bufs   ! this polygon's share of out_files
       type(polygon_t),        intent(inout) :: poly
       type(polygon_run_t),    intent(inout) :: run
+      type(fast_threads_t),   intent(inout) :: threads
       type(calendar_step_t),  intent(in)    :: step
       integer(ik),            intent(out)   :: status
       integer(ik) :: n_cohort_max
@@ -138,7 +141,7 @@ contains
       ! patches or cohorts, so the most a restructuring left are counted after it.
       !---~---
       restructured = restructure_due(poly%deferred)
-      call advance_one_step(poly, cfg, run%ledgers, met_src=met_src, met_cur=run%met_cur,               &
+      call advance_one_step(poly, cfg, run%ledgers, threads, met_src=met_src, met_cur=run%met_cur,      &
                             step_start=step%start, out_bufs=out_bufs, patch_threads=run%patch_threads)
       call warn_outgrown_sensor(cfg, run, label_of(run), time_to_string(step%start))
       if (restructured) then
