@@ -313,26 +313,28 @@ contains
    end subroutine root_water_uptake
 
    !---~---
-   !   root_water_uptake for every layer of a cohort's profile, and nothing from a
-   ! layer without roots (g_rhizo <= 0). The wood's derivative is minus the soil's,
-   ! so it is not returned.
+   !   root_water_uptake for every layer of a cohort's profile, each layer's rhizosphere
+   ! times its roots' contact with it, and nothing from a layer without roots or contact
+   ! (their product <= 0). The wood's derivative is minus the soil's, so it is not returned.
    !---~---
-   pure subroutine root_water_uptake_profile(nsl, g_rhizo, k_soil, psi_soil, z_soil, psi_wood, u,      &
+   pure subroutine root_water_uptake_profile(nsl, g_rhizo, contact, k_soil, psi_soil, z_soil, psi_wood, u, &
                                              du_dpsi_soil, du_dk)
       integer(ik), intent(in)  :: nsl   ! number of soil layers
       real(wp),    intent(in)  :: g_rhizo(nsl), k_soil(nsl), psi_soil(nsl), z_soil(nsl), psi_wood   ! as root_water_uptake's
+      real(wp),    intent(in)  :: contact(nsl)                                                    ! [-] root-soil contact
       real(wp),    intent(out) :: u(nsl), du_dpsi_soil(nsl), du_dk(nsl)                           ! as root_water_uptake's
-      real(wp)    :: du_dpsi_wood
+      real(wp)    :: du_dpsi_wood, g
       integer(ik) :: k
       do k = 1_ik, nsl
-         if (g_rhizo(k) <= 0.0_wp) then
+         g = g_rhizo(k) * contact(k)
+         if (g <= 0.0_wp) then
             u(k) = 0.0_wp
             du_dpsi_soil(k) = 0.0_wp
             du_dk(k) = 0.0_wp
             cycle
          end if
-         call root_water_uptake(g_rhizo(k), k_soil(k), psi_soil(k), z_soil(k), psi_wood, u(k),          &
-                                du_dpsi_soil(k), du_dpsi_wood, du_dk(k))
+         call root_water_uptake(g, k_soil(k), psi_soil(k), z_soil(k), psi_wood, u(k), du_dpsi_soil(k),       &
+                                du_dpsi_wood, du_dk(k))
       end do
    end subroutine root_water_uptake_profile
 

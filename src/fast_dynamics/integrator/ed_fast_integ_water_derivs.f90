@@ -195,7 +195,7 @@ contains
       type(arrowhead_system_t),  intent(inout) :: sys   ! the flows' Jacobian, written when with_jacobian
       logical,                   intent(in)    :: with_jacobian
       logical,         optional, intent(in)    :: cut(:) ! (nsoil) nodes detached from the solve
-      integer(ik) :: k, i, ca, cb, c, nsl, nsoil, n_porous, soff
+      integer(ik) :: k, i, ca, cb, c, nsl, nsoil, n_porous, soff, nr
       real(wp) :: q, dq_pa, dq_pb, dqa, dqb, u, s, ds_w, ds_l
       real(wp) :: e, de, qbot, dsrc, e_vap(N_EVAP_MAX), de_vap(N_EVAP_MAX, N_EVAP_MAX)
       real(wp) :: psi_w, dpsi_w, u_sum, dqb_sum, du_dpsi(profile%n_active), du_dk(profile%n_active)
@@ -294,21 +294,27 @@ contains
       !---~---
       !   Each cohort: uptake from its layers, sapflow to its leaves, and transpiration. The
       ! cohort's uptake comes from its whole root profile at once, each layer's conductance
-      ! times its roots' contact with it (none once it freezes); its own sums are kept in
-      ! scalars over its layers and written once. The roots take nothing from the porous layers,
-      ! nor from a layer detached from the solve.
+      ! times its roots' contact with it (none once it freezes), down to its deepest rooted
+      ! layer (n_rooted): the layers below take nothing and carry no slopes. Its own sums are
+      ! kept in scalars over its layers and written once. The roots take nothing from the
+      ! porous layers, nor from a layer detached from the solve.
       !---~---
       ev%root_link = 0.0_wp
       do i = 1_ik, static%n
          psi_w = ev%psi_coh(WOOD, i)
          dpsi_w = ev%dpsi_coh(WOOD, i)
-         call root_water_uptake_profile(nsl, static%g_rhizo(1:nsl, i) * drive%root_contact(1:nsl),                  &
-                                        ev%k_soil(soff+1:nsoil), ev%psi_soil(soff+1:nsoil), profile%z_node(1:nsl),    &
-                                        psi_w,                                                                        &
-                                        ev%uptake(1:nsl, i), du_dpsi, du_dk)
+         nr = min(static%n_rooted(i), nsl)
+         call root_water_uptake_profile(nr, static%g_rhizo(1:nr, i), drive%root_contact(1:nr),                       &
+                                        ev%k_soil(soff+1:soff+nr), ev%psi_soil(soff+1:soff+nr), profile%z_node(1:nr), &
+                                        psi_w, ev%uptake(1:nr, i), du_dpsi(1:nr), du_dk(1:nr))
+         ev%uptake(nr+1:nsl, i) = 0.0_wp
+         if (with_jacobian) then
+            sys%b(soff+nr+1:nsoil, i) = 0.0_wp
+            sys%c(soff+nr+1:nsoil, i) = 0.0_wp
+         end if
          u_sum = 0.0_wp
          dqb_sum = 0.0_wp
-         do k = 1_ik, nsl
+         do k = 1_ik, nr
             c = soff + k
             ev%root_link(c) = max(ev%root_link(c), abs(du_dpsi(k) * ev%dpsi_soil(c) + du_dk(k) * ev%dk_soil(c)),   &
                                   abs(du_dpsi(k) * dpsi_w))

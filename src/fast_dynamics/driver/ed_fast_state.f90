@@ -467,6 +467,9 @@ contains
                                                            hyd%pft(static%pft(i))%fine_root_radius)
          end do
       end do
+      do i = 1_ik, n
+         static%n_rooted(i) = findloc(static%g_rhizo(1:nsl, i) > 0.0_wp, .true., dim=1, back=.true., kind=ik)
+      end do
    end subroutine derive_cohort_terms
 
    !---~---

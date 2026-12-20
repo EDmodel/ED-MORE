@@ -110,6 +110,8 @@ module ed_fast_integ_types
       real(wp),    allocatable :: k_plant(:)              ! [kg/s/MPa per m2 ground] intact wood-to-leaf conductance
       real(wp),    allocatable :: g_rhizo(:,:)            ! (n_soil_layer_max, n) rhizosphere conductance per
                                                           ! unit soil conductivity [kg/s/MPa per m2, per m/s]
+      integer(ik), allocatable :: n_rooted(:)             ! the deepest layer with a rhizosphere (g_rhizo > 0), 0 with
+                                                          ! none; no layer below it takes up water
       real(wp),    allocatable :: crown_head(:)           ! [MPa] hydrostatic head from the wood to the leaves
       real(wp),    allocatable :: bwood_water(:)          ! [kgC/plant] sapwood and fine roots, the carbon of the
                                                           ! network's wood store
@@ -483,7 +485,8 @@ contains
                static%diameter(n), static%broot(n), static%bleaf(n), static%bsap(n), static%sap_area(n),           &
                static%bwood(n), static%vcmax25(n), static%rd25(n), static%dmax_psi_leaf(n))
       allocate(static%root_frac(n_soil_layer_max, n), static%k_plant(n), static%g_rhizo(n_soil_layer_max, n),      &
-               static%crown_head(n), static%bwood_water(n), static%leaf_dry_hcap(n), static%wood_dry_hcap(n))
+               static%n_rooted(n), static%crown_head(n), static%bwood_water(n), static%leaf_dry_hcap(n),           &
+               static%wood_dry_hcap(n))
       static%pft = 1_ik
       static%order = [(n - i + 1_ik, i = 1_ik, n)]   ! tallest first, as the gather leaves them
       static%lai = 0.0_wp
@@ -520,6 +523,7 @@ contains
       static%root_frac = 0.0_wp
       static%k_plant = 0.0_wp
       static%g_rhizo = 0.0_wp
+      static%n_rooted = n_soil_layer_max   ! every layer read until derive_cohort_terms finds the roots
       static%crown_head = 0.0_wp
       static%bwood_water = 0.0_wp
       static%leaf_dry_hcap = 0.0_wp
