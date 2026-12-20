@@ -168,7 +168,8 @@ contains
       !---~---
       call ground_stage(dt_fast, cfg, site, static, day, forcing, dynamic, out, frozen)
       if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground, frozen%surface,   &
-                                                         frozen%veg_surface%frozen_cover, forcing, rad, counts)
+                                                         frozen%veg_surface%frozen_cover, forcing, rad,          &
+                                                         exact_skips=day%exact_skips, counts=counts)
 
       !---~---
       !   The processes' rates at the start state. The ground's top beneath the water layer is the

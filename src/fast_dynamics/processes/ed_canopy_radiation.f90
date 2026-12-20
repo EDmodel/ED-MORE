@@ -85,13 +85,15 @@ contains
    ! by interception. A cohort with no leaf or wood area takes the leaf optics, and one that
    ! absorbs nothing has its leaf shares 1. Where snow lies in a crown (snow_cover, a shortwave
    ! band), its leaves and wood scatter as their own surface and the snow's mixed by the share it
-   ! covers (snow_on_surface).
+   ! covers (snow_on_surface). has_beam is whether a beam arrives in the band: without one the
+   ! beam's optics multiply nothing, and take their no-beam values.
    !---~---
-   subroutine blend_cohort_optics(optics, band, ncoh, pft, elai, ewai, kleaf, kwood,         &
+   subroutine blend_cohort_optics(optics, band, has_beam, ncoh, pft, elai, ewai, kleaf, kwood,         &
                                   omega, beta, omega_beam, beta0, kdir, leaf_frac, beam_leaf_frac, &
                                   snow_cover, snow_reflect, snow_transmit)
       type(rad_pft_optics_t), intent(in)  :: optics     ! the per-PFT optics table
       integer(ik),            intent(in)  :: band, ncoh ! band index, number of cohorts
+      logical,                intent(in)  :: has_beam   ! a direct beam arrives in the band
       integer(ik),            intent(in)  :: pft(ncoh)  ! each cohort's PFT
       real(wp),               intent(in)  :: elai(ncoh), ewai(ncoh)   ! [m2/m2] clumping-corrected leaf, wood area index
       real(wp),               intent(in)  :: kleaf(ncoh), kwood(ncoh) ! [-] beam extinction per unit leaf, wood area (any band)
@@ -142,7 +144,7 @@ contains
          ! hwood are the areas the sun sees; beta0 = (1 + gc/k)/2 is the mean of the tissues'
          ! upscatter (1 + g/k)/2 weighted by them.
          !---~---
-         if (optics%has_beam(band)) then
+         if (has_beam) then
             kdir(i)  = kleaf(i) + ww * (kwood(i) - kleaf(i))
             beta0(i) = 0.5_wp * (1.0_wp + gc / max(kdir(i), tiny_num))
             hleaf    = elai(i) * kleaf(i)
@@ -410,7 +412,7 @@ contains
    ! band, is the share of each cohort's leaves and wood the crowns' snow covers.
    !---~---
    subroutine canopy_radiation(optics, forcing, ncoh, pft, height, lai, wai, leaf_temp, wood_temp, flux,      &
-                               snow_cover, snow_reflect, snow_transmit, n_dark)
+                               snow_cover, snow_reflect, snow_transmit, n_dark, exact_skips)
       type(rad_pft_optics_t), intent(in)  :: optics     ! the per-PFT optics table
       type(rad_env_t),    intent(in)  :: forcing        ! per-band incident radiation and ground boundary
       integer(ik),            intent(in)  :: ncoh       ! number of cohorts
@@ -422,6 +424,7 @@ contains
       real(wp), optional,     intent(in)  :: snow_cover(ncoh)   ! [-] the crowns' snow's cover of each cohort
       real(wp), optional,     intent(in)  :: snow_reflect(:), snow_transmit(:)   ! (band) [-] the snow's optics
       integer(ik), optional,  intent(out) :: n_dark     ! the bands skipped as dark (the work counts)
+      logical,     optional,  intent(in)  :: exact_skips   ! solve a beam band with no beam as one (default); off only to test it
 
       real(wp), dimension(max(ncoh,1)) :: elai, ewai, etai, omega, beta, beta0, kdir, leaf_frac
       real(wp), dimension(max(ncoh,1)) :: omega_beam, beam_leaf_frac
@@ -439,6 +442,12 @@ contains
       logical     :: kdir_done(size(optics%lidf, 2))
       real(wp)    :: gc_l, dn_ground, up_ground, albedo, incid_tot, beam_abs_l
       integer(ik) :: b, i, ip
+      !---~---
+      !   Whether a direct beam arrives in each band: a beam band whose beam is zero (night,
+      ! twilight, an overcast sky) is solved as a diffuse band, as every beam term multiplies the
+      ! zero beam, and the sun's angle is not needed at all when no band has a beam.
+      !---~---
+      logical     :: beam_on(forcing%n_band)
 
       call ensure_rad_out(flux, forcing%n_band, ncoh)
 
@@ -480,7 +489,13 @@ contains
       !---~---
       kleaf_coh(1:ncoh) = 0.0_wp
       kwood_coh(1:ncoh) = 0.0_wp
-      if (any(optics%has_beam(1:forcing%n_band))) then
+      do b = 1_ik, forcing%n_band
+         beam_on(b) = optics%has_beam(b) .and. forcing%incid_beam(b) /= 0.0_wp
+      end do
+      if (present(exact_skips)) then
+         if (.not. exact_skips) beam_on(1:forcing%n_band) = optics%has_beam(1:forcing%n_band)
+      end if
+      if (any(beam_on)) then
          kdir_done = .false.
          do i = 1_ik, ncoh
             ip = pft(i)
@@ -506,7 +521,7 @@ contains
             if (present(n_dark)) n_dark = n_dark + 1_ik
             cycle
          end if
-         call blend_cohort_optics(optics, b, ncoh, pft, elai(1:ncoh), ewai(1:ncoh),                 &
+         call blend_cohort_optics(optics, b, beam_on(b), ncoh, pft, elai(1:ncoh), ewai(1:ncoh),     &
                                   kleaf_coh(1:ncoh), kwood_coh(1:ncoh), omega(1:ncoh), beta(1:ncoh), &
                                   omega_beam(1:ncoh), beta0(1:ncoh), kdir(1:ncoh), leaf_frac(1:ncoh), &
                                   beam_leaf_frac(1:ncoh), snow_cover, snow_reflect, snow_transmit)
@@ -596,7 +611,7 @@ contains
                emis_l(il) = 0.0_wp
             end if
             beta_l(il) = 0.5_wp * (1.0_wp + gc_l)
-            if (optics%has_beam(b)) then
+            if (beam_on(b)) then
                beta0_l(il) = 0.5_wp * (1.0_wp + gc_l / max(kdir_l(il), tiny_num))
             else
                beta0_l(il) = 0.0_wp
@@ -618,7 +633,7 @@ contains
          call solve_band(nlayer, etai_l(1:nlayer), omega_l(1:nlayer), beta_l(1:nlayer),        &
                          omega_beam_l(1:nlayer), beta0_l(1:nlayer), kdir_l(1:nlayer),           &
                          emis_l(1:nlayer), forcing%incid_beam(b), forcing%incid_diff(b),        &
-                         forcing%grnd_refl(b), forcing%grnd_emiss(b), optics%has_beam(b),        &
+                         forcing%grnd_refl(b), forcing%grnd_emiss(b), beam_on(b),                &
                          optics%has_emission(b), abs_l(1:nlayer), hit_l(1:nlayer),              &
                          inc_l(1:nlayer), dn_ground, up_ground, albedo)
 

@@ -38,7 +38,8 @@ contains
    ! outputs go back through it. The two-stream's records are the caller's (rad), kept from step
    ! to step.
    !---~---
-   subroutine canopy_ground_radiation(cfg, static, dynamic, ground, surface, crown_snow, forcing, rad, counts)
+   subroutine canopy_ground_radiation(cfg, static, dynamic, ground, surface, crown_snow, forcing, rad, exact_skips, &
+                                      counts)
       type(ed_config_t),            intent(in)    :: cfg
       type(fast_static_state_t),    intent(in)    :: static     ! the cohorts (gather order, top first)
       type(fast_dynamic_state_t),   intent(in)    :: dynamic    ! the tissues' and the top soil node's temperatures
@@ -48,6 +49,7 @@ contains
       real(wp),                     intent(in)    :: crown_snow(:)  ! [-] each cohort's share its crown's snow covers
       type(fast_forcing_t),         intent(inout) :: forcing    ! the sky in; the absorbed radiation out
       type(radiation_work_t),       intent(inout) :: rad      ! the two-stream's forcing, output and ground optics
+      logical,              optional, intent(in)    :: exact_skips   ! the two-stream's (canopy_radiation)
       type(solve_counts_t), optional, intent(inout) :: counts   ! the dark bands the solve skipped
       !--- The ground's surfaces top down: the water layer, the porous layers, the bare soil.
       integer(ik), parameter :: N_GROUND = N_SURFACE + 1_ik, BARE = N_GROUND
@@ -135,7 +137,7 @@ contains
                                snow_cover=snow_bt,                                                                 &
                                snow_reflect=[cfg%surf_snow_reflect_vis, cfg%surf_snow_reflect_nir, 0.0_wp],       &
                                snow_transmit=[cfg%surf_snow_transmit_vis, cfg%surf_snow_transmit_nir, 0.0_wp],    &
-                               n_dark=n_dark)
+                               n_dark=n_dark, exact_skips=exact_skips)
          call tally(counts, SC_RADIATION_SKIP, n_dark)
 
          !--- inverse-scatter: RT index j (bottom->top) maps to gather index static%order(j).
