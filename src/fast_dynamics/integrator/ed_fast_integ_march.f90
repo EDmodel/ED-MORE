@@ -14,7 +14,7 @@ module ed_fast_integ_march
    use ed_constants,             only : n_soil_layer_max
    use ed_therm_lib,             only : cas_temp_to_enthalpy, cas_enthalpy_to_temp
    use ed_biophysics_params,     only : aero_params_t
-   use ed_canopy_aerodynamics,   only : aero_env_t, aero_args_t
+   use ed_canopy_aerodynamics,   only : aero_env_t
    use ed_canopy_air_space,      only : cas_env_t
    use ed_surface,               only : store_exchange_t
    use ed_ground_surface_lib,    only : porous_layer_temp
@@ -105,16 +105,17 @@ module ed_fast_integ_march
       !---~---
       !   The box's conductances are the state^n values, which seed the march and the diagnostics; a stage
       ! re-solves them at its own canopy-air state (docs/science/numerical_scheme.md §2, item 3;
-      ! docs/science/canopy_aerodynamics.md §2). mo_live says env and geom below are set: it
+      ! docs/science/canopy_aerodynamics.md §2). mo_live says env and the roughness below are set: it
       ! is false for a hand-built record, which supplies its own conductances (a re-solve from
       ! unset roughness and wind would not converge), true from build_frozen, and false
       ! again in ESDIRK2's stage copy once refreshed, so the Newton's repeated evaluations reuse
       ! it.
       !---~---
-      logical :: mo_live = .false.            ! env and geom are set => re-solve per evaluation
+      logical :: mo_live = .false.            ! env and the roughness are set => re-solve per evaluation
       type(aero_params_t) :: aero_cfg         ! MO constants (copy; POD)
       type(aero_env_t)    :: env              ! the step's aerodynamic environment: the reference level, the canopy air
-      type(aero_args_t)   :: geom             ! the canopy geometry the roughness and displacement come from
+      real(wp) :: displace      = 0.0_wp      ! [m] the canopy's displacement height (flow_geom's)
+      real(wp) :: rough         = 0.0_wp      ! [m] its roughness length
       real(wp) :: nee_biotic    = 0.0_wp      ! [umol/m2/s] frozen biotic CO2 source (Ra+Rh-GPP)
       !---~---
       !   The canopy air's densities and specific heat, held for the step at its start state: the

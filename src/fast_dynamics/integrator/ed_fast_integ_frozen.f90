@@ -930,7 +930,8 @@ contains
       type(cas_boundary_t),    intent(inout) :: cas
       type(surface_env_t),     intent(inout) :: ground
       cas%aero_cfg     = aero_cfg
-      cas%geom         = geom
+      cas%displace     = geom%displace
+      cas%rough        = geom%rough
       !---~---
       !   Live inputs license the per-stage re-solve; a record not built here (a test fixture)
       ! leaves mo_live false, and its box conductances are used as given.

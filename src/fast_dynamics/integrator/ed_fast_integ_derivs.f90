@@ -54,7 +54,7 @@ contains
       logical     :: capped
       tcas = cas_enthalpy_to_temp(cas_enthalpy, cas_mixr)
       !--- The pre-pass solved at tcas too, so only the state differs from its solve.
-      call canopy_air_conductances(cas%aero_cfg, cas%env, cas%geom, cas%rho_dry, tcas,                   &
+      call canopy_air_conductances(cas%aero_cfg, cas%env, cas%displace, cas%rough, cas%rho_dry, tcas,      &
                                    mixing_ratio_to_specific_humidity(cas_mixr), g_atm_heat, g_atm_vapour, g_atm_co2, &
                                    n_sweep=n_sweep, capped=capped)
       if (present(counts)) then
