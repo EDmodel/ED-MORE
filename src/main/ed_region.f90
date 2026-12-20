@@ -926,7 +926,7 @@ contains
       else
          if (reg%verbose) then
             write(*,'(a)') '-----------------------------------------------------------------------------'
-            write(*,'(a)') '  polygon      lat      lon  AGB kgC/m2    LAI  cohorts  area error  energy/water/slow fails'
+            write(*,'(a)') '  polygon      lat      lon  AGB kgC/m2    LAI  cohorts  area error  energy/water/split/slow fails'
          end if
          do p = 1_ik, size(reg%poly, kind=ik)
             associate (poly => reg%poly(p), run => reg%run(p))
@@ -935,12 +935,22 @@ contains
                   st = RUN_ERR_AREA
                   n_bad = n_bad + 1_ik
                end if
+               !---~---
+               !   The whole-column checks, as polygon_report counts them for a single polygon: the
+               ! energy and water budgets and the splits of a diagnostic into the flows that make it;
+               ! then the slow ledger's.
+               !---~---
                if (reg%verbose)                                                                    &
-                  write(*,'(i9,2f9.2,f12.4,f7.3,i9,es12.2,3(1x,i0))') poly%id,                      &
+                  write(*,'(i9,2f9.2,f12.4,f7.3,i9,es12.2,4(1x,i0))') poly%id,                      &
                         poly%latitude_deg, poly%longitude_deg, total_agb(poly),                     &
                         total_lai(poly), poly%cohort%n, a1 - 1.0_wp,                          &
                         run%ledgers%energy%n_fail, run%ledgers%water%n_fail,                        &
-                        slow_ledger_total_failures(run%ledgers%slow)
+                        run%ledgers%split_fail, slow_ledger_total_failures(run%ledgers%slow)
+               associate (n_fail => run%ledgers%energy%n_fail + run%ledgers%water%n_fail + run%ledgers%split_fail)
+                  if (n_fail > 0_ik)                                                                &
+                     write(*,'(a,i0,a,i0,a)') ' WARNING: polygon ', poly%id, ': ', n_fail,            &
+                        ' whole-column budget checks breached tolerance (see [fast].debug_error to make this fatal)'
+               end associate
                if (slow_ledger_total_failures(run%ledgers%slow) > 0_ik)                              &
                   write(*,'(a,i0,a,i0,a)') ' WARNING: polygon ', poly%id, ': ',                       &
                         slow_ledger_total_failures(run%ledgers%slow),                                  &
