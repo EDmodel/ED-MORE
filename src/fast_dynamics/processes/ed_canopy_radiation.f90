@@ -5,8 +5,10 @@
 ! cohorts run bottom (1) to top (ncoh) and every flux is absolute W/m2. ground_optics sets
 ! the ground's reflectance and emission, the lower boundary (§4). canopy_radiation blends
 ! each cohort's leaf and wood optics (§2), solves each band by the adding method
-! (solve_band, layer_rt; §3) and splits each cohort's absorbed radiation into leaves and
-! wood, each tissue emitting at its own temperature (§4). The per-PFT optics table is
+! (solve_band, layer_modes; §3) and splits each cohort's absorbed radiation into leaves and
+! wood, each tissue emitting at its own temperature (§4). What the day fixes, the cohorts'
+! areas and layers and each band's diffuse optics without snow in the crowns, a caller that
+! keeps it builds once (build_radiation_structure). The per-PFT optics table is
 ! built at load (ed_pft_derive).
 !---~---
 module ed_canopy_radiation
@@ -21,6 +23,7 @@ module ed_canopy_radiation
    public :: ground_optics
    public :: canopy_radiation
    public :: rad_env_t, rad_out_t, ground_optics_env_t, ensure_rad_env, ensure_ground_optics_env
+   public :: rad_structure_t, build_radiation_structure
    public :: layer_beam_sources   ! used only by the tests
 
    !---~---
@@ -73,87 +76,167 @@ module ed_canopy_radiation
       real(wp)              :: soil_temp  = 298.0_wp  ! [K] ground (skin) temperature
    end type ground_optics_env_t
 
+   !---~---
+   !   One layer's diffuse two-stream modes (docs/science/canopy_radiation_transfer.md eqs.
+   ! (8)-(9a)), which the layer's diffuse transfer and its beam's sources share (layer_modes,
+   ! beam_sources): its attenuation att and backscatter sigb, the diffuse rate m and the
+   ! semi-infinite reflectance rinf, e = exp(-m etai), 1 - e**2 and the denominator
+   ! d = 1 - rinf**2 e**2; and its diffuse reflectance rdd, transmittance tdd and absorptance adiff.
+   !---~---
+   type :: layer_modes_t
+      real(wp) :: att = 1.0_wp, sigb = 0.0_wp, m = 0.0_wp, rinf = 0.0_wp   ! [-], [-], [1/(m2/m2)], [-]
+      real(wp) :: e = 1.0_wp, one_e2 = 0.0_wp, d = 1.0_wp                   ! [-]
+      real(wp) :: rdd = 0.0_wp, tdd = 1.0_wp, adiff = 0.0_wp                ! [-]
+   end type layer_modes_t
+
+   !---~---
+   !   One band's diffuse optics over the canopy, which neither the sun nor the tissues'
+   ! temperatures change (band_diffuse_optics): each cohort's leaf and wood single-scatter albedos
+   ! ol and ow (under its crown's snow), its blended omega, asymmetry gc and backscatter beta, its
+   ! leaves' share of the diffuse light it absorbs and its absorptivity-weighted area
+   ! wabs = (1 - omega) etai; and each layer's omega, gc, beta, summed wabs and modes.
+   !---~---
+   type :: band_diffuse_t
+      real(wp), allocatable :: ol(:), ow(:), omega(:), gc(:), beta(:), leaf_frac(:), wabs(:)   ! (cohort) [-], wabs [m2/m2]
+      real(wp), allocatable :: omega_l(:), gc_l(:), beta_l(:), wsum_l(:)                        ! (layer) [-], wsum_l [m2/m2]
+      type(layer_modes_t), allocatable :: modes(:)                                              ! (layer)
+   end type band_diffuse_t
+
+   !---~---
+   !   The canopy as the two-stream sees it apart from the sun, the tissues' temperatures and the
+   ! crowns' snow: what changes only when the cohorts do, once a day (build_radiation_structure).
+   ! Cohorts bottom (1) to top: each one's clumped leaf, wood and total area index, its leaves' and
+   ! wood's shares of that area and its layer (cohorts of exactly equal height share one,
+   ! equal_height_layers); each layer's members and area; and each band's diffuse optics of the
+   ! crowns without snow (band_diffuse_t). A step with snow in the crowns blends its shortwave
+   ! bands afresh.
+   !---~---
+   type :: rad_structure_t
+      integer(ik) :: ncoh = -1_ik, nlayer = 0_ik, n_band = 0_ik    ! cohorts (-1: not built), layers, bands
+      integer(ik), allocatable :: lyr(:), nmemb(:)                 ! each cohort's layer; each layer's members
+      real(wp),    allocatable :: elai(:), ewai(:), etai(:)        ! (cohort) [m2/m2] clumped leaf, wood and total area index
+      real(wp),    allocatable :: wl(:), ww(:)                     ! (cohort) [-] the leaves' and wood's shares of etai
+      real(wp),    allocatable :: etai_l(:)                        ! (layer) [m2/m2] each layer's area index
+      type(band_diffuse_t), allocatable :: band(:)                 ! (band) the snow-free crowns' diffuse optics
+   end type rad_structure_t
+
 contains
 
    !---~---
-   !   Blend leaf and wood optics for every cohort, for one band, and add the solar geometry
-   ! (docs/science/canopy_radiation_transfer.md eqs. (5)-(7)): omega, beta, beta0, k and
-   ! leaf_frac, from the clumping-corrected leaf and wood area indices elai, ewai. The
-   ! diffuse light meets leaves and wood in proportion to their areas, the beam in proportion
-   ! to the area each shows the sun, area times its extinction; so the beam's albedo
-   ! omega_beam and the leaves' share of the beam they absorb, beam_leaf_frac, weight the two
-   ! by interception. A cohort with no leaf or wood area takes the leaf optics, and one that
-   ! absorbs nothing has its leaf shares 1. Where snow lies in a crown (snow_cover, a shortwave
-   ! band), its leaves and wood scatter as their own surface and the snow's mixed by the share it
-   ! covers (snow_on_surface). has_beam is whether a beam arrives in the band: without one the
-   ! beam's optics multiply nothing, and take their no-beam values.
+   !   One band's diffuse optics over the canopy (docs/science/canopy_radiation_transfer.md eqs.
+   ! (5)-(7)): each cohort's leaf and wood optics blended by its clumped areas, and each layer's from
+   ! its cohorts', with the layer's diffuse modes (layer_modes). The diffuse light meets leaves and
+   ! wood in proportion to their areas. A cohort with no leaf or wood area takes the leaf optics, and
+   ! one that absorbs nothing has its leaf share 1. Where snow lies in a crown (snow_cover, a
+   ! shortwave band), its leaves and wood scatter as their own surface and the snow's mixed by the
+   ! share it covers (snow_on_surface). The layers aggregate their cohorts by area index etai; gc is
+   ! recovered from beta = 0.5*(1+gc) and averaged. A one-member layer takes its cohort's values, so
+   ! a tie-free canopy is its cohorts bit for bit.
    !---~---
-   subroutine blend_cohort_optics(optics, band, has_beam, ncoh, pft, elai, ewai, kleaf, kwood,         &
-                                  omega, beta, omega_beam, beta0, kdir, leaf_frac, beam_leaf_frac, &
-                                  snow_cover, snow_reflect, snow_transmit)
-      type(rad_pft_optics_t), intent(in)  :: optics     ! the per-PFT optics table
-      integer(ik),            intent(in)  :: band, ncoh ! band index, number of cohorts
-      logical,                intent(in)  :: has_beam   ! a direct beam arrives in the band
-      integer(ik),            intent(in)  :: pft(ncoh)  ! each cohort's PFT
-      real(wp),               intent(in)  :: elai(ncoh), ewai(ncoh)   ! [m2/m2] clumping-corrected leaf, wood area index
-      real(wp),               intent(in)  :: kleaf(ncoh), kwood(ncoh) ! [-] beam extinction per unit leaf, wood area (any band)
-      real(wp),               intent(out) :: omega(ncoh), beta(ncoh)  ! [-] the cohort's diffuse optics
-      real(wp),               intent(out) :: omega_beam(ncoh), beta0(ncoh), kdir(ncoh) ! [-] its beam optics (0 with no beam)
-      real(wp),               intent(out) :: leaf_frac(ncoh), beam_leaf_frac(ncoh)    ! [-] leaf share, diffuse and beam
-      real(wp), optional,     intent(in)  :: snow_cover(ncoh)         ! [-] the share of its leaves and wood snow covers
-      real(wp), optional,     intent(in)  :: snow_reflect(:), snow_transmit(:)   ! (band) [-] the snow's
-      integer(ik) :: i, ip
-      real(wp)    :: etai, wl, ww, gc, aleaf, awood, hleaf, hwood, sw, ol, gl, ow, gw
-
+   subroutine band_diffuse_optics(optics, band, pft, rs, bd, snow_cover, snow_reflect, snow_transmit)
+      type(rad_pft_optics_t), intent(in)    :: optics     ! the per-PFT optics table
+      integer(ik),            intent(in)    :: band       ! band index
+      integer(ik),            intent(in)    :: pft(:)     ! each cohort's PFT, bottom to top
+      type(rad_structure_t),  intent(in)    :: rs         ! the cohorts' areas and layers
+      type(band_diffuse_t),   intent(inout) :: bd
+      real(wp), optional,     intent(in)    :: snow_cover(:)                     ! [-] the share of its leaves and wood snow covers
+      real(wp), optional,     intent(in)    :: snow_reflect(:), snow_transmit(:) ! (band) [-] the snow's
+      integer(ik) :: i, ip, il, ncoh, nlayer
+      real(wp)    :: aleaf, awood, gl, gw
+      ncoh   = rs%ncoh
+      nlayer = rs%nlayer
+      call ensure_band_diffuse(bd, max(ncoh, 1_ik))
       do i = 1_ik, ncoh
-         ip   = pft(i)
-         etai = elai(i) + ewai(i)
-         if (etai > tiny_num) then
-            wl = elai(i) / etai
-            ww = ewai(i) / etai
-         else
-            wl = 1.0_wp
-            ww = 0.0_wp
-         end if
+         ip = pft(i)
          !--- The leaves' and wood's single-scatter albedo and asymmetry, under the crown's snow.
-         ol = optics%omega_leaf(band,ip)
-         gl = optics%g_leaf(band,ip)
-         ow = optics%omega_wood(band,ip)
-         gw = optics%g_wood(band,ip)
+         bd%ol(i) = optics%omega_leaf(band,ip)
+         gl       = optics%g_leaf(band,ip)
+         bd%ow(i) = optics%omega_wood(band,ip)
+         gw       = optics%g_wood(band,ip)
          if (present(snow_cover)) then
             if (snow_cover(i) > 0.0_wp .and. .not. optics%has_emission(band)) then
-               call snow_on_surface(snow_cover(i), snow_reflect(band), snow_transmit(band), optics%bf(ip), ol, gl)
-               call snow_on_surface(snow_cover(i), snow_reflect(band), snow_transmit(band), optics%bf_wood(ip), ow, gw)
+               call snow_on_surface(snow_cover(i), snow_reflect(band), snow_transmit(band), optics%bf(ip), bd%ol(i), gl)
+               call snow_on_surface(snow_cover(i), snow_reflect(band), snow_transmit(band), optics%bf_wood(ip), bd%ow(i), &
+                                    gw)
             end if
          end if
          !--- Area-weighted single-scatter albedo and leaf-angle asymmetry.
-         omega(i) = wl * ol + ww * ow
-         gc       = wl * gl + ww * gw
-         beta(i)  = 0.5_wp * (1.0_wp + gc)
+         bd%omega(i) = rs%wl(i) * bd%ol(i) + rs%ww(i) * bd%ow(i)
+         bd%gc(i)    = rs%wl(i) * gl + rs%ww(i) * gw
+         bd%beta(i)  = 0.5_wp * (1.0_wp + bd%gc(i))
          !--- Leaf share of absorbed diffuse radiation (absorptivity 1-omega, clumping-weighted).
-         aleaf = (1.0_wp - ol) * elai(i)
-         awood = (1.0_wp - ow) * ewai(i)
+         aleaf = (1.0_wp - bd%ol(i)) * rs%elai(i)
+         awood = (1.0_wp - bd%ow(i)) * rs%ewai(i)
          if (aleaf + awood > tiny_num) then
-            leaf_frac(i) = aleaf / (aleaf + awood)
+            bd%leaf_frac(i) = aleaf / (aleaf + awood)
          else
-            leaf_frac(i) = 1.0_wp
+            bd%leaf_frac(i) = 1.0_wp
          end if
-         !---~---
-         !   The beam, for beam bands only. Its extinction is the area-weighted mean of the
-         ! tissues', written so that equal tissue extinctions give exactly kleaf. hleaf and
-         ! hwood are the areas the sun sees; beta0 = (1 + gc/k)/2 is the mean of the tissues'
-         ! upscatter (1 + g/k)/2 weighted by them.
-         !---~---
+         !--- The absorptivity-weighted area, the weight leaf_frac is built from and a layer's members share its light by.
+         bd%wabs(i) = (1.0_wp - bd%omega(i)) * rs%etai(i)
+      end do
+      bd%omega_l(1:nlayer) = 0.0_wp
+      bd%beta_l(1:nlayer)  = 0.0_wp
+      bd%wsum_l(1:nlayer)  = 0.0_wp
+      do i = 1_ik, ncoh
+         il = rs%lyr(i)
+         bd%omega_l(il) = bd%omega_l(il) + bd%omega(i) * rs%etai(i)
+         bd%beta_l(il)  = bd%beta_l(il)  + (2.0_wp*bd%beta(i) - 1.0_wp) * rs%etai(i)    ! accumulate gc*etai
+         bd%wsum_l(il)  = bd%wsum_l(il)  + bd%wabs(i)
+      end do
+      do il = 1_ik, nlayer
+         if (rs%nmemb(il) == 1_ik) cycle       ! single member: filled verbatim below, bit-identical
+         if (rs%etai_l(il) > tiny_num) then
+            bd%omega_l(il) = bd%omega_l(il) / rs%etai_l(il)
+            bd%gc_l(il)    = bd%beta_l(il)  / rs%etai_l(il)
+         else
+            bd%omega_l(il) = 0.0_wp
+            bd%gc_l(il)    = 0.0_wp
+         end if
+         bd%beta_l(il) = 0.5_wp * (1.0_wp + bd%gc_l(il))
+      end do
+      do i = 1_ik, ncoh
+         if (rs%nmemb(rs%lyr(i)) /= 1_ik) cycle
+         il = rs%lyr(i)
+         bd%omega_l(il) = bd%omega(i)
+         bd%beta_l(il)  = bd%beta(i)
+         bd%gc_l(il)    = bd%gc(i)
+      end do
+      do il = 1_ik, nlayer
+         call layer_modes(bd%omega_l(il), bd%beta_l(il), rs%etai_l(il), bd%modes(il))
+      end do
+   end subroutine band_diffuse_optics
+
+   !---~---
+   !   The beam's optics of each cohort in one band (docs/science/canopy_radiation_transfer.md
+   ! eqs. (5)-(7)), from its diffuse optics (bd) and the sun's angle. The beam meets leaves and
+   ! wood in proportion to the area each shows the sun, area times its extinction; so the beam's
+   ! albedo omega_beam and the leaves' share of the beam they absorb, beam_leaf_frac, weight the two
+   ! by interception. Its extinction is the area-weighted mean of the tissues', written so that
+   ! equal tissue extinctions give exactly kleaf. hleaf and hwood are the areas the sun sees;
+   ! beta0 = (1 + gc/k)/2 is the mean of the tissues' upscatter (1 + g/k)/2 weighted by them.
+   ! Without a beam in the band (has_beam) the beam's optics multiply nothing, and take their
+   ! no-beam values.
+   !---~---
+   pure subroutine blend_beam(has_beam, rs, bd, kleaf, kwood, kdir, beta0, omega_beam, beam_leaf_frac)
+      logical,               intent(in)  :: has_beam    ! a direct beam arrives in the band
+      type(rad_structure_t), intent(in)  :: rs          ! the cohorts' areas
+      type(band_diffuse_t),  intent(in)  :: bd          ! the band's diffuse optics
+      real(wp),              intent(in)  :: kleaf(:), kwood(:)   ! [-] beam extinction per unit leaf, wood area
+      real(wp),              intent(out) :: kdir(:), beta0(:), omega_beam(:), beam_leaf_frac(:)   ! [-]
+      real(wp)    :: hleaf, hwood, sw, aleaf, awood
+      integer(ik) :: i
+      do i = 1_ik, rs%ncoh
          if (has_beam) then
-            kdir(i)  = kleaf(i) + ww * (kwood(i) - kleaf(i))
-            beta0(i) = 0.5_wp * (1.0_wp + gc / max(kdir(i), tiny_num))
-            hleaf    = elai(i) * kleaf(i)
-            hwood    = ewai(i) * kwood(i)
+            kdir(i)  = kleaf(i) + rs%ww(i) * (kwood(i) - kleaf(i))
+            beta0(i) = 0.5_wp * (1.0_wp + bd%gc(i) / max(kdir(i), tiny_num))
+            hleaf    = rs%elai(i) * kleaf(i)
+            hwood    = rs%ewai(i) * kwood(i)
             sw       = 0.0_wp                                 ! wood's share of the intercepted beam
             if (hleaf + hwood > tiny_num) sw = hwood / (hleaf + hwood)
-            omega_beam(i) = ol + sw * (ow - ol)
-            aleaf = (1.0_wp - ol) * hleaf
-            awood = (1.0_wp - ow) * hwood
+            omega_beam(i) = bd%ol(i) + sw * (bd%ow(i) - bd%ol(i))
+            aleaf = (1.0_wp - bd%ol(i)) * hleaf
+            awood = (1.0_wp - bd%ow(i)) * hwood
             if (aleaf + awood > tiny_num) then
                beam_leaf_frac(i) = aleaf / (aleaf + awood)
             else
@@ -162,11 +245,11 @@ contains
          else
             kdir(i)  = 0.0_wp
             beta0(i) = 0.0_wp
-            omega_beam(i) = omega(i)
-            beam_leaf_frac(i) = leaf_frac(i)
+            omega_beam(i) = bd%omega(i)
+            beam_leaf_frac(i) = bd%leaf_frac(i)
          end if
       end do
-   end subroutine blend_cohort_optics
+   end subroutine blend_beam
 
    !---~---
    !   A surface a share s of which snow covers (docs/science/canopy_radiation_transfer.md §2): its
@@ -218,18 +301,20 @@ contains
 
    !---~---
    !   Solve one band over the layers, bottom to top, by the adding method
-   ! (docs/science/canopy_radiation_transfer.md §3). Returns each layer's absorbed flux
+   ! (docs/science/canopy_radiation_transfer.md §3), each layer's diffuse transfer its modes'
+   ! (layer_modes_t). Returns each layer's absorbed flux
    ! and the beam + downward diffuse at its top, the ground's downward and upward fluxes,
    ! and the albedo (upward over incident at the top; 0 when nothing is incident). A layer's
    ! absorption is what its own absorptances take of the light reaching it, less its emission,
    ! not the difference of the fluxes around it: those are the column's, and their difference
    ! is their round-off, ~1e-13 W/m2, whatever the layer's area (eq. (13)).
    !---~---
-   subroutine solve_band(ncoh, etai, omega, beta, omega_beam, beta0, kdir, emission, incid_beam, &
+   subroutine solve_band(ncoh, etai, modes, omega_beam, beta0, kdir, emission, incid_beam, &
                          incid_diff, grnd_refl, grnd_emiss, has_beam, has_emission,           &
                          absorbed, beam_hit, incident, dn_ground, up_ground, albedo)
       integer(ik), intent(in)  :: ncoh   ! number of layers (one cohort, or a group of equally tall cohorts)
-      real(wp),    intent(in)  :: etai(ncoh), omega(ncoh), beta(ncoh)   ! [m2/m2] area index; [-] diffuse optics
+      real(wp),    intent(in)  :: etai(ncoh)                   ! [m2/m2] area index
+      type(layer_modes_t), intent(in) :: modes(ncoh)           ! each layer's diffuse modes and transfer
       real(wp),    intent(in)  :: omega_beam(ncoh), beta0(ncoh), kdir(ncoh) ! [-] the beam's scattering and extinction
       real(wp),    intent(in)  :: emission(ncoh)   ! [W/m2] blackbody emission sigma T^4 (thermal band)
       real(wp),    intent(in)  :: incid_beam, incid_diff, grnd_refl, grnd_emiss   ! [W/m2], [W/m2], [-], [W/m2]
@@ -238,8 +323,8 @@ contains
       real(wp),    intent(out) :: beam_hit(ncoh)                   ! [W/m2] beam the layer intercepts
       real(wp),    intent(out) :: dn_ground, up_ground, albedo     ! [W/m2], [W/m2], [-]
 
-      real(wp), dimension(ncoh)   :: rdd, tdd, sup, sdn          ! layer R/T + up/down sources
-      real(wp), dimension(ncoh)   :: adiff, beam_up, beam_dn, emit_face   ! its absorptance, scattered beam, emission per face
+      real(wp), dimension(ncoh)   :: sup, sdn                    ! layer up/down sources
+      real(wp), dimension(ncoh)   :: beam_up, beam_dn, emit_face ! its scattered beam, emission per face
       real(wp), dimension(ncoh+1) :: down0                       ! direct-beam profile (interfaces)
       real(wp), dimension(0:ncoh) :: rbel, sbel                  ! reflectance & up-source of stack below
       real(wp), dimension(ncoh)   :: din, dbot, uup, utop        ! diffuse fluxes per layer
@@ -256,18 +341,14 @@ contains
          down0(1:ncoh+1) = 0.0_wp                    ! no beam: zero the whole profile, incl. top face
       end if
 
-      !---~---
-      !   Per-layer diffuse reflectance/transmittance and the sources at its faces: the beam it
-      ! scatters, as it leaves the layer, and its emission.
-      !---~---
+      !--- The sources at each layer's faces: the beam it scatters, as it leaves the layer, and its emission.
       do i = 1_ik, ncoh
-         call layer_rt(omega(i), beta(i), etai(i), rdd(i), tdd(i), adiff(i))
          beam_up(i) = 0.0_wp
          beam_dn(i) = 0.0_wp
-         if (has_beam) call layer_beam_sources(omega(i), beta(i), omega_beam(i), beta0(i), kdir(i),       &
-                                                etai(i), down0(i+1), beam_up(i), beam_dn(i))
+         if (has_beam) call beam_sources(modes(i), omega_beam(i), beta0(i), kdir(i), etai(i), down0(i+1),         &
+                                         beam_up(i), beam_dn(i))
          emit_face(i) = 0.0_wp
-         if (has_emission) emit_face(i) = adiff(i) * emission(i)
+         if (has_emission) emit_face(i) = modes(i)%adiff * emission(i)
          sup(i) = beam_up(i) + emit_face(i)                       ! up-source (top of layer)
          sdn(i) = beam_dn(i) + emit_face(i)                       ! down-source (bottom of layer)
       end do
@@ -280,18 +361,18 @@ contains
       rbel(0) = grnd_refl
       sbel(0) = grnd_emiss + grnd_refl * down0(1)
       do i = 1_ik, ncoh
-         denom   = 1.0_wp - rbel(i-1) * rdd(i)
-         rbel(i) = rdd(i) + tdd(i) * tdd(i) * rbel(i-1) / denom
-         sbel(i) = sup(i) + tdd(i) * (sbel(i-1) + rbel(i-1) * sdn(i)) / denom
+         denom   = 1.0_wp - rbel(i-1) * modes(i)%rdd
+         rbel(i) = modes(i)%rdd + modes(i)%tdd * modes(i)%tdd * rbel(i-1) / denom
+         sbel(i) = sup(i) + modes(i)%tdd * (sbel(i-1) + rbel(i-1) * sdn(i)) / denom
       end do
 
       !--- Top-down sweep: recover diffuse fluxes at every interface.
       din(ncoh) = incid_diff
       do i = ncoh, 1_ik, -1_ik
-         denom   = 1.0_wp - rdd(i) * rbel(i-1)
-         dbot(i) = (tdd(i) * din(i) + sdn(i) + rdd(i) * sbel(i-1)) / denom
-         uup(i)  = sbel(i-1) + rbel(i-1) * dbot(i)                ! up flux at bottom of layer i
-         utop(i) = rdd(i) * din(i) + tdd(i) * uup(i) + sup(i)     ! up flux at top of layer i
+         denom   = 1.0_wp - modes(i)%rdd * rbel(i-1)
+         dbot(i) = (modes(i)%tdd * din(i) + sdn(i) + modes(i)%rdd * sbel(i-1)) / denom
+         uup(i)  = sbel(i-1) + rbel(i-1) * dbot(i)                         ! up flux at bottom of layer i
+         utop(i) = modes(i)%rdd * din(i) + modes(i)%tdd * uup(i) + sup(i)  ! up flux at top of layer i
          if (i > 1_ik) din(i-1) = dbot(i)
       end do
 
@@ -304,7 +385,7 @@ contains
       do i = 1_ik, ncoh
          beam_hit(i) = 0.0_wp
          if (has_beam) beam_hit(i) = -down0(i+1) * exp_minus_one(-min(kdir(i) * etai(i), lnexp_max))
-         absorbed(i) = (beam_hit(i) - beam_up(i) - beam_dn(i)) + adiff(i) * (din(i) + uup(i))         &
+         absorbed(i) = (beam_hit(i) - beam_up(i) - beam_dn(i)) + modes(i)%adiff * (din(i) + uup(i))   &
                        - 2.0_wp * emit_face(i)
          incident(i) = down0(i+1) + din(i)
       end do
@@ -318,36 +399,44 @@ contains
    end subroutine solve_band
 
    !---~---
-   !   Diffuse reflectance rdd, transmittance tdd and absorptance adiff = 1 - rdd - tdd of a
-   ! homogeneous layer, the Stokes formulas (docs/science/canopy_radiation_transfer.md eqs.
-   ! (8)-(9) and (9a)). The two that vanish as the layer thins, rdd and adiff, are written
-   ! with exp_minus_one, so they stay proportional to its area however thin it is: 1 - e**2
-   ! and 1 - rdd - tdd computed as differences are 0, or round-off, below an area of 1e-16.
+   !   A homogeneous layer's diffuse modes (layer_modes_t) and its diffuse reflectance rdd,
+   ! transmittance tdd and absorptance adiff = 1 - rdd - tdd, the Stokes formulas
+   ! (docs/science/canopy_radiation_transfer.md eqs. (8)-(9) and (9a)). The two that vanish as the
+   ! layer thins, rdd and adiff, are written with exp_minus_one, so they stay proportional to its
+   ! area however thin it is: 1 - e**2 and 1 - rdd - tdd computed as differences are 0, or
+   ! round-off, below an area of 1e-16. A layer without backscatter reflects nothing. The beam's
+   ! sources (beam_sources) read the same modes.
    !---~---
-   pure subroutine layer_rt(omega, beta, etai, rdd, tdd, adiff)
-      real(wp), intent(in)  :: omega, beta, etai   ! [-] single-scatter albedo, [-] backscatter, [m2/m2] area index
-      real(wp), intent(out) :: rdd, tdd, adiff     ! [-] diffuse reflectance, transmittance and absorptance
-      real(wp) :: w, sigb, sigf, att, m, rinf, x, e, denom
-      w = min(omega, OMEGA_MAX)                    ! guard the conservative-scattering singularity
-      sigb = w * beta                              ! backward diffuse scattering
-      sigf = w * (1.0_wp - beta)                   ! forward diffuse scattering
-      att  = 1.0_wp - sigf
-      if (sigb < tiny_num) then                    ! no backscatter -> no diffuse reflectance
-         x     = min(att * etai, lnexp_max)
-         rdd   = 0.0_wp
-         tdd   = exp(-x)
-         adiff = -exp_minus_one(-x)
+   pure subroutine layer_modes(omega, beta, etai, md)
+      real(wp),            intent(in)  :: omega, beta, etai   ! [-] single-scatter albedo, [-] backscatter, [m2/m2] area index
+      type(layer_modes_t), intent(out) :: md
+      real(wp) :: w, x, em2
+      w       = min(omega, OMEGA_MAX)                 ! guard the conservative-scattering singularity
+      md%sigb = w * beta                              ! backward diffuse scattering
+      md%att  = 1.0_wp - w * (1.0_wp - beta)          ! diffuse attenuation, 1 less the forward scattering
+      md%m    = sqrt(max(md%att * md%att - md%sigb * md%sigb, 0.0_wp))
+      if (md%sigb < tiny_num) then                    ! no backscatter -> no diffuse reflectance
+         x        = min(md%att * etai, lnexp_max)
+         md%rdd   = 0.0_wp
+         md%tdd   = exp(-x)
+         md%adiff = -exp_minus_one(-x)
+         md%rinf  = 0.0_wp
+         md%e     = exp(-min(md%m * etai, lnexp_max))
+         md%d     = 1.0_wp - md%rinf * md%rinf * md%e * md%e
+         md%one_e2 = -exp_minus_one(-min(2.0_wp * md%m * etai, lnexp_max))
          return
       end if
-      m    = sqrt(max(att * att - sigb * sigb, 0.0_wp))
-      rinf = (att - m) / sigb
-      x    = min(m * etai, lnexp_max)
-      e    = exp(-x)
-      denom = 1.0_wp - rinf * rinf * e * e
-      tdd  = (1.0_wp - rinf * rinf) * e / denom
-      rdd  = -rinf * exp_minus_one(-2.0_wp * x) / denom
-      adiff = -(1.0_wp - rinf) * exp_minus_one(-x) / (1.0_wp + rinf * e)   ! (1 - rinf)(1 - e)/(1 + rinf e)
-   end subroutine layer_rt
+      md%rinf = (md%att - md%m) / md%sigb
+      x       = min(md%m * etai, lnexp_max)
+      md%e    = exp(-x)
+      md%d    = 1.0_wp - md%rinf * md%rinf * md%e * md%e
+      !--- 1 - e**2, the transfer's and the beam's sources' (past lnexp_max/2 it is 1, however it is clipped).
+      em2       = exp_minus_one(-2.0_wp * x)
+      md%one_e2 = -em2
+      md%tdd    = (1.0_wp - md%rinf * md%rinf) * md%e / md%d
+      md%rdd    = -md%rinf * em2 / md%d
+      md%adiff  = -(1.0_wp - md%rinf) * exp_minus_one(-x) / (1.0_wp + md%rinf * md%e)   ! (1 - rinf)(1 - e)/(1 + rinf e)
+   end subroutine layer_modes
 
    !---~---
    !   The diffuse light a homogeneous layer scatters out of the beam entering its top, as it
@@ -355,7 +444,7 @@ contains
    ! (10)-(11)): the two-stream equations with the beam's source omega_beam k S0 exp(-k x)
    ! through the layer's depth, split up by beta0 and down by 1 - beta0, solved exactly with
    ! no diffuse entering either face. Their solution is a particular part in exp(-k x) plus
-   ! the two diffuse modes of layer_rt. The adding method then combines the layers exactly,
+   ! the layer's two diffuse modes (md, layer_modes). The adding method then combines the layers exactly,
    ! so the light does not depend on how a canopy is cut into cohorts. omega_beam is the
    ! albedo of what the beam hits, which differs from the diffuse omega when leaves and wood
    ! catch the beam in other proportions than their areas. Both sources vanish with the
@@ -364,55 +453,120 @@ contains
    ! (11a)-(11b)). Summed as the solution's terms, which cancel at e = ek = 1, a layer below
    ! an area of 1e-16 scatters round-off of the beam's size instead.
    !---~---
-   pure subroutine layer_beam_sources(omega, beta, omega_beam, beta0, kdir, etai, beam_top, src_up, src_dn)
-      real(wp), intent(in)  :: omega, beta           ! [-] diffuse single-scatter albedo and backscatter
+   pure subroutine beam_sources(md, omega_beam, beta0, kdir, etai, beam_top, src_up, src_dn)
+      type(layer_modes_t), intent(in) :: md          ! the layer's diffuse modes
       real(wp), intent(in)  :: omega_beam, beta0     ! [-] the beam's single-scatter albedo and upscatter
       real(wp), intent(in)  :: kdir, etai            ! [-] beam extinction per unit area; [m2/m2] area index
       real(wp), intent(in)  :: beam_top              ! [W/m2] beam entering the layer's top
       real(wp), intent(out) :: src_up, src_dn        ! [W/m2] scattered beam leaving the top and the bottom
-      real(wp) :: w, sigb, att, m, rinf, k, det, a_up, b_dn, e, ek, d, one_e2, one_eek, ek_e
-      w    = min(omega, OMEGA_MAX)
-      sigb = w * beta                                ! backward diffuse scattering
-      att  = 1.0_wp - w * (1.0_wp - beta)            ! diffuse attenuation
-      m    = sqrt(max(att * att - sigb * sigb, 0.0_wp))
-      rinf = 0.0_wp
-      if (sigb >= tiny_num) rinf = (att - m) / sigb
+      real(wp) :: m, rinf, k, det, a_up, b_dn, e, ek, one_eek, ek_e
+      m    = md%m
+      rinf = md%rinf
+      e    = md%e
       k = kdir
       if (abs(m - k) < RESONANCE_REL * m) k = m * (1.0_wp + RESONANCE_REL)
       !--- The particular solution, up a_up e^(-k x) and down b_dn e^(-k x).
       det  = m * m - k * k
-      a_up = omega_beam * k * beam_top * (beta0 * (att - k) + sigb * (1.0_wp - beta0)) / det
-      b_dn = omega_beam * k * beam_top * ((1.0_wp - beta0) * (att + k) + sigb * beta0) / det
+      a_up = omega_beam * k * beam_top * (beta0 * (md%att - k) + md%sigb * (1.0_wp - beta0)) / det
+      b_dn = omega_beam * k * beam_top * ((1.0_wp - beta0) * (md%att + k) + md%sigb * beta0) / det
       !---~---
       !   With the diffuse modes' weights set so that no diffuse enters the top or the bottom,
       ! the sources in the factors that vanish with the depth: 1 - e**2, 1 - e ek, and ek - e
       ! taken from the smaller exponential, so nothing overflows.
       !---~---
-      e  = exp(-min(m * etai, lnexp_max))
       ek = exp(-min(k * etai, lnexp_max))
-      d  = 1.0_wp - rinf * rinf * e * e
-      one_e2  = -exp_minus_one(-min(2.0_wp * m * etai, lnexp_max))
       one_eek = -exp_minus_one(-min((m + k) * etai, lnexp_max))
       if (m >= k) then
          ek_e = -ek * exp_minus_one(-min((m - k) * etai, lnexp_max))
       else
          ek_e = e * exp_minus_one(-min((k - m) * etai, lnexp_max))
       end if
-      src_up = rinf * one_e2 * (rinf * e * ek * a_up - b_dn) / d + a_up * one_eek
-      src_dn = (b_dn * (ek_e + rinf * rinf * e * one_eek) - rinf * a_up * ek * one_e2) / d
+      src_up = rinf * md%one_e2 * (rinf * e * ek * a_up - b_dn) / md%d + a_up * one_eek
+      src_dn = (b_dn * (ek_e + rinf * rinf * e * one_eek) - rinf * a_up * ek * md%one_e2) / md%d
+   end subroutine beam_sources
+
+   !--- beam_sources of a layer of diffuse optics omega and beta and area index etai (the tests').
+   pure subroutine layer_beam_sources(omega, beta, omega_beam, beta0, kdir, etai, beam_top, src_up, src_dn)
+      real(wp), intent(in)  :: omega, beta, omega_beam, beta0, kdir, etai, beam_top   ! as beam_sources'
+      real(wp), intent(out) :: src_up, src_dn                                         ! [W/m2]
+      type(layer_modes_t) :: md
+      call layer_modes(omega, beta, etai, md)
+      call beam_sources(md, omega_beam, beta0, kdir, etai, beam_top, src_up, src_dn)
    end subroutine layer_beam_sources
 
    !--- The patch's radiation: every band for one patch, the module's entry point.
+
+   !---~---
+   !   build_radiation_structure -- the canopy's part the day fixes (rad_structure_t), cohorts
+   ! bottom (1) to top: their clumped areas (lai and wai are unclumped), their layers and each
+   ! band's diffuse optics without snow in the crowns. Its arrays are kept when they still fit.
+   !---~---
+   subroutine build_radiation_structure(optics, n_band, ncoh, pft, height, lai, wai, rs)
+      type(rad_pft_optics_t), intent(in)    :: optics     ! the per-PFT optics table
+      integer(ik),            intent(in)    :: n_band     ! number of bands
+      integer(ik),            intent(in)    :: ncoh       ! number of cohorts
+      integer(ik),            intent(in)    :: pft(:)     ! each cohort's PFT
+      real(wp),               intent(in)    :: height(:)  ! [m] ascending; exact ties are co-dominant
+      real(wp),               intent(in)    :: lai(:), wai(:)   ! [m2/m2]
+      type(rad_structure_t),  intent(inout) :: rs
+      integer(ik) :: i, ip, n, b
+      n = max(ncoh, 1_ik)
+      if (allocated(rs%elai)) then
+         if (size(rs%elai, kind=ik) /= n) deallocate(rs%lyr, rs%nmemb, rs%elai, rs%ewai, rs%etai, rs%wl, rs%ww,  &
+                                                       rs%etai_l)
+      end if
+      if (.not. allocated(rs%elai)) allocate(rs%lyr(n), rs%nmemb(n), rs%elai(n), rs%ewai(n), rs%etai(n), rs%wl(n),  &
+                                              rs%ww(n), rs%etai_l(n))
+      if (allocated(rs%band)) then
+         if (size(rs%band, kind=ik) /= n_band) deallocate(rs%band)
+      end if
+      if (.not. allocated(rs%band)) allocate(rs%band(n_band))
+      rs%ncoh   = ncoh
+      rs%n_band = n_band
+      rs%nlayer = 0_ik
+      if (ncoh < 1_ik) return
+      !--- Clumping-corrected leaf & wood area indices (per cohort); total etai, and the leaves' and wood's shares.
+      do i = 1_ik, ncoh
+         ip         = pft(i)
+         rs%elai(i) = optics%clumping_leaf(ip) * lai(i)
+         rs%ewai(i) = optics%clumping_wood(ip) * wai(i)
+         rs%etai(i) = rs%elai(i) + rs%ewai(i)
+         if (rs%etai(i) > tiny_num) then
+            rs%wl(i) = rs%elai(i) / rs%etai(i)
+            rs%ww(i) = rs%ewai(i) / rs%etai(i)
+         else
+            rs%wl(i) = 1.0_wp
+            rs%ww(i) = 0.0_wp
+         end if
+      end do
+      !---~---
+      !   Cohorts of exactly equal height share one layer (equal_height_layers), as the
+      ! demography's update_overtopping_lai treats them; a one-member layer is its cohort,
+      ! bit for bit.
+      !---~---
+      call equal_height_layers(height, ncoh, rs%lyr(1:ncoh), rs%nlayer)
+      rs%nmemb(1:rs%nlayer)  = 0_ik
+      rs%etai_l(1:rs%nlayer) = 0.0_wp
+      do i = 1_ik, ncoh
+         rs%nmemb(rs%lyr(i))  = rs%nmemb(rs%lyr(i)) + 1_ik
+         rs%etai_l(rs%lyr(i)) = rs%etai_l(rs%lyr(i)) + rs%etai(i)
+      end do
+      do b = 1_ik, n_band
+         call band_diffuse_optics(optics, b, pft, rs, rs%band(b))
+      end do
+   end subroutine build_radiation_structure
 
    !---~---
    !   Solve every band for one patch (docs/science/canopy_radiation_transfer.md §4), cohorts
    ! bottom (1) to top (ncoh), and split each cohort's absorbed radiation into leaves and
    ! wood. lai and wai are unclumped (clumping is applied here); leaf_temp and wood_temp
    ! drive the thermal emission. snow_cover, with the snow's reflectance and transmittance per
-   ! band, is the share of each cohort's leaves and wood the crowns' snow covers.
+   ! band, is the share of each cohort's leaves and wood the crowns' snow covers. structure is
+   ! the canopy's part the day fixes, built for these cohorts (build_radiation_structure); without
+   ! it the solve builds its own.
    !---~---
    subroutine canopy_radiation(optics, forcing, ncoh, pft, height, lai, wai, leaf_temp, wood_temp, flux,      &
-                               snow_cover, snow_reflect, snow_transmit, n_dark, exact_skips)
+                               snow_cover, snow_reflect, snow_transmit, n_dark, exact_skips, structure)
       type(rad_pft_optics_t), intent(in)  :: optics     ! the per-PFT optics table
       type(rad_env_t),    intent(in)  :: forcing        ! per-band incident radiation and ground boundary
       integer(ik),            intent(in)  :: ncoh       ! number of cohorts
@@ -425,31 +579,13 @@ contains
       real(wp), optional,     intent(in)  :: snow_reflect(:), snow_transmit(:)   ! (band) [-] the snow's optics
       integer(ik), optional,  intent(out) :: n_dark     ! the bands skipped as dark (the work counts)
       logical,     optional,  intent(in)  :: exact_skips   ! solve a beam band with no beam as one (default); off only to test it
-
-      real(wp), dimension(max(ncoh,1)) :: elai, ewai, etai, omega, beta, beta0, kdir, leaf_frac
-      real(wp), dimension(max(ncoh,1)) :: omega_beam, beam_leaf_frac
-      real(wp), dimension(max(ncoh,1)) :: emission, absorbed, beam_abs, kleaf_coh, kwood_coh
-      !--- Each tissue's thermal emission from both faces, and their sum.
-      real(wp), dimension(max(ncoh,1)) :: emit_leaf, emit_wood, emit_coh
-      !--- Layer arrays: one entry per layer, a group of exactly tied cohorts.
-      real(wp), dimension(max(ncoh,1)) :: etai_l, omega_l, beta_l, omega_beam_l, beta0_l, kdir_l, emis_l
-      real(wp), dimension(max(ncoh,1)) :: abs_l, hit_l, inc_l, emit_l
-      real(wp), dimension(max(ncoh,1)) :: wabs, wsum_l, wbeam, wbeam_l
-      integer(ik) :: lyr(max(ncoh,1)), nmemb(max(ncoh,1))
-      integer(ik) :: nlayer, il
-      !--- Each PFT's beam extinction coefficients, leaves and wood, computed once for its cohorts.
-      real(wp)    :: kleaf_pft(size(optics%lidf, 2)), kwood_pft(size(optics%lidf, 2))
-      logical     :: kdir_done(size(optics%lidf, 2))
-      real(wp)    :: gc_l, dn_ground, up_ground, albedo, incid_tot, beam_abs_l
-      integer(ik) :: b, i, ip
-      !---~---
-      !   Whether a direct beam arrives in each band: a beam band whose beam is zero (night,
-      ! twilight, an overcast sky) is solved as a diffuse band, as every beam term multiplies the
-      ! zero beam, and the sun's angle is not needed at all when no band has a beam.
-      !---~---
-      logical     :: beam_on(forcing%n_band)
+      type(rad_structure_t), optional, intent(in) :: structure   ! the day's part (build_radiation_structure)
+      type(rad_structure_t) :: own
+      real(wp)    :: incid_tot
+      integer(ik) :: b
 
       call ensure_rad_out(flux, forcing%n_band, ncoh)
+      if (present(n_dark)) n_dark = 0_ik
 
       !--- No resolvable cohorts: all radiation reaches the ground.
       if (ncoh < 1_ik) then
@@ -461,84 +597,112 @@ contains
          end do
          return
       end if
-
-      !--- Clumping-corrected leaf & wood area indices (per cohort); total etai.
-      do i = 1_ik, ncoh
-         ip      = pft(i)
-         elai(i) = optics%clumping_leaf(ip) * lai(i)
-         ewai(i) = optics%clumping_wood(ip) * wai(i)
-         etai(i) = elai(i) + ewai(i)
-      end do
-
-      !---~---
-      !   Cohorts of exactly equal height share one layer (equal_height_layers), as the
-      ! demography's update_overtopping_lai treats them; a one-member layer is its cohort,
-      ! bit for bit.
-      !---~---
-      call equal_height_layers(height, ncoh, lyr(1:ncoh), nlayer)
-      nmemb(1:nlayer) = 0_ik
-      do i = 1_ik, ncoh
-         nmemb(lyr(i)) = nmemb(lyr(i)) + 1_ik
-      end do
-
-      !---~---
-      !   Ross-G beam extinction depends only on the angles of the PFT's leaves and of its
-      ! wood surface, and the sun, not the band: once per PFT present, shared by its cohorts
-      ! and every band. blend_cohort_optics weights the two by the cohort's clumped areas, so
-      ! the beam crosses its layer as exp(-(k_leaf ELAI + k_wood EWAI)).
-      !---~---
-      kleaf_coh(1:ncoh) = 0.0_wp
-      kwood_coh(1:ncoh) = 0.0_wp
-      do b = 1_ik, forcing%n_band
-         beam_on(b) = optics%has_beam(b) .and. forcing%incid_beam(b) /= 0.0_wp
-      end do
-      if (present(exact_skips)) then
-         if (.not. exact_skips) beam_on(1:forcing%n_band) = optics%has_beam(1:forcing%n_band)
+      if (present(structure)) then
+         if (structure%ncoh /= ncoh) error stop 'canopy_radiation: the structure was built for other cohorts'
+         call radiation_on(structure)
+      else
+         call build_radiation_structure(optics, forcing%n_band, ncoh, pft, height, lai, wai, own)
+         call radiation_on(own)
       end if
-      if (any(beam_on)) then
-         kdir_done = .false.
-         do i = 1_ik, ncoh
-            ip = pft(i)
-            if (.not. kdir_done(ip)) then
-               kleaf_pft(ip) = gfun_direct(optics%lidf(:, ip), forcing%cosz) / max(forcing%cosz, tiny_num)
-               kwood_pft(ip) = gfun_direct(optics%lidf_wood(:, ip), forcing%cosz) / max(forcing%cosz, tiny_num)
-               kdir_done(ip) = .true.
-            end if
-            kleaf_coh(i) = kleaf_pft(ip)
-            kwood_coh(i) = kwood_pft(ip)
+
+   contains
+
+      !--- Every band over the canopy rs, with the crowns' snow where it lies.
+      subroutine radiation_on(rs)
+         type(rad_structure_t), intent(in) :: rs
+         type(band_diffuse_t) :: snowy   ! a shortwave band's diffuse optics under the crowns' snow
+         !--- Each PFT's beam extinction coefficients, leaves and wood, computed once for its cohorts.
+         real(wp)    :: kleaf_pft(size(optics%lidf, 2)), kwood_pft(size(optics%lidf, 2))
+         logical     :: kdir_done(size(optics%lidf, 2))
+         real(wp), dimension(ncoh) :: kleaf_coh, kwood_coh
+         !---~---
+         !   Whether a direct beam arrives in each band: a beam band whose beam is zero (night,
+         ! twilight, an overcast sky) is solved as a diffuse band, as every beam term multiplies the
+         ! zero beam, and the sun's angle is not needed at all when no band has a beam.
+         !---~---
+         logical     :: beam_on(forcing%n_band)
+         logical     :: crown_snow   ! snow lies in some crown
+         integer(ik) :: i, ip
+
+         do b = 1_ik, forcing%n_band
+            beam_on(b) = optics%has_beam(b) .and. forcing%incid_beam(b) /= 0.0_wp
          end do
-      end if
-
-      !---~---
-      !   Loop the configured bands. A band with no light and no emission (VIS and NIR at
-      ! night) absorbs, reflects and passes nothing: its fluxes keep the zeros ensure_rad_out
-      ! set, which are what the solve would return.
-      !---~---
-      if (present(n_dark)) n_dark = 0_ik
-      do b = 1_ik, forcing%n_band
-         if (.not. optics%has_emission(b) .and. forcing%incid_beam(b) == 0.0_wp .and.                    &
-             forcing%incid_diff(b) == 0.0_wp .and. forcing%grnd_emiss(b) == 0.0_wp) then
-            if (present(n_dark)) n_dark = n_dark + 1_ik
-            cycle
+         if (present(exact_skips)) then
+            if (.not. exact_skips) beam_on(1:forcing%n_band) = optics%has_beam(1:forcing%n_band)
          end if
-         call blend_cohort_optics(optics, b, beam_on(b), ncoh, pft, elai(1:ncoh), ewai(1:ncoh),     &
-                                  kleaf_coh(1:ncoh), kwood_coh(1:ncoh), omega(1:ncoh), beta(1:ncoh), &
-                                  omega_beam(1:ncoh), beta0(1:ncoh), kdir(1:ncoh), leaf_frac(1:ncoh), &
-                                  beam_leaf_frac(1:ncoh), snow_cover, snow_reflect, snow_transmit)
+         crown_snow = .false.
+         if (present(snow_cover)) crown_snow = any(snow_cover(1:ncoh) > 0.0_wp)
 
          !---~---
-         !   A cohort's absorptivity-weighted area (1-omega)*etai, the weight leaf_frac is
-         ! built from and the layer's members share its absorbed diffuse light by (eq. (14));
-         ! and the same for the beam's first hit, (1-omega_beam)*k*etai, the absorptivity-
-         ! weighted area the sun sees.
+         !   Ross-G beam extinction depends only on the angles of the PFT's leaves and of its
+         ! wood surface, and the sun, not the band: once per PFT present, shared by its cohorts
+         ! and every band. blend_beam weights the two by the cohort's clumped areas, so
+         ! the beam crosses its layer as exp(-(k_leaf ELAI + k_wood EWAI)).
          !---~---
-         wsum_l(1:nlayer)  = 0.0_wp
+         kleaf_coh(1:ncoh) = 0.0_wp
+         kwood_coh(1:ncoh) = 0.0_wp
+         if (any(beam_on)) then
+            kdir_done = .false.
+            do i = 1_ik, ncoh
+               ip = pft(i)
+               if (.not. kdir_done(ip)) then
+                  kleaf_pft(ip) = gfun_direct(optics%lidf(:, ip), forcing%cosz) / max(forcing%cosz, tiny_num)
+                  kwood_pft(ip) = gfun_direct(optics%lidf_wood(:, ip), forcing%cosz) / max(forcing%cosz, tiny_num)
+                  kdir_done(ip) = .true.
+               end if
+               kleaf_coh(i) = kleaf_pft(ip)
+               kwood_coh(i) = kwood_pft(ip)
+            end do
+         end if
+
+         !---~---
+         !   Loop the configured bands. A band with no light and no emission (VIS and NIR at
+         ! night) absorbs, reflects and passes nothing: its fluxes keep the zeros ensure_rad_out
+         ! set, which are what the solve would return. Snow in the crowns changes the shortwave
+         ! bands' diffuse optics, which are then blended afresh.
+         !---~---
+         do b = 1_ik, forcing%n_band
+            if (.not. optics%has_emission(b) .and. forcing%incid_beam(b) == 0.0_wp .and.                    &
+                forcing%incid_diff(b) == 0.0_wp .and. forcing%grnd_emiss(b) == 0.0_wp) then
+               if (present(n_dark)) n_dark = n_dark + 1_ik
+               cycle
+            end if
+            if (crown_snow .and. .not. optics%has_emission(b)) then
+               call band_diffuse_optics(optics, b, pft, rs, snowy, snow_cover, snow_reflect, snow_transmit)
+               call one_band(rs, snowy, beam_on(b), kleaf_coh, kwood_coh)
+            else
+               call one_band(rs, rs%band(b), beam_on(b), kleaf_coh, kwood_coh)
+            end if
+         end do
+      end subroutine radiation_on
+
+      !--- Band b over the canopy rs, at its diffuse optics bd.
+      subroutine one_band(rs, bd, has_beam, kleaf_coh, kwood_coh)
+         type(rad_structure_t), intent(in) :: rs
+         type(band_diffuse_t),  intent(in) :: bd
+         logical,               intent(in) :: has_beam
+         real(wp),              intent(in) :: kleaf_coh(:), kwood_coh(:)
+         real(wp), dimension(ncoh) :: beta0, kdir, omega_beam, beam_leaf_frac, emission, absorbed, beam_abs
+         !--- Each tissue's thermal emission from both faces, and their sum.
+         real(wp), dimension(ncoh) :: emit_leaf, emit_wood, emit_coh
+         !--- Layer arrays: one entry per layer, a group of exactly tied cohorts.
+         real(wp), dimension(ncoh) :: omega_beam_l, beta0_l, kdir_l, emis_l
+         real(wp), dimension(ncoh) :: abs_l, hit_l, inc_l, emit_l
+         real(wp), dimension(ncoh) :: wbeam, wbeam_l
+         real(wp)    :: dn_ground, up_ground, albedo, beam_abs_l
+         integer(ik) :: i, ip, il, nlayer
+         nlayer = rs%nlayer
+
+         call blend_beam(has_beam, rs, bd, kleaf_coh, kwood_coh, kdir, beta0, omega_beam, beam_leaf_frac)
+
+         !---~---
+         !   The beam's first hit's absorptivity-weighted area, (1-omega_beam)*k*etai, the area the
+         ! sun sees weighted as the diffuse light's wabs is, by which a layer's members share it.
+         !---~---
          wbeam_l(1:nlayer) = 0.0_wp
          do i = 1_ik, ncoh
-            wabs(i)  = (1.0_wp - omega(i)) * etai(i)
-            wbeam(i) = (1.0_wp - omega_beam(i)) * kdir(i) * etai(i)
-            wsum_l(lyr(i))  = wsum_l(lyr(i))  + wabs(i)
-            wbeam_l(lyr(i)) = wbeam_l(lyr(i)) + wbeam(i)
+            wbeam(i) = (1.0_wp - omega_beam(i)) * kdir(i) * rs%etai(i)
+            wbeam_l(rs%lyr(i)) = wbeam_l(rs%lyr(i)) + wbeam(i)
          end do
 
          !---~---
@@ -550,12 +714,12 @@ contains
          if (optics%has_emission(b)) then
             do i = 1_ik, ncoh
                ip = pft(i)
-               emit_leaf(i) = 2.0_wp * (1.0_wp - optics%omega_leaf(b,ip)) * elai(i)                     &
+               emit_leaf(i) = 2.0_wp * (1.0_wp - optics%omega_leaf(b,ip)) * rs%elai(i)                     &
                               * stefan_boltzmann * leaf_temp(i) ** 4
-               emit_wood(i) = 2.0_wp * (1.0_wp - optics%omega_wood(b,ip)) * ewai(i)                     &
+               emit_wood(i) = 2.0_wp * (1.0_wp - optics%omega_wood(b,ip)) * rs%ewai(i)                     &
                               * stefan_boltzmann * wood_temp(i) ** 4
-               emission(i)  = stefan_boltzmann * (leaf_frac(i) * leaf_temp(i) ** 4                         &
-                                                  + (1.0_wp - leaf_frac(i)) * wood_temp(i) ** 4)
+               emission(i)  = stefan_boltzmann * (bd%leaf_frac(i) * leaf_temp(i) ** 4                         &
+                                                  + (1.0_wp - bd%leaf_frac(i)) * wood_temp(i) ** 4)
             end do
          else
             emit_leaf(1:ncoh) = 0.0_wp
@@ -565,75 +729,60 @@ contains
          emit_coh(1:ncoh) = emit_leaf(1:ncoh) + emit_wood(1:ncoh)
 
          !---~---
-         !   Aggregate cohorts onto their layer by area index etai, the weight
-         ! blend_cohort_optics mixes leaf and wood by; the beam's albedo by the beam each
-         ! intercepts, k*etai; the emission, like a cohort's, by absorptivity-weighted area. gc
-         ! is recovered from beta = 0.5*(1+gc) and averaged, which keeps beta0 (gc over kdir)
-         ! consistent with beta.
+         !   Aggregate cohorts onto their layer, as band_diffuse_optics does the diffuse optics:
+         ! the beam's extinction by area index etai, its albedo by the beam each intercepts,
+         ! k*etai; the emission, like a cohort's, by absorptivity-weighted area. beta0 is the
+         ! layer's gc over its kdir, consistent with its beta.
          !---~---
-         etai_l(1:nlayer) = 0.0_wp
-         omega_l(1:nlayer) = 0.0_wp
-         beta_l(1:nlayer) = 0.0_wp
          omega_beam_l(1:nlayer) = 0.0_wp
          beta0_l(1:nlayer) = 0.0_wp
          kdir_l(1:nlayer) = 0.0_wp
          emis_l(1:nlayer) = 0.0_wp
          emit_l(1:nlayer) = 0.0_wp
          do i = 1_ik, ncoh
-            il = lyr(i)
-            etai_l(il)  = etai_l(il)  + etai(i)
-            omega_l(il) = omega_l(il) + omega(i) * etai(i)
-            beta_l(il)  = beta_l(il)  + (2.0_wp*beta(i) - 1.0_wp) * etai(i)    ! accumulate gc*etai
-            kdir_l(il)  = kdir_l(il)  + kdir(i)  * etai(i)
-            omega_beam_l(il) = omega_beam_l(il) + omega_beam(i) * kdir(i) * etai(i)
-            emis_l(il)  = emis_l(il)  + emission(i) * wabs(i)
+            il = rs%lyr(i)
+            kdir_l(il)  = kdir_l(il)  + kdir(i)  * rs%etai(i)
+            omega_beam_l(il) = omega_beam_l(il) + omega_beam(i) * kdir(i) * rs%etai(i)
+            emis_l(il)  = emis_l(il)  + emission(i) * bd%wabs(i)
             emit_l(il)  = emit_l(il)  + emit_coh(i)
          end do
          do il = 1_ik, nlayer
-            if (nmemb(il) == 1_ik) cycle       ! single member: filled verbatim below, bit-identical
+            if (rs%nmemb(il) == 1_ik) cycle       ! single member: filled verbatim below, bit-identical
             if (kdir_l(il) > tiny_num) then
                omega_beam_l(il) = omega_beam_l(il) / kdir_l(il)     ! kdir_l still holds sum(k*etai)
             else
                omega_beam_l(il) = 0.0_wp
             end if
-            if (etai_l(il) > tiny_num) then
-               omega_l(il) = omega_l(il) / etai_l(il)
-               gc_l        = beta_l(il)  / etai_l(il)
-               kdir_l(il)  = kdir_l(il)  / etai_l(il)
+            if (rs%etai_l(il) > tiny_num) then
+               kdir_l(il)  = kdir_l(il)  / rs%etai_l(il)
             else
-               omega_l(il) = 0.0_wp
-               gc_l = 0.0_wp
                kdir_l(il) = 0.0_wp
             end if
-            if (wsum_l(il) > tiny_num) then
-               emis_l(il) = emis_l(il) / wsum_l(il)
+            if (bd%wsum_l(il) > tiny_num) then
+               emis_l(il) = emis_l(il) / bd%wsum_l(il)
             else
                emis_l(il) = 0.0_wp
             end if
-            beta_l(il) = 0.5_wp * (1.0_wp + gc_l)
-            if (beam_on(b)) then
-               beta0_l(il) = 0.5_wp * (1.0_wp + gc_l / max(kdir_l(il), tiny_num))
+            if (has_beam) then
+               beta0_l(il) = 0.5_wp * (1.0_wp + bd%gc_l(il) / max(kdir_l(il), tiny_num))
             else
                beta0_l(il) = 0.0_wp
             end if
          end do
          !--- One-member layers take the cohort's own values, so a tie-free canopy is unchanged.
          do i = 1_ik, ncoh
-            if (nmemb(lyr(i)) /= 1_ik) cycle
-            il = lyr(i)
-            etai_l(il) = etai(i)
-            omega_l(il) = omega(i)
-            beta_l(il) = beta(i)
+            if (rs%nmemb(rs%lyr(i)) /= 1_ik) cycle
+            il = rs%lyr(i)
             omega_beam_l(il) = omega_beam(i)
             beta0_l(il) = beta0(i)
             kdir_l(il) = kdir(i)
             emis_l(il) = emission(i)
          end do
 
-         call solve_band(nlayer, etai_l(1:nlayer), omega_l(1:nlayer), beta_l(1:nlayer),        &
+         call solve_band(nlayer, rs%etai_l(1:nlayer), bd%modes(1:nlayer),                         &
                          omega_beam_l(1:nlayer), beta0_l(1:nlayer), kdir_l(1:nlayer),           &
                          emis_l(1:nlayer), forcing%incid_beam(b), forcing%incid_diff(b),        &
-                         forcing%grnd_refl(b), forcing%grnd_emiss(b), beam_on(b),                &
+                         forcing%grnd_refl(b), forcing%grnd_emiss(b), has_beam,                  &
                          optics%has_emission(b), abs_l(1:nlayer), hit_l(1:nlayer),              &
                          inc_l(1:nlayer), dn_ground, up_ground, albedo)
 
@@ -646,17 +795,17 @@ contains
          ! nothing get nothing.
          !---~---
          do i = 1_ik, ncoh
-            il = lyr(i)
+            il = rs%lyr(i)
             beam_abs_l = hit_l(il) * (1.0_wp - omega_beam_l(il))
-            if (nmemb(il) == 1_ik) then
+            if (rs%nmemb(il) == 1_ik) then
                absorbed(i) = abs_l(il)
                beam_abs(i) = beam_abs_l
             else
                beam_abs(i) = 0.0_wp
                if (wbeam_l(il) > tiny_num) beam_abs(i) = beam_abs_l * wbeam(i) / wbeam_l(il)
                absorbed(i) = beam_abs(i) - emit_coh(i)
-               if (wsum_l(il) > tiny_num)                                                        &
-                  absorbed(i) = absorbed(i) + (abs_l(il) + emit_l(il) - beam_abs_l) * wabs(i) / wsum_l(il)
+               if (bd%wsum_l(il) > tiny_num)                                                        &
+                  absorbed(i) = absorbed(i) + (abs_l(il) + emit_l(il) - beam_abs_l) * bd%wabs(i) / bd%wsum_l(il)
             end if
          end do
 
@@ -667,17 +816,30 @@ contains
          !---~---
          do i = 1_ik, ncoh
             flux%abs_leaf(b,i)  = beam_abs(i) * beam_leaf_frac(i)                                 &
-                                  + (absorbed(i) + emit_coh(i) - beam_abs(i)) * leaf_frac(i) - emit_leaf(i)
+                                  + (absorbed(i) + emit_coh(i) - beam_abs(i)) * bd%leaf_frac(i) - emit_leaf(i)
             flux%abs_wood(b,i)  = beam_abs(i) * (1.0_wp - beam_leaf_frac(i))                      &
-                                  + (absorbed(i) + emit_coh(i) - beam_abs(i)) * (1.0_wp - leaf_frac(i))  &
+                                  + (absorbed(i) + emit_coh(i) - beam_abs(i)) * (1.0_wp - bd%leaf_frac(i))  &
                                   - emit_wood(i)
-            flux%incid_top(b,i) = inc_l(lyr(i))
+            flux%incid_top(b,i) = inc_l(rs%lyr(i))
          end do
          flux%albedo(b)    = albedo
          flux%dn_ground(b) = dn_ground
          flux%up_ground(b) = up_ground
-      end do
+      end subroutine one_band
    end subroutine canopy_radiation
+
+   !--- One band's diffuse-optics record for n cohorts (and as many layers), kept when it already holds n.
+   pure subroutine ensure_band_diffuse(bd, n)
+      type(band_diffuse_t), intent(inout) :: bd
+      integer(ik),          intent(in)    :: n
+      if (allocated(bd%omega)) then
+         if (size(bd%omega, kind=ik) == n) return
+         deallocate(bd%ol, bd%ow, bd%omega, bd%gc, bd%beta, bd%leaf_frac, bd%wabs, bd%omega_l, bd%gc_l, bd%beta_l,  &
+                    bd%wsum_l, bd%modes)
+      end if
+      allocate(bd%ol(n), bd%ow(n), bd%omega(n), bd%gc(n), bd%beta(n), bd%leaf_frac(n), bd%wabs(n), bd%omega_l(n),    &
+               bd%gc_l(n), bd%beta_l(n), bd%wsum_l(n), bd%modes(n))
+   end subroutine ensure_band_diffuse
 
    !---~---
    !   The two-stream's records for n_band bands (and n_coh cohorts), every value zero or at its

@@ -39,7 +39,7 @@ module ed_fast_integ_frozen
    use ed_config,             only : ed_config_t
    use ed_site_state_vars,    only : site_surface_t
    use ed_canopy_aerodynamics, only : aero_env_t, aero_args_t, aero_out_t, set_aero_env_atm, set_aero_env_canopy
-   use ed_pft_params,       only : leaf_photo_table_t, hydraulics_table_t
+   use ed_pft_params,       only : leaf_photo_table_t, hydraulics_table_t, N_RAD_BAND_DEFAULT
    use ed_fast_integ_types,       only : fast_dynamic_state_t, fast_static_state_t, fast_forcing_t, &
                                          fast_output_t, frozen_t, frozen_plain_t, radiation_work_t, step_exports_t, &
                                          fast_day_t, &
@@ -69,6 +69,7 @@ module ed_fast_integ_frozen
                                  precip_stream_t, canopy_water_law_t, surface_water_below_floor,       &
                                  build_interception_structure
    use ed_fast_integ_control, only : build_error_control
+   use ed_canopy_radiation,   only : build_radiation_structure
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
                                 decomposition_env_scalar, decomposition_transfer_matrix, heterotrophic_respiration
@@ -94,13 +95,16 @@ contains
    !---~---
    !   build_day_structure -- the patch's day (fast_day_t), from the run's configuration and the
    ! patch as gathered: the error control, each cohort's leaf water at saturation, which a moss's
-   ! cells fill to, and the crowns the rain and snow meet. Its arrays are kept when they still fit.
+   ! cells fill to, the crowns the rain and snow meet, and the canopy the two-stream solves, its
+   ! cohorts bottom to top (static%order). Its arrays are kept when they still fit.
    !---~---
    subroutine build_day_structure(cfg, static, day)
       type(ed_config_t),         intent(in)    :: cfg
       type(fast_static_state_t), intent(in)    :: static
       type(fast_day_t),          intent(inout) :: day
-      integer(ik) :: n
+      integer(ik) :: n, j
+      integer(ik) :: pft_bt(static%n)
+      real(wp)    :: lai_bt(static%n), wai_bt(static%n), hgt_bt(static%n)
       n = static%n
       day%ec = build_error_control(cfg)
       if (allocated(day%leaf_water_sat)) then
@@ -116,6 +120,13 @@ contains
                                            cfg%pft%leaf_surf_snow_max(static%pft(1:n)),                          &
                                            cfg%pft%wood_surf_snow_max(static%pft(1:n)), cfg%intercept_alpha,     &
                                            day%crowns)
+      do j = 1_ik, n
+         pft_bt(j) = static%pft(static%order(j))
+         lai_bt(j) = static%lai(static%order(j))
+         wai_bt(j) = static%wai(static%order(j))
+         hgt_bt(j) = static%height(static%order(j))
+      end do
+      call build_radiation_structure(cfg%pft%optics, N_RAD_BAND_DEFAULT, n, pft_bt, hgt_bt, lai_bt, wai_bt, day%rad)
    end subroutine build_day_structure
 
    !---~---
@@ -169,7 +180,8 @@ contains
       call ground_stage(dt_fast, cfg, site, static, day, forcing, dynamic, out, frozen)
       if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground, frozen%surface,   &
                                                          frozen%veg_surface%frozen_cover, forcing, rad,          &
-                                                         exact_skips=day%exact_skips, counts=counts)
+                                                         exact_skips=day%exact_skips, counts=counts,           &
+                                                         structure=day%rad)
 
       !---~---
       !   The processes' rates at the start state. The ground's top beneath the water layer is the

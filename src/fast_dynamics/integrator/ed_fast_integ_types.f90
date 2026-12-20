@@ -24,7 +24,7 @@ module ed_fast_integ_types
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_plant_energy,   only : plant_energy_env_t
    use ed_canopy_water,   only : canopy_water_out_t, interception_structure_t
-   use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t
+   use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t, rad_structure_t
    use ed_surface, only : surface_env_t
    use ed_water_layer, only : water_stage_out_t
    use ed_diag_vars, only : N_CO_FAST_ROWS
@@ -433,6 +433,7 @@ module ed_fast_integ_types
       type(error_control_t) :: ec                           ! the run's error control (build_error_control)
       real(wp), allocatable :: leaf_water_sat(:)            ! [kg/plant] each cohort's leaf water at saturation
       type(interception_structure_t) :: crowns              ! the crowns for the catch of rain and snow
+      type(rad_structure_t) :: rad                          ! the canopy for the two-stream, bottom to top
       !--- Whether the step takes its exact skips: off only in the test that checks them against the full work.
       logical :: exact_skips = .true.
    end type fast_day_t
