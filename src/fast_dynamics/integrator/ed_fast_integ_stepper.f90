@@ -124,7 +124,7 @@ contains
       !---~---
       associate (frozen => work%frozen, y => work%y_start, y_out => work%y_end, acc => work%step_flux)
       call build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, work%water, frozen, y, work%demand_tend, &
-                        counts=work%counts)
+                        work%radiation, counts=work%counts)
       call timer_since(work%times, PH_STEP_FROZEN, lap)
       call water_step(dt_fast, static, site%soil_profile, site%soil, cfg%pft%hydraulics, frozen%water_drive,     &
                       ec%tols, work%water, out%report%work, counts=work%counts)

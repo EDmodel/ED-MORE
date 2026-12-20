@@ -23,7 +23,7 @@ module ed_c_api_canopy
    use ed_pft_params,             only : leaf_photo_pft_t, N_RAD_BAND_DEFAULT, RAD_VIS, RAD_NIR, RAD_LW
    use ed_leaf_gas_exchange,      only : solve_leaf_gas_exchange, leaf_params_at_capacity
    use ed_plant_traits,           only : light_plastic_traits
-   use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t, alloc_rad_env
+   use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t, ensure_rad_env, ensure_ground_optics_env
    use ed_canopy_radiation,       only : canopy_radiation, ground_optics
    use ed_numerics,               only : ascending_order
    use ed_therm_lib,              only : vpd_to_vapor_pressure
@@ -184,9 +184,8 @@ contains
          wai_bt(j) = wai(perm(j))
       end do
       tcan_bt = 298.15_wp                                     ! longwave only; its outputs are unused
-      call alloc_rad_env(rf, NB)
-      surf%n_band = NB
-      allocate(surf%soil_albedo(NB))
+      call ensure_rad_env(rf, NB)
+      call ensure_ground_optics_env(surf, NB)
       surf%soil_albedo = [real(ground_albedo_vis, wp), real(ground_albedo_nir, wp), 0.0_wp]
       surf%soil_emiss  = g_cfg%soil%ground_emissivity
       surf%soil_temp   = 298.15_wp

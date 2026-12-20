@@ -8,9 +8,6 @@ src/fast_dynamics/integrator/ed_fast_integ_types.f90 alloc_static_state        #
 src/fast_dynamics/integrator/ed_fast_integ_types.f90 alloc_dynamic_state       # the tests' own records, outside the fast step
 src/fast_dynamics/processes/ed_canopy_aerodynamics.f90 alloc_aero_out          # grown by ensure_aero_out_capacity only
 src/fast_dynamics/processes/ed_canopy_water.f90 fresh                         # the canopy water's per-cohort arrays, when resized
-src/fast_dynamics/processes/ed_canopy_radiation.f90 alloc_rad_env             # the C API's radiation forcing, outside the fast step
 #
 # Allocate every time they run:
-src/fast_dynamics/processes/ed_canopy_radiation.f90 alloc_rad_out             # the two-stream's output, each radiation solve
-src/fast_dynamics/integrator/ed_fast_integ_radiation.f90 canopy_ground_radiation  # the soil albedo's bands, each radiation solve
 src/fast_dynamics/integrator/ed_fast_integ_derivs.f90 march_derivs             # an RK45 stage's per-cohort tendencies, each stage

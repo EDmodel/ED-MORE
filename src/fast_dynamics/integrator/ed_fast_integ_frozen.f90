@@ -39,7 +39,8 @@ module ed_fast_integ_frozen
    use ed_canopy_aerodynamics, only : aero_env_t, aero_args_t, aero_out_t, set_aero_env_atm, set_aero_env_canopy
    use ed_pft_params,       only : leaf_photo_table_t, hydraulics_table_t
    use ed_fast_integ_types,       only : fast_dynamic_state_t, fast_static_state_t, fast_forcing_t, &
-                                         fast_output_t, frozen_t, frozen_plain_t, step_exports_t, WORK_WATER_NFAIL, &
+                                         fast_output_t, frozen_t, frozen_plain_t, radiation_work_t, step_exports_t, &
+                                         WORK_WATER_NFAIL, &
                                          WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
                                          WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, &
                                          WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, &
@@ -94,7 +95,8 @@ contains
    ! aerodynamics, the per-cohort rates, the step's GPP, NEE and decomposition scalars, and,
    ! with out%capture, the per-cohort diagnostics (docs/science/diagnostics.md §1, stage [2]).
    !---~---
-   subroutine build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, water, frozen, y, demand_tend, counts)
+   subroutine build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, water, frozen, y, demand_tend, rad, &
+                           counts)
       real(wp),                   intent(in)    :: dt_fast
       type(ed_config_t),          intent(in)    :: cfg
       type(site_surface_t),       intent(in)    :: site
@@ -106,6 +108,7 @@ contains
       type(frozen_t),             intent(inout) :: frozen
       type(march_state_t),        intent(inout) :: y          ! the march's start, filled in place
       type(surface_tend_t),       intent(inout) :: demand_tend   ! the start-of-step surface solve's, reused
+      type(radiation_work_t),     intent(inout) :: rad        ! the two-stream's records, reused
       type(solve_counts_t), optional, intent(inout) :: counts   ! the solves' work (ed_solve_counts)
       !---~---
       !   The canopy air's temperature and specific humidity at the start state, its pressure, density
@@ -131,7 +134,7 @@ contains
       !---~---
       call ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
       if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground, frozen%surface,   &
-                                                         frozen%veg_surface%frozen_cover, forcing, counts)
+                                                         frozen%veg_surface%frozen_cover, forcing, rad, counts)
 
       !---~---
       !   The processes' rates at the start state. The ground's top beneath the water layer is the

@@ -23,6 +23,7 @@ module ed_fast_integ_types
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_plant_energy,   only : plant_energy_env_t
    use ed_canopy_water,   only : canopy_water_out_t
+   use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t
    use ed_surface, only : surface_env_t
    use ed_water_layer, only : water_stage_out_t
    use ed_diag_vars, only : N_CO_FAST_ROWS
@@ -48,7 +49,7 @@ module ed_fast_integ_types
              WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
    public :: ensure_report_records
-   public :: frozen_t, frozen_plain_t
+   public :: frozen_t, frozen_plain_t, radiation_work_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
 
    !---~---
@@ -493,8 +494,8 @@ module ed_fast_integ_types
    !---~---
    !   The container: everything held constant over one dt_fast, by physical content. Its plain
    ! records (scalars and fixed arrays) are frozen_plain_t's, which one assignment sets back to
-   ! their defaults; the records with per-cohort arrays extend it, each reset by its own routine
-   ! (prepare_frozen).
+   ! their defaults, by intent(out); the records with per-cohort arrays extend it, each reset by
+   ! its own routine (prepare_frozen).
    !---~---
    type :: frozen_plain_t
       type(cas_boundary_t)         :: cas          ! CAS <-> atmosphere boundary
@@ -523,6 +524,16 @@ module ed_fast_integ_types
       type(root_zone_t)            :: roots        ! the network's root uptake and its placement by layer
    end type frozen_t
 
+   !---~---
+   !   The two-stream's records (canopy_ground_radiation): its forcing, its output and the
+   ! ground's optics. Their ensure_* routines set every value each solve and keep the arrays.
+   !---~---
+   type :: radiation_work_t
+      type(rad_env_t)           :: forcing
+      type(rad_out_t)           :: flux
+      type(ground_optics_env_t) :: ground
+   end type radiation_work_t
+
    type :: fast_workspace_t
       type(water_work_t)    :: water                         ! the soil-plant water network
       type(frozen_t)        :: frozen                        ! the frozen record (prepare_frozen resets it)
@@ -531,6 +542,7 @@ module ed_fast_integ_types
       type(march_state_t)  :: y_start, y_end                ! the step's march: its start (build_frozen) and end
       type(boundary_flux_t) :: step_flux, trial_flux        ! the boundary-flux amounts of the step and of a trial
       type(surface_tend_t) :: demand_tend                   ! the start-of-step surface solve's (transpiration_demand)
+      type(radiation_work_t) :: radiation                   ! the two-stream's records (canopy_ground_radiation)
       !---~---
       !   This thread's solve counts and patch-level phase times over the window, which the driver
       ! sums after the patch loop: records of their own, apart from the physics. times%on is the

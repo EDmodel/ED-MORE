@@ -39,7 +39,7 @@ program test_canopy_radiation
    use ed_test_assert, only : check, check_true, test_report
    use ed_kinds,            only : wp, ik
    use ed_constants,        only : stefan_boltzmann
-   use ed_canopy_radiation, only : rad_env_t, rad_out_t, alloc_rad_env, ground_optics_env_t
+   use ed_canopy_radiation, only : rad_env_t, rad_out_t, ensure_rad_env, ensure_ground_optics_env, ground_optics_env_t
    use ed_pft_params,   only : rad_pft_optics_t, RAD_VIS, RAD_NIR, RAD_LW, N_RAD_BAND_DEFAULT
    use ed_optics_lib,       only : gfun_direct
    use ed_pft_derive,       only : derive_rad_optics, moments_to_beta_params
@@ -127,7 +127,7 @@ contains
       type(rad_env_t), intent(out) :: f
       type(ground_optics_env_t) :: surf
       logical :: he(N_RAD_BAND_DEFAULT)
-      call alloc_rad_env(f, N_RAD_BAND_DEFAULT)
+      call ensure_rad_env(f, N_RAD_BAND_DEFAULT)
       f%cosz = cosz
       f%incid_beam(RAD_VIS) = 300.0_wp
       f%incid_diff(RAD_VIS) = 100.0_wp
@@ -135,8 +135,7 @@ contains
       f%incid_diff(RAD_NIR) =  80.0_wp
       f%incid_beam(RAD_LW)  = 0.0_wp
       f%incid_diff(RAD_LW)  = stefan_boltzmann * t_sky ** 4
-      surf%n_band = N_RAD_BAND_DEFAULT
-      allocate(surf%soil_albedo(N_RAD_BAND_DEFAULT))
+      call ensure_ground_optics_env(surf, N_RAD_BAND_DEFAULT)
       surf%soil_albedo = [0.15_wp, 0.30_wp, 0.0_wp]
       surf%soil_emiss  = 0.95_wp
       surf%soil_temp = t_soil

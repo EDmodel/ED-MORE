@@ -36,7 +36,7 @@ program test_pft_config
    use ed_constants,        only : stefan_boltzmann, breast_height
    use ed_met_types,        only : met_forcing_t
    use ed_fast_integ_types,     only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t,       &
-                                   ensure_static_capacity, ensure_forcing_capacity
+                                   ensure_static_capacity, ensure_forcing_capacity, radiation_work_t
    use ed_fast_forcing,     only : patch_forcing
    use ed_fast_integ_radiation, only : canopy_ground_radiation
    use ed_plant_hydr_lib,   only : conductance_retained_fraction, tissue_psi_tlp,  &
@@ -110,6 +110,7 @@ program test_pft_config
       type(fast_static_state_t)  :: bare
       type(fast_dynamic_state_t) :: dyn
       type(fast_forcing_t)       :: forcing
+      type(radiation_work_t)     :: rad
       type(met_forcing_t)        :: met
       type(surface_env_t)        :: ground   ! the ground as its stage leaves it: no pack, each porous layer whole
       real(wp)                   :: lw_up, beam_share(2), pack_vis, pack_nir
@@ -120,7 +121,7 @@ program test_pft_config
       call patch_forcing(cfg, bare, met, .false., 0.0_wp, forcing)
       ground%exposed     = surface_layer_of(dyn%ground_surface, WATER_LAYER)
       ground%water_cover = 0.0_wp
-      call canopy_ground_radiation(cfg, bare, dyn, ground, dyn%ground_surface, [real(wp) ::], forcing)
+      call canopy_ground_radiation(cfg, bare, dyn, ground, dyn%ground_surface, [real(wp) ::], forcing, rad)
       call check_close(forcing%sw_up_vis, 0.14_wp * forcing%sw_in_vis, 1.0e-12_wp,                            &
                        'the soil''s visible albedo, by its water, did not reach the radiation solver')
       call check_close(forcing%sw_up_nir, 0.25_wp * forcing%sw_in_nir, 1.0e-12_wp,                            &
@@ -140,7 +141,7 @@ program test_pft_config
       dyn%ground_surface%grain(WATER_LAYER)  = 1.0e-4_wp
       ground%exposed     = surface_layer_of(dyn%ground_surface, WATER_LAYER)
       ground%water_cover = 0.3_wp
-      call canopy_ground_radiation(cfg, bare, dyn, ground, dyn%ground_surface, [real(wp) ::], forcing)
+      call canopy_ground_radiation(cfg, bare, dyn, ground, dyn%ground_surface, [real(wp) ::], forcing, rad)
       beam_share = 0.0_wp
       if (forcing%par_beam > 0.0_wp) beam_share(BAND_VIS) = forcing%par_beam / (forcing%par_beam + forcing%par_diffuse)
       if (forcing%nir_beam > 0.0_wp) beam_share(BAND_NIR) = forcing%nir_beam / (forcing%nir_beam + forcing%nir_diffuse)
