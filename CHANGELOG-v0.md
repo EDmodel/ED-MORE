@@ -970,10 +970,18 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   exchanges its two Newton systems rather than copying one every sub-step; the error norm packs only the
   canopy air and the soil it counts; and each thread keeps its workspace for the whole run, sized and
   first written by that thread. A run reads its census in two passes, sized once, and a restart opens its
-  state file once and reads each polygon's growth history in one call. Bit for bit. BCI's year on 40
-  threads takes 18 % less CPU and 34 % less wall time (starting its polygon, mostly the census read, fell
-  from 13 to 1.7 s); example 06's region 06 over January and February 8 % less CPU and 7 % less wall time;
-  a 10-day BCI run on one thread 7–9 % less.
+  state file once and reads each polygon's growth history in one call. Every cohort and patch field is
+  listed once, in `src/state/state_fields.toml`, and `scripts/lint/check_state_fields.py --write` writes
+  the types, the lockstep routines and the state file's cohort variables from it (the lint fails when
+  they differ); the state file's variables and values are unchanged. A reorder copies only the slots
+  from the first to the last that move, so a day whose cohort order holds copies nothing. The polygon's
+  work counters are one array indexed by the counters' names (`src/share/ed_work_counters.f90`). The
+  output staging is zeroed, and a period's slabs reset and filled, only over their live part; the writer
+  and the fast driver keep their buffers over the run; and the snow file keys moved out of the record
+  the fast step copies. Bit for bit. BCI's year on 40 threads takes 21 % less CPU and 37 % less wall
+  time (starting its polygon, mostly the census read, fell from 13 to 1.3 s; the daily slow step from
+  3.0 to 2.2 s); example 06's region 06 over January and February 9 % less CPU and 8 % less wall time;
+  a 10-day BCI run on one thread 8–10 % less.
 
 ### Fixed
 
