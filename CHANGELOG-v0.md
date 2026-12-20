@@ -963,6 +963,17 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   evaporating temperature is its top node's (it has no skin temperature of its own), the canopy air's three
   conductances take one profile factor, and the water network's page names its seven output counters, its
   modules and its gravity ramp as the code has them. No result changes. (#134)
+- The fast step keeps its working records from step to step instead of allocating them again. The
+  frozen record is reset by its structure, a plain part set back to its defaults and one reset routine
+  for each record with arrays, rather than by a hand-kept list; the march's start and end states, its
+  boundary-flux amounts and the two-stream's records live in each thread's workspace; the water network
+  exchanges its two Newton systems rather than copying one every sub-step; the error norm packs only the
+  canopy air and the soil it counts; and each thread keeps its workspace for the whole run, sized and
+  first written by that thread. A run reads its census in two passes, sized once, and a restart opens its
+  state file once and reads each polygon's growth history in one call. Bit for bit. BCI's year on 40
+  threads takes 18 % less CPU and 34 % less wall time (starting its polygon, mostly the census read, fell
+  from 13 to 1.7 s); example 06's region 06 over January and February 8 % less CPU and 7 % less wall time;
+  a 10-day BCI run on one thread 7–9 % less.
 
 ### Fixed
 
