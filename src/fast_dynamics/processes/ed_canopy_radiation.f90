@@ -689,7 +689,7 @@ contains
          real(wp), dimension(ncoh) :: omega_beam_l, beta0_l, kdir_l, emis_l
          real(wp), dimension(ncoh) :: abs_l, hit_l, inc_l, emit_l
          real(wp), dimension(ncoh) :: wbeam, wbeam_l
-         real(wp)    :: dn_ground, up_ground, albedo, beam_abs_l
+         real(wp)    :: dn_ground, up_ground, albedo, beam_abs_l, t4_leaf, t4_wood   ! [K4] the tissues' T^4
          integer(ik) :: i, ip, il, nlayer
          nlayer = rs%nlayer
 
@@ -714,12 +714,13 @@ contains
          if (optics%has_emission(b)) then
             do i = 1_ik, ncoh
                ip = pft(i)
+               t4_leaf = leaf_temp(i) ** 4
+               t4_wood = wood_temp(i) ** 4
                emit_leaf(i) = 2.0_wp * (1.0_wp - optics%omega_leaf(b,ip)) * rs%elai(i)                     &
-                              * stefan_boltzmann * leaf_temp(i) ** 4
+                              * stefan_boltzmann * t4_leaf
                emit_wood(i) = 2.0_wp * (1.0_wp - optics%omega_wood(b,ip)) * rs%ewai(i)                     &
-                              * stefan_boltzmann * wood_temp(i) ** 4
-               emission(i)  = stefan_boltzmann * (bd%leaf_frac(i) * leaf_temp(i) ** 4                         &
-                                                  + (1.0_wp - bd%leaf_frac(i)) * wood_temp(i) ** 4)
+                              * stefan_boltzmann * t4_wood
+               emission(i)  = stefan_boltzmann * (bd%leaf_frac(i) * t4_leaf + (1.0_wp - bd%leaf_frac(i)) * t4_wood)
             end do
          else
             emit_leaf(1:ncoh) = 0.0_wp
