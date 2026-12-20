@@ -28,13 +28,15 @@
 !      midnight is the mean of its halves and a window before its date's midnight is on the day before.
 !  16. moved_window: the slots a permutation moves -- none for the identity, the span from the
 !      first to the last moved slot otherwise (a swap, a compaction that drops a slot).
+!  17. is_finite: ieee_is_finite's answer on NaN, both infinities, the largest and the smallest
+!      numbers and zero.
 !---~---
 program test_numerics
    use ed_test_assert, only : check, check_true, test_report
    use ed_kinds,          only : wp, ik
    use ed_numerics,       only : quadratic_smaller_root, adaptive_step_update, ascending_order, conserved, &
                                  pair_mean, equal_height_layers, linear_interpolate, cbrt, exp_minus_one, supply_limit, &
-                                 moved_window
+                                 moved_window, is_finite
    use ed_linear_algebra,   only : thomas_solve
    use ed_time,           only : ed_time_t, is_leap_year, days_in_month, days_in_year, day_of_year,           &
                                  time_advance_days, time_advance_months, time_lt, time_eq, string_to_time,    &
@@ -44,7 +46,7 @@ program test_numerics
    use ed_budget_check,   only : budget_t, closure_ok, budget_imbalance, budget_accumulate,    &
                                  budget_check_stop, budget_check, budget_merge, budget_report, &
                                  BUDGET_RTOL_FLUX, last_check_closed
-   use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
+   use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan, ieee_positive_inf, ieee_negative_inf, ieee_is_finite
    implicit none
 
    call test_thomas()
@@ -63,6 +65,7 @@ program test_numerics
    call test_exp_minus_one()
    call test_supply_limit()
    call test_window_sun_across_midnight()
+   call test_is_finite()
 
    call test_report('test_numerics')
 
@@ -116,6 +119,18 @@ contains
       call check('cbrt of 0', cbrt(0.0_wp), 0.0_wp, 0.0_wp)
       call check('cbrt inverts the cube', cbrt(0.37_wp ** 3), 0.37_wp, 1.0e-12_wp)
    end subroutine test_cbrt
+
+   !--- 17. The inline finite test answers as ieee_is_finite does.
+   subroutine test_is_finite()
+      real(wp) :: x(8)
+      integer(ik) :: k
+      x = [ieee_value(1.0_wp, ieee_quiet_nan), ieee_value(1.0_wp, ieee_positive_inf),                      &
+           ieee_value(1.0_wp, ieee_negative_inf), huge(1.0_wp), -huge(1.0_wp), tiny(1.0_wp), 0.0_wp, -1.5_wp]
+      do k = 1_ik, size(x, kind=ik)
+         call check_true('is_finite is ieee_is_finite', is_finite(x(k)) .eqv. ieee_is_finite(x(k)), x(k))
+      end do
+      call check_true('is_finite over an array with a NaN', .not. all(is_finite(x(1:2))))
+   end subroutine test_is_finite
 
    !--- 2. Smoothed-min quadratic.
    subroutine test_quadratic()

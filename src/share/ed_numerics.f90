@@ -7,7 +7,7 @@
 ! and the test that an operator kept what it only moves. The linear solvers are in ed_linear_algebra.
 !---~---
 module ed_numerics
-   use ed_kinds,       only : wp, ik
+   use ed_kinds,       only : wp, ik, lk
    use ed_constants,   only : safe_exp, lnexp_max
    use, intrinsic :: ieee_arithmetic, only : ieee_is_nan
    implicit none
@@ -18,7 +18,7 @@ module ed_numerics
    public :: root_bracket_t, regula_falsi_point, illinois_narrow
    public :: logistic, clamp01, clamp, cbrt, linear_interpolate, weighted_mean, exp_minus_one
    public :: ascending_order, equal_height_layers, moved_window
-   public :: conserved, pair_mean, within_roundoff
+   public :: conserved, pair_mean, within_roundoff, is_finite
 
    !---~---
    !   A line-search step is accepted when the merit falls by at least this share of
@@ -237,6 +237,18 @@ contains
       real(wp), intent(in) :: x, scale
       ok = abs(x) <= ROUNDOFF_EPSILONS * epsilon(1.0_wp) * abs(scale) + tiny(1.0_wp)
    end function within_roundoff
+
+   !---~---
+   !   Whether x is a finite number: ieee_is_finite's answer, read off x's exponent bits (all ones
+   ! for a NaN and an infinity in IEEE double precision, the working precision) so the compiler
+   ! tests a loop's numbers inline where ieee_is_finite is a library call for each one. No
+   ! floating-point comparison is made, so a NaN raises no exception that a Debug build traps.
+   !---~---
+   elemental logical function is_finite(x) result(ok)
+      real(wp), intent(in) :: x
+      integer(lk), parameter :: EXPONENT_BITS = int(z'7FF0000000000000', lk)
+      ok = iand(transfer(x, 0_lk), EXPONENT_BITS) /= EXPONENT_BITS
+   end function is_finite
 
    !---~---
    !   Regula falsi's point on a bracket: where the line through its two ends crosses
