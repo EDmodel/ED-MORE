@@ -121,7 +121,7 @@ program test_surface
    type(snow_tables_t) :: tables   ! the snow's tables, from ED-MORE's own files
    type(snow_tables_t) :: held     ! the same with dry grains not growing (still)
 
-   call load_snow_tables(water_material_t(), tables)
+   call load_snow_tables(tables)
    held = tables
    held%growth_rate0 = 0.0_wp
    call test_snow_cover()

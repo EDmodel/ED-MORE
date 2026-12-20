@@ -201,7 +201,7 @@ contains
                                        cfg%ground_surface%porous_kirchhoff(k))
          end associate
       end do
-      call load_snow_tables(cfg%ground_surface%water, cfg%ground_surface%snow_tables)
+      call load_snow_tables(cfg%ground_surface%snow_tables)
       call derive_leaf_params(cfg%pft)
       associate (lp => cfg%leaf_physiology)
          call derive_pft_tables(cfg%pft, leaf_photo_shared(lp), lp%stomatal_model, lp%temp_response_form,   &
