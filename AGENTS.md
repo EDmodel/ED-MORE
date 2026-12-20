@@ -138,8 +138,8 @@ accept the reason.
 4. **A new per-cohort or per-patch field** is one entry in `src/state/state_fields.toml` (its
    type, unset value and, if it persists, how the state file keeps it), then
    `scripts/lint/check_state_fields.py --write` writes the lockstep routines from it. Its value at
-   birth and how fusion blends it go in the code that does each (`src/README.md`, "Adding a
-   per-cohort field").
+   birth and how fusion blends it go in the code that does each (`src/README.md`, "Where does a
+   new file go?").
 5. **A new output variable** is one registry entry that declares its weight, mean flag, scale and
    units: whether it sums or averages is data, not code.
 6. **Kernels stay standalone**: no polygon, no I/O, an `only` list on every `use`. A solver takes

@@ -11,8 +11,8 @@
 #
 # rewrites the code between the GENERATED markers, and the lint of the same name fails while the
 # code and this file disagree. What is particular to a field -- its value at birth, how fusion
-# blends it, how a kernel uses it -- stays in the code that does it (src/README.md, "Adding a
-# per-cohort field").
+# blends it, how a kernel uses it -- stays in the code that does it (src/README.md, "Where does a
+# new file go?").
 #
 # Each [[cohort]] or [[patch]] is a section, numbered in order. A field's keys:
 #   type       real (the default), integer, or a derived type's name
