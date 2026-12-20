@@ -361,8 +361,11 @@ contains
                write(*,'(a,i0,a,i0)') ' surface stack: newton iterations = ', w(WORK_STACK_NEWTON),         &
                   '  gauss-seidel fallbacks = ', w(WORK_STACK_FALLBACK)
          end associate
-         !--- The whole-column checks: the energy and water budgets and the outflow's split into its parts.
-         associate (n_fail => run%ledgers%energy%n_fail + run%ledgers%water%n_fail + run%ledgers%outflow_fail)
+         !---~---
+         !   The whole-column checks: the energy and water budgets, and the splits of the enthalpy outflow
+         ! and inflow, the precipitation and NEE into their parts.
+         !---~---
+         associate (n_fail => run%ledgers%energy%n_fail + run%ledgers%water%n_fail + run%ledgers%split_fail)
             if (n_fail > 0_ik)                                                                       &
                write(*,'(a,i0,a)') ' WARNING: ', n_fail,                                               &
                   ' whole-column budget checks breached tolerance (see [fast].debug_error to make this fatal)'

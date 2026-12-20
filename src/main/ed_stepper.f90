@@ -39,7 +39,7 @@ module ed_stepper
       type(budget_t)      :: energy, water, face
       type(slow_ledger_t) :: slow
       integer(ik)         :: work(N_WORK) = 0_ik   ! the fast steps' work counts (WORK_*), summed over the run
-      integer(ik)         :: outflow_fail = 0_ik   ! the whole-column outflow splits that breached tolerance
+      integer(ik)         :: split_fail = 0_ik     ! the checks of the fast step's splits that breached tolerance
       type(phase_times_t)         :: times      ! the polygon's and its patches' phase times
       type(solve_counts_t)        :: counts     ! every solve's work, rejected trials included
       type(correction_register_t) :: register   ! [per m2 of the polygon] the post-hoc corrections
@@ -101,7 +101,7 @@ contains
                             out_bufs=out_bufs, run_energy_budget=ledgers%energy,                       &
                             run_water_budget=ledgers%water, run_face_budget=ledgers%face,               &
                             patch_threads=patch_threads, run_work=ledgers%work,                        &
-                            run_outflow_fail=ledgers%outflow_fail, run_times=ledgers%times,             &
+                            run_split_fail=ledgers%split_fail, run_times=ledgers%times,                 &
                             run_counts=ledgers%counts, run_register=ledgers%register)
          tick = timer_tick(ledgers%times)
       end if

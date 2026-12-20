@@ -34,7 +34,7 @@ module ed_fast_integ_types
    private
 
    public :: fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t, fast_workspace_t
-   public :: step_report_t, step_ledgers_t, step_exports_t
+   public :: step_report_t, step_ledgers_t, step_exports_t, split_fails
    public :: WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB, WORK_WATER_NEWTON, WORK_WATER_REJECT, &
              WORK_WATER_NFAIL, WORK_RK45_RESCUE, WORK_CLAMP_STAGE, WORK_WATER_FORCED_NEWTON, &
              WORK_WATER_FORCED_FAST, WORK_WATER_FORCED_CUT, WORK_WATER_FORCED_COHORT, &
@@ -355,6 +355,14 @@ module ed_fast_integ_types
       !---~---
       type(budget_t) :: outflow_split
       !---~---
+      !   The same for three more diagnostics, each summed from the flows that make it and set
+      ! against the remainder it once was (close_ledgers): the column's enthalpy inflow against the
+      ! net radiation and the heat through the soil's bottom; the precipitation against the
+      ! surface water's net catch and the throughfall; and the canopy air's biotic CO2 source
+      ! (NEE) against the respirations less GPP.
+      !---~---
+      type(budget_t) :: inflow_split, precip_split, nee_split
+      !---~---
       !   Per-layer face mass closure, summed over layers: |the water a layer's theta moved - the
       ! water its faces were charged for|. It sees the vertical misplacement the whole-column
       ! ledgers cannot (docs/science/numerical_scheme.md §5b). A pre-formed residual, so only
@@ -366,6 +374,13 @@ module ed_fast_integ_types
    !--- What the step exported, and the slow tier's inputs it produced.
    type :: step_exports_t
       real(wp)       :: gpp_last = 0.0_wp, nee_last = 0.0_wp   ! [umol/m2/s] this step's patch GPP and NEE
+      !---~---
+      !   The parts NEE was made of besides GPP, Rh and the growth respiration the slow step owes:
+      ! the cohorts' maintenance respiration of their leaves, stems and roots (build_frozen). The
+      ! respiration is summed from them: the autotrophic, those and the owed growth respiration;
+      ! and the ecosystem's, that and Rh (close_ledgers' check and the patch row).
+      !---~---
+      real(wp)       :: leaf_resp_last = 0.0_wp, stem_resp_last = 0.0_wp, root_resp_last = 0.0_wp  ! [umol/m2/s]
       real(wp)       :: water_layer_cover = 0.0_wp             ! [-] the share of the ground the water layer covered
       real(wp)       :: porous_layer_cover(N_POROUS) = 0.0_wp  ! [-] each porous layer's cover of what lies beneath it
       !--- Net CAS -> atmosphere export over the step, b-weighted like the ledgers: the reported H, LE.
@@ -391,12 +406,14 @@ module ed_fast_integ_types
       real(wp)       :: cond_export        = 0.0_wp   ! [kg/m2] over this dt_fast
       !---~---
       !   The whole-column water budget's other terms over the step (docs/science/diagnostics.md
-      ! §4, The budgets): the surface water's net capture of the rain and snow, the pond's
-      ! infiltration into the ground, the water layer's melt and sublimation, the tissue water the
-      ! slow step shed, the surface water above capacity that dripped at its capture, and the change
-      ! of every store; and four stores at the step's end.
+      ! §4, The budgets): the surface water's net capture of the rain and snow, the rest of them
+      ! that passed the canopy (the throughfall), the pond's infiltration into the ground, the
+      ! water layer's melt and sublimation, the tissue water the slow step shed, the surface water
+      ! above capacity that dripped at its capture, and the change of every store; and four stores
+      ! at the step's end.
       !---~---
       real(wp)       :: intercept_export    = 0.0_wp   ! [kg/m2] over this dt_fast
+      real(wp)       :: throughfall_export  = 0.0_wp   ! [kg/m2] over this dt_fast: the rain and snow that reached the ground
       real(wp)       :: infiltration_export = 0.0_wp   ! [kg/m2] over this dt_fast
       real(wp)       :: melt_export         = 0.0_wp   ! [kg/m2] over this dt_fast: the water layer's ice to liquid, net
       real(wp)       :: sublimation_export  = 0.0_wp   ! [kg/m2] over this dt_fast (deposition < 0)
@@ -701,5 +718,15 @@ contains
       if (.not. allocated(out%cdiag)) allocate(out%cdiag(N_CO_FAST_ROWS, n), source=0.0_wp)
    end subroutine ensure_output_capacity
 
+   !---~---
+   !   The checks of a diagnostic summed from its parts against its remainder (the four splits of
+   ! step_ledgers_t) that breached tolerance: what the end-of-run warning counts beside the
+   ! whole-column budgets.
+   !---~---
+   pure integer(ik) function split_fails(ledgers) result(n_fail)
+      type(step_ledgers_t), intent(in) :: ledgers
+      n_fail = ledgers%outflow_split%n_fail + ledgers%inflow_split%n_fail + ledgers%precip_split%n_fail        &
+               + ledgers%nee_split%n_fail
+   end function split_fails
 
 end module ed_fast_integ_types

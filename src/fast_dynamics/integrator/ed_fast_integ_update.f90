@@ -9,7 +9,7 @@
 !---~---
 module ed_fast_integ_update
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : rho_h2o, tiny_num, mmh2o, mmdry, t_3ple
+   use ed_constants,          only : rho_h2o, tiny_num, mmh2o, mmdry, t_3ple, kgcday_2_umols
    use ed_config,             only : ed_config_t
    use ed_site_state_vars,    only : site_surface_t
    use ed_fast_integ_types,       only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
@@ -202,7 +202,8 @@ contains
    !   close_ledgers -- the seven conservation ledgers, from the march's b-weighted boundary-flux
    ! amounts, which close to round-off (docs/science/numerical_scheme.md §5b): the canopy air's
    ! energy, water and CO2, the soil's energy and water, and the whole column's water and
-   ! energy; the split of the column's enthalpy outflow into its named parts; and the step's
+   ! energy; the splits of the column's enthalpy outflow and inflow, of the precipitation and of
+   ! NEE into their named parts, so that no reported diagnostic is a remainder; and the step's
    ! canopy-air -> atmosphere exports. y is the march's start state and
    ! y_out the committed end. With halt ([fast].debug_error) a budget that does not close stops
    ! the run; the tolerance scales with the boundary flux, not the store.
@@ -308,7 +309,8 @@ contains
       report%exports%veg_surface_water_store          = surf_water1
       report%exports%soil_water_store    = w_soil1
       report%exports%plant_water_store   = w_plant1
-      report%exports%heat_bottom_export  = acc%whole_enth_in - acc%rad_net
+      !--- The heat through the soil column's bottom, summed as each stage's soil heat booked it.
+      report%exports%heat_bottom_export  = acc%heat_bottom
       report%exports%precip_enth_export  = frozen%veg_surface%enth_in*dt_fast                                     &
                                            + frozen%stage%inflow_enth
       !---~---
@@ -339,6 +341,25 @@ contains
       call budget_check(report%ledgers%outflow_split, 0.0_wp, 0.0_wp,                                         &
                         acc%atm_heat_out + acc%atm_vap_enth_out + acc%drain_enth_out, acc%whole_enth_out,       &
                         dt_fast, BUDGET_ENERGY_RATE_FLOOR, 'outflow_split', halt)
+      !---~---
+      !   Three more diagnostics are each summed from the flows that make it and checked, the same
+      ! way, against the remainder it would otherwise be: the column's enthalpy inflow is the net
+      ! radiation and the heat through the soil's bottom; the rain and snow are the surface
+      ! water's net catch and the throughfall that passed the canopy; and the respiration, summed
+      ! from the parts build_frozen made NEE of, is NEE + GPP. That sum is formed here only as the
+      ! check's argument: stored by this routine, it moved ifx's optimised code for the step's
+      ! reported H and LE in their last bit.
+      !---~---
+      call budget_check(report%ledgers%inflow_split, 0.0_wp, 0.0_wp, acc%rad_net + acc%heat_bottom,              &
+                        acc%whole_enth_in, dt_fast, BUDGET_ENERGY_RATE_FLOOR, 'inflow_split', halt)
+      call budget_check(report%ledgers%precip_split, 0.0_wp, 0.0_wp, (forcing%rainfall + forcing%snowfall) * dt_fast, &
+                        report%exports%intercept_export + report%exports%throughfall_export,                     &
+                        dt_fast, BUDGET_WATER_RATE_FLOOR, 'precip_split', halt)
+      call budget_check(report%ledgers%nee_split, 0.0_wp, 0.0_wp,                                              &
+                        (report%exports%leaf_resp_last + report%exports%stem_resp_last + report%exports%root_resp_last &
+                         + static%slow_co2_rate + report%exports%rh_matrix_step * kgcday_2_umols) * dt_fast,         &
+                        (report%exports%nee_last + report%exports%gpp_last) * dt_fast,                           &
+                        dt_fast, BUDGET_CO2_RATE_FLOOR, 'nee_split', halt)
       call budget_check(report%ledgers%soil_energy, e_soil0, e_soil1, acc%soil_enth_in,                            &
                         acc%soil_enth_out, dt_fast, BUDGET_ENERGY_RATE_FLOOR, 'soil_energy', halt)
       !---~---

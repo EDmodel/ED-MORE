@@ -275,6 +275,12 @@ module ed_fast_integ_march
       ! (docs/science/vegetation_energy_dynamics.md, "The longwave is held over the step").
       !---~---
       real(wp) :: rad_net = 0.0_wp                               ! [W/m2]
+      !---~---
+      !   The heat into the soil column through its bottom face, as the stage's soil heat booked it
+      ! (+ up, into the column). With the net radiation it is all of whole_enth_in, which
+      ! close_ledgers checks.
+      !---~---
+      real(wp) :: heat_bottom = 0.0_wp                           ! [W/m2]
    end type stage_bflux_t
 
    type :: boundary_flux_t                                  ! accumulated AMOUNTS (J/m2, kg/m2, umol/m2)
@@ -310,6 +316,7 @@ module ed_fast_integ_march
       real(wp) :: atm_vap_enth_out = 0.0_wp   ! [J/m2] the enthalpy that vapour carried
       real(wp) :: drain_enth_out   = 0.0_wp   ! [J/m2] the drainage's liquid enthalpy
       real(wp) :: rad_net      = 0.0_wp    ! [J/m2]  net radiation the canopy and the ground booked (reported)
+      real(wp) :: heat_bottom  = 0.0_wp    ! [J/m2]  heat into the soil column through its bottom (reported)
       !---~---
       !   Per-cohort tissue-temperature time integrals [K*s], b-weighted over the stages and summed
       ! over the accepted sub-steps. A tissue's energy is committed from this time average, the
@@ -535,6 +542,7 @@ contains
       acc%atm_vap_enth_out = b2*s2%atm_vap_enth_out + b3*s3%atm_vap_enth_out
       acc%drain_enth_out   = b2*s2%drain_enth_out   + b3*s3%drain_enth_out
       acc%rad_net       = b2*s2%rad_net       + b3*s3%rad_net
+      acc%heat_bottom   = b2*s2%heat_bottom   + b3*s3%heat_bottom
    end subroutine bflux_bweight
 
    pure subroutine bflux_zero(acc, n)
@@ -590,6 +598,7 @@ contains
       acc%atm_vap_enth_out = acc%atm_vap_enth_out + s%atm_vap_enth_out
       acc%drain_enth_out   = acc%drain_enth_out   + s%drain_enth_out
       acc%rad_net       = acc%rad_net       + s%rad_net
+      acc%heat_bottom   = acc%heat_bottom   + s%heat_bottom
       !---~---
       !   Only accepted sub-steps reach here, so the tissue integrals cover the same sub-steps as
       ! every other amount.

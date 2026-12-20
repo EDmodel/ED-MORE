@@ -42,7 +42,8 @@ module ed_fast_dynamics
                                            WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, &
                                            WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, &
                                            WORK_LEAF_UNCONVERGED, &
-                                           WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
+                                           WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR, &
+                                           split_fails
    use ed_fast_integ_march,         only : surface_source_slopes_t
    use ed_fast_integ_stepper,          only : fast_step
    use ed_fast_state,           only : gather_patch, scatter_patch, accumulate_fast_to_slow,  &
@@ -133,7 +134,7 @@ contains
    !---~---
    subroutine fast_dynamics(poly, cfg, met_src, met_cur, step_start, worst_energy, worst_water,  &
                             n_budget_fail, out_bufs, run_energy_budget, run_water_budget,      &
-                            run_face_budget, patch_threads, run_work, run_outflow_fail, run_times,     &
+                            run_face_budget, patch_threads, run_work, run_split_fail, run_times,       &
                             run_counts, run_register)
       type(polygon_t),      intent(inout) :: poly
       type(ed_config_t),  intent(in)      :: cfg
@@ -154,8 +155,11 @@ contains
       integer(ik),         optional, intent(in) :: patch_threads
       !--- Run-level work counts (WORK_*), every patch's steps summed, unweighted.
       integer(ik),         optional, intent(inout) :: run_work(:)
-      !--- Run-level count of the whole-column outflow splits that breached tolerance.
-      integer(ik),         optional, intent(inout) :: run_outflow_fail
+      !---~---
+      !   Run-level count of the checks of a diagnostic summed from its parts against its remainder
+      ! (the enthalpy outflow and inflow, the precipitation, NEE) that breached tolerance.
+      !---~---
+      integer(ik),         optional, intent(inout) :: run_split_fail
       !---~---
       !   The numerics report's records (docs/science/numerical_scheme.md §5c, §6b): the polygon's
       ! phase times (the patches' summed over the threads), the solve counts, and the
@@ -182,7 +186,7 @@ contains
       type(budget_t), allocatable :: red_budget_energy(:), red_budget_water(:) ! (patch); area-merged
       type(budget_t), allocatable :: red_budget_face(:)                        ! (patch); area-merged
       integer(ik),    allocatable :: red_nfail(:)                              ! (patch) budget-failure counts
-      integer(ik),    allocatable :: red_nfail_outflow(:)                      ! (patch) outflow-split failures
+      integer(ik),    allocatable :: red_nfail_split(:)                        ! (patch) split-check failures
       type(correction_register_t), allocatable :: red_register(:)              ! (patch); area-merged
       integer(ik),    allocatable :: patch_work(:,:)                             ! (N_WORK, patch) work over the steps
       real(wp),       allocatable :: rain_sub(:), snow_sub(:)                  ! (sub-step) the patches' split
@@ -283,7 +287,7 @@ contains
       allocate(red_budget_face(max(npatch,1_ik)))
       allocate(red_worst_energy(max(npatch,1_ik)), red_worst_water(max(npatch,1_ik)),               &
                red_nfail(max(npatch,1_ik)), patch_work(N_WORK, max(npatch,1_ik)))
-      allocate(red_nfail_outflow(max(npatch,1_ik)), red_register(max(npatch,1_ik)))
+      allocate(red_nfail_split(max(npatch,1_ik)), red_register(max(npatch,1_ik)))
 
       !--- The step data, sized to the largest patch.
       ncoh_max = 0_ik
@@ -401,8 +405,8 @@ contains
             red_budget_water(ip)  = ledgers%whole_water
             red_budget_face(ip)   = ledgers%soil_face_mass
             red_nfail(ip)         = ledgers%whole_energy%n_fail + ledgers%whole_water%n_fail                &
-                                    + ledgers%outflow_split%n_fail
-            red_nfail_outflow(ip) = ledgers%outflow_split%n_fail
+                                    + split_fails(ledgers)
+            red_nfail_split(ip)   = split_fails(ledgers)
          end associate
          red_register(ip) = sd%out%report%register
          call timer_since(sd%work%times, PH_SCATTER, sub_lap)
@@ -537,7 +541,7 @@ contains
          if (present(run_water_budget))  call budget_merge(run_water_budget,  site_water_budget,  1.0_wp)
          if (present(run_face_budget))   call budget_merge(run_face_budget,   site_face_budget,   1.0_wp)
       end if
-      if (present(run_outflow_fail)) run_outflow_fail = run_outflow_fail + sum(red_nfail_outflow(1:npatch))
+      if (present(run_split_fail)) run_split_fail = run_split_fail + sum(red_nfail_split(1:npatch))
       !--- The numerics report: the corrections in patch order, the counts and times over the threads.
       if (present(run_register) .and. times%on) then
          do ip = 1_ik, npatch
