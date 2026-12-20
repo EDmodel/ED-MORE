@@ -211,22 +211,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   its aboveground biomass, so `[pft].recruit_carbon_efficiency` buys fewer recruits: 3.8 to 5.1 times fewer
   with example 05's BCI PFTs, 5.0 with example 04's BCI PFT, 6.3 to 10.5 with Palo Verde's and 10 to 13 with
   the reference PFT file. Refit `recruit_carbon_efficiency`, or multiply it by that ratio, to keep a run's
-  parent-funded recruitment.
+  parent-funded recruitment. (#134)
 - State files are `state_format` 2: the canopy air is held per kilogram of dry air, as
   `cas_can_mixr_pa`, `cas_can_dry_enthalpy_pa` and `cas_dry_air_mass_pa`, where `cas_can_shv_pa`,
   `cas_can_enthalpy_pa` and the two `cas_air_*_capacity_pa` were. An earlier state file still loads and is
   converted exactly as it is read; a state file this version writes is not read by an earlier one. The
-  outputs `mean_cas_shv_*` and `mean_cas_vpd_*` keep their names and units.
+  outputs `mean_cas_shv_*` and `mean_cas_vpd_*` keep their names and units. (#134)
 
 ### Answer changes
 
-- Every tissue's and ground surface's net longwave is the two-stream's, at the start-of-step
-  temperatures, for the whole fast step, as in ED2: the emission slope leaves their balances, and the
-  reported upwelling longwave is the two-stream's own instead of carrying the change in emission
-  within the step. At BCI the hourly `mean_lw_up_py` no longer swings (roughness 19 to 2.6 W/m2, a
-  storm hour 327 to 488); yearly means move by 0.2 W/m2 or less (LE -0.21, H +0.12), GPP by -0.13 %.
-  Costs and the dependence on `dt_fast`: `vegetation_energy_dynamics.md`, "The longwave is held over
-  the step".
 - The latent heat flux (`mean_le_pa`, `mean_le_py`) rises by 13 % on average (January 2021: 16.6 to
   18.8 W/m2), and by at most 3.2 W/m2 on a day, in the region test's synthetic January-February
   2021 run, where the canopy air is mostly below freezing and the vapour takes the latent heat of
@@ -569,6 +562,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   (Toolik, January to September 2019) June-August GPP rises by 0.20 %, autotrophic respiration by 0.11 % and LE
   by 0.006 W m⁻² (at most 4.9 W m⁻² in an hour), and the ledgers close; at the tropical forest site (BCI, one
   year) the results move at round-off only, by at most 0.04 W m⁻² in LE after a year from a last-bit start.
+  (#134)
 - The solar declination follows Spencer's (1971) Fourier series, within 0.49° of the almanac's daily mean
   (0.34° rms over 2025-2028), where Cooper's (1969) one-term formula was up to 0.93° off (0.51° rms). A window-mean
   sun angle takes each sub-sample's declination and equation of time from its own UTC date, and the
@@ -578,7 +572,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   the first five months and -0.02 % over the last seven, GPP by +0.05 % and +0.02 %, LE by +0.05 % and +0.01 %,
   and the year's ET by +0.03 %; an hour's reflected shortwave by at most 0.8 W/m2 and its LE by at most 1.8 W/m2.
   The per-sample date alone moves the site's sun by 1e-8 relative, as UTC midnight falls after its sunset; it
-  matters where the sun is up then, from East Asia across the Pacific to Alaska.
+  matters where the sun is up then, from East Asia across the Pacific to Alaska. (#134)
 - The parents and the seed rain pay for a recruit's whole plant, as for a grass or a moss and as in ED2: the
   carbon per recruit (c_min) was a tree's aboveground biomass, and the recruitment drew the rest of the founded
   sapling from outside the model. The recruitment now draws only heat and water, and the seed rain brings the
@@ -586,12 +580,19 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   recruits, the recruitment falls from 0.045 to 0.017 plants m⁻² yr⁻¹, the carbon drawn at recruitment from
   1.2e-3 kgC m⁻² to 0, LAI by 0.03 % and GPP by 0.01 %. Example 05's BCI regrowth, 99.6 % seed rain, recruits
   0.3 % fewer over 1600-1660, with NPP within 0.1 % and the decades' AGB between -5.6 % and +0.9 % as the
-  stand's trajectory drifts. A frozen stand (Toolik, example 04) is bit for bit.
+  stand's trajectory drifts. A frozen stand (Toolik, example 04) is bit for bit. (#134)
 - The reported sensible heat (`mean_h_py`) falls and the canopy air cools slightly, with the canopy air now
   counted per kilogram of dry air (see Fixed). In a year at the tropical forest site (BCI): H 72.5 to
   65.0 W/m2 (midday 277 to 255), LE 66.4 to 65.7 W/m2, net radiation +0.15 W/m2, GPP +0.2 %, canopy-air
   temperature -0.03 K, and the annual Rnet - H - LE from -7.7 to +0.5 W/m2. At the tundra site
-  (January-September): H 2.7 to 0.8 W/m2 and LE 26.4 to 25.8 W/m2. Every flux-site fit predates this.
+  (January-September): H 2.7 to 0.8 W/m2 and LE 26.4 to 25.8 W/m2. Every flux-site fit predates this. (#134)
+- Every tissue's and ground surface's net longwave is the two-stream's, at the start-of-step
+  temperatures, for the whole fast step, as in ED2: the emission slope leaves their balances, and the
+  reported upwelling longwave is the two-stream's own instead of carrying the change in emission
+  within the step. At BCI the hourly `mean_lw_up_py` no longer swings (roughness 19 to 2.6 W/m2, a
+  storm hour 327 to 488); yearly means move by 0.2 W/m2 or less (LE -0.21, H +0.12), GPP by -0.13 %.
+  Costs and the dependence on `dt_fast`: `vegetation_energy_dynamics.md`, "The longwave is held over
+  the step". (#134)
 
 ### Added
 
@@ -947,7 +948,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `mean_leaf_par_co`) and a leaf computed alone from an incident PAR, as the Python leaf API does. The soil's
   evaporating temperature is its top node's (it has no skin temperature of its own), the canopy air's three
   conductances take one profile factor, and the water network's page names its seven output counters, its
-  modules and its gravity ramp as the code has them. No result changes.
+  modules and its gravity ramp as the code has them. No result changes. (#134)
 
 ### Fixed
 
@@ -987,10 +988,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   that summed in different orders, so a run that asked for a cohort diagnostic moved its fluxes in the last bits
   (GPP by up to 8e-9 relative in three days at the tropical forest site). The store, and the slow step's
   diagnostic stores that sat in summing loops (frozen growth, unrecruited carbon, the cull's mortality carbon),
-  now follow their loops; three days with and without `mean_leaf_temp_py` are bit-identical.
+  now follow their loops; three days with and without `mean_leaf_temp_py` are bit-identical. (#134)
 - A patch with no diagnostic samples is fill on the patch axis and left out of the polygon's value, as a cohort
   with none is, where it read 0 and was averaged in, and a fused patch blends the weight of its diagnostics with
-  their sums. The order of a step never leaves such a patch at an output tick, so no output changes.
+  their sums. The order of a step never leaves such a patch at an output tick, so no output changes. (#134)
 
 ### Fixed
 
@@ -1111,7 +1112,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   that air's enthalpy (about 8 W/m2 at 3 mm/day of evaporation) was reported as sensible heat and taken
   back in the outflow-enthalpy term, where the energy budget closed over it. The outflow enthalpy is now
   summed from its fluxes, and a new budget checks every step that the reported H, the exported vapour's
-  enthalpy and the drainage's are all the enthalpy the column exported.
+  enthalpy and the drainage's are all the enthalpy the column exported. (#134)
 
 ## [0.4.1] - 2026-10-26
 
