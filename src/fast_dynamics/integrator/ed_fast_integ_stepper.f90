@@ -38,7 +38,6 @@ module ed_fast_integ_stepper
    use ed_fast_integ_esdirk2,         only : esdirk2_step
    use ed_fast_integ_rk45,          only : rk45_step, rk45_state_railed, RK45_P_ORDER, RK45_WORK_CAP
    use ed_fast_integ_update,        only : commit_amounts_t, update_dynamic_state, close_ledgers
-   use ed_plant_hydraulics, only : leaf_node_psi
    use ed_canopy_water,     only : absorb_surface_water
    use ed_fast_integ_water_types, only : WOOD, LEAF
    use ed_phase_timers,     only : timer_tick, timer_since, PH_STEP_FROZEN, PH_STEP_WATER, PH_STEP_MARCH,      &
@@ -84,7 +83,7 @@ contains
       type(error_control_t)  :: ec, ec_rk45
       real(wp)    :: dt0, dt_warm
       real(wp)    :: soil_reset   ! [kg/m2] the soil water the network's end value replaced (the register's)
-      integer(ik) :: jcoh, n, nsl, nsteps, nrej
+      integer(ik) :: n, nsl, nsteps, nrej
       integer(lk) :: lap                        ! [clock ticks] the phase timers' lap (0 with the report off)
       logical     :: kept
 
@@ -101,17 +100,6 @@ contains
       if (cfg%canopy_water_on)                                                                                 &
          call absorb_surface_water(n, static%is_moss(1:n), static%nplant(1:n), work%day%leaf_water_sat(1:n),       &
                                    dynamic%leaf_water_mass, dynamic%leaf_surf_water, dynamic%leaf_surf_fliq)
-
-      !---~---
-      !   Each cohort's psi_leaf for the daily-maximum accumulator behind the next day's stomatal
-      ! control (docs/science/leaf_gas_exchange.md §4.2), at state^n, the value the leaf kernel
-      ! is handed.
-      !---~---
-      do jcoh = 1_ik, n
-         out%psi_leaf_coh(jcoh) = leaf_node_psi(dynamic%leaf_water_mass(jcoh), static%bleaf(jcoh),              &
-               dynamic%wood_water_mass(jcoh), static%bwood_water(jcoh),                                            &
-               static%height(jcoh), cfg%pft%hydraulics%pft(static%pft(jcoh)))
-      end do
 
       !--- The run's error control: tolerances and controller, eqs. (3)-(4), and the budget stops.
       ec = work%day%ec

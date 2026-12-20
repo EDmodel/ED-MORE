@@ -39,7 +39,7 @@ module ed_fast_integ_frozen
    use ed_config,             only : ed_config_t
    use ed_site_state_vars,    only : site_surface_t
    use ed_canopy_aerodynamics, only : aero_env_t, aero_args_t, aero_out_t, set_aero_env_atm, set_aero_env_canopy
-   use ed_pft_params,       only : leaf_photo_table_t, hydraulics_table_t, N_RAD_BAND_DEFAULT
+   use ed_pft_params,       only : leaf_photo_table_t, N_RAD_BAND_DEFAULT
    use ed_fast_integ_types,       only : fast_dynamic_state_t, fast_static_state_t, fast_forcing_t, &
                                          fast_output_t, frozen_t, frozen_plain_t, radiation_work_t, step_exports_t, &
                                          fast_day_t, &
@@ -173,11 +173,22 @@ contains
       real(wp)    :: t_surface        ! [K] the ground's top beneath the water layer (surface_layer_top_temp)
       real(wp)    :: t_soil_top       ! [K] the top soil node's
       real(wp)    :: shares(N_SURFACE), share_soil   ! [-] each ground surface's exposed share, the soil's
-      integer(ik) :: n, nsl
+      integer(ik) :: n, nsl, i
 
       n   = static%n
       nsl = site%soil_profile%n_active
       call prepare_frozen(n, nsl, frozen)
+
+      !---~---
+      !   Each cohort's leaf potential at state^n, which the leaf kernel's stress control and the
+      ! leaf's evaporating sites read, and the daily-maximum accumulator behind the next day's
+      ! stomatal control keeps (docs/science/leaf_gas_exchange.md §4.2).
+      !---~---
+      do i = 1_ik, n
+         out%psi_leaf_coh(i) = leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),                        &
+                                             dynamic%wood_water_mass(i), static%bwood_water(i), static%height(i), &
+                                             cfg%pft%hydraulics%pft(static%pft(i)))
+      end do
 
       !---~---
       !   The ground's stage, then the radiation through the canopy onto the ground it leaves, so
@@ -214,7 +225,7 @@ contains
       out%report%work(WORK_AERO_REF_HEIGHT_FLOOR)  = merge(1_ik, 0_ik, forcing%ref_floored)
       call root_zone_environment(site%soil_profile, static%root_frac_patch(1:nsl), dynamic%soil%temp, &
                                  dynamic%soil%theta, soil_temp_root, theta_mean)
-      call canopy_leaf_gas_exchange(static%leaf_photo, cfg%pft%hydraulics, site%soil_profile, static, day, forcing, &
+      call canopy_leaf_gas_exchange(static%leaf_photo, site%soil_profile, static, day, forcing, out%psi_leaf_coh,  &
                                     out%aero, dynamic, tcas, qcas, press, rho, cp_cas, gpp, ra_leaf,             &
                                     frozen%tissue%h_coeff_leaf, frozen%tissue%g_transp_leaf, out%gpp_coh,        &
                                     frozen%tissue%g_bl_leaf, frozen%tissue%g_st_leaf,                           &
@@ -270,8 +281,8 @@ contains
                                                                     prof%dry_conductivity(1)), tiny_num)
       end associate
 
-      call tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, out%aero, rho, cp_cas, frozen%tissue,          &
-                               frozen%veg_surface, frozen%plant, out%report%work(WORK_WATER_NEG_READ))
+      call tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, out%psi_leaf_coh, out%aero, rho, cp_cas,      &
+                               frozen%tissue, frozen%veg_surface, frozen%plant, out%report%work(WORK_WATER_NEG_READ))
       call buried_tissue_store(frozen%tissue, static%n, dt_fast, frozen%ground%buried_cap, frozen%ground%buried_energy)
       call canopy_air_boundary(cfg%aero, static%geom, out%aero, forcing, rho, rho_dry, cp_cas, press, frozen%cas,      &
                                frozen%ground)
@@ -476,16 +487,16 @@ contains
    ! multiplies them in the latent fluxes, so a leaf's transpiration is M_w g_mol de/P whatever
    ! its temperature (docs/science/vegetation_energy_dynamics.md eq. (2)).
    !---~---
-   subroutine canopy_leaf_gas_exchange(leaf_photo, hyd_table, soil, static, day, forcing, aero, dynamic,  &
+   subroutine canopy_leaf_gas_exchange(leaf_photo, soil, static, day, forcing, psi_leaf, aero, dynamic,   &
                                        tcas, qcas, press, rho, cp_cas, gpp, ra_leaf, h_coeff_leaf,       &
                                        g_transp_leaf, gpp_coh, g_bl_leaf, g_st_leaf, leaf_resp_coh, capture, cdiag,      &
                                        n_at_g0, n_vpd_floored, n_unconverged, counts)
       type(leaf_photo_table_t),   intent(in)    :: leaf_photo   ! the site's per-PFT leaf parameters
-      type(hydraulics_table_t),   intent(in)    :: hyd_table    ! per-PFT leaf PV curve
       type(soil_profile_t),       intent(in)    :: soil         ! surface-layer retention (dmax_psi seed)
       type(fast_static_state_t),  intent(in)    :: static
       type(fast_day_t),           intent(in)    :: day          ! the leaves as the day fixes them (day%leaf)
       type(fast_forcing_t),       intent(in)    :: forcing      ! absorbed PAR per cohort
+      real(wp),                   intent(in)    :: psi_leaf(:)  ! [MPa] each cohort's leaf potential at state^n
       type(aero_out_t),           intent(in)    :: aero         ! leaf boundary-layer conductances, wind
       type(fast_dynamic_state_t), intent(in)    :: dynamic      ! leaf/wood temperature + water, CAS CO2, theta(1)
       real(wp),                   intent(in)    :: tcas, qcas, press   ! [K], [kg/kg], [Pa] the canopy air's
@@ -506,7 +517,7 @@ contains
       type(solve_counts_t), optional, intent(inout) :: counts   ! the leaves' solves (ed_solve_counts)
 
       !--- Bare-array batch I/O for the per-cohort physiology kernel.
-      real(wp) :: par_arr(static%n), vpd_arr(static%n), gb_arr(static%n), psi_leaf_arr(static%n)
+      real(wp) :: par_arr(static%n), vpd_arr(static%n), gb_arr(static%n)
       real(wp) :: dmax_psi_arr(static%n), dmax_psi_seed
       real(wp) :: a_gross_arr(static%n), gs_arr(static%n), rd_arr(static%n)
       real(wp) :: a_net_arr(static%n), ci_arr(static%n), cs_arr(static%n)
@@ -525,9 +536,6 @@ contains
          par_arr(i)      = cohort_leaf_par(forcing%abs_par(i), static%lai(i), forcing%par_per_w)
          vpd_arr(i)      = air_vpd(dynamic%leaf_temp(i), e_air)
          gb_arr(i)       = static%leaf_stomata_sides(i) * aero%leaf_gbw(i) * rho_mol   ! the stomatal sides' layers, in parallel
-         psi_leaf_arr(i) = leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),                 &
-               dynamic%wood_water_mass(i), static%bwood_water(i), static%height(i),              &
-               hyd_table%pft(static%pft(i)))
       end do
       dmax_psi_seed = top_soil_psi(soil, dynamic%soil%theta(1))
       do i = 1_ik, n
@@ -539,7 +547,7 @@ contains
       end do
       if (capture) then
          call leaf_gas_exchange_batch(n, par_arr, dynamic%leaf_temp(1:n), vpd_arr, dynamic%cas%can_co2, press, e_air, &
-                                      psi_leaf_arr, gb_arr, leaf_photo, static%pft(1:n),                  &
+                                      psi_leaf(1:n), gb_arr, leaf_photo, static%pft(1:n),                  &
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
                                       psi=dmax_psi_arr(1:n), n_at_g0=n_at_g0, n_vpd_floored=n_vpd_floored, &
                                       n_unconverged=n_unconverged, counts=counts, &
@@ -559,7 +567,7 @@ contains
             cdiag(CO_LEAF_TEMP,    i) = dynamic%leaf_temp(i)
             cdiag(CO_WOOD_TEMP,    i) = dynamic%wood_temp(i)
             cdiag(CO_LEAF_VPD,     i) = vpd_arr(i)
-            cdiag(CO_PSI_LEAF,     i) = psi_leaf_arr(i)
+            cdiag(CO_PSI_LEAF,     i) = psi_leaf(i)
             cdiag(CO_ABS_PAR,      i) = forcing%abs_par(i)
             cdiag(CO_ABS_SW,       i) = forcing%abs_sw(i)
             cdiag(CO_ABS_LW,       i) = forcing%abs_lw(i)
@@ -572,7 +580,7 @@ contains
          end do
       else
          call leaf_gas_exchange_batch(n, par_arr, dynamic%leaf_temp(1:n), vpd_arr, dynamic%cas%can_co2, press, e_air, &
-                                      psi_leaf_arr, gb_arr, leaf_photo, static%pft(1:n),                  &
+                                      psi_leaf(1:n), gb_arr, leaf_photo, static%pft(1:n),                  &
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
                                       psi=dmax_psi_arr(1:n), n_at_g0=n_at_g0, n_vpd_floored=n_vpd_floored,  &
                                       n_unconverged=n_unconverged, counts=counts, structure=day%leaf,       &
@@ -723,13 +731,14 @@ contains
    ! radiation, heat capacities and the start-of-step temperatures
    ! (docs/science/vegetation_energy_dynamics.md), and its surface-water evaporation conductances.
    !---~---
-   subroutine tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, aero, rho, cp_cas, tissue, veg_surface, plant,   &
-                                  n_negative)
+   subroutine tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, psi_leaf, aero, rho, cp_cas, tissue,          &
+                                  veg_surface, plant, n_negative)
       real(wp),                     intent(in)    :: dt_fast
       type(ed_config_t),            intent(in)    :: cfg
       type(fast_static_state_t),    intent(in)    :: static
       type(fast_forcing_t),         intent(in)    :: forcing
       type(fast_dynamic_state_t),   intent(in)    :: dynamic
+      real(wp),                     intent(in)    :: psi_leaf(:)   ! [MPa] each cohort's leaf potential at state^n
       type(aero_out_t),             intent(in)    :: aero
       real(wp),                     intent(in)    :: rho, cp_cas   ! [kg/m3], [J/kg/K] the canopy air's
       type(plant_energy_env_t),     intent(inout) :: tissue
@@ -781,11 +790,7 @@ contains
          ! ed_soil_water). A leaf drier than the air stops losing water at the potential where the two
          ! meet. It is read once per step, as the stomatal control reads the potential.
          !---~---
-         tissue%leaf_humidity(i) = kelvin_humidity(leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),    &
-                                                                  dynamic%wood_water_mass(i), static%bwood_water(i), &
-                                                                  static%height(i),                               &
-                                                                  cfg%pft%hydraulics%pft(static%pft(i))),         &
-                                                    dynamic%leaf_temp(i))
+         tissue%leaf_humidity(i) = kelvin_humidity(psi_leaf(i), dynamic%leaf_temp(i))
          tissue%t_wood0(i) = dynamic%wood_temp(i)
          !---~---
          !   Each tissue's surface water at the step's start, at its temperature and phase
