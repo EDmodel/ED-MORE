@@ -31,7 +31,7 @@ module ed_fast_dynamics
                                            ensure_forcing_capacity, ensure_output_capacity, N_WORK
    use ed_fast_integ_march,         only : surface_source_slopes_t
    use ed_fast_integ_stepper,          only : fast_step
-   use ed_fast_state,           only : gather_patch, scatter_patch, accumulate_fast_to_slow,  &
+   use ed_fast_state,           only : gather_patch, gather_patch_canopy, scatter_patch, accumulate_fast_to_slow, &
                                        seed_start_canopy_air, plan_day_closes, close_cohort_day
    use ed_fast_forcing,         only : sample_window, site_forcing, patch_forcing, site_mean_displacement
    use ed_fast_diag,            only : size_staging, record_substep, fold_window
@@ -303,9 +303,9 @@ contains
       !---~---
       !   A tower's sensor stands a fixed height above the site's mean zero plane, so each patch's
       ! forcing needs the site's mean displacement (docs/science/forcing.md §8, "The reference
-      ! heights"). Each patch's is the window's geometry, gathered in parallel, and the mean is
-      ! folded in patch order after the loop. A reanalysis's heights are above each patch's own zero
-      ! plane and need none.
+      ! heights"). Each patch's is the window's canopy geometry, gathered in parallel without the
+      ! rest of the patch (gather_patch_canopy), and the mean is folded in patch order after the
+      ! loop. A reanalysis's heights are above each patch's own zero plane and need none.
       !---~---
       allocate(site_displace(max(poly%site%n, 1_ik)))
       site_displace = 0.0_wp
@@ -316,7 +316,7 @@ contains
             ith = 1_ik
             !$ ith = int(omp_get_thread_num(), ik) + 1_ik
             call ensure_step_data(threads%slot(ith), ncoh_max, poly%cohort%diag%active, times%on)
-            call gather_patch(poly, cfg, iv, threads%slot(ith)%static, threads%slot(ith)%dynamic)
+            call gather_patch_canopy(poly, cfg, iv, threads%slot(ith)%static)
             patch_displace(iv) = threads%slot(ith)%static%displace
          end do
          call site_mean_displacement(poly, patch_displace, site_displace)
