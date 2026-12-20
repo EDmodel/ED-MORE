@@ -992,21 +992,21 @@ program test_fast_driver
       end do
       call site_cursor(cur)
       call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
-      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)
       call check_close(x(2), owed_w(2), 1.0e-9_wp * owed_w(2), 'owed rates: a window delivers the owed shed water')
       call check(all(poly%patch%owed(1:2)%water_rate == 0.0_wp) .and. all(poly%patch%owed(1:2)%enthalpy_rate == 0.0_wp) &
                  .and. all(poly%patch%owed(1:2)%co2_rate == 0.0_wp), 'owed rates: the window cleared every channel')
-      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np, 0.0_wp)
       nee_owed = x(2)
       call reset_patch_diag(poly%patch%diag)
       call site_cursor(cur)
       call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=NOON)
-      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)
       call check(x(1) == 0.0_wp .and. x(2) == 0.0_wp, 'owed rates: the next window delivers no shed water')
       call fresh_two_patches()
       call site_cursor(cur)
       call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
-      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np, 0.0_wp)
       nee_none = x(2)
       call check_close(nee_owed - nee_none, owed_c(2), 1.0e-9_wp, 'owed rates: a window delivers the owed CO2 to the canopy air')
 
@@ -1015,9 +1015,9 @@ program test_fast_driver
       call fresh_two_patches()
       call site_cursor(cur)
       call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
-      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)
       shed_none = x(1)
-      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np, 0.0_wp)
       nee_none = x(2)
       call fresh_two_patches()
       do ip = 1_ik, 2_ik
@@ -1025,9 +1025,9 @@ program test_fast_driver
       end do
       call site_cursor(cur)
       call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
-      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)
       call check(x(1) == shed_none .and. x(2) == 0.0_wp, 'slow_on off: no window delivers a state file''s owed shed water')
-      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np, 0.0_wp)
       call check(x(2) == nee_none, 'slow_on off: no window delivers a state file''s owed CO2')
       call check(all(poly%patch%owed(1:2)%co2_rate == 0.0_wp), 'slow_on off: the owed channels are empty after the step')
       cfg = cfg_keep
@@ -1043,7 +1043,7 @@ program test_fast_driver
       call reset_patch_diag(poly%patch%diag)      ! the step's own window is not the one measured
       call site_cursor(cur)
       call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
-      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)
       call check_close(x(1), owed_w(1), 1.0e-9_wp * owed_w(1), 'both tiers on: a window delivers the patch 1 owed water')
       call check_close(x(2), owed_w(2), 1.0e-9_wp * owed_w(2), 'both tiers on: a window delivers the patch 2 owed water')
       cfg = cfg_keep
@@ -1187,8 +1187,8 @@ program test_fast_driver
       call fresh_tall_short(tall_short)
       call site_cursor(cur)
       call fast_dynamics(tall_short, cfg, met_src=src, met_cur=cur, step_start=NOON)
-      call patch_diag_value(tall_short%patch%diag, PA_DISPLACE, d, np)
-      call patch_diag_value(tall_short%patch%diag, PA_USTAR, u_ground, np)
+      call patch_diag_value(tall_short%patch%diag, PA_DISPLACE, d, np, 0.0_wp)
+      call patch_diag_value(tall_short%patch%diag, PA_USTAR, u_ground, np, 0.0_wp)
       call check(d(1) > 5.0_wp .and. d(2) > 0.0_wp .and. abs(d(1) - d(2)) > 2.0_wp,                          &
                  'a tower over two patches: the patches differ in displacement')
       d_site = (tall_short%patch%area(1) * d(1) + tall_short%patch%area(2) * d(2))                          &
@@ -1199,7 +1199,7 @@ program test_fast_driver
       call fresh_tall_short(tall_short)
       call site_cursor(cur)
       call fast_dynamics(tall_short, cfg, met_src=src, met_cur=cur, step_start=NOON)
-      call patch_diag_value(tall_short%patch%diag, PA_USTAR, u_plane, np)
+      call patch_diag_value(tall_short%patch%diag, PA_USTAR, u_plane, np, 0.0_wp)
       do ip = 1_ik, 2_ik
          call check_close(u_ground(ip), u_plane(ip), 2.0e-3_wp * u_plane(ip),                                &
                           'a tower''s sensor is the site''s mean offset above each patch''s own zero plane')

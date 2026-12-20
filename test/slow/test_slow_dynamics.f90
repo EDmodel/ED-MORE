@@ -1156,17 +1156,17 @@ contains
 
       call check(poly%patch%litter_in(1)%leaf_c > 0.0_wp, 'the step actually shed leaf litter')
 
-      call patch_diag_value(poly%patch%diag, PA_LITTER_LEAF, x, np)
+      call patch_diag_value(poly%patch%diag, PA_LITTER_LEAF, x, np, 0.0_wp)
       call check(np >= 1_ik, 'the patch diagnostic block reports at least one slot')
       call check_close(x(1) * elapsed_yr, poly%patch%litter_in(1)%leaf_c, 1.0e-10_wp,                 &
                        'PA_LITTER_LEAF rate x elapsed == the leaf litter amount')
       write(*,'(a,es12.5,a)') '   (leaf litterfall: ', x(1), ' kgC/m2/yr)'
 
-      call patch_diag_value(poly%patch%diag, PA_LITTER_FINEROOT, x, np)
+      call patch_diag_value(poly%patch%diag, PA_LITTER_FINEROOT, x, np, 0.0_wp)
       call check_close(x(1) * elapsed_yr, poly%patch%litter_in(1)%fineroot_c, 1.0e-10_wp,             &
                        'PA_LITTER_FINEROOT rate x elapsed == the fine-root litter amount')
 
-      call patch_diag_value(poly%patch%diag, PA_LITTER_STRUCT, x, np)
+      call patch_diag_value(poly%patch%diag, PA_LITTER_STRUCT, x, np, 0.0_wp)
       call check_close(x(1) * elapsed_yr,                                                             &
                        poly%patch%litter_in(1)%struct_grnd + poly%patch%litter_in(1)%struct_soil,     &
                        1.0e-10_wp, 'PA_LITTER_STRUCT rate x elapsed == the structural litter amount')
@@ -1175,7 +1175,7 @@ contains
       !   3. RECRUITMENT: the same identity against the pool the SAME step credits. The pool is
       ! consumed only on a month boundary, and this step is not one, so its change IS the amount.
       !---~---
-      call patch_diag_value(poly%patch%diag, PA_RECRUIT_NPLANT, x, np)
+      call patch_diag_value(poly%patch%diag, PA_RECRUIT_NPLANT, x, np, 0.0_wp)
       call check(pool1 - pool0 > 0.0_wp, 'the step actually credited the recruit pool')
       call check_close(x(1) * elapsed_yr, pool1 - pool0, 1.0e-10_wp,                                  &
                        'PA_RECRUIT_NPLANT rate x elapsed == the recruit-pool credit')
@@ -1196,7 +1196,7 @@ contains
                           'the window after the boundary weighs exactly one slow step')
          frac_expected = 1.0_wp - exp(-cfg%demography%patch_disturbance_rate * 1.0_wp)   ! PATCH_DYNAMICS_INTERVAL
          call check(frac_expected > 0.0_wp, 'the test config actually disturbs')
-         call patch_diag_value(poly%patch%diag, PA_DISTURB_AREA, x, np)
+         call patch_diag_value(poly%patch%diag, PA_DISTURB_AREA, x, np, 0.0_wp)
          call check_close(x(1) * elapsed_yr, frac_expected, 1.0e-9_wp,                                &
                           'PA_DISTURB_AREA rate x elapsed == the area fraction disturbed')
          write(*,'(a,es12.5,a,es12.5,a)') '   (disturbance: reported ', x(1),                         &
@@ -1221,7 +1221,7 @@ contains
                           'slow-only: the slow step weighs the block by dt_slow')
          call check(poly%patch%diag%n == poly%patch%n, 'slow-only: the slow step sets the patch count')
          elapsed_yr = poly%patch%diag%w(1) / yr_sec
-         call patch_diag_value(poly%patch%diag, PA_RECRUIT_NPLANT, x, np)
+         call patch_diag_value(poly%patch%diag, PA_RECRUIT_NPLANT, x, np, 0.0_wp)
          call check(np >= 1_ik .and. pool1 - pool0 > 0.0_wp, 'slow-only: the recruit row has a slot')
          call check_close(x(1) * elapsed_yr, pool1 - pool0, 1.0e-10_wp,                               &
                           'slow-only: PA_RECRUIT_NPLANT rate x elapsed == the recruit-pool credit')

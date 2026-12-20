@@ -278,6 +278,9 @@ contains
    ! the polygon. mean = .false. gives the plain weighted sum, already the mean of a
    ! per-ground-area quantity since the shares sum to 1 (the driver checks it at the end of
    ! a run); mean = .true. divides by their sum too, which holds even where they do not.
+   ! A patch whose value is missing (MISSING_VALUE: a diagnostic with no samples) is left
+   ! out, and the polygon's value is then the mean over the patches that have one: invalid
+   ! if none has.
    !---~---
    pure subroutine reduce_patch_to_polygon(poly, x, mean, val, valid)
       type(polygon_t), intent(in) :: poly
@@ -286,15 +289,19 @@ contains
       real(wp),     intent(out) :: val
       logical,      intent(out) :: valid
       real(wp)    :: share(max(poly%patch%n, 1_ik)), num, den
-      integer(ik) :: ip
+      integer(ik) :: ip, np
+      logical     :: all_present
+      np = poly%patch%n
       call patch_polygon_areas(poly, share)
+      all_present = all(x(1:np) /= MISSING_VALUE)
+      where (x(1:np) == MISSING_VALUE) share(1:np) = 0.0_wp   ! as cohort_weight
       num = 0.0_wp
       den = 0.0_wp
-      do ip = 1_ik, poly%patch%n
+      do ip = 1_ik, np
          num = num + share(ip) * x(ip)
          den = den + share(ip)
       end do
-      if (mean) then
+      if (mean .or. .not. all_present) then
          valid = (den > tiny_num)
          val   = 0.0_wp
          if (valid) val = num / den
