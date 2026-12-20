@@ -286,8 +286,7 @@ contains
       call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                            &
          t_ground, n, surf_tend, counts)
       nfeval = 1_ik
-      R_H = dry_air_mass*(Hk - H0)/dt - surf_tend%src_enth - g_atm_heat*(cas%box%atm_enthalpy - Hk)
-      R_W = dry_air_mass*(rk - r0)/dt - surf_tend%src_vap  - g_atm_vapour*(cas%box%atm_mixing_ratio  - rk)
+      call surface_residual(Hk, rk, R_H, R_W)
       scaled = surface_residual_scaled(R_H, R_W, Hk, rk, dt, dry_air_mass)
 
       do
@@ -335,8 +334,7 @@ contains
             call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                      &
                t_ground, n, surf_tend, counts)
             nfeval = nfeval + 1_ik
-            RHt = dry_air_mass*(Ht - H0)/dt - surf_tend%src_enth - g_atm_heat*(cas%box%atm_enthalpy - Ht)
-            RWt = dry_air_mass*(rt - r0)/dt - surf_tend%src_vap  - g_atm_vapour*(cas%box%atm_mixing_ratio  - rt)
+            call surface_residual(Ht, rt, RHt, RWt)
             if (sufficient_decrease(surface_residual_merit(RHt, RWt, Ht, rt, dt, dry_air_mass), rn0, lam)) exit
             lam = 0.5_wp*lam
          end do
@@ -360,6 +358,18 @@ contains
       !   surf_tend holds the last evaluation, which is at (Hk, rk): the start when the first test
       ! passes, else the accepted line-search trial. The caller commits the box from it.
       !---~---
+   contains
+      !---~---
+      !   The canopy-air balance's residuals [W/m2], [kg/m2/s] at the canopy air (h, r), from the
+      ! surface evaluation there (surf_tend): the box's change over the stage less the surfaces'
+      ! sources and the exchange with the air above.
+      !---~---
+      pure subroutine surface_residual(h, r, res_h, res_w)
+         real(wp), intent(in)  :: h, r           ! [J/kg], [kg/kg] of dry air
+         real(wp), intent(out) :: res_h, res_w
+         res_h = dry_air_mass*(h - H0)/dt - surf_tend%src_enth - g_atm_heat*(cas%box%atm_enthalpy - h)
+         res_w = dry_air_mass*(r - r0)/dt - surf_tend%src_vap  - g_atm_vapour*(cas%box%atm_mixing_ratio  - r)
+      end subroutine surface_residual
    end subroutine newton_surface_solve
 
    !---~---

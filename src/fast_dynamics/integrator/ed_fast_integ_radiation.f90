@@ -8,12 +8,12 @@
 module ed_fast_integ_radiation
    use ed_kinds,             only : wp, ik
    use ed_solve_counts,      only : solve_counts_t, tally, SC_RADIATION_SKIP
-   use ed_constants,         only : tiny_num, par_w_2_umol, stefan_boltzmann
+   use ed_constants,         only : tiny_num, par_w_2_umol
    use ed_config,            only : ed_config_t
    use ed_pft_params,        only : N_RAD_BAND_DEFAULT, RAD_VIS, RAD_NIR, RAD_LW
    use ed_canopy_radiation,  only : ensure_rad_env, ensure_ground_optics_env, canopy_radiation, ground_optics
    use ed_ground_optics,     only : ground_exposed_shares, ground_optics_mix, surface_shortwave, &
-                                    snow_albedos
+                                    surface_net_radiation, snow_albedos
    use ed_patch_state_vars,  only : ground_surface_state_t
    use ed_surface,           only : surface_env_t
    use ed_ground_surface_params, only : N_POROUS, WATER_LAYER, N_SURFACE, BAND_VIS, BAND_NIR
@@ -164,8 +164,9 @@ contains
          end do
          forcing%sw_surface(WATER_LAYER) = surface_shortwave(flux%dn_ground(RAD_VIS), flux%dn_ground(RAD_NIR), g_vis(1), &
                                                              g_nir(1))
-         forcing%rnet_soil = surface_shortwave(flux%dn_ground(RAD_VIS), flux%dn_ground(RAD_NIR), g_vis(BARE), g_nir(BARE)) &
-                             + g_emiss(BARE) * (flux%dn_ground(RAD_LW) - stefan_boltzmann * g_temp(BARE) ** 4)
+         forcing%rnet_soil = surface_net_radiation(surface_shortwave(flux%dn_ground(RAD_VIS), flux%dn_ground(RAD_NIR),  &
+                                                                     g_vis(BARE), g_nir(BARE)),                       &
+                                                   g_emiss(BARE), flux%dn_ground(RAD_LW), g_temp(BARE))
          forcing%lw_down_ground = flux%dn_ground(RAD_LW)
          forcing%par_per_w      = par_w_2_umol                    ! true VIS absorbed -> photon flux
          !---~---

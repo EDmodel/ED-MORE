@@ -134,9 +134,6 @@ module ed_fast_integ_march
    ! (transp_c is each cohort's leaf water loss).
    !---~---
    type :: surface_tend_t
-      real(wp) :: d_cas_enthalpy = 0.0_wp     ! [J/kg/s]     dh/dt, per kg of dry air
-      real(wp) :: d_cas_mixr     = 0.0_wp     ! [kg/kg/s]    dr/dt, per kg of dry air
-      real(wp) :: d_cas_co2      = 0.0_wp     ! [umol/mol/s] dC/dt
       real(wp) :: src_enth       = 0.0_wp     ! [W/m2]     summed surface enthalpy source into the CAS
       real(wp) :: src_vap        = 0.0_wp     ! [kg/m2/s]  summed surface vapour source into the CAS
       real(wp) :: g_top          = 0.0_wp     ! [W/m2]     net energy into the soil-top store
@@ -217,9 +214,11 @@ module ed_fast_integ_march
 
    !--- The whole-column tendency vector + diagnostics.
    type :: march_tend_t
-      real(wp) :: d_cas_enthalpy = 0.0_wp
-      real(wp) :: d_cas_mixr     = 0.0_wp
-      real(wp) :: d_cas_co2      = 0.0_wp
+      real(wp) :: d_cas_enthalpy = 0.0_wp     ! [J/kg/s]     dh/dt, per kg of dry air
+      real(wp) :: d_cas_mixr     = 0.0_wp     ! [kg/kg/s]    dr/dt, per kg of dry air
+      real(wp) :: d_cas_co2      = 0.0_wp     ! [umol/mol/s] dC/dt
+      !--- The canopy air's conductances to the atmosphere the tendency used, re-solved at the stage's state.
+      real(wp) :: g_atm_heat = 0.0_wp, g_atm_vapour = 0.0_wp, g_atm_co2 = 0.0_wp
       real(wp) :: dedt(n_soil_layer_max)   = 0.0_wp   ! [W/m3] dsoil_energy/dt
       real(wp) :: dtheta_dt(n_soil_layer_max) = 0.0_wp! [1/s]  dtheta/dt
       real(wp), allocatable :: d_leaf_water_mass(:)   ! [kg/plant/s] frozen_sapflow - transp(stage)
@@ -245,7 +244,7 @@ module ed_fast_integ_march
       real(wp) :: soil_enth_in = 0.0_wp, soil_enth_out = 0.0_wp  ! [W/m2]
       real(wp) :: soil_wat_in  = 0.0_wp, soil_wat_out  = 0.0_wp  ! [kg/m2/s]
       real(wp) :: whole_enth_in = 0.0_wp, whole_enth_out = 0.0_wp! [W/m2]
-      real(wp) :: whole_wat_in  = 0.0_wp, whole_wat_out  = 0.0_wp! [kg/m2/s]
+      real(wp) :: whole_wat_in  = 0.0_wp                         ! [kg/m2/s] (the water out is atm_vap_out)
       real(wp) :: whole_cond    = 0.0_wp                         ! [kg/m2/s] condensate
       real(wp) :: whole_cond_enth = 0.0_wp                       ! [W/m2] its liquid enthalpy at the stage CAS temperature
       type(store_exchange_t) :: stores                           ! [W/m2], [kg/m2/s] each surface store's exchange
@@ -291,10 +290,10 @@ module ed_fast_integ_march
       real(wp) :: soil_enth_in = 0.0_wp, soil_enth_out = 0.0_wp
       real(wp) :: soil_wat_in  = 0.0_wp, soil_wat_out  = 0.0_wp
       real(wp) :: whole_enth_in = 0.0_wp, whole_enth_out = 0.0_wp
-      real(wp) :: whole_wat_in  = 0.0_wp, whole_wat_out  = 0.0_wp
+      real(wp) :: whole_wat_in  = 0.0_wp   ! [kg/m2] (the water out is atm_vap_out)
       !---~---
-      !   Condensate, apart from whole_wat_out: dew and fog land inside the column, and the update
-      ! puts them in the water layer.
+      !   Condensate, apart from the vapour export: dew and fog land inside the column, and the
+      ! update puts them in the water layer.
       !---~---
       real(wp) :: whole_cond    = 0.0_wp   ! [kg/m2] condensed vapour over the step (>= 0)
       !---~---
@@ -533,7 +532,6 @@ contains
       acc%whole_enth_in = b2*s2%whole_enth_in + b3*s3%whole_enth_in
       acc%whole_enth_out= b2*s2%whole_enth_out+ b3*s3%whole_enth_out
       acc%whole_wat_in  = b2*s2%whole_wat_in  + b3*s3%whole_wat_in
-      acc%whole_wat_out = b2*s2%whole_wat_out + b3*s3%whole_wat_out
       acc%whole_cond    = b2*s2%whole_cond    + b3*s3%whole_cond
       acc%whole_cond_enth = b2*s2%whole_cond_enth + b3*s3%whole_cond_enth
       acc%stores%energy_in  = b2*s2%stores%energy_in  + b3*s3%stores%energy_in
@@ -604,7 +602,6 @@ contains
       acc%whole_enth_in = acc%whole_enth_in + s%whole_enth_in
       acc%whole_enth_out= acc%whole_enth_out+ s%whole_enth_out
       acc%whole_wat_in  = acc%whole_wat_in  + s%whole_wat_in
-      acc%whole_wat_out = acc%whole_wat_out + s%whole_wat_out
       acc%whole_cond    = acc%whole_cond    + s%whole_cond
       acc%whole_cond_enth = acc%whole_cond_enth + s%whole_cond_enth
       acc%stores%energy_in  = acc%stores%energy_in  + s%stores%energy_in

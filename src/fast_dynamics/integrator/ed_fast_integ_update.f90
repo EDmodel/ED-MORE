@@ -359,7 +359,7 @@ contains
                         w_soil0 + dry_air_mass*mixr0 + w_plant0 + surf_water0 + ground_w0,             &
                         w_soil1 + dry_air_mass*mixr1 + w_plant1 + surf_water1 + ground_w1,             &
                         acc%whole_wat_in + (forcing%rainfall + forcing%snowfall + static%shed_water_rate)*dt_fast, &
-                        acc%whole_wat_out + (frozen%hydrology%runoff_surf + frozen%hydrology%drainage)*dt_fast, &
+                        acc%atm_vap_out + (frozen%hydrology%runoff_surf + frozen%hydrology%drainage)*dt_fast,   &
                         dt_fast, BUDGET_WATER_RATE_FLOOR, 'whole_water', halt)
       !---~---
       !   Whole energy: the free water's heat stays in the water layer's store, its flows moving it

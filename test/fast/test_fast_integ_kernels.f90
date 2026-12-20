@@ -62,7 +62,7 @@ program test_fast_integ_kernels
                                       surface_source_slopes_t, stage_bflux_t, clamp_cas_point, &
                                       cas_extrapolate
    use ed_fast_integ_water_types, only : WOOD, LEAF
-   use ed_fast_integ_derivs,   only : surface_derivs, march_derivs
+   use ed_fast_integ_derivs,   only : surface_derivs, march_derivs, canopy_air_tendency
    use ed_fast_integ_water_derivs, only : set_water_state, water_derivs
    use ed_fast_integ_stage,          only : backward_euler_stage, advance_plant_water, &
                                             newton_surface_solve, surface_source_slopes, surface_jacobian, &
@@ -235,6 +235,7 @@ contains
       type(soil_heat_env_t)     :: eforc
       type(soil_state_t) :: se
       real(wp)    :: dedt(n_soil_layer_max), canopy_to_cas, tcas, t_ground, fliq
+      real(wp)    :: d_enth, d_mixr, d_co2, g_heat, g_vap, g_co2
       integer(ik) :: k, nsl
       logical     :: finite
       print '(a)', 'test_assembler:'
@@ -262,8 +263,9 @@ contains
       y_stage%cas_mixr     = y%cas_mixr
       y_stage%cas_co2      = y%cas_co2
       call surface_derivs(y_stage, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, t_ground, N, surf_tend)
-      call check('march_derivs: its canopy-air enthalpy tendency is surface_derivs''', f%d_cas_enthalpy,          &
-                 surf_tend%d_cas_enthalpy, 1.0e-12_wp)
+      call canopy_air_tendency(y_stage, frozen%cas, surf_tend, d_enth, d_mixr, d_co2, g_heat, g_vap, g_co2)
+      call check('march_derivs: its canopy-air enthalpy tendency is surface_derivs'' sources''', f%d_cas_enthalpy,  &
+                 d_enth, 1.0e-12_wp)
 
       !---~---
       !   The canopy is energy-neutral. With no advected enthalpy and no heat store in this record,

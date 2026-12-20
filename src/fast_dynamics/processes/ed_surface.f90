@@ -14,7 +14,7 @@
 !---~---
 module ed_surface
    use ed_kinds,                only : wp, ik
-   use ed_constants,            only : t_3ple, tiny_num, cp_air, cp_ice, cp_liq, cp_vap, stefan_boltzmann, &
+   use ed_constants,            only : t_3ple, tiny_num, cp_air, cp_ice, cp_liq, cp_vap, &
                                        latent_heat_fusion, tsupercool_liq, rho_h2o
    use ed_therm_lib,            only : internal_energy_to_temp, sat_specific_humidity,                        &
                                        sat_specific_humidity_temp_deriv, enthalpy_vapor,           &
@@ -28,7 +28,7 @@ module ed_surface
    use ed_ground_surface_lib,   only : surface_layer_total_depth, water_layer_resistance, &
                                        porous_energy_state, snow_matrix_conductivity
    use ed_water_layer,           only : water_layer_exposed
-   use ed_ground_optics,         only : ground_exposed_shares
+   use ed_ground_optics,         only : ground_exposed_shares, surface_net_radiation
    implicit none
    private
 
@@ -334,7 +334,7 @@ contains
          contact(n)          = 1.0_wp
       end do
       do i = 1_ik, n
-         node(i)%rad = node(i)%rad + node(i)%emiss * (env%lw_down - stefan_boltzmann * node(i)%temp ** 4)
+         node(i)%rad = surface_net_radiation(node(i)%rad, node(i)%emiss, env%lw_down, node(i)%temp)
          if (i < n) then
             node(i)%g_below = contact(i) / max(resistance(i), tiny_num)
          else
@@ -522,6 +522,7 @@ contains
       type(node_flux_t),    intent(out) :: flux
       type(node_lin_t) :: lin
       real(wp) :: a, dt, w, cd, e0, r0, drdt, u_freeze, u_melt, e_bal, t_new, fl_new
+      real(wp) :: w_curve, dw_curve, gap   ! the vapour curve where the node ended, and its tangent's gap there
       integer(ik) :: pass
       a  = node%area
       dt = env%dt
@@ -554,11 +555,15 @@ contains
             end if
          end if
          if (node%vapour_held) exit                              ! the water network's vapour is a rate, not a curve
-         if (tangent_gap(node, env, lin, t_new) <= STACK_TEMP_TOL * (cd + w * cp_ice + dt * abs(drdt))) exit
-         if (pass > STACK_NEWTON_MAX) exit
-         call node_vapour_tangent(node, env, t_new, lin)         ! the tangent where the node ended, and solved again
+         !---~---
+         !   The curve where the node ended: how far the tangent solved on lies from it, and the
+         ! tangent there, solved on again or, once on the curve, the one the fluxes take.
+         !---~---
+         call node_vapour_curve(node, env, t_new, w_curve, dw_curve)
+         gap = tangent_gap(node, env, lin, t_new, w_curve)
+         call set_vapour_tangent(node, t_new, w_curve, dw_curve, lin)
+         if (gap <= STACK_TEMP_TOL * (cd + w * cp_ice + dt * abs(drdt)) .or. pass > STACK_NEWTON_MAX) exit
       end do
-      if (.not. node%vapour_held) call node_vapour_tangent(node, env, t_new, lin)   ! the fluxes are the curve's
       call node_fluxes(node, lin, t_new, fl_new, flux)
    end subroutine surface_node_balance
 
@@ -599,7 +604,7 @@ contains
       type(node_flux_t) :: one
       real(wp)    :: e(n), e0(n), cd(n), t(n), fl(n), dtde(n), res(n), cap(n), slope(n)
       real(wp)    :: lower(n), diag(n), upper(n), de(n)
-      real(wp)    :: moved
+      real(wp)    :: moved, w_curve, dw_curve
       integer(ik) :: i, it, sweep, it_max, pass
       logical     :: converged, singular, off_curve
       iterations = 0_ik
@@ -654,21 +659,22 @@ contains
             e = e + de
          end do newton
          if (.not. converged) exit
-         !--- Newton met the balance on these tangents: are they on their curves where it ended?
+         !---~---
+         !   Newton met the balance on these tangents: are they on their curves where it ended? Each
+         ! live node's tangent is then retaken there: Newton runs again on it, or, all on their
+         ! curves, it is the one the node's vapour takes at the solution.
+         !---~---
          off_curve = .false.
          do i = 1_ik, n
             if (node(i)%vapour_held) cycle
-            if (tangent_gap(node(i), env, lin(i), t(i)) > STACK_TEMP_TOL * (cap(i) + env%dt * abs(slope(i)))) off_curve = .true.
+            call node_vapour_curve(node(i), env, t(i), w_curve, dw_curve)
+            if (tangent_gap(node(i), env, lin(i), t(i), w_curve) > STACK_TEMP_TOL * (cap(i) + env%dt * abs(slope(i))))  &
+               off_curve = .true.
+            call set_vapour_tangent(node(i), t(i), w_curve, dw_curve, lin(i))
          end do
          if (.not. off_curve) exit
-         if (pass > STACK_NEWTON_MAX) then
-            converged = .false.
-            exit
-         end if
-         do i = 1_ik, n
-            if (.not. node(i)%vapour_held) call node_vapour_tangent(node(i), env, t(i), lin(i))
-         end do
          converged = .false.
+         if (pass > STACK_NEWTON_MAX) exit
       end do
       if (.not. converged) then
          fallback = 1_ik
@@ -689,11 +695,11 @@ contains
          if (present(sweeps_capped) .and. moved > STACK_TEMP_TOL) sweeps_capped = 1_ik
          if (present(sweeps)) sweeps = min(sweep, STACK_SWEEP_MAX)
          call stack_residual(node, lin, n, env%dt, e0, cd, e, t, fl, dtde, res, cap)
+         !--- The vapour each node gives is its curve's at the solution's temperature: the tangent there.
+         do i = 1_ik, n
+            if (.not. node(i)%vapour_held) call node_vapour_tangent(node(i), env, t(i), lin(i))
+         end do
       end if
-      !--- The vapour each node gives is its curve's at the solution's temperature: the tangent there.
-      do i = 1_ik, n
-         if (.not. node(i)%vapour_held) call node_vapour_tangent(node(i), env, t(i), lin(i))
-      end do
       !--- The fluxes at the solution, each link's once.
       do i = 1_ik, n
          if (i > 1_ik) node(i)%t_above = t(i - 1_ik)
@@ -821,21 +827,28 @@ contains
       type(node_lin_t),     intent(inout) :: lin
       real(wp) :: w, dw
       call node_vapour_curve(node, env, t_tan, w, dw)
-      lin%w_n   = w + dw * (node%temp - t_tan)
-      lin%dw_dt = dw
+      call set_vapour_tangent(node, t_tan, w, dw, lin)
    end subroutine node_vapour_tangent
 
+   !--- The tangent from the curve's value w [kg/m2/s] and slope dw [kg/m2/s/K] at t_tan [K] (node_vapour_curve's).
+   pure subroutine set_vapour_tangent(node, t_tan, w, dw, lin)
+      type(surface_node_t), intent(in)    :: node
+      real(wp),             intent(in)    :: t_tan, w, dw
+      type(node_lin_t),     intent(inout) :: lin
+      lin%w_n   = w + dw * (node%temp - t_tan)
+      lin%dw_dt = dw
+   end subroutine set_vapour_tangent
+
    !---~---
-   !   [J/m2] How far a node's vapour tangent lies from its curve at temperature t, as the heat the
-   ! difference carries over the step.
+   !   [J/m2] How far a node's vapour tangent lies from its curve at temperature t, whose value
+   ! there is w (node_vapour_curve's), as the heat the difference carries over the step.
    !---~---
-   pure real(wp) function tangent_gap(node, env, lin, t) result(gap)
+   pure real(wp) function tangent_gap(node, env, lin, t, w) result(gap)
       type(surface_node_t), intent(in) :: node
       type(surface_env_t),  intent(in) :: env
       type(node_lin_t),     intent(in) :: lin
       real(wp),             intent(in) :: t   ! [K]
-      real(wp) :: w, dw
-      call node_vapour_curve(node, env, t, w, dw)
+      real(wp),             intent(in) :: w   ! [kg/m2/s]
       gap = node%area * abs(lin%l_vap) * env%dt * abs(w - (lin%w_n + lin%dw_dt * (t - node%temp)))
    end function tangent_gap
 
