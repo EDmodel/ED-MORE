@@ -829,17 +829,18 @@ contains
    !---~---
    !   The sun the shortwave partition uses for one record: the mean of max(cosz, 0) over the
    ! interval it averages, which ends at the stamp or begins there
-   ! (docs/science/forcing.md §6).
+   ! (docs/science/forcing.md §6). The window is anchored on its start, on that instant's date,
+   ! so the interval before a record stamped at 00:00 is on the day it lies in.
    !---~---
    real(wp) function record_mean_cosz(src, cur, when) result(cosz)
       type(met_source_t), intent(in) :: src
       type(met_cursor_t), intent(in) :: cur
       type(ed_time_t),    intent(in) :: when
-      real(wp) :: stamp_sec, start_sec, factor
-      stamp_sec = seconds_into_day(when)
-      start_sec = stamp_sec                                    ! avg_convention = "begin"
-      if (src%fcfg%avg_convention == METAVG_END) start_sec = stamp_sec - src%dt_forcing
-      factor = cosz_reconstruct_factor(when, start_sec, src%dt_forcing / real(N_COSZ_SUB, wp),       &
+      type(ed_time_t) :: start                                 ! the interval's start
+      real(wp)        :: factor
+      start = when                                             ! avg_convention = "begin"
+      if (src%fcfg%avg_convention == METAVG_END) start = time_advance_seconds(when, -src%dt_forcing)
+      factor = cosz_reconstruct_factor(start, seconds_into_day(start), src%dt_forcing / real(N_COSZ_SUB, wp), &
                                        src%dt_forcing, cur%latitude_deg, cur%longitude_deg)
       cosz = 0.0_wp
       if (factor > 0.0_wp) cosz = 1.0_wp / factor              ! factor = 1 / <cosz>_interval

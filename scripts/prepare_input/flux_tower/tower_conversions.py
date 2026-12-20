@@ -190,11 +190,16 @@ def solar_cosz(stamps, latitude, longitude):
 
 def window_mean_cosz(window_start, window_seconds, latitude, longitude, nsub=N_COSZ_SUB):
     """The mean cos z over [start, start + window) by the model's midpoint rule, night samples 0,
-    with every sample on the window start's day of year (mean_solar_cosz)."""
-    doy, sec0 = _day_of_year_and_seconds(window_start)
+    with every sample on its own UTC day of year, so a window that crosses midnight changes day
+    where the clock does (mean_solar_cosz)."""
+    _, sec0 = _day_of_year_and_seconds(window_start)
+    day0 = np.asarray(window_start, dtype="datetime64[s]").astype("datetime64[D]")
     total = np.zeros(np.shape(sec0))
     for i in range(1, nsub + 1):
-        total = total + _cosz(doy, sec0 + (i - 0.5) * window_seconds / nsub, latitude, longitude)
+        sec = sec0 + (i - 0.5) * window_seconds / nsub
+        shift = np.floor(sec / 86400.0)                      # whole days from the start's date
+        doy, _ = _day_of_year_and_seconds(day0 + shift.astype(int) * np.timedelta64(1, "D"))
+        total = total + _cosz(doy, sec - shift * 86400.0, latitude, longitude)
     return total / nsub
 
 

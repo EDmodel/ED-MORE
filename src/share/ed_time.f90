@@ -154,21 +154,31 @@ contains
 
    !---~---
    !   The mean of max(cos z, 0) over a window of UTC seconds [win_start_sec, win_start_sec +
-   ! dt_win), by the midpoint rule on about dt_win / dt_sub sub-samples: night counts as 0
-   ! (docs/science/forcing.md eq. (6)).
+   ! dt_win) from the midnight that starts t's date, by the midpoint rule on about
+   ! dt_win / dt_sub sub-samples: night counts as 0 (docs/science/forcing.md eq. (6)). Each
+   ! sub-sample takes the declination and the equation of time of its own UTC date, so a
+   ! window that crosses midnight, or starts before t's date, changes day where the clock does.
    !---~---
    pure real(wp) function mean_solar_cosz(t, win_start_sec, dt_sub, dt_win, latitude_deg, longitude_deg)  &
                                           result(cosz_bar)
       type(ed_time_t),   intent(in) :: t
       real(wp),          intent(in) :: win_start_sec, dt_sub, dt_win
       real(wp),          intent(in) :: latitude_deg, longitude_deg
-      real(wp)    :: cosz_sum, sec, ci
-      integer(ik) :: nsub, i
+      type(ed_time_t) :: t_day          ! the sub-sample's UTC date
+      real(wp)        :: cosz_sum, sec, ci
+      integer(ik)     :: nsub, i, day_shift, shift_now
       nsub = max(1_ik, nint(dt_win / max(dt_sub, tiny_num), ik))
       cosz_sum = 0.0_wp
+      t_day = t
+      shift_now = 0_ik
       do i = 1_ik, nsub                                   ! midpoint rule over the FULL window
          sec = win_start_sec + (real(i, wp) - 0.5_wp) * (dt_win / real(nsub, wp))
-         ci  = solar_cosz_utc(t, sec, latitude_deg, longitude_deg)
+         day_shift = floor(sec / day_sec, ik)             ! whole days from t's date
+         if (day_shift /= shift_now) then
+            t_day = time_advance_days(t, day_shift)
+            shift_now = day_shift
+         end if
+         ci  = solar_cosz_utc(t_day, sec - real(day_shift, wp) * day_sec, latitude_deg, longitude_deg)
          cosz_sum = cosz_sum + max(ci, 0.0_wp)            ! night sub-samples contribute exactly 0
       end do
       cosz_bar = cosz_sum / real(nsub, wp)

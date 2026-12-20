@@ -287,7 +287,7 @@ clock; it is never read from a file and never interpolated.
 That declination is `solar_declination(doy)`, Spencer's (1971) Fourier series, the source of the
 equation of time (3), and it is the **only** one in the model: `daylength` (the phenology's light cue
 counts hours of PAR) reads the same function. Both series take the day of year of the UTC date, one
-value for the whole day, and divide by 365 in leap years too. Against the Astronomical
+value for the whole day (each sample of a window mean its own, §5), and divide by 365 in leap years too. Against the Astronomical
 Almanac's low-precision sun (about 0.01°), each UTC day's mean declination over 2025–2028, the series
 is within 0.49° (rms 0.34°): 0.02° at the solstices, and about a day behind the sun at the
 equinoxes. Cooper's (1969) one-term form, $`23.45^\circ\sin\frac{2\pi(284+\mathrm{doy})}{365}`$, a
@@ -322,6 +322,9 @@ midpoint rule over the **full** window, night sub-samples contributing exactly z
 ```
 
 Averaging over the whole window rather than its daylit part is what makes a sunrise or sunset window close.
+Each sub-sample takes the declination and the equation of time of its own UTC date, so a window that
+crosses UTC midnight changes day where the clock does; it matters where the sun is up at midnight UTC,
+from East Asia and Australia across the Pacific to Alaska.
 The guard is on the aggregate: $`\langle\cos z\rangle_{win}\le 10^{-3}`$ (a fully-night window, where
 $`F_{avg}`$ is zero anyway) returns a factor of 0, and each stream is separately zeroed when
 $`\cos z(t)\le 10^{-3}`$; there is no per-step secant to blow up.
@@ -339,7 +342,8 @@ Reanalysis ships total downwelling shortwave; the canopy two-stream needs beam a
 and the near-infrared. The split happens **at ingest**, once per record, so `met_record_t` always holds four
 streams. With `sw_partition = "passthrough"` the file already carries the four streams and nothing is
 split. The split uses the mean of $`\max(\cos z, 0)`$ over the interval the record averages (the
-$`\langle\cos z\rangle_{win}`$ of §5), so the clearness index is a ratio of interval means, and a
+$`\langle\cos z\rangle_{win}`$ of §5), anchored on the interval's start and its date, so the interval
+before a record stamped 00:00 lies on the day before; the clearness index is a ratio of interval means, and a
 sunrise or sunset interval whose midpoint is dark still splits its light. Both schemes conserve energy
 exactly: the four streams sum to the total.
 
