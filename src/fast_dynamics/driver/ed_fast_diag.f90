@@ -12,7 +12,7 @@ module ed_fast_diag
    use ed_therm_lib,            only : specific_humidity_to_vpd, mixing_ratio_to_specific_humidity
    use ed_time,                 only : ed_time_t, time_advance_seconds
    use ed_output_types,         only : output_buffers_t
-   use ed_state_reduce,         only : W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB, N_WEIGHT
+   use ed_state_reduce,         only : cohort_weights, N_WEIGHT
    use ed_diag_vars,            only : N_CO_FAST_ROWS, N_PA_ROWS, patch_diag_block, polygon_diag_block, PA_LE, PA_H, &
                                        PA_RNET, PA_SW_GROUND,                                                    &
                                        PA_LW_GROUND, PA_SW_IN_VIS, PA_SW_IN_NIR, PA_SW_UP_VIS, PA_SW_UP_NIR,     &
@@ -103,10 +103,7 @@ contains
       nc = poly%cohort%n
       if (nc > 0_ik) then
          out_bufs%fast_cohort_id(1:nc)                = poly%cohort%global_id(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_NPLANT)     = poly%cohort%nplant(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_LEAF_AREA)  = poly%cohort%nplant(1:nc) * poly%cohort%leaf_area(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_BASAL_AREA) = poly%cohort%nplant(1:nc) * poly%cohort%basal_area(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_AGB)        = poly%cohort%nplant(1:nc) * poly%cohort%agb(1:nc)
+         call cohort_weights(poly, out_bufs%fast_cohort_w(1:nc, :))
       end if
       out_bufs%fast_site = 0.0_wp
       out_bufs%fast_soil_temp = 0.0_wp

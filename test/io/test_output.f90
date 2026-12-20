@@ -83,7 +83,7 @@ program test_output
                                        FLD_P_DIAG0, SRC_F_PA0, SRC_F_PY0, SRC_F_CO0
    use ed_output_integrate,     only : alloc_integ_buffer, reset_buffer, integrate_scalar, integrate_slab,      &
                                        normalize_scalar, normalize_slab, output_integrate_fast, close_tier,     &
-                                       output_integrate, write_order
+                                       output_integrate, write_order, month_slots
    use ed_output_setup,         only : alloc_output_set, alloc_output_buffers, setup_output_files,              &
                                        finalize_output_files
    use ed_diag_vars,            only : alloc_cohort_diag, CO_LEAF_TEMP, CO_GSW, N_PY_ROWS, PY_TAIR, PY_CO2,      &
@@ -1081,8 +1081,8 @@ contains
       bufs%fast_cohort_height(1:2,1) = [10.0_wp, 12.0_wp]                   ! slot1=10, slot2=12 (constant)
       bufs%fast_cohort_height(1:2,2) = [10.0_wp, 12.0_wp]
 
-      call output_integrate_fast(files, bufs, 1_ik, DT)
-      call output_integrate_fast(files, bufs, 2_ik, DT)
+      call fold_fast(files, bufs, 1_ik, DT)
+      call fold_fast(files, bufs, 2_ik, DT)
       call close_tier(files, bufs, 1_ik)
 
       !---~---
@@ -1165,7 +1165,7 @@ contains
       call alloc_fast_staging(bufs, 1_ik, 0_ik, 1_ik, nl)
       bufs%fast_n_cohort = 0_ik
       bufs%fast_soil_temp(:,1) = [(270.0_wp + real(i, wp), i = 1_ik, nl)]
-      call output_integrate_fast(files, bufs, 1_ik, 900.0_wp)
+      call fold_fast(files, bufs, 1_ik, 900.0_wp)
       call close_tier(files, bufs, 1_ik)
 
       k = find_var_index(files%reg, 'mean_soil_temp_layer_si')
@@ -1203,7 +1203,7 @@ contains
       call alloc_output_buffers(files, bufs)
       call alloc_fast_staging(bufs, 1_ik, 3_ik, 1_ik, 2_ik)
       bufs%fast_soil_temp_patch(:,1) = 285.0_wp
-      call output_integrate_fast(files, bufs, 1_ik, 900.0_wp)
+      call fold_fast(files, bufs, 1_ik, 900.0_wp)
       call close_tier(files, bufs, 1_ik)
       k = find_var_index(files%reg, 'mean_soil_temp_layer_pa')
       associate (r => bufs%queue(1)%rec(bufs%queue(1)%n))
@@ -1232,15 +1232,15 @@ contains
       call check(a%fast_on .and. b%fast_on, 'both polygons'' buffers stage the FAST tier')
       call stage_cas(a, [290.0_wp, 294.0_wp])                              ! mean 292
       call stage_cas(b, [270.0_wp, 280.0_wp])                              ! mean 275
-      call output_integrate_fast(files, a, 1_ik, DT)
-      call output_integrate_fast(files, b, 1_ik, DT)
-      call output_integrate_fast(files, a, 2_ik, DT)
+      call fold_fast(files, a, 1_ik, DT)
+      call fold_fast(files, b, 1_ik, DT)
+      call fold_fast(files, a, 2_ik, DT)
       call close_tier(files, a, 1_ik)
       k_cas = find_var_index(files%reg, 'mean_cas_temp_py')
       call check_close(a%pending(1)%sval(k_cas), 292.0_wp, 1.0e-10_wp, 'polygon a: its own mean')
       call check(a%queue(1)%n == 1_ik .and. b%queue(1)%n == 0_ik, 'closing polygon a''s window queues only a''s record')
       call check(b%has_data(1) .and. .not. a%has_data(1), 'polygon b''s window stays open')
-      call output_integrate_fast(files, b, 2_ik, DT)
+      call fold_fast(files, b, 2_ik, DT)
       call close_tier(files, b, 1_ik)
       call check_close(b%pending(1)%sval(k_cas), 275.0_wp, 1.0e-10_wp, 'polygon b: its own mean')
       call check_close(a%queue(1)%rec(1)%sval(k_cas), 292.0_wp, 1.0e-10_wp, 'polygon a''s queued record is untouched')
@@ -1372,8 +1372,8 @@ contains
       bufs%fast_cohort_w(1:2, W_LEAF_AREA) = [1.0_wp, 3.0_wp]       ! the leaf areas the fast loop used
       bufs%fast_ready = .true.
 
-      call output_integrate_fast(files, bufs, 1_ik, 900.0_wp)
-      call output_integrate_fast(files, bufs, 2_ik, 900.0_wp)
+      call fold_fast(files, bufs, 1_ik, 900.0_wp)
+      call fold_fast(files, bufs, 2_ik, 900.0_wp)
       call close_tier(files, bufs, 1_ik)
       call check_close(bufs%pending(1)%sval(k_t), 294.0_wp, 1.0e-12_wp, 'F: the snapshot keeps the last sub-step')
       call check_close(bufs%pending(1)%sval(k_m), 292.0_wp, 1.0e-12_wp, 'F: the mean averages them')
@@ -1497,6 +1497,21 @@ contains
       poly%cohort%owner_patch(1:n) = 1_ik
       call set_cohort_agb(poly, agb, n)
    end subroutine set_cohorts
+
+   !---~---
+   !   One staged sub-step into the FAST tier, its cohorts' slots in the month's order found
+   ! first, as output_tick finds them once for a step's sub-steps.
+   !---~---
+   subroutine fold_fast(files, bufs, isub, dt)
+      type(output_files_t),   intent(in)    :: files
+      type(output_buffers_t), intent(inout) :: bufs
+      integer(ik),            intent(in)    :: isub
+      real(wp),               intent(in)    :: dt
+      integer(ik) :: at(max(bufs%fast_n_cohort, 1_ik))
+      at = 0_ik
+      if (files%cohort_axis) call month_slots(files, bufs, bufs%fast_cohort_id(1:bufs%fast_n_cohort), at)
+      call output_integrate_fast(files, bufs, isub, dt, at)
+   end subroutine fold_fast
 
    !--- Stage two FAST sub-steps with the given CAS temperatures and zero everything else.
    subroutine stage_cas(bufs, cas)
