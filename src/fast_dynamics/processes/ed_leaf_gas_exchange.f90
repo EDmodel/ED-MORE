@@ -400,7 +400,10 @@ contains
    ! carries every parameter, so the routine runs without a ed_config_t. With
    ! use_boundary_layer (and gb > 0) the boundary layer draws Cs down from Ca and sits in
    ! series with gs for transpiration; without it Cs = Ca. day is what p fixes of the solve
-   ! (leaf_day_of), which the solve computes when it is not given.
+   ! (leaf_day_of), which the solve computes when it is not given. A leaf in the dark, no PAR
+   ! reaching it, assimilates nothing at any Ci, so its net A at Ci = Ca is -Rd and its stomata
+   ! are shut: it goes there at once, with only Rd and the stress controls computed. A C3 leaf
+   ! does so only where Ca is above Gamma*, so that Rubisco's rate there is not negative.
    !---~---
    subroutine solve_leaf_gas_exchange(env, p, sm, temp_response_form, colim, use_boundary_layer, flux, n_residual, &
                                       day, exact_skip)
@@ -449,6 +452,15 @@ contains
       beta_nonstomata = capacity_stress_factor(env%psi_leaf, p%psi_close, p%psi_open)
       beta_stomata    = d%beta_stomata
       if (present(n_residual)) n_residual = 0_ik
+      if (env%par == 0.0_wp .and. skip_on()) then
+         if (p%pathway == PATH_C4) then
+            call shut_stomata(0.0_wp - rd)
+            return
+         else if (ca_ppm >= gamma_star(p, t_leaf)) then
+            call shut_stomata(0.0_wp - rd)
+            return
+         end if
+      end if
 
       call rubisco_kinetics(p, t_leaf, p_dry, kc_ppm, ko_ppm, gstar_ppm, o2_ppm)
       vcmax = temp_response_at(temp_response_form, p%vcmax25, p%ea_vcmax, p%hd_vcmax, p%ds_vcmax, d%fh_vcmax, t_leaf)
