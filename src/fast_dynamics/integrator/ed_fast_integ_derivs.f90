@@ -14,7 +14,7 @@
 module ed_fast_integ_derivs
    use ed_kinds, only : wp, ik
    use ed_constants,   only : tiny_num
-   use ed_therm_lib,   only : cas_enthalpy_to_temp, sat_specific_humidity, sat_specific_humidity_temp_deriv, &
+   use ed_therm_lib,   only : cas_enthalpy_to_temp, sat_specific_humidity_and_slope,                          &
                               mixing_ratio_to_specific_humidity, specific_humidity_to_mixing_ratio
    use ed_soil_heat,   only : soil_heat_env_t, soil_energy_time_deriv, set_soil_heat_env
    use ed_ground_surface_lib, only : porous_layer_temp
@@ -223,14 +223,12 @@ contains
       call ensure_surface_tend(f, n)
       tcas   = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_mixr)
       qcas   = mixing_ratio_to_specific_humidity(y%cas_mixr)
-      qsat_c = sat_specific_humidity(tcas, cas%press)
-      dqdt   = sat_specific_humidity_temp_deriv(tcas, cas%press)
+      call sat_specific_humidity_and_slope(tcas, cas%press, qsat_c, dqdt)
       !--- Over ice too, where some tissue's surface water is frozen.
       qsat_i = qsat_c
       dqdt_i = dqdt
       if (any(tissue%leaf_surf_fliq0(1:n) < 1.0_wp) .or. any(tissue%wood_surf_fliq0(1:n) < 1.0_wp)) then
-         qsat_i = sat_specific_humidity(tcas, cas%press, 0.0_wp)
-         dqdt_i = sat_specific_humidity_temp_deriv(tcas, cas%press, 0.0_wp)
+         call sat_specific_humidity_and_slope(tcas, cas%press, qsat_i, dqdt_i, 0.0_wp)
       end if
       call canopy_tissue_energy(tissue, veg_surface, tcas, qcas, qsat_c, dqdt, qsat_i, dqdt_i, cas%rho, n,            &
                                 f%leaf_temp, f%wood_temp, f%leaf_latent, f%wood_latent, f%transp_c,                  &

@@ -16,8 +16,8 @@ module ed_surface
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : t_3ple, tiny_num, cp_air, cp_ice, cp_liq, cp_vap, &
                                        latent_heat_fusion, tsupercool_liq, rho_h2o
-   use ed_therm_lib,            only : internal_energy_to_temp, sat_specific_humidity,                        &
-                                       sat_specific_humidity_temp_deriv, enthalpy_vapor,           &
+   use ed_therm_lib,            only : internal_energy_to_temp, sat_specific_humidity_and_slope,              &
+                                       enthalpy_vapor,                                             &
                                        internal_energy_liquid, water_specific_energy
    use ed_patch_state_vars,     only : ground_store_t, surface_layer_t, water_layer_ice
    use ed_ground_surface_params, only : water_material_t, N_POROUS, WATER_LAYER, N_WATER_MAX, N_SURFACE, &
@@ -804,9 +804,10 @@ contains
       real(wp),             intent(in)  :: t    ! [K]
       real(wp),             intent(out) :: w    ! [kg/m2/s]
       real(wp),             intent(out) :: dw   ! [kg/m2/s/K]
-      real(wp) :: ratio, dratio
-      w  = env%ggnet * env%rho_air * (sat_specific_humidity(t, env%press, node%fliq) - env%can_shv)
-      dw = env%ggnet * env%rho_air * sat_specific_humidity_temp_deriv(t, env%press, node%fliq)
+      real(wp) :: ratio, dratio, qs, dqs
+      call sat_specific_humidity_and_slope(t, env%press, qs, dqs, node%fliq)
+      w  = env%ggnet * env%rho_air * (qs - env%can_shv)
+      dw = env%ggnet * env%rho_air * dqs
       if (node%area > 0.0_wp) then
          call supply_limit(w, node%water / (env%dt * node%area), ratio, dratio)
          w  = ratio * w

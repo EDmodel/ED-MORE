@@ -12,7 +12,9 @@
 !      kilogram, and melting it at t_3ple costs the latent heat of fusion
 !      (docs/science/coupled_biophysics.md, principle 1).
 !   3. CLAUSIUS-CLAPEYRON (sat_vapor_pressure_temp_deriv): the slope of e_sat against a
-!      finite difference, and e L / (Rv T**2) with the model's latent heat, over both phases.
+!      finite difference, and e L / (Rv T**2) with the model's latent heat, over both phases;
+!      sat_specific_humidity_and_slope gives sat_specific_humidity and its slope, liquid, ice
+!      and mixed, to the last bits.
 !   4. ICE SATURATION (sat_vapor_pressure; docs/science/ground_surface_layers.md eq. (19)): an
 !      absent liquid fraction is the liquid curve to the bit; the branches meet at the
 !      triple point, at es_3ple; both phases agree with Murphy & Koop (2005); at 268 K the air saturated
@@ -87,7 +89,8 @@ program test_therm_lib
                                 mixing_ratio_to_specific_humidity, mixing_ratio_to_vapor_pressure,                &
                                 sat_mixing_ratio, dry_air_density,                                                &
                                 cas_enthalpy_to_temp, moist_gas_constant, dry_adiabat_pressure, kelvin_humidity,         &
-                                wet_bulb_temperature
+                                wet_bulb_temperature, sat_specific_humidity_and_slope,                            &
+                                sat_specific_humidity_temp_deriv
    implicit none
    real(wp), parameter :: SCAN_LO = 5.0_wp, SCAN_HI = 55.0_wp   ! [C] the optimum scan's range
 
@@ -244,7 +247,29 @@ contains
                     sat_vapor_pressure(temp, 0.0_wp) * latent_heat_vap(temp, 0.0_wp) / (r_wv * temp**2), &
                     1.0e-10_wp * sat_vapor_pressure_temp_deriv(temp, 0.0_wp))
       end do
+      call check_together()
    end subroutine test_clausius
+
+   !--- The saturation and its slope together against the two functions, over the liquid, ice and both.
+   subroutine check_together()
+      real(wp), parameter :: TEMPS(4) = [250.0_wp, 268.0_wp, 273.16_wp, 305.0_wp]
+      real(wp), parameter :: FLIQ(3)  = [0.0_wp, 0.4_wp, 1.0_wp]
+      real(wp) :: qs, dq, worst
+      integer  :: i, j
+      worst = 0.0_wp
+      do i = 1, size(TEMPS)
+         call sat_specific_humidity_and_slope(TEMPS(i), 9.0e4_wp, qs, dq)
+         worst = max(worst, abs(qs / sat_specific_humidity(TEMPS(i), 9.0e4_wp) - 1.0_wp),                      &
+                     abs(dq / sat_specific_humidity_temp_deriv(TEMPS(i), 9.0e4_wp) - 1.0_wp))
+         do j = 1, size(FLIQ)
+            call sat_specific_humidity_and_slope(TEMPS(i), 9.0e4_wp, qs, dq, FLIQ(j))
+            worst = max(worst, abs(qs / sat_specific_humidity(TEMPS(i), 9.0e4_wp, FLIQ(j)) - 1.0_wp),           &
+                        abs(dq / sat_specific_humidity_temp_deriv(TEMPS(i), 9.0e4_wp, FLIQ(j)) - 1.0_wp))
+         end do
+      end do
+      call check('the saturation and its slope together: the two functions'' values', worst, 0.0_wp,               &
+                 4.0_wp * epsilon(1.0_wp))
+   end subroutine check_together
 
    !---~---
    !   4. SATURATION OVER ICE (docs/science/ground_surface_layers.md eq. (19)). The liquid curve over a

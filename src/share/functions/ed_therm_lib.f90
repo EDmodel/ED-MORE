@@ -51,6 +51,7 @@ module ed_therm_lib
    !--- Temperature response of enzyme rates.
    public :: arrhenius_scale, peaked_arrhenius_scale, temp_response, low_temperature_limit
    public :: peaked_deactivation, temp_response_at
+   public :: sat_specific_humidity_and_slope
    public :: kattge_knorr_entropy, kattge_knorr_jv_ratio
    public :: TEMP_RESPONSE_ARRHENIUS, TEMP_RESPONSE_PEAKED
 
@@ -354,6 +355,30 @@ contains
       end if
       dqsdt = h2o_dry_ratio * p_pa / max((p_pa - (1.0_wp - h2o_dry_ratio) * esat) ** 2, tiny_num) * desat
    end function sat_specific_humidity_temp_deriv
+
+   !---~---
+   !   Saturation specific humidity and its temperature derivative together, as
+   ! sat_specific_humidity and sat_specific_humidity_temp_deriv give them, from one evaluation
+   ! of each phase's saturation vapour pressure (sat_phase) instead of three.
+   !---~---
+   elemental subroutine sat_specific_humidity_and_slope(t_k, p_pa, qs, dqsdt, fliq)
+      real(wp), intent(in)           :: t_k, p_pa   ! [K], [Pa]
+      real(wp), intent(out)          :: qs          ! [kg/kg]
+      real(wp), intent(out)          :: dqsdt       ! [kg/kg/K]
+      real(wp), intent(in), optional :: fliq        ! liquid fraction of the surface (absent = 1, all liquid)
+      real(wp) :: esat, desat, e_ice, d_ice, fl
+      call sat_phase(t_k, 1.0_wp, esat, desat)
+      if (present(fliq)) then
+         fl = min(1.0_wp, max(0.0_wp, fliq))
+         if (fl < 1.0_wp) then
+            call sat_phase(t_k, 0.0_wp, e_ice, d_ice)
+            esat  = fl * esat  + (1.0_wp - fl) * e_ice
+            desat = fl * desat + (1.0_wp - fl) * d_ice
+         end if
+      end if
+      qs    = vapor_pressure_to_specific_humidity(esat, p_pa)
+      dqsdt = h2o_dry_ratio * p_pa / max((p_pa - (1.0_wp - h2o_dry_ratio) * esat) ** 2, tiny_num) * desat
+   end subroutine sat_specific_humidity_and_slope
 
    !---~---
    !   The humidity of the air in equilibrium with liquid water held at potential psi (Kelvin's
