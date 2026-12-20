@@ -220,6 +220,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ### Answer changes
 
+- Every tissue's and ground surface's net longwave is the two-stream's, at the start-of-step
+  temperatures, for the whole fast step, as in ED2: the emission slope leaves their balances, and the
+  reported upwelling longwave is the two-stream's own instead of carrying the change in emission
+  within the step. At BCI the hourly `mean_lw_up_py` no longer swings (roughness 19 to 2.6 W/m2, a
+  storm hour 327 to 488); yearly means move by 0.2 W/m2 or less (LE -0.21, H +0.12), GPP by -0.13 %.
+  Costs and the dependence on `dt_fast`: `vegetation_energy_dynamics.md`, "The longwave is held over
+  the step".
 - The latent heat flux (`mean_le_pa`, `mean_le_py`) rises by 13 % on average (January 2021: 16.6 to
   18.8 W/m2), and by at most 3.2 W/m2 on a day, in the region test's synthetic January-February
   2021 run, where the canopy air is mostly below freezing and the vapour takes the latent heat of

@@ -117,7 +117,8 @@ program test_pft_config
       dyn%soil%theta(1) = 0.20_wp
       call patch_forcing(cfg, bare, met, .false., 0.0_wp, forcing)
       call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.0_wp,         &
-                                   spread(1.0_wp, 1, N_POROUS), [real(wp) ::], forcing)
+                                   dyn%ground_surface%temp(1:N_POROUS), spread(1.0_wp, 1, N_POROUS),                  &
+                                   [real(wp) ::], forcing)
       call check_close(forcing%sw_up_vis, 0.14_wp * forcing%sw_in_vis, 1.0e-12_wp,                            &
                        'the soil''s visible albedo, by its water, did not reach the radiation solver')
       call check_close(forcing%sw_up_nir, 0.25_wp * forcing%sw_in_nir, 1.0e-12_wp,                            &
@@ -136,7 +137,8 @@ program test_pft_config
       dyn%ground_surface%depth(WATER_LAYER)  = 0.04_wp
       dyn%ground_surface%grain(WATER_LAYER)  = 1.0e-4_wp
       call canopy_ground_radiation(cfg, bare, dyn, surface_layer_of(dyn%ground_surface, WATER_LAYER), 0.3_wp,         &
-                                   spread(1.0_wp, 1, N_POROUS), [real(wp) ::], forcing)
+                                   dyn%ground_surface%temp(1:N_POROUS), spread(1.0_wp, 1, N_POROUS),                  &
+                                   [real(wp) ::], forcing)
       beam_share = 0.0_wp
       if (forcing%par_beam > 0.0_wp) beam_share(BAND_VIS) = forcing%par_beam / (forcing%par_beam + forcing%par_diffuse)
       if (forcing%nir_beam > 0.0_wp) beam_share(BAND_NIR) = forcing%nir_beam / (forcing%nir_beam + forcing%nir_diffuse)

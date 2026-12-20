@@ -34,12 +34,13 @@ contains
    ! Cohorts arrive tallest first and the solver takes them bottom to top, in static%order, so
    ! outputs go back through it.
    !---~---
-   subroutine canopy_ground_radiation(cfg, static, dynamic, pack, cover, porous_cover, crown_snow, forcing)
+   subroutine canopy_ground_radiation(cfg, static, dynamic, pack, cover, porous_temp, porous_cover, crown_snow, forcing)
       type(ed_config_t),          intent(in)    :: cfg
       type(fast_static_state_t),  intent(in)    :: static     ! the cohorts (gather order, top first)
-      type(fast_dynamic_state_t), intent(in)    :: dynamic    ! the tissues' and the ground's temperatures
+      type(fast_dynamic_state_t), intent(in)    :: dynamic    ! the tissues' and the top soil node's temperatures
       type(surface_layer_t),      intent(in)    :: pack       ! the pack's top layer after the ground's stage
       real(wp),                   intent(in)    :: cover      ! [-] its cover of the ground
+      real(wp),                   intent(in)    :: porous_temp(N_POROUS)    ! [K] each porous layer's after the ground's stage
       real(wp),                   intent(in)    :: porous_cover(N_POROUS)   ! [-] each porous layer's, where present
       real(wp),                   intent(in)    :: crown_snow(:)  ! [-] each cohort's share its crown's snow covers
       type(fast_forcing_t),       intent(inout) :: forcing    ! the sky in; the absorbed radiation out
@@ -89,7 +90,7 @@ contains
          g_vis(i)   = cfg%ground_surface%porous(k)%albedo_vis
          g_nir(i)   = cfg%ground_surface%porous(k)%albedo_nir
          g_emiss(i) = cfg%ground_surface%porous(k)%emissivity
-         g_temp(i)  = dynamic%ground_surface%temp(k)
+         g_temp(i)  = porous_temp(k)
       end do
       g_share(BARE) = share_soil
       g_vis(BARE)   = soil_albedo(RAD_VIS)
