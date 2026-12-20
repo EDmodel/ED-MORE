@@ -8,7 +8,9 @@
 !      day starts, steps the column bit for bit as a workspace that never stepped; the frozen
 !      record it rebuilds from the last step's included.
 !   2. A WARM WORKSPACE RESIZES: one warmed on two cohorts steps one, and one warmed on one steps
-!      two, bit for bit as a fresh workspace does.
+!      two, bit for bit as a fresh workspace does; and one warmed on a deep soil steps a shallow
+!      one, and one warmed on a shallow soil a deep one, as a thread's workspace passes from one
+!      polygon to another over a run (ed_fast_dynamics, fast_threads_t).
 !   3. THE REPORT CHANGES NOTHING: the step with the numerics report on (its phase timers, solve
 !      counts and register) is bit for bit the step with it off; off, nothing is timed, counted or
 !      booked, and on, the records count what the steps did.
@@ -28,9 +30,13 @@ program test_fast_integ_guards
                                        set_diurnal_forcing, set_noon_forcing, set_coldsnap_forcing, DT_FAST,        &
                                        STEPS_PER_HOUR
    use ed_test_assert,          only : check_true, check_int, test_report
+   use ed_test_soil_grid,       only : geometric_layer_bottoms
+   use ed_site_state_vars,      only : make_site_surface
+   use ed_soil_params,          only : soil_params_t
    implicit none
 
    integer(ik), parameter :: N_STEP = 2_ik * STEPS_PER_HOUR   ! the steps each comparison takes
+   integer(ik), parameter :: NSL_SHALLOW = 4_ik                ! the shallow soil's layers
 
    call test_reuse_equals_fresh()
    call test_warm_resize()
@@ -64,6 +70,7 @@ contains
    !---~---
    subroutine test_warm_resize()
       type(fast_column_t) :: a, b
+      type(soil_params_t) :: deep   ! the column's own soil
       print '(a)', 'test_warm_resize:'
       !--- Shrink: two cohorts, then one.
       call make_fast_column(a)
@@ -81,6 +88,25 @@ contains
       call make_fast_column(b)
       call two_cohorts(b)
       call step_both(a, b, 'a workspace warmed on one cohort steps two as a fresh one')
+      !--- Fewer soil layers: a deep soil, then a shallow one.
+      call make_fast_column(a)
+      call warm(a)
+      call shallow_soil(a)
+      call restart_column(a)
+      call make_fast_column(b)
+      call shallow_soil(b)
+      call step_both(a, b, 'a workspace warmed on a deep soil steps a shallow one as a fresh one')
+      !--- More: a shallow soil, then the deep one.
+      call make_fast_column(a)
+      deep = a%cfg%soil
+      call shallow_soil(a)
+      call warm(a)
+      a%cfg%soil = deep
+      call make_site_surface(a%site, a%cfg)
+      call gather_column(a)
+      call restart_column(a)
+      call make_fast_column(b)
+      call step_both(a, b, 'a workspace warmed on a shallow soil steps a deep one as a fresh one')
    end subroutine test_warm_resize
 
    !---~---
@@ -129,6 +155,18 @@ contains
       col%forcing%abs_lw_wood = 0.0_wp
       call reset_column(col)
    end subroutine two_cohorts
+
+   !--- The column on a shallower soil, of NSL_SHALLOW layers, gathered afresh.
+   subroutine shallow_soil(col)
+      type(fast_column_t), intent(inout) :: col
+      col%cfg%soil%depth = 0.5_wp
+      col%cfg%soil%n_layer_bottoms = NSL_SHALLOW
+      col%cfg%soil%layer_bottoms = 0.0_wp
+      call geometric_layer_bottoms(col%cfg%soil%depth, NSL_SHALLOW, 3.0_wp, col%cfg%soil%layer_bottoms)
+      call make_site_surface(col%site, col%cfg)
+      call gather_column(col)
+      call reset_column(col)
+   end subroutine shallow_soil
 
    !--- An hour of a cold snap from the column's start: the workspace's arrays sized and filled.
    subroutine warm(col)
