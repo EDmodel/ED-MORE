@@ -712,7 +712,8 @@ rtol                = 2.0e-3     # relative accuracy of every group (adaptive sc
 atol_scale          = 1.0        # scales every absolute tolerance -- needed, rtol alone saturates
 forcing_sample_frac = 0.5        # where in the sub-step the meteorology is sampled
 debug_error         = false      # true = HALT on a non-closing budget. Use it when validating a
-                                 # change to any flux seam; leave it off for production.
+                                 # change to any flux seam; leave it off for production. An
+                                 # unconverged soil-water solve does not halt: it is reported.
 
 [output]
 # The work counters are ordinary output variables of the numerics group, written daily, monthly and

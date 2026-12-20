@@ -49,7 +49,8 @@ gpp_ref             = 0.3      # [kgC/m2 leaf/yr] the GPP of a run without the l
 #                                    #   water content for plant tissues
 # ---- Budget checks. ----
 # soil_energy_budget_atol = 1.0e-2   # [K]  the soil-heat budget check's threshold (not a step tolerance)
-# debug_error         = false        # true: a budget breach stops the run; false: it is reported
+# debug_error         = false        # true: a budget breach stops the run; false: it is reported.
+#                                    #   An unconverged soil-water solve is reported, never stopped
 # ---- Switches. ----
 # forcing_sample_frac = 0.5          # [-]  where in each sub-step the forcing is sampled, in [0, 1]
 #                                    #   (docs/science/numerical_scheme.md §7)

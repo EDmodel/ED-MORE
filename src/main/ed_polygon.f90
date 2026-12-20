@@ -334,9 +334,14 @@ contains
                run%ledgers%face%worst, ' kg/m2   mean |resid| = ',                                   &
                run%ledgers%face%abs_sum / max(real(run%ledgers%face%n_check, wp), 1.0_wp),            &
                ' kg/m2   checks = ', run%ledgers%face%n_check
+         !---~---
+         !   A fast step whose water network took a sub-step unconverged goes on with it, and
+         ! [fast].debug_error does not stop it: the count and the forced sub-steps below say so.
+         !---~---
          if (run%ledgers%face%n_fail > 0_ik)                                                        &
             write(*,'(a,i0,a)') ' WARNING: ', run%ledgers%face%n_fail,                                &
-               ' soil-water solves did not converge (see [fast].debug_error to make this fatal)'
+               ' fast steps went on past a soil-water solve that did not converge (forced[water] below;' &
+               // ' [fast].debug_error does not stop on these)'
          !---~---
          !   Why: the water network's sub-steps taken although unconverged, those whose Newton had
          ! not converged (the rest failed the error filter), those of them over which it held still,

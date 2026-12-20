@@ -971,6 +971,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   (`inflow_split`, `precip_split`, `nee_split`), and the end-of-run warning counts their breaches. The state
   and the fluxes are bit for bit; these four diagnostics move by round-off. `docs/science/numerical_scheme.md`
   §5c lists the residual-defined diagnostics, with the melt and the crowns' sublimation, which stay remainders.
+  A region run's table lists each polygon's split breaches beside its energy, water and slow-ledger fails, and
+  warns for each polygon with a whole-column breach. The end-of-run warning on unconverged soil-water solves no
+  longer says that `[fast].debug_error` makes them fatal: it does not, and the configuration's description of
+  `debug_error` now says so.
 
 ### Fixed
 
