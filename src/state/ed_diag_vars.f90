@@ -598,13 +598,10 @@ contains
    end subroutine fuse_cohort_diag
 
    !---~---
-   !   Extract one field, normalized by its own weight. `n` is what the caller may
-   ! READ, and it is bounded by the caller's array as well as by the block: a kernel
-   ! that writes past a caller's buffer on a count mismatch should not be possible,
-   ! and this costs nothing on the once-per-step diagnostic path. With the count
-   ! riding the lockstep (reorder_cohort_diag) the clamp never bites; it is what
-   ! turns the next instance of that class into a short read instead of memory
-   ! corruption.
+   !   Extract one field, normalized by its own weight (slot_means). A cohort with no samples
+   ! reads `empty`: one recruited in the slow step, after the fast loop, or a slot past the
+   ! block's count. Reading 0 instead would make a recruit's leaf temperature 0 K and pull every
+   ! canopy mean towards 0.
    !---~---
    pure subroutine cohort_diag_value(d, field, x, n, empty)
       type(cohort_diag_block), intent(in)  :: d
@@ -612,19 +609,9 @@ contains
       real(wp),                intent(out) :: x(:)
       integer(ik),             intent(out) :: n
       real(wp),                intent(in)  :: empty   ! what a slot with no samples reads
-      integer(ik) :: i
       n = 0_ik
       if (.not. d%active) return
-      !---~---
-      !   A cohort with no samples reads `empty`: one recruited in the slow step, after the
-      ! fast loop, or a slot past the block's count. Reading 0 instead would make a
-      ! recruit's leaf temperature 0 K and pull every canopy mean towards 0.
-      !---~---
-      x = empty
-      n = min(d%n, int(size(x), ik))
-      do i = 1_ik, n
-         if (d%w(i) > tiny_num) x(i) = d%v(field, i) / d%w(i)
-      end do
+      call slot_means(d%v(field, :), d%w, d%n, x, n, empty)
    end subroutine cohort_diag_value
 
    !--- PATCH block lifecycle -- the same shape, one axis smaller.
@@ -745,7 +732,7 @@ contains
    end function patch_diag_slow_row
 
    !---~---
-   !   Extract one field of the patch block, normalized by each patch's weight, as
+   !   Extract one field of the patch block, normalized by each patch's weight (slot_means), as
    ! cohort_diag_value does for the cohorts. A patch with no samples reads `empty`: the
    ! output passes the fill value, so the patch is not valid on the patch axis and the
    ! polygon leaves it out, where a 0 would be averaged in as a value. The normal order of
@@ -758,15 +745,34 @@ contains
       real(wp),               intent(out) :: x(:)
       integer(ik),            intent(out) :: n
       real(wp),               intent(in)  :: empty   ! what a slot with no samples reads
-      integer(ik) :: i
       n = 0_ik
       if (.not. d%active) return
-      x = empty
-      n = min(d%n, int(size(x), ik))     ! bounded by the caller's array too (see cohort_diag_value)
-      do i = 1_ik, n
-         if (d%w(i) > tiny_num) x(i) = d%v(field, i) / d%w(i)
-      end do
+      call slot_means(d%v(field, :), d%w, d%n, x, n, empty)
    end subroutine patch_diag_value
+
+   !---~---
+   !   The cohort and patch blocks' extraction: one field's running sum over each slot's weight,
+   ! a slot with no samples reading `empty`. `n` is what the caller may READ, and it is bounded
+   ! by the caller's array as well as by the block's count: a kernel that writes past a caller's
+   ! buffer on a count mismatch should not be possible, and this costs nothing on the
+   ! once-per-step diagnostic path. With the count riding the lockstep (reorder_cohort_diag,
+   ! reorder_patch_diag) the clamp never bites; it is what turns the next instance of that class
+   ! into a short read instead of memory corruption.
+   !---~---
+   pure subroutine slot_means(sums, w, n_live, x, n, empty)
+      real(wp),    intent(in)  :: sums(:)   ! (slot) the field's running Sum(x*dt)
+      real(wp),    intent(in)  :: w(:)      ! (slot) the running Sum(dt)
+      integer(ik), intent(in)  :: n_live    ! the block's live slots
+      real(wp),    intent(out) :: x(:)
+      integer(ik), intent(out) :: n
+      real(wp),    intent(in)  :: empty     ! what a slot with no samples reads
+      integer(ik) :: i
+      x = empty
+      n = min(n_live, int(size(x), ik))
+      do i = 1_ik, n
+         if (w(i) > tiny_num) x(i) = sums(i) / w(i)
+      end do
+   end subroutine slot_means
 
    !--- POLYGON block. Reset at the start of each slow step's fast loop, read as the step mean.
    subroutine reset_polygon_diag(d)
@@ -776,7 +782,7 @@ contains
       d%w = 0.0_wp
    end subroutine reset_polygon_diag
 
-   !--- The step mean of one field; 0 if nothing was accumulated, as the patch block reads.
+   !--- The step mean of one field; 0 if nothing was accumulated.
    pure real(wp) function polygon_diag_value(d, field) result(x)
       type(polygon_diag_block), intent(in) :: d
       integer(ik),              intent(in) :: field
