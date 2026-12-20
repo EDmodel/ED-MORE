@@ -8,6 +8,7 @@
 !---~---
 module ed_fast_integ_esdirk2
    use ed_kinds, only : wp, ik
+   use ed_solve_counts, only : solve_counts_t
    use ed_site_state_vars, only : site_surface_t
    use ed_fast_integ_types, only : frozen_t
    use ed_fast_integ_march, only : march_state_t, stage_bflux_t, boundary_flux_t, error_control_t, &
@@ -30,7 +31,7 @@ contains
    ! the stages' b-weighted fluxes, so neither adds to the embedded error y_err. Both stages' Newton
    ! solves reuse the source slopes the stage storage carries (stages%slopes).
    !---~---
-   subroutine esdirk2_step(y, frozen, site, ec, n, nsl, dt, y_out, y_err, stages, bf, clamp_n)
+   subroutine esdirk2_step(y, frozen, site, ec, n, nsl, dt, y_out, y_err, stages, bf, clamp_n, counts)
       type(march_state_t),  intent(in)  :: y
       type(frozen_t), intent(in)  :: frozen
       type(site_surface_t),  intent(in)  :: site
@@ -42,6 +43,7 @@ contains
       type(boundary_flux_t), optional, intent(out) :: bf   ! b-weighted boundary-flux AMOUNTS over dt (ledger)
       !--- Stage-clamp count (the report's WORK_CLAMP_STAGE): the stage-3 evaluations with no extrapolation to form.
       integer(ik), optional, intent(inout) :: clamp_n
+      type(solve_counts_t), optional, intent(inout) :: counts   ! the stages' solves (ed_solve_counts)
       real(wp), parameter :: GAMMA = 0.2928932188134524_wp   ! 1 - 1/sqrt(2)
       real(wp), parameter :: BETA  = 2.4142135623730951_wp   ! (1-gamma)/gamma = 1 + sqrt(2)
       type(stage_bflux_t)   :: bf2, bf3
@@ -50,7 +52,8 @@ contains
       real(wp)              :: leaf_surface_evap_bw(n), wood_surface_evap_bw(n)
       associate (Y2 => stages%y2, base3 => stages%base3, Y3 => stages%y3, sf2 => stages%sf2, sf3 => stages%sf3)
          !--- Stage 2: a gamma*dt backward-Euler stage from y_n.
-         call backward_euler_stage(y, frozen, site, ec, n, nsl, GAMMA*dt, stages%slopes, Y2, sf2, bf=bf2)
+         call backward_euler_stage(y, frozen, site, ec, n, nsl, GAMMA*dt, stages%slopes, Y2, sf2, bf=bf2,           &
+                                   counts=counts)
          !---~---
          !   Stage 3 from the extrapolated base. Extrapolating by BETA in a straight line can carry the
          ! canopy-air enthalpy to a temperature where qsat overflows, and a stiff sink (frost on a thin,
@@ -63,7 +66,7 @@ contains
          call state_extrap(y, BETA, Y2, n, nsl, base3)
          call cas_extrapolate(y, Y2, BETA, enth_e, mixr_e, nfall=clamp_n)
          call backward_euler_stage(base3, frozen, site, ec, n, nsl, GAMMA*dt, stages%slopes, Y3, sf3, bf=bf3,     &
-                                   eval_enthalpy=enth_e, eval_mixr=mixr_e)
+                                   eval_enthalpy=enth_e, eval_mixr=mixr_e, counts=counts)
          call state_init(Y3, n, nsl, y_out)
          !---~---
          !   Plant water over the full dt at the network's rates, debited the same b-weighted

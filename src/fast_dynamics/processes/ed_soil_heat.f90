@@ -211,13 +211,18 @@ contains
    ! faces at the solution, so the column's budget closes to round-off whatever Newton's
    ! residual, and the temperatures diagnosed from them.
    !---~---
-   subroutine soil_energy_step_implicit(col, forcing, profile, soil, dt, flux)
+   subroutine soil_energy_step_implicit(col, forcing, profile, soil, dt, flux, n_eval, n_inversion)
       type(soil_state_t),   intent(inout) :: col       ! the layers' energy, temperature, liquid fraction
       type(soil_heat_env_t),      intent(in)    :: forcing
       type(soil_profile_t),        intent(in)    :: profile
       type(soil_params_t),         intent(in)    :: soil
       real(wp),                    intent(in)    :: dt        ! [s]
       type(soil_heat_out_t),         intent(out)   :: flux    ! bottom heat flux, budget residual, heat capacity
+      !---~---
+      !   For the work counts: the column's balance evaluations, and its layers' energy-to-
+      ! temperature inversions on their freezing curves (the start's, each evaluation's, the end's).
+      !---~---
+      integer(ik), optional,       intent(out)   :: n_eval, n_inversion
 
       integer(ik) :: n, k, it, ib
       logical     :: singular, pivot_floored
@@ -225,8 +230,10 @@ contains
       real(wp), dimension(n_soil_layer_max) :: lo_t, di_t, up_t, a, b, c, rhs
       real(wp) :: g_deep, g_face, w_cp, lam, norm_try, e0, e1
       type(soil_column_eval_t) :: now, try
+      integer(ik) :: evals   ! the column's balance evaluations
 
       n = profile%n_active
+      evals = 0_ik
 
       !---~---
       !   Each layer's temperature, liquid fraction and apparent heat capacity at the step's
@@ -278,6 +285,7 @@ contains
       !---~---
       e_new(1:n) = e_n(1:n)
       call column_balance(e_new, now)
+      evals = 1_ik
       flux%iterations = 0_ik
       pivot_floored = .false.
       do it = 1_ik, SOIL_STEP_ITER_MAX
@@ -299,6 +307,7 @@ contains
          do ib = 0_ik, SOIL_STEP_HALVINGS
             e_try(1:n) = e_new(1:n) + lam * step(1:n)
             call eval_column(e_try, try)
+            evals    = evals + 1_ik
             norm_try = try%norm
             if (norm_try < now%norm) exit
             lam = 0.5_wp * lam
@@ -334,6 +343,8 @@ contains
                           - sum(forcing%water_heat_out(1:n)) + (now%qwf(n) - now%qwf(0)))
       flux%heat_capacity = sum(soil_volumetric_heat_capacity(forcing%soil_water(1:n), fl_n(1:n),              &
                                                              profile%dry_heat_capacity(1:n)) * profile%dz(1:n))
+      if (present(n_eval))      n_eval      = evals
+      if (present(n_inversion)) n_inversion = n * (evals + 1_ik)
 
    contains
 

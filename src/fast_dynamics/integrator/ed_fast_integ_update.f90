@@ -18,6 +18,7 @@ module ed_fast_integ_update
    use ed_plant_energy,       only : commit_tissue_energy
    use ed_canopy_water,       only : check_surface_water
    use ed_canopy_air_space,   only : check_cas_co2
+   use ed_correction_register, only : book_amount, FIX_SURFACE_CLAMP
    use ed_patch_state_vars,   only : soil_water_store, soil_energy_store, ground_store_t, &
                                      surface_layer_totals, surface_layer_t, surface_layer_of, &
                                      put_surface_layer, set_surface_layer_temps, water_layer_ice
@@ -77,6 +78,7 @@ contains
       type(surface_layer_t) :: pack(N_WATER_MAX)                 ! the pack's layers, top down
       type(ground_store_t)  :: free, condensate                  ! what the bottom and the top layer take back
       real(wp)    :: free_end, ice_end
+      real(wp)    :: clamped   ! [kg/m2] the surface water the round-off clamp added
       integer(ik) :: n, nsl, k, j, n_snow, top
 
       n   = static%n
@@ -95,7 +97,8 @@ contains
                                         - y_out%wood_surf_water(1:n)) * (1.0_wp - frozen%tissue%wood_surf_fliq0(1:n)))
          call check_surface_water(y_out%leaf_surf_water, y_out%wood_surf_water, leaf_surf_water0, wood_surf_water0,  &
                                   frozen%veg_surface%intercept_leaf(1:n) * dt_fast,                               &
-                                  frozen%veg_surface%intercept_wood(1:n) * dt_fast, n)
+                                  frozen%veg_surface%intercept_wood(1:n) * dt_fast, n, clamped)
+         call book_amount(out%report%register, FIX_SURFACE_CLAMP, clamped)
       end if
       call check_cas_co2(y_out%cas_co2, dynamic%cas%can_co2)
       call unpack_column_state(y_out, n, nsl, dynamic)

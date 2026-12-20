@@ -17,6 +17,9 @@ module ed_fast_integ_types
                                      ground_surface_state_t, ground_store_t, set_cas_air
    use ed_biogeochem_params,   only : N_SOIL_POOL
    use ed_budget_check, only : budget_t
+   use ed_correction_register, only : correction_register_t
+   use ed_solve_counts, only : solve_counts_t
+   use ed_phase_timers, only : phase_times_t
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_plant_energy,   only : plant_energy_env_t
    use ed_canopy_water,   only : canopy_water_out_t
@@ -452,6 +455,11 @@ module ed_fast_integ_types
       ! ESDIRK2.
       !---~---
       real(wp)             :: theta_ood_max = 0.0_wp   ! [m3/m3] max excursion outside [theta_res, theta_sat]
+      !---~---
+      !   The post-hoc corrections the steps made (ed_correction_register), summed over the
+      ! patch's window: the report is cleared when the window starts.
+      !---~---
+      type(correction_register_t) :: register
    end type step_report_t
 
    !---~---
@@ -511,6 +519,12 @@ module ed_fast_integ_types
       type(frozen_t)        :: frozen                        ! the frozen record (prepare_frozen resets it)
       type(march_state_t)  :: y_march, y_new, y_err, y_lo   ! the ESDIRK2 march's state and trial step
       type(esdirk2_stages_t)    :: stages                        ! the ESDIRK2 step's stages
+      !---~---
+      !   This thread's solve counts and patch-level phase times over the window, which the driver
+      ! sums after the patch loop: records of their own, apart from the physics.
+      !---~---
+      type(solve_counts_t)  :: counts
+      type(phase_times_t)   :: times
    end type fast_workspace_t
 
 contains

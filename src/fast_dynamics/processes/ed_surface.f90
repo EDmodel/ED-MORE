@@ -253,7 +253,7 @@ contains
    ! so le_soil is added whole; the soil top pays for it.
    !---~---
    pure subroutine ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, iterations, fallback,   &
-                                          sweeps_capped)
+                                          sweeps_capped, sweeps)
       type(surface_env_t),    intent(in)  :: env          !        the ground surface's surroundings
       real(wp),               intent(out) :: h_ground     ! [W/m2] sensible heat to the canopy air
       real(wp),               intent(out) :: le_ground    ! [W/m2] latent heat to the canopy air
@@ -263,6 +263,7 @@ contains
       integer(ik),            intent(out) :: iterations   !        the stack's Newton iterations
       integer(ik),            intent(out) :: fallback     !        1 if the stack fell back to Gauss-Seidel sweeps
       integer(ik), optional,  intent(out) :: sweeps_capped   !     1 if those sweeps reached their cap
+      integer(ik), optional,  intent(out) :: sweeps          !     the Gauss-Seidel sweeps taken (the work counts)
       type(surface_node_t) :: node(STACK_NODES_MAX)
       type(node_flux_t)    :: flux(STACK_NODES_MAX)
       real(wp)    :: resistance(STACK_NODES_MAX), contact(STACK_NODES_MAX), cover, h_bare, le_soil
@@ -271,6 +272,7 @@ contains
       integer(ik) :: n_snow   ! the pack's nodes, the stack's top ones
       type(surface_layer_t) :: exposed
       stores = store_exchange_t()
+      if (present(sweeps)) sweeps = 0_ik
       cover  = env%water_cover
       call ground_exposed_shares(cover, env%porous%dry_cap > 0.0_wp, env%porous_cover, share, share_soil)
       n = 0_ik
@@ -342,7 +344,7 @@ contains
          if (i > 1_ik) node(i)%g_above = node(i - 1_ik)%g_below
       end do
       call advect_through(env, n_snow, top_porous, n, node)
-      call surface_stack_balance(node, n, env, flux, iterations, fallback, sweeps_capped=sweeps_capped)
+      call surface_stack_balance(node, n, env, flux, iterations, fallback, sweeps_capped=sweeps_capped, sweeps=sweeps)
       call ground_surface_fluxes(env%t_soil_top, env%can_temp, env%ggnet, env%rho_air, env%cp_cas, env%soil_evap,    &
                                  h_bare, le_soil)
       h_ground   = 0.0_wp
@@ -583,7 +585,7 @@ contains
    ! gives the next takes. Returns the Newton iterations, whether it fell back (fallback = 1) and, if asked,
    ! whether the sweeps reached their cap with a node still moving (sweeps_capped = 1).
    !---~---
-   pure subroutine surface_stack_balance(node, n, env, flux, iterations, fallback, newton_max, sweeps_capped)
+   pure subroutine surface_stack_balance(node, n, env, flux, iterations, fallback, newton_max, sweeps_capped, sweeps)
       type(surface_node_t), intent(inout) :: node(:)       ! the neighbours' temperatures are set
       integer(ik),          intent(in)    :: n
       type(surface_env_t),  intent(in)    :: env
@@ -592,6 +594,7 @@ contains
       integer(ik),          intent(out)   :: fallback
       integer(ik), optional, intent(in)   :: newton_max    ! Newton's most iterations (STACK_NEWTON_MAX)
       integer(ik), optional, intent(out)  :: sweeps_capped ! 1 if the sweeps reached STACK_SWEEP_MAX unsettled
+      integer(ik), optional, intent(out)  :: sweeps        ! the Gauss-Seidel sweeps taken
       type(node_lin_t)  :: lin(n)
       type(node_flux_t) :: one
       real(wp)    :: e(n), e0(n), cd(n), t(n), fl(n), dtde(n), res(n), cap(n), slope(n)
@@ -602,6 +605,7 @@ contains
       iterations = 0_ik
       fallback   = 0_ik
       if (present(sweeps_capped)) sweeps_capped = 0_ik
+      if (present(sweeps)) sweeps = 0_ik
       if (n == 0_ik) return
       it_max = STACK_NEWTON_MAX
       if (present(newton_max)) it_max = newton_max
@@ -683,6 +687,7 @@ contains
             if (moved <= STACK_TEMP_TOL) exit
          end do
          if (present(sweeps_capped) .and. moved > STACK_TEMP_TOL) sweeps_capped = 1_ik
+         if (present(sweeps)) sweeps = min(sweep, STACK_SWEEP_MAX)
          call stack_residual(node, lin, n, env%dt, e0, cd, e, t, fl, dtde, res, cap)
       end if
       !--- The vapour each node gives is its curve's at the solution's temperature: the tangent there.

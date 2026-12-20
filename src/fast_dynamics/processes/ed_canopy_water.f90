@@ -323,16 +323,20 @@ contains
    !---~---
    !   check_surface_water -- each cohort's leaf and wood surface water at the step's end. Its
    ! evaporation is held to what it holds (supply_limit), so it ends non-negative up to round-off,
-   ! which is set to zero (the one amount, below round-off, that this adds). A cohort below zero by
-   ! more than round-off is a broken balance, and the run stops with the cohort and its amounts.
+   ! which is set to zero (the one amount, below round-off, that this adds; clamped returns it for
+   ! the numerics register). A cohort below zero by more than round-off is a broken balance, and
+   ! the run stops with the cohort and its amounts.
    !---~---
-   subroutine check_surface_water(leaf_water, wood_water, leaf_start, wood_start, leaf_caught, wood_caught, n)
+   subroutine check_surface_water(leaf_water, wood_water, leaf_start, wood_start, leaf_caught, wood_caught, n,      &
+                                  clamped)
       real(wp),    intent(inout) :: leaf_water(:), wood_water(:)     ! [kg/m2 ground] at the step's end
       real(wp),    intent(in)    :: leaf_start(:), wood_start(:)     ! [kg/m2 ground] at the step's start
       real(wp),    intent(in)    :: leaf_caught(:), wood_caught(:)   ! [kg/m2 ground] the step's net catch
       integer(ik), intent(in)    :: n                                ! [-] number of cohorts
+      real(wp), optional, intent(out) :: clamped                     ! [kg/m2 ground] the water the clamp added
       character(len=160) :: msg
       integer(ik) :: i
+      if (present(clamped)) clamped = 0.0_wp
       do i = 1_ik, n
          if (surface_water_below_floor(leaf_water(i), leaf_start(i), leaf_caught(i))) then
             write(msg, '(a,i0,a,3es12.4)') 'surface water: the leaf of cohort ', i,                          &
@@ -344,6 +348,7 @@ contains
                ' ended below zero (end, start, caught) [kg/m2]:', wood_water(i), wood_start(i), wood_caught(i)
             error stop trim(msg)
          end if
+         if (present(clamped)) clamped = clamped - min(leaf_water(i), 0.0_wp) - min(wood_water(i), 0.0_wp)
          leaf_water(i) = max(leaf_water(i), 0.0_wp)   ! clamp-ok: round-off below zero, checked above
          wood_water(i) = max(wood_water(i), 0.0_wp)   ! clamp-ok: round-off below zero, checked above
       end do

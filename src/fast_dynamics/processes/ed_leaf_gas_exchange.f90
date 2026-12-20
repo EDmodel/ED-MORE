@@ -8,6 +8,7 @@
 !---~---
 module ed_leaf_gas_exchange
    use ed_kinds,           only : wp, ik
+   use ed_solve_counts,    only : solve_counts_t, tally, SC_LEAF_SOLVE, SC_LEAF_CI_RESIDUAL, SC_LEAF_CLOSED_SKIP
    use ed_constants,       only : p_std, tiny_num, gsw_2_gsc, gbw_2_gbc, mol_2_umol
    use ed_leaf_params,     only : COLIM_QUADRATIC, SM_LEUNING, SM_KATUL
    use ed_pft_params,      only : PATH_C4
@@ -366,12 +367,14 @@ contains
    ! use_boundary_layer (and gb > 0) the boundary layer draws Cs down from Ca and sits in
    ! series with gs for transpiration; without it Cs = Ca.
    !---~---
-   subroutine solve_leaf_gas_exchange(env, p, sm, temp_response_form, colim, use_boundary_layer, flux)
+   subroutine solve_leaf_gas_exchange(env, p, sm, temp_response_form, colim, use_boundary_layer, flux, n_residual)
       type(leaf_env_t),          intent(in)  :: env     ! the leaf's environment
       type(leaf_photo_pft_t),    intent(in)  :: p       ! the PFT's leaf parameters, with the leaf's capacities
       integer(ik),               intent(in)  :: sm, temp_response_form, colim   ! [-] SM_*, the form, COLIM_*
       logical,                   intent(in)  :: use_boundary_layer   ! resolve the leaf boundary layer
       type(leaf_out_t),         intent(out) :: flux    ! the leaf's fluxes
+      !--- The Ci residuals the root solves evaluated, 0 when the stomata were shut (the work counts).
+      integer(ik), optional,     intent(out) :: n_residual
 
       real(wp) :: t_leaf, pressure, p_dry, ca_ppm, o2_ppm, ddef, beta_nonstomata, beta_stomata, g1_eff
       real(wp) :: vcmax, jmax, jrate, tpu, rd, kc_ppm, ko_ppm, gstar_ppm, f_cold
@@ -455,6 +458,7 @@ contains
       !   Night or closed stomata: if net A at Ci = Ca, the best case, is <= 0 there is no
       ! positive root; gs is the cuticular g0 and Ci follows from the diffusion identity.
       !---~---
+      if (present(n_residual)) n_residual = 0_ik
       An_open = ci_net_assimilation(prob, ca_ppm)
       if (An_open <= 0.0_wp) then
          gs_sol = p%g0
@@ -482,12 +486,12 @@ contains
       hi0 = ca_ppm
       if (do_boundary_layer .and. sm == SM_KATUL .and. p%stomata) then
          prob%gs_rule = GS_OPEN
-         call root_ci(prob, lo0, ca_ppm, hi0, converged)
+         call root_ci(prob, lo0, ca_ppm, hi0, converged, n_residual)
       end if
       !--- A leaf without stomata exchanges through g0 alone: its one pass is the g0-pinned one.
       prob%gs_rule = merge(GS_FROM_MODEL, GS_CUTICULAR, p%stomata)
       do                                                 ! at most two passes: model, then g0-pinned
-         call root_ci(prob, lo0, hi0, ci_sol, converged)
+         call root_ci(prob, lo0, hi0, ci_sol, converged, n_residual)
          !--- No sign change -> retry with the cuticular floor g0.
          if (.not. converged .and. prob%gs_rule /= GS_CUTICULAR) then
             prob%gs_rule = GS_CUTICULAR
@@ -745,11 +749,12 @@ contains
    ! the midpoint with converged = .false., so solve_leaf_gas_exchange can retry with the
    ! cuticular g0.
    !---~---
-   pure subroutine root_ci(prob, lo, hi, ci, converged)
+   pure subroutine root_ci(prob, lo, hi, ci, converged, n_residual)
       type(ci_problem_t), intent(in)  :: prob
       real(wp),           intent(in)  :: lo, hi   ! [umol/mol] the bracket
       real(wp),           intent(out) :: ci       ! [umol/mol] the root
       logical,            intent(out) :: converged
+      integer(ik), optional, intent(inout) :: n_residual   ! the residuals evaluated, added to
       type(root_bracket_t) :: br
       real(wp)    :: fc
       integer(ik) :: it
@@ -757,6 +762,7 @@ contains
       br%b  = hi
       br%fa = ci_residual(prob, br%a)
       br%fb = ci_residual(prob, br%b)
+      if (present(n_residual)) n_residual = n_residual + 2_ik
       converged = .false.
       ci = 0.5_wp * (br%a + br%b)
       if (br%fa * br%fb > 0.0_wp) return
@@ -768,6 +774,7 @@ contains
       do it = 1_ik, MAX_ITER
          ci = regula_falsi_point(br)
          fc = ci_residual(prob, ci)
+         if (present(n_residual)) n_residual = n_residual + 1_ik
          if (fc == 0.0_wp) exit
          call illinois_narrow(br, ci, fc)
          if (br%b - br%a < CI_TOL_PPM) exit
@@ -815,7 +822,7 @@ contains
    subroutine leaf_gas_exchange_batch(n, par, leaf_temp, vpd, ca, pressure, vapor_pressure, psi_leaf, gb, &
                                       table, pft, vcmax25, rd25, a_gross, gs, rd, psi,        &
                                       a_net, ci, cs, transp, limitation, beta_stom, beta_nonstom, n_at_g0, n_vpd_floored,    &
-                                      n_unconverged)
+                                      n_unconverged, counts)
       integer(ik),         intent(in)  :: n                                                 ! [-] number of leaves
       !---~---
       !   Each leaf's environment, as leaf_env_t: par [umol photon/m2 leaf/s], leaf_temp [K],
@@ -840,10 +847,12 @@ contains
       ! Ci solve ended without meeting its tolerance (leaf_out_t).
       !---~---
       integer(ik), optional, intent(out) :: n_at_g0, n_vpd_floored, n_unconverged
+      !--- The leaves solved, their Ci residuals, and the leaves whose shut stomata skipped the solve.
+      type(solve_counts_t), optional, intent(inout) :: counts
       type(leaf_env_t)          :: env
       type(leaf_out_t)         :: flux
       type(leaf_photo_pft_t)    :: p
-      integer(ik) :: i
+      integer(ik) :: i, n_residual
       if (present(n_at_g0))       n_at_g0       = 0_ik
       if (present(n_vpd_floored)) n_vpd_floored = 0_ik
       if (present(n_unconverged)) n_unconverged = 0_ik
@@ -863,7 +872,12 @@ contains
          end if
          p = leaf_params_at_capacity(table, pft(i), vcmax25(i), rd25(i))
          call solve_leaf_gas_exchange(env, p, table%stomatal_model, table%temp_response_form,   &
-                                      table%colimitation, table%use_boundary_layer, flux)
+                                      table%colimitation, table%use_boundary_layer, flux, n_residual)
+         if (present(counts)) then
+            call tally(counts, SC_LEAF_SOLVE)
+            call tally(counts, SC_LEAF_CI_RESIDUAL, n_residual)
+            if (n_residual == 0_ik) call tally(counts, SC_LEAF_CLOSED_SKIP)
+         end if
          a_gross(i) = flux%A_gross
          gs(i) = flux%gs
          rd(i) = flux%rd

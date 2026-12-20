@@ -34,7 +34,7 @@ module ed_fast_integ_water_derivs
    private
 
    public :: set_water_state, unknowns_from_water, water_derivs, node_balance, core_node_relations
-   public :: wood_potentials, pond_slack_head, kirchhoff_face
+   public :: wood_potentials, pond_slack_head, kirchhoff_face, same_material
 
    !---~---
    !   [-] A path's gravity term is the mean conductivity over the heads from its upper end's up to

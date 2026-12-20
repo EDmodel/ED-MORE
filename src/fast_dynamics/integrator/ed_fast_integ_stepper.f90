@@ -11,8 +11,8 @@
 ! cohort's psi_leaf, and H and LE (atm_fluxes). There is no operator-split scheme.
 !---~---
 module ed_fast_integ_stepper
-   use ed_kinds,              only : wp, ik
-   use ed_constants,          only : tiny_num
+   use ed_kinds,              only : wp, ik, lk
+   use ed_constants,          only : tiny_num, rho_h2o
    use ed_config,             only : ed_config_t
    use ed_fast_params,        only : INTEG_ESDIRK2, INTEG_RK45
    use ed_site_state_vars,    only : site_surface_t
@@ -23,7 +23,11 @@ module ed_fast_integ_stepper
                                          WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, &
                                          WORK_MARCH_FLOOR_ERROR, WORK_MARCH_NONFINITE, &
                                          WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED, &
-                                         WORK_STACK_SWEEP_CAP
+                                         WORK_STACK_SWEEP_CAP, WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, &
+                                         WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP, &
+                                         WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, &
+                                         WORK_AERO_REF_HEIGHT_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, &
+                                         WORK_WATER_NEG_READ, WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT
    use ed_fast_integ_march,       only : march_state_t, boundary_flux_t, error_control_t, state_init, &
                                          state_sub, zero_like, bflux_zero, bflux_add
    use ed_fast_integ_control,       only : build_error_control, state_wrms_grouped, step_control_factor
@@ -34,6 +38,19 @@ module ed_fast_integ_stepper
    use ed_fast_integ_update,        only : commit_amounts_t, update_dynamic_state, close_ledgers
    use ed_plant_hydraulics, only : leaf_node_psi
    use ed_canopy_water,     only : absorb_surface_water
+   use ed_ground_surface_params, only : N_POROUS
+   use ed_fast_integ_water_types, only : WOOD, LEAF
+   use ed_phase_timers,     only : timer_tick, timer_since, PH_STEP_FROZEN, PH_STEP_WATER, PH_STEP_MARCH,      &
+                                   PH_STEP_COMMIT
+   use ed_solve_counts,     only : tally, SC_FAST_STEP, SC_COHORT_STEP, SC_MARCH_TRIAL, SC_MARCH_REJECT_ERROR,   &
+                                   SC_MARCH_REJECT_NONFINITE
+   use ed_correction_register, only : correction_register_t, book_amount, book_times, register_merge,            &
+                                      FIX_HELD_LATENT, FIX_PLANT_WATER, FIX_SOIL_WATER, FIX_OWED_CO2,              &
+                                      FIX_OWED_SHED, FIX_CONDENSATION, FIX_DRIP, FIX_UNLOAD, FIX_LITTER_SPILL,     &
+                                      FIX_POND_SPILL, FIX_THIN_SNOW, FIX_FILM_SUPPLY, FIX_AERO_FLOOR,              &
+                                      FIX_STOMATAL_FLOOR, FIX_NEG_WATER_READ, FIX_WATER_HOLD, FIX_WATER_HELD_OUT,   &
+                                      FIX_CAS_UNCONVERGED, FIX_STACK_FALLBACK, FIX_SOIL_HEAT_UNCONVERGED,           &
+                                      FIX_RK45_RESCUE, FIX_STAGE_CLAMP
    implicit none
    private
 
@@ -67,11 +84,16 @@ contains
       type(commit_amounts_t) :: moved
       type(error_control_t)  :: ec, ec_rk45
       real(wp)    :: dt0, dt_warm
+      real(wp)    :: soil_reset, porous_spill   ! [kg/m2] the register's amounts read before the update
       integer(ik) :: jcoh, n, nsl, nsteps, nrej
+      integer(lk) :: lap                        ! [clock ticks] the phase timers' lap (0 with the report off)
       logical     :: kept
 
+      lap = timer_tick(work%times)
       n   = static%n
       nsl = site%soil_profile%n_active
+      call tally(work%counts, SC_FAST_STEP)
+      call tally(work%counts, SC_COHORT_STEP, n)
       out%report%work(WORK_RK45_RESCUE) = 0_ik
       if (out%capture) out%cdiag(:, 1:n) = 0.0_wp
 
@@ -102,10 +124,13 @@ contains
       ! numerical_scheme.md §2).
       !---~---
       associate (frozen => work%frozen)
-      call build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, work%water, frozen, y)
+      call build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, work%water, frozen, y,                &
+                        counts=work%counts)
+      call timer_since(work%times, PH_STEP_FROZEN, lap)
       call water_step(dt_fast, static, site%soil_profile, site%soil, cfg%pft%hydraulics, frozen%water_drive,     &
-                      ec%tols, work%water, out%report%work)
+                      ec%tols, work%water, out%report%work, counts=work%counts)
       call record_water_flows(dt_fast, cfg, site, static, dynamic, work%water, out, frozen)
+      call timer_since(work%times, PH_STEP_WATER, lap)
 
       !---~---
       !   Warm start (docs/science/numerical_scheme.md §3 `esdirk2`): from the step this patch settled
@@ -159,12 +184,68 @@ contains
       out%report%work(WORK_STAGE_UNCONVERGED) = acc%stage_unconverged
       out%report%work(WORK_STAGE_SINGULAR) = acc%stage_singular
       out%report%work(WORK_SOIL_HEAT_UNCONVERGED) = acc%soil_heat_unconverged
+      call timer_since(work%times, PH_STEP_MARCH, lap)
 
+      !---~---
+      !   Two of the register's amounts read what the update overwrites: the march's soil water, which
+      ! the network's end value replaces, and the porous layers' water before the spill took what
+      ! their pores could not hold (ground_stage).
+      !---~---
+      soil_reset = rho_h2o * sum(site%soil_profile%dz(1:nsl) * abs(frozen%hydrology%theta1(1:nsl) - y_out%theta(1:nsl)))
+      porous_spill = sum(dynamic%ground_surface%water(1:N_POROUS) - frozen%surface%water(1:N_POROUS))
       call update_dynamic_state(dt_fast, cfg, site, static, frozen, acc, dt_warm, y_out, dynamic, out, moved)
       call close_ledgers(dt_fast, site, forcing, static, frozen, y, y_out, acc, moved, ec%debug_error, out%report)
       call atm_fluxes(out%report%exports, dt_fast, out%le_flux, out%h_flux)
       out%rnet = acc%rad_net / dt_fast
+      call book_step_corrections()
+      call timer_since(work%times, PH_STEP_COMMIT, lap)
       end associate
+
+   contains
+
+      !---~---
+      !   The step's post-hoc corrections into the numerics register (ed_correction_register;
+      ! docs/science/numerical_scheme.md §5c), from numbers the step has already made: it reads
+      ! them and changes none.
+      !---~---
+      subroutine book_step_corrections()
+         integer(ik) :: i
+         real(wp)    :: plant
+         associate (reg => out%report%register, w => out%report%work, ex => out%report%exports,                   &
+                    fz => work%frozen)
+            call book_times(reg, FIX_HELD_LATENT, 1_ik)
+            plant = 0.0_wp
+            do i = 1_ik, n
+               plant = plant + abs(static%nplant(i) * dynamic%leaf_water_mass(i) - work%water%state%water_coh(LEAF, i)) &
+                             + abs(static%nplant(i) * dynamic%wood_water_mass(i) - work%water%state%water_coh(WOOD, i))
+            end do
+            call book_amount(reg, FIX_PLANT_WATER, plant)
+            call book_amount(reg, FIX_SOIL_WATER, soil_reset)
+            call book_amount(reg, FIX_OWED_CO2, static%slow_co2_rate * dt_fast)
+            call book_amount(reg, FIX_OWED_SHED, static%shed_water_rate * dt_fast)
+            call book_amount(reg, FIX_CONDENSATION, acc%whole_cond)
+            call book_amount(reg, FIX_DRIP, ex%veg_surface_drip_export)
+            call book_amount(reg, FIX_UNLOAD, ex%canopy_unload_export)
+            call book_amount(reg, FIX_LITTER_SPILL, porous_spill)
+            call book_amount(reg, FIX_POND_SPILL, ex%runoff_surf_export)
+            call book_amount(reg, FIX_THIN_SNOW, fz%stage%film_heat)
+            call book_amount(reg, FIX_FILM_SUPPLY, acc%film_cut)
+            !--- The water network's commits booked their own (water_commit_substep).
+            call register_merge(reg, work%water%register, 1.0_wp)
+            call book_times(reg, FIX_AERO_FLOOR, w(WORK_AERO_USTAR_FLOOR) + w(WORK_AERO_ZETA_HELD)                &
+                            + w(WORK_AERO_WIND_FLOOR) + w(WORK_AERO_GROUND_STAB_CAP) + w(WORK_AERO_COHORT_WIND_FLOOR) &
+                            + w(WORK_AERO_GBH_FLOOR) + w(WORK_AERO_REF_HEIGHT_FLOOR))
+            call book_times(reg, FIX_STOMATAL_FLOOR, w(WORK_LEAF_AT_G0) + w(WORK_LEAF_VPD_FLOOR))
+            call book_times(reg, FIX_NEG_WATER_READ, w(WORK_WATER_NEG_READ))
+            call book_times(reg, FIX_WATER_HOLD, w(WORK_WATER_FORCED_HELD))
+            call book_times(reg, FIX_WATER_HELD_OUT, w(WORK_WATER_HELD_OUT))
+            call book_times(reg, FIX_CAS_UNCONVERGED, w(WORK_STAGE_UNCONVERGED))
+            call book_times(reg, FIX_STACK_FALLBACK, w(WORK_STACK_FALLBACK))
+            call book_times(reg, FIX_SOIL_HEAT_UNCONVERGED, w(WORK_SOIL_HEAT_UNCONVERGED))
+            call book_times(reg, FIX_RK45_RESCUE, w(WORK_RK45_RESCUE))
+            call book_times(reg, FIX_STAGE_CLAMP, w(WORK_CLAMP_STAGE))
+         end associate
+      end subroutine book_step_corrections
    end subroutine fast_step
 
    !---~---
@@ -252,14 +333,16 @@ contains
             !   The step and its error under the grouped norm, eq. (3), over the states the march
             ! integrates (docs/science/numerical_scheme.md §3 `esdirk2`).
             !---~---
+            call tally(work%counts, SC_MARCH_TRIAL)
             select case (scheme)
             case (INTEG_RK45)
-               call rk45_step(y, frozen, site, n, nsl, dt, y_new, y_err, bf=bfsub, clamp_stage_n=clamp_n)
+               call rk45_step(y, frozen, site, n, nsl, dt, y_new, y_err, bf=bfsub, clamp_stage_n=clamp_n,         &
+                              counts=work%counts)
                y_lo = zero_like(y_err, n, nsl)
                err = state_wrms_grouped(y_err, y_lo, y_new, n, nsl, ec%tols)
             case default
                call esdirk2_step(y, frozen, site, ec, n, nsl, dt, y_new, y_err, work%stages, bf=bfsub,      &
-                                     clamp_n=clamp_n)
+                                     clamp_n=clamp_n, counts=work%counts)
                call state_sub(y_new, y_err, n, nsl, y_lo)               ! the 1st-order embedded solution
                err = state_wrms_grouped(y_new, y_lo, y, n, nsl, ec%tols)
             end select
@@ -277,6 +360,7 @@ contains
                   exit
                end if
                nrej = nrej + 1_ik
+               call tally(work%counts, SC_MARCH_REJECT_NONFINITE)
                dt = max(dt * ec%fmin, dt_floor)
                cycle
             end if
@@ -303,6 +387,7 @@ contains
                dt = dt * fac
             else
                nrej = nrej + 1_ik
+               call tally(work%counts, SC_MARCH_REJECT_ERROR)
                dt = dt * fac
             end if
             if (nsteps + nrej >= trial_cap) then

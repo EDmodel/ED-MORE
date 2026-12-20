@@ -12,6 +12,7 @@
 !---~---
 module ed_canopy_aerodynamics
    use ed_kinds,              only : wp, ik
+   use ed_solve_counts,       only : solve_counts_t, tally, SC_MO_SOLVE, SC_MO_SWEEP, SC_MO_CAP
    use ed_constants,          only : grav, pi, tiny_num, von_karman, safe_exp, virtual_temp_factor, mmdry
    use ed_biophysics_params, only : aero_params_t
    use ed_numerics,           only : cbrt
@@ -182,7 +183,8 @@ contains
    ! u_h = u*/beta, each cohort's wind as its share of it (wind_ratio, from canopy_flow_geometry) and
    ! the leaf and wood boundary layers. The cohorts are in any order.
    !---~---
-   pure subroutine canopy_aerodynamics(cfg, env, geom, n, wind_ratio, leaf_temp, wood_temp, leaf_width, branch_diam, out)
+   pure subroutine canopy_aerodynamics(cfg, env, geom, n, wind_ratio, leaf_temp, wood_temp, leaf_width, branch_diam, out, &
+                                       counts)
       type(aero_params_t), intent(in)    :: cfg               ! aerodynamic parameters
       type(aero_env_t),    intent(in)    :: env               ! reference-level forcing, canopy-air and ground state
       type(aero_args_t),   intent(in)    :: geom              ! the canopy's geometry and flow
@@ -194,8 +196,10 @@ contains
       real(wp),            intent(in)    :: leaf_width(:)     ! [m]  leaf width (boundary layer)
       real(wp),            intent(in)    :: branch_diam(:)    ! [m]  branch diameter (wood boundary layer)
       type(aero_out_t),    intent(inout) :: out               ! the patch's winds, conductances and boundary layers
+      type(solve_counts_t), optional, intent(inout) :: counts  ! the surface layer's solve and sweeps (ed_solve_counts)
       real(wp)    :: stab, denom, stab_raw
-      integer(ik) :: ico, held(2)
+      integer(ik) :: ico, held(2), n_sweep
+      logical     :: capped
 
       !--- 1. Roughness and displacement: the canopy's, fixed for the window.
       out%rough    = geom%rough
@@ -206,7 +210,13 @@ contains
       !--- 2. CLM Monin-Obukhov surface layer (canopy z0h = z0m).
       call mo_surface_layer(cfg, env%u_ref, env%zref_wind, env%zref_scalar, geom%displace, geom%rough,        &
                             env%theta_atm, env%shv_atm, env%can_temp, env%can_shv, out%ustar,                 &
-                            out%heat_transfer_factor, out%zeta, out%rib, out%obu, held=held)
+                            out%heat_transfer_factor, out%zeta, out%rib, out%obu, held=held, n_sweep=n_sweep,  &
+                            capped=capped)
+      if (present(counts)) then
+         call tally(counts, SC_MO_SOLVE)
+         call tally(counts, SC_MO_SWEEP, n_sweep)
+         if (capped) call tally(counts, SC_MO_CAP)
+      end if
       out%n_ustar_floor     = held(1)
       out%n_zeta_held       = held(2)
       out%n_wind_ref_floor  = merge(1_ik, 0_ik, env%u_ref < cfg%ubmin)
@@ -267,7 +277,8 @@ contains
    ! and very-stable branches, so the solve is safe under -fpe0.
    !---~---
    pure subroutine mo_surface_layer(cfg, u_ref, zref_wind, zref_scalar, displace, rough, theta_atm, shv_atm,     &
-                                    can_theta, can_shv, ustar, heat_transfer_factor, zeta, rib, obu, held)
+                                    can_theta, can_shv, ustar, heat_transfer_factor, zeta, rib, obu, held, n_sweep,  &
+                                    capped)
       type(aero_params_t), intent(in)  :: cfg   ! aerodynamic parameters
       real(wp),            intent(in)  :: u_ref                    ! [m/s] the wind at zref_wind
       real(wp),            intent(in)  :: zref_wind, zref_scalar   ! [m] the heights of the wind and of the scalars
@@ -276,6 +287,9 @@ contains
       real(wp),            intent(out) :: ustar, heat_transfer_factor, zeta, rib, obu   ! [m/s], [-], [-], [-], [m]
       !--- 1 where the result's friction velocity was raised to ustmin, and where a sweep's zeta was held at a bound.
       integer(ik), optional, intent(out) :: held(2)
+      !--- The sweeps taken, and whether the coupling had not settled by the last (the work counts).
+      integer(ik), optional, intent(out) :: n_sweep
+      logical,     optional, intent(out) :: capped
       real(wp)    :: ustar_raw, zeta_raw
       logical     :: zeta_held
       real(wp)    :: uref, zldis, zldis_t, height_ratio, z0m, thv_atm, thv_can, dthv, dth, dqh, um, thvstar, wc, coupling_prev
@@ -347,6 +361,8 @@ contains
             um = sqrt(uref * uref + wc * wc)
          end if
       end do
+      if (present(n_sweep)) n_sweep = min(it, cfg%n_iter_mo)
+      if (present(capped))  capped  = it > cfg%n_iter_mo
       !--- ustar and heat_transfer_factor at the last sweep's zeta.
       ustar_raw = von_karman * um / d_mom(zeta, zldis, z0m, cfg)
       ustar = max(cfg%ustmin, ustar_raw)
@@ -588,7 +604,7 @@ contains
    ! factor (z0q = z0h); all three are of the same dry air, whose density is the caller's.
    !---~---
    pure subroutine canopy_air_conductances(cfg, env, geom, rho_dry, can_temp, can_shv, g_atm_heat,   &
-                                           g_atm_vapour, g_atm_co2)
+                                           g_atm_vapour, g_atm_co2, n_sweep, capped)
       type(aero_params_t), intent(in)  :: cfg        ! aerodynamic parameters
       type(aero_env_t),    intent(in)  :: env        ! the reference level (its canopy-air fields are not read)
       type(aero_args_t),   intent(in)  :: geom       ! the canopy's geometry and flow
@@ -596,9 +612,12 @@ contains
       real(wp),            intent(in)  :: can_temp   ! [K]      canopy-air temperature
       real(wp),            intent(in)  :: can_shv    ! [kg/kg]  canopy-air specific humidity
       real(wp),            intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2   ! [kg dry air/m2/s] (two), [mol/m2/s]
+      integer(ik), optional, intent(out) :: n_sweep   ! the surface layer's sweeps (mo_surface_layer)
+      logical,     optional, intent(out) :: capped    ! whether they reached their cap
       real(wp) :: ustar, heat_factor, zeta, rib, obu
       call mo_surface_layer(cfg, env%u_ref, env%zref_wind, env%zref_scalar, geom%displace, geom%rough,        &
-                            env%theta_atm, env%shv_atm, can_temp, can_shv, ustar, heat_factor, zeta, rib, obu)
+                            env%theta_atm, env%shv_atm, can_temp, can_shv, ustar, heat_factor, zeta, rib, obu,   &
+                            n_sweep=n_sweep, capped=capped)
       call cas_atm_conductances(rho_dry, ustar, heat_factor, heat_factor, g_atm_heat, g_atm_vapour, g_atm_co2)
    end subroutine canopy_air_conductances
 
