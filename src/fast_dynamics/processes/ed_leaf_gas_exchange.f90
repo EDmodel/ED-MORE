@@ -419,7 +419,7 @@ contains
       type(leaf_day_t) :: d
 
       real(wp) :: t_leaf, pressure, p_dry, ca_ppm, o2_ppm, ddef, beta_nonstomata, beta_stomata, g1_eff
-      real(wp) :: vcmax, jmax, jrate, tpu, rd, kc_ppm, ko_ppm, gstar_ppm, f_cold
+      real(wp) :: vcmax, jmax, jrate, tpu, rd, kc_ppm, ko_ppm, gstar_ppm, f_cold, f_vcmax
       real(wp) :: Aj_light, kp_eff, lambda_eff
       real(wp) :: lo0, hi0, ci_sol, An_open
       real(wp) :: A_gross, Ac, Aj, Ap, An, cs_sol, gs_sol
@@ -463,9 +463,11 @@ contains
       end if
 
       call rubisco_kinetics(p, t_leaf, p_dry, kc_ppm, ko_ppm, gstar_ppm, o2_ppm)
-      vcmax = temp_response_at(temp_response_form, p%vcmax25, p%ea_vcmax, p%hd_vcmax, p%ds_vcmax, d%fh_vcmax, t_leaf)
+      !--- Vcmax's temperature factor, which TPU and the C4 PEPcase slope take too (§2).
+      f_vcmax = temp_response_at(temp_response_form, 1.0_wp, p%ea_vcmax, p%hd_vcmax, p%ds_vcmax, d%fh_vcmax, t_leaf)
+      vcmax = p%vcmax25 * f_vcmax
       jmax  = temp_response_at(temp_response_form, p%jmax25,  p%ea_jmax,  p%hd_jmax,  p%ds_jmax,  d%fh_jmax,  t_leaf)
-      tpu   = temp_response_at(temp_response_form, p%tpu25,   p%ea_vcmax, p%hd_vcmax, p%ds_vcmax, d%fh_vcmax, t_leaf)
+      tpu   = p%tpu25 * f_vcmax
       !---~---
       !   The low-temperature limit, eq. (3b): the capacities fall away as the leaf nears and
       ! passes freezing, where the temperature response alone keeps a tenth of them at 0 degC.
@@ -492,8 +494,7 @@ contains
          ! water stress. It is a slope on the CO2 partial pressure stated at the standard
          ! pressure p_std, so kp*Ci follows the partial pressure, Ci times the dry air's pressure.
          !---~---
-         kp_eff    = temp_response_at(temp_response_form, p%kp25, p%ea_vcmax, p%hd_vcmax, p%ds_vcmax, d%fh_vcmax,  &
-                                      t_leaf) * p_dry / p_std * beta_nonstomata
+         kp_eff    = p%kp25 * f_vcmax * p_dry / p_std * beta_nonstomata
          jrate     = 0.0_wp
       else
          jrate     = electron_transport_j(env%par, p%absorptance, p%phi_psii, jmax, p%theta_j)
