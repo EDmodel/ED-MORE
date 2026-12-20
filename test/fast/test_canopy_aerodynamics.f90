@@ -18,6 +18,8 @@
 !      diffusivity; a warm leaf and warm wood (both forced and free convection) take the
 !      cube root of the sum of the cubes of the two Nusselt numbers (Churchill 1977), below
 !      their sum and above the larger.
+!      Each Nusselt number evaluated at its law alone (the crossovers of derive_aero) is the larger
+!      of the two laws, from still air to a gale, and the two laws meet at each crossover.
 !   5. TWO COHORTS (canopy_aerodynamics, eq. (14)): u* and the ground conductance are
 !      positive, a closed canopy couples the ground less than bare soil, and the wind
 !      falls top to bottom through the drag of the crowns above, of leaf and wood area
@@ -54,7 +56,7 @@ program test_canopy_aerodynamics
    use ed_test_assert,           only : check, check_true, test_report
    use ed_kinds,                 only : wp, ik
    use ed_constants,             only : von_karman, mmdry, grav
-   use ed_biophysics_params,     only : aero_params_t
+   use ed_biophysics_params,     only : aero_params_t, derive_aero
    use ed_canopy_aerodynamics,   only : aero_env_t, aero_args_t, aero_out_t, ensure_aero_out_capacity,          &
                                         canopy_aerodynamics, mo_surface_layer, momentum_profile_slope,          &
                                         set_aero_env_atm, set_aero_env_canopy, canopy_flow_geometry,            &
@@ -277,7 +279,47 @@ contains
                  cbrt(fw ** 3 + nw ** 3) * al_th / DIAM, 1.0e-3_wp * out%wood_gbh(1))
       call check_true('warm wood: below the plain sum of the Nusselt numbers',                            &
                       out%wood_gbh(1) < (fw + nw) * al_th / DIAM, (fw + nw) * al_th / DIAM - out%wood_gbh(1))
+      call check_crossovers()
    end subroutine test_mixed_convection
+
+   !---~---
+   !   The laws alone against the larger of both: a leaf and wood from 0.05 to 20 m/s, 0.01 to 30 K
+   ! warmer than the air, with the crossovers derived and without; and the laws at each crossover.
+   !---~---
+   subroutine check_crossovers()
+      type(aero_params_t) :: both, alone
+      type(aero_args_t)   :: geom
+      type(aero_out_t)    :: a, b
+      real(wp), parameter :: T_AIR = 293.15_wp, WIND(6) = [0.05_wp, 0.3_wp, 1.0_wp, 3.0_wp, 8.0_wp, 20.0_wp]
+      real(wp), parameter :: DT(5) = [0.01_wp, 0.5_wp, 3.0_wp, 10.0_wp, 30.0_wp]
+      real(wp) :: ratio(1), worst, x
+      integer  :: i, j
+      call derive_aero(alone)
+      call check_true('every pair has a crossover', min(alone%re_cross_flat, alone%gr_cross_flat,        &
+                      alone%re_cross_cyli, alone%gr_cross_cyli) > 0.0_wp)
+      call flow_geom(both, 1_ik, [20.0_wp], [0.5_wp], [0.0_wp], 0.0_wp, both%soil_rough, geom, ratio)
+      call ensure_aero_out_capacity(a, 1_ik)
+      call ensure_aero_out_capacity(b, 1_ik)
+      worst = 0.0_wp
+      do i = 1, size(WIND)
+         do j = 1, size(DT)
+            call canopy_aerodynamics(both, neutral_env(WIND(i)), geom, 1_ik, ratio, [T_AIR + DT(j)],          &
+                                     [T_AIR + DT(j)], [0.05_wp], [0.02_wp], a)
+            call canopy_aerodynamics(alone, neutral_env(WIND(i)), geom, 1_ik, ratio, [T_AIR + DT(j)],         &
+                                     [T_AIR + DT(j)], [0.05_wp], [0.02_wp], b)
+            worst = max(worst, abs(b%leaf_gbh(1) / a%leaf_gbh(1) - 1.0_wp), abs(b%wood_gbh(1) / a%wood_gbh(1) - 1.0_wp))
+         end do
+      end do
+      call check('the laws alone give the larger of both', worst, 0.0_wp, 4.0_wp * epsilon(1.0_wp))
+      x = alone%re_cross_flat
+      call check('the leaf''s forced laws meet at the crossover', alone%aflat_turb * x ** alone%nflat_turb,  &
+                 alone%aflat_lami * x ** alone%nflat_lami, 1.0e-12_wp * alone%aflat_lami * x ** alone%nflat_lami)
+      x = alone%re_cross_cyli
+      call check('the wood''s forced laws meet at the crossover',                                          &
+                 alone%ocyli_turb + alone%acyli_turb * x ** alone%ncyli_turb,                              &
+                 alone%ocyli_lami + alone%acyli_lami * x ** alone%ncyli_lami,                              &
+                 1.0e-12_wp * (alone%ocyli_lami + alone%acyli_lami * x ** alone%ncyli_lami))
+   end subroutine check_crossovers
 
    !--- 5. Two cohorts under the default forcing.
    subroutine test_two_cohorts()
