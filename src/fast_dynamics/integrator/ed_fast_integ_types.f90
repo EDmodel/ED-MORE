@@ -389,7 +389,7 @@ module ed_fast_integ_types
       !   The whole-column water budget's other terms over the step (docs/science/diagnostics.md
       ! §4, The budgets): the surface water's net capture of the rain and snow, the pond's
       ! infiltration into the ground, the water layer's melt and sublimation, the tissue water the
-      ! slow step shed, the surface water above capacity that the update removed, and the change
+      ! slow step shed, the surface water above capacity that dripped at its capture, and the change
       ! of every store; and four stores at the step's end.
       !---~---
       real(wp)       :: intercept_export    = 0.0_wp   ! [kg/m2] over this dt_fast
@@ -415,10 +415,9 @@ module ed_fast_integ_types
       !---~---
       !   The whole-column energy budget's other terms over the step: the heat through the soil
       ! column's bottom (+ up, into it), the enthalpy the rain and snow carried in and the
-      ! enthalpy the outflows carried out (runoff, drainage, the surface water's overflow and the
-      ! exported vapour's beyond LE), and the change of the soil's, the canopy's (its air and
-      ! tissues) and the ground's surface layers' stores; and the sensible heat from the canopy
-      ! and the ground to the canopy air.
+      ! enthalpy the outflows carried out (runoff, drainage and the exported vapour's beyond LE),
+      ! and the change of the soil's, the canopy's (its air and tissues) and the ground's surface
+      ! layers' stores; and the sensible heat from the canopy and the ground to the canopy air.
       !---~---
       real(wp)       :: heat_bottom_export  = 0.0_wp   ! [J/m2] over this dt_fast
       real(wp)       :: precip_enth_export  = 0.0_wp   ! [J/m2] over this dt_fast

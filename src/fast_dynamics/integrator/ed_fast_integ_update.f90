@@ -17,6 +17,7 @@ module ed_fast_integ_update
    use ed_fast_integ_march,       only : march_state_t, boundary_flux_t, diagnose_soil_temps
    use ed_plant_energy,       only : commit_tissue_energy
    use ed_canopy_water,       only : check_surface_water
+   use ed_canopy_air_space,   only : check_cas_co2
    use ed_patch_state_vars,   only : soil_water_store, soil_energy_store, ground_store_t, &
                                      surface_layer_totals, surface_layer_t, surface_layer_of, &
                                      put_surface_layer, set_surface_layer_temps, water_layer_ice
@@ -96,6 +97,7 @@ contains
                                   frozen%veg_surface%intercept_leaf(1:n) * dt_fast,                               &
                                   frozen%veg_surface%intercept_wood(1:n) * dt_fast, n)
       end if
+      call check_cas_co2(y_out%cas_co2, dynamic%cas%can_co2)
       call unpack_column_state(y_out, n, nsl, dynamic)
       out%report%work(WORK_TISSUE_OVERFULL) = count_overfull_cohorts(cfg, static, dynamic)
       !--- The dry-air mass this step held, which the next step books its change from.

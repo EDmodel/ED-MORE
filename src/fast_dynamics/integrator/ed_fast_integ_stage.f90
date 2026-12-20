@@ -484,8 +484,9 @@ contains
    !---~---
    !   advance_surf_water_full -- the canopy's surface water over the full dt, the surface-water
    ! analogue of advance_plant_water: frozen interception in, b-weighted surface-water evaporation
-   ! out (the number the CAS was credited). Unclamped: update_dynamic_state clamps it and books the
-   ! overflow and deficit.
+   ! out (the number the CAS was credited). The evaporation is held to what the surface holds, so
+   ! the water ends non-negative up to round-off; update_dynamic_state's check sets that round-off
+   ! to zero. Water above a capacity stays and drips at the next capture.
    !---~---
    pure subroutine advance_surf_water_full(y, frozen, n, dt, leaf_surface_evap_bw, wood_surface_evap_bw, y_out)
       type(march_state_t),  intent(in)    :: y
@@ -496,8 +497,8 @@ contains
       type(march_state_t),  intent(inout) :: y_out
       integer(ik) :: i
       !---~---
-      !   Not floored: the caller's deficit bookkeeping must see negative surface water to credit the
-      ! shortfall to the whole-column outflow; a floor here would create that water.
+      !   Not floored here: check_surface_water, in update_dynamic_state, stops the run on a deficit
+      ! beyond round-off and sets the round-off to zero.
       !---~---
       do i = 1_ik, n
          y_out%leaf_surf_water(i) = y%leaf_surf_water(i) + dt*(frozen%veg_surface%intercept_leaf(i) - leaf_surface_evap_bw(i))

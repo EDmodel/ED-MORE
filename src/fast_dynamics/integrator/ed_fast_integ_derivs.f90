@@ -155,7 +155,6 @@ contains
                                  f%d_cas_enthalpy, f%d_cas_mixr, f%d_cas_co2)
    end subroutine surface_derivs
 
-   !--- Allocate a surface-tendency record's per-cohort arrays for n cohorts, unless they are.
    !---~---
    !   The canopy's demand at one canopy-air state: each cohort's wood and leaf energy balance, its
    ! transpiration and its surface water's evaporation, without the ground, whose exchange the
@@ -209,6 +208,10 @@ contains
                                 coh_rnet)
    end subroutine canopy_tissue_part
 
+   !---~---
+   !   Allocate a surface-tendency record's per-cohort arrays for n cohorts, unless they are already
+   ! allocated at that size: a Newton solve that evaluates many times on one record allocates once.
+   !---~---
    pure subroutine ensure_surface_tend(f, n)
       type(surface_tend_t), intent(inout) :: f
       integer(ik),          intent(in)    :: n
