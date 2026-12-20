@@ -50,10 +50,10 @@ Every flow is written with its derivatives in each store's unknown, so Newton's 
 
 ```math
 r(x) = \begin{cases} 0 & x \le 0\\ x\,t\,(2-t),\ t = x/w & 0 < x < w\\ x & x \ge w \end{cases}
-\qquad w = 10^{-2}\ \text{MPa (uptake)},\ \tfrac{1}{10}\ \text{of a half-cell's length (a face's gravity term)} \qquad(1)
+\qquad w = 10^{-2}\ \text{MPa (uptake)},\ \tfrac{1}{10}\ \text{of the gravity term's path (a face's gravity term)} \qquad(1)
 ```
 
-The uptake corner's width is a numerical choice. At night the wood comes into equilibrium with its wettest layers, which then sit inside the corner, where the slope $r'$ is small. The narrower the corner, the more Newton linearises those layers as almost unresponsive, so at dawn or in changing rain it moves the wood's potential too far and backtracks. At $`10^{-2}`$ MPa the corner is still 10–100 times smaller than the 0.1–1 MPa a root works across, and it changes uptake only where the driving force is below 0.01 MPa, mainly the last approach to the night's equilibrium.
+The uptake corner's width is a numerical choice. At night the wood comes into equilibrium with its wettest layers, which then sit inside the corner, where the slope $r'$ is small. The narrower the corner, the more Newton linearises those layers as almost unresponsive, so at dawn or in changing rain it moves the wood's potential too far and backtracks. At $`10^{-2}`$ MPa the corner is still 10–100 times smaller than the 0.1–1 MPa a root works across, and it changes uptake only where the driving force is below 0.01 MPa, mainly the last approach to the night's equilibrium. The gravity term's path is the one its Kirchhoff potential spans (`half_gravity`): the top node's half-cell at the pond's face, each half-cell on the two sides of a face between two materials, and the whole path between the two nodes where both are of one material ([soil_biophysics](soil_biophysics.md) eqs. (3)-(4)).
 
 ## 2. The stores and their unknowns
 
@@ -95,7 +95,7 @@ with $F_i$ the net inflow, by **Newton** in the unknowns $\tau$:
 - A Newton step takes no soil layer or tissue more than 90 % of the way to empty, keeps every soil layer's unknown above $`10^{-12}`$ (far below any frozen layer's melt plateau, far above the denormals whose powers the conductivity's slope cannot take), and moves no dry layer's $S_e$ or tissue's $R$ by more than 0.2; an Armijo line search on the sum of squared, scaled imbalances then backtracks it if needed.
 - Newton has converged when every store's imbalance over the sub-step is below 1 % of the step's absolute water tolerance.
 
-What drives the network is held over the step: the rain, each cohort's transpiration demand, each layer's ice and its roots' contact with it (none once it freezes, [plant_hydraulics](plant_hydraulics.md) §4, "Frozen layers"), and the ground evaporation's boundary (each evaporating store's temperature and the canopy air over the ground). The evaporation terms that depend only on that boundary and the top layer's curve are set once per step (`ground_evaporation_setup`): $`R_vT`$, the saturation humidity over liquid at the ground skin (at the air's pressure), and the dry surface layer's water-content span and vapour diffusivity. An evaluation computes only what moves with the top layer's water.
+What drives the network is held over the step: the rain, each cohort's transpiration demand, each layer's ice and its roots' contact with it (none once it freezes, [plant_hydraulics](plant_hydraulics.md) §4, "Frozen layers"), and the ground evaporation's boundary (each evaporating store's temperature and the canopy air over the ground). The evaporation terms that depend only on that boundary and the top layer's curve are set once per step (`ground_evaporation_setup`): $`R_vT`$, the saturation humidity over liquid at the store's temperature (the top soil node's for the soil, which has no skin of its own; at the air's pressure), and the dry surface layer's water-content span and vapour diffusivity. An evaluation computes only what moves with the top layer's water.
 
 **Error and sub-steps.** A sub-step's error is implicit Euler's local error, half the change in the inflows across it, filtered twice through $J^{-1}$. The first back-substitution uses the sub-step's first Newton factorisation, at its start, and the second the last one, one step behind the solution, each with its own state's storage slopes: the filter needs the stiff exchanges' scale, not the exact matrix, and no factorisation is added. Filtering at both ends catches an exchange that is stiff at only one of them. A tissue refilling through its roots is such a case: its one-way uptake shuts as the tissue catches up with the soil, so at the end the matrix no longer sees the exchange that just settled, and filtered through that matrix alone the refill would read as error at every sub-step length. The filter leaves slow modes alone and divides a stiff, already-settled exchange's error by its stiffness squared, which is what step doubling would measure, at a third of the cost. A sub-step whose start already balances takes no Newton iteration and has no error. Each store's error is weighed against $`\text{atol}\cdot\text{scale} + \text{rtol}\cdot|W|`$, with `[fast].water_atol` and `[fast].rtol` read as water content for soil layers and the pond and as relative water content for tissues; a porous layer's scale is its own depth's water, but no less than the top layer's, and a cohort's is the water its whole plant holds at full turgor, shared by its wood and its leaves. A sub-step that fails Newton is cut to a quarter; one over tolerance is cut by the usual order-one controller, which also grows the next one. Every step starts with one sub-step of `dt_fast`; most need no more.
 
@@ -190,7 +190,7 @@ The canopy's surface water exchanges water with the throughfall at its temperatu
 
 ## 6. Work counters
 
-The network reports its work as these output variables, each a mean per fast step over the record's period.
+The network counts its work and its failure paths per fast step (`WORK_WATER_*` in `ed_fast_integ_types`). Seven of the counts are output variables, each a mean per fast step over the record's period ([diagnostics](diagnostics.md) §4, "The numerics counters").
 
 | Output | Counts |
 |---|---|
@@ -198,6 +198,11 @@ The network reports its work as these output variables, each a mean per fast ste
 | `mean_work_water_newton_py` | Newton iterations |
 | `mean_work_water_reject_py` | sub-steps rejected and retried shorter |
 | `mean_work_water_nfail_py` | sub-steps taken at the shortest length although unconverged or over tolerance |
+| `mean_work_water_forced_newton_py` | of them, those whose Newton had not converged (the rest failed the error filter) |
+| `mean_work_water_forced_held_py` | of them, those over which the network held still |
+| `mean_work_water_held_out_py` | core nodes held out of the network for the rest of a step |
+
+The run's end-of-run report adds the rest, when any failure path was taken: the class of the worst store of each forced sub-step (an eliminated node, a detached node or a cohort's store), the eliminated or detached nodes whose own balance was left unsolved, the Newton iterations a failed line search stopped, and the blocks of eliminated nodes solved by Gauss-Seidel sweeps. The core nodes by class over the accepted sub-steps (eliminated and detached, for the pond, the porous layers and the soil layers) are counted for the tests.
 
 ## Parameters
 
@@ -217,7 +222,7 @@ Fixed in the code: the uptake ramp's width (10⁻² MPa), the transpiration corn
 | the records: drive, evaluation, state, flows, workspace | `ed_fast_integ_water_types`: `water_drive_t` (the porous layers: `water_porous_t`), `water_tend_t`, `water_state_t`, `water_flows_t`, `water_work_t`, `ensure_water_capacity` |
 | the state from the model's, and the flows, inflows and Jacobian at one state | `ed_fast_integ_water_derivs`: `set_water_state`, `water_derivs` |
 | the step: sub-steps, Newton, the Newton matrix, the held-out nodes, commit | `ed_fast_integ_water`: `water_step` (and its sub-step routines), `substep_in_bounds`, `water_commit_substep` |
-| the node classes: fast nodes and blocks (the pond's searches among them), the cohorts' leaves, inert groups, a node's own solve, kinks; an empty pond's start | `ed_fast_integ_water`: `classify_fast`, `classify_fast_leaves`, `fast_blocks`, `solve_block`, `inert_groups`, `seen_links`, `solve_node`, `chop_at_kinks`, and `water_step` with `pond_slack_head`; `ed_fast_integ_derivs`: `node_balance` |
+| the node classes: fast nodes and blocks (the pond's searches among them), the cohorts' leaves, inert groups, a node's own solve, kinks; an empty pond's start | `ed_fast_integ_water`: `classify_fast`, `classify_fast_leaves`, `fast_blocks`, `solve_block`, `inert_groups`, `seen_links`, `solve_node`, `chop_at_kinks`, and `water_step`; `ed_fast_integ_water_derivs`: `node_balance`, `pond_slack_head` |
 | each store's error scale | `ed_fast_integ_control`: `water_scales` |
 | the cohorts' paths (xylem, rhizosphere, crown head), once per slow step | `ed_fast_state`: `derive_cohort_terms` |
 | the soil layers' curves and Kirchhoff tables, once per site; the porous materials' tables, at load | `ed_soil_derive`: `build_profile_hydraulics_layers`; `ed_config` (`build_kirchhoff_curve`) |

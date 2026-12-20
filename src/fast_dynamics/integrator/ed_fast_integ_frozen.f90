@@ -1054,12 +1054,14 @@ contains
    ! Also the liquid enthalpy of the rain the canopy's surface water exchanges with, which the
    ! start-of-step surface solves read, so it runs before them.
    !---~---
-   subroutine ground_inflow(profile, forcing, dynamic, ggnet, qcas, rho, t_ground, nsl, params, frozen)
+   subroutine ground_inflow(profile, forcing, dynamic, ggnet, qcas, rho, t_soil_top, nsl, params, frozen)
       type(soil_profile_t),       intent(in)    :: profile
       type(fast_forcing_t),       intent(in)    :: forcing
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       real(wp),                   intent(in)    :: ggnet         ! [m/s] ground <-> canopy-air conductance
-      real(wp),                   intent(in)    :: qcas, rho, t_ground
+      real(wp),                   intent(in)    :: qcas, rho     ! [kg/kg], [kg/m3] the canopy air's
+      !--- [K] the top soil node's temperature, at which the soil evaporates: it has no skin of its own.
+      real(wp),                   intent(in)    :: t_soil_top
       integer(ik),                intent(in)    :: nsl
       type(ground_surface_layer_params_t), intent(in)    :: params    ! the porous layers' materials
       type(frozen_t),      intent(inout) :: frozen
@@ -1074,7 +1076,7 @@ contains
                                                           params%porous(k)%theta_sat)
          end do
          drive%ground%snow_free_frac  = 1.0_wp - frozen%ground%water_cover
-         drive%ground%t_ground        = t_ground
+         drive%ground%t_ground        = t_soil_top
          drive%ground%q_air           = qcas
          drive%ground%rho_air         = rho
          drive%ground%press           = forcing%press

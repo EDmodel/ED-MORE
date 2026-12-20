@@ -3,8 +3,8 @@
 !   ed_fast_integ_derivs -- the right-hand sides the fast loop's schemes evaluate, free of
 ! side effects: no flux hidden in a backward-Euler denominator and no store mutated, so
 ! any tableau can combine the evaluations (docs/science/numerical_scheme.md §3).
-!   * surface_derivs -- leaf and wood energy balance, ground skin, the three canopy-air
-!     twins;
+!   * surface_derivs -- leaf and wood energy balance, the ground's surface exchange, the
+!     three canopy-air twins;
 !   * march_derivs -- surface_derivs plus the soil-heat column and the soil and plant
 !     water, which move at the water network's frozen rates (§2);
 !   * cas_conductances -- the canopy-air <-> atmosphere conductances at a live canopy-air
@@ -71,10 +71,11 @@ contains
    end subroutine cas_conductances
 
    !---~---
-   !   surface_derivs -- the CAS surface-block RHS (leaf/wood energy balance + ground skin + the three
-   ! CAS twins), side-effect-free. Every tissue flux is linearized about the current tcas, which is
-   ! also the longwave emission base (docs/science/vegetation_energy_dynamics.md eqs. (1)-(2)); the
-   ! twins' tendencies are docs/science/canopy_air_space_biophysics.md eq. (1).
+   !   surface_derivs -- the CAS surface-block RHS (leaf/wood energy balance + the ground's surface
+   ! exchange + the three CAS twins), side-effect-free. Every tissue flux is linearized about the
+   ! current tcas, which is also the longwave emission base
+   ! (docs/science/vegetation_energy_dynamics.md eqs. (1)-(2)); the twins' tendencies are
+   ! docs/science/canopy_air_space_biophysics.md eq. (1).
    !---~---
    pure subroutine surface_derivs(y, cas, tissue, veg_surface, ground, t_ground, n, f)
       type(surface_state_t),        intent(in)  :: y
@@ -301,7 +302,7 @@ contains
       allocate(f%d_leaf_water_mass(n), f%d_wood_water_mass(n), f%leaf_temp(n))
       allocate(f%d_leaf_surf_water(n), f%d_wood_surf_water(n))
 
-      !--- The soil-top temperature from the current state, for the ground skin.
+      !--- The soil-top temperature from the current state, for the ground's surface exchange.
       call porous_layer_temp(y%soil_energy(1), y%theta(1), site%soil_profile%dry_heat_capacity(1),                &
                            site%soil_profile%layer_curve(1), t_ground, fliq1)
 

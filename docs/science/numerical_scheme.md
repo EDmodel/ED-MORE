@@ -499,7 +499,7 @@ values.
 stages would not do: the soil-energy stage carries the enthalpy of the water the faces move at those
 rates, and with θ held back the next stage would read that enthalpy as heat in a layer too dry to hold
 it (in heavy rain the top layer reads tens of kelvin too warm late in a step, and the next stage's
-ground skin sees it). A steady rate is integrated exactly by the step and by its error estimate, so θ
+ground surface exchange sees it). A steady rate is integrated exactly by the step and by its error estimate, so θ
 adds nothing to the error and the step ends at the network's θ.
 
 **Saturation is the water network's, and nothing is clipped.** The network treats the pond as a store
