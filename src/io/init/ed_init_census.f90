@@ -66,13 +66,28 @@ contains
       real(wp)               :: diameter, height, nplant, area
       logical                :: have_layout
       integer                :: u, ios
+      integer(ik)            :: n_data, n   ! the file's data lines, the most rows it can hold; the rows read
 
-      allocate(table%site_id(0), table%patch_id(0), table%pft(0), table%diameter(0), table%nplant(0),      &
-               table%patch_area(0))
+      !---~---
+      !   The file is read twice: once to count its data lines, so the table is sized once, and
+      ! once to read its rows into it.
+      !---~---
+      n_data = 0_ik
       why = 'cannot be opened'
       open(newunit=u, file=path, status='old', action='read', iostat=ios)
-      if (ios /= 0) return
-      why = ''
+      if (ios == 0) then
+         why = ''
+         do
+            read(u, '(a)', iostat=ios) line
+            if (ios /= 0) exit
+            if (is_data_line(line)) n_data = n_data + 1_ik
+         end do
+         rewind(u)
+      end if
+      allocate(table%site_id(n_data), table%patch_id(n_data), table%pft(n_data), table%diameter(n_data),      &
+               table%nplant(n_data), table%patch_area(n_data))
+      if (len(why) > 0) return
+      n = 0_ik
       have_layout = .false.
       do
          read(u, '(a)', iostat=ios) line
@@ -86,15 +101,23 @@ contains
          end if
          call parse_census_line(line, cols, sid, pid, diameter, height, ipft, nplant, area, why)
          if (len(why) > 0) exit
-         table%site_id    = [table%site_id, sid]
-         table%patch_id   = [table%patch_id, pid]
-         table%pft        = [table%pft, ipft]
-         table%diameter        = [table%diameter, diameter]
-         table%nplant     = [table%nplant, nplant]
-         table%patch_area = [table%patch_area, area]
+         n = n + 1_ik
+         table%site_id(n)    = sid
+         table%patch_id(n)   = pid
+         table%pft(n)        = ipft
+         table%diameter(n)   = diameter
+         table%nplant(n)     = nplant
+         table%patch_area(n) = area
       end do
       close(u)
-      table%n = int(size(table%site_id), ik)
+      !--- The rows read, without the header's line.
+      table%site_id    = table%site_id(1:n)
+      table%patch_id   = table%patch_id(1:n)
+      table%pft        = table%pft(1:n)
+      table%diameter   = table%diameter(1:n)
+      table%nplant     = table%nplant(1:n)
+      table%patch_area = table%patch_area(1:n)
+      table%n = n
       table%has_area = cols%area > 0
    end subroutine read_census_file
 
