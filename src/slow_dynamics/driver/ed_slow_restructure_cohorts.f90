@@ -367,22 +367,28 @@ contains
             call add_shed_water(patch, ip, w_cohort, cohort%nplant(i) * cohort_water_enthalpy(cohort, i), &
                                 cfg%dt_slow)
             w_tot = w_tot + patch_polygon_area(poly, ip) * w_cohort
-            !---~---
-            !   The cull's mortality carbon, a rate [kgC/m2/yr] times the step's seconds, on
-            ! the cohort's patch, which the cohort restructuring leaves in place
-            ! (diagnostics.md §4, "The slow rows").
-            !---~---
-            if (patch%diag%active)                                                                 &
-               patch%diag%v(PA_MORT_C_CULL, ip) = patch%diag%v(PA_MORT_C_CULL, ip)                 &
-                  + (cohort%nplant(i) * (cohort%leaf_carbon(i) + cohort%fineroot_carbon(i)         &
-                                       + cohort%wood_carbon(i) + cohort%nonstructural_carbon(i))   &
-                     / cfg%dt_years) * cfg%dt_slow
             call report_kill(kills, patch%global_id(ip), cohort%pft(i),                             &
                      cohort%nplant(i) * cohort%leaf_carbon(i), cohort%nplant(i) * cohort%fineroot_carbon(i), &
                      cohort%nplant(i) * cohort%wood_carbon(i),                                     &
                      cohort%nplant(i) * cohort%nonstructural_carbon(i),                            &
                      cohort%leaf_temp(i), cohort%wood_temp(i))
          end do
+         !---~---
+         !   The cull's mortality carbon, a rate [kgC/m2/yr] times the step's seconds, on
+         ! the cohort's patch, which the cohort restructuring leaves in place
+         ! (diagnostics.md §4, "The slow rows"). It has its own loop, apart from the water's
+         ! sum, so asking for the row cannot change that sum's order.
+         !---~---
+         if (patch%diag%active) then
+            do i = 1_ik, n
+               if (keep(i)) cycle
+               ip = cohort%owner_patch(i)
+               patch%diag%v(PA_MORT_C_CULL, ip) = patch%diag%v(PA_MORT_C_CULL, ip)                 &
+                  + (cohort%nplant(i) * (cohort%leaf_carbon(i) + cohort%fineroot_carbon(i)         &
+                                       + cohort%wood_carbon(i) + cohort%nonstructural_carbon(i))   &
+                     / cfg%dt_years) * cfg%dt_slow
+            end do
+         end if
       end associate
       water_shed = w_tot
       if (all(keep)) return

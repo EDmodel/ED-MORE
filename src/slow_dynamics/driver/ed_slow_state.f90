@@ -588,19 +588,20 @@ contains
       type(slow_step_data_t), intent(inout) :: step   ! wood growth, mortality and recruitment set to none
       real(wp),               intent(out)   :: held
       integer(ik) :: j
-      real(wp)    :: frozen
+      real(wp)    :: frozen(poly%cohort%n)   ! [kgC/plant]
 
       held = 0.0_wp
       associate (cohort => poly%cohort)
          do j = 1_ik, cohort%n
-            frozen = step%d_wood(j)                                                                 &
-                   + step%npp_repro(j) * min(max(step%recruit_efficiency(j), 0.0_wp), 1.0_wp)
+            frozen(j) = step%d_wood(j)                                                              &
+                      + step%npp_repro(j) * min(max(step%recruit_efficiency(j), 0.0_wp), 1.0_wp)
             step%wood_unbuilt(j) = step%d_wood(j)
             step%d_wood(j)       = 0.0_wp
             step%mortality(j)    = 0.0_wp
-            held = held + frozen * cohort%nplant(j) * patch_polygon_area(poly, cohort%owner_patch(j))
-            if (cohort%sdiag%active) cohort%sdiag%v(CO_FROZEN_GROWTH, j) = frozen / cfg%dt_years
+            held = held + frozen(j) * cohort%nplant(j) * patch_polygon_area(poly, cohort%owner_patch(j))
          end do
+         !--- The cohort rows outside the sum's loop, so asking for them cannot change its order.
+         if (cohort%sdiag%active) cohort%sdiag%v(CO_FROZEN_GROWTH, 1:cohort%n) = frozen / cfg%dt_years
       end associate
       step%recruitment = 0.0_wp
    end subroutine hold_frozen_growth
@@ -618,15 +619,16 @@ contains
       type(slow_step_data_t), intent(inout) :: step   ! recruitment set to none
       real(wp),               intent(out)   :: held
       integer(ik) :: j
-      real(wp)    :: unrecruited
+      real(wp)    :: unrecruited(poly%cohort%n)   ! [kgC/plant]
 
       held = 0.0_wp
       associate (cohort => poly%cohort)
          do j = 1_ik, cohort%n
-            unrecruited = step%npp_repro(j) * min(max(step%recruit_efficiency(j), 0.0_wp), 1.0_wp)
-            held = held + unrecruited * cohort%nplant(j) * patch_polygon_area(poly, cohort%owner_patch(j))
-            if (cohort%sdiag%active) cohort%sdiag%v(CO_FROZEN_GROWTH, j) = unrecruited / cfg%dt_years
+            unrecruited(j) = step%npp_repro(j) * min(max(step%recruit_efficiency(j), 0.0_wp), 1.0_wp)
+            held = held + unrecruited(j) * cohort%nplant(j) * patch_polygon_area(poly, cohort%owner_patch(j))
          end do
+         !--- The cohort rows outside the sum's loop, so asking for them cannot change its order.
+         if (cohort%sdiag%active) cohort%sdiag%v(CO_FROZEN_GROWTH, 1:cohort%n) = unrecruited / cfg%dt_years
       end associate
       step%recruitment = 0.0_wp
    end subroutine hold_unrecruited

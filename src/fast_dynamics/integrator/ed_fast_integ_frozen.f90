@@ -646,7 +646,6 @@ contains
          !---~---
          gpp     = gpp     + a_gross_arr(i) * static%leaf_area(i) * static%exposed(i) * static%nplant(i)
          gpp_coh(i) = a_gross_arr(i) * static%leaf_area(i) * static%exposed(i)   ! the leaves above the snow
-         if (capture) cdiag(CO_GPP_RATE, i) = gpp_coh(i)
          ra_leaf = ra_leaf + rd_arr(i)      * static%leaf_area(i) * static%nplant(i)
          leaf_resp_coh(i) = rd_arr(i) * static%leaf_area(i)
          h_coeff_leaf(i) = sensible_heat_coeff(EFFAREA_HEAT * static%lai(i), aero%leaf_gbh(i), rho, cp_cas)
@@ -654,6 +653,12 @@ contains
          g_bl_leaf(i)        = static%leaf_stomata_sides(i) * aero%leaf_gbw(i) * static%lai(i)
          g_st_leaf(i)        = gsw_ms * static%lai(i)
       end do
+      !---~---
+      !   The diagnostic row is filled after the sums, not inside their loop: there the flag gave
+      ! the optimised build a second version of the loop, which summed in another order, so
+      ! asking for a cohort output changed the patch's GPP in its last bits.
+      !---~---
+      if (capture) cdiag(CO_GPP_RATE, 1:n) = gpp_coh(1:n)
    end subroutine canopy_leaf_gas_exchange
 
    !---~---
