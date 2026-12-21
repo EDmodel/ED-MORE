@@ -86,7 +86,7 @@ module ed_config
       logical           :: slow_ledger_on = .true.        ! the slow-step conservation ledger
       integer(ik)       :: slow_ledger_level = SLOW_LEDGER_STAGES   ! SLOW_LEDGER_STAGES | SLOW_LEDGER_CLOSURE
       integer(ik)       :: state_check_every = 1_ik       ! [slow steps] the polygon state check's cadence
-      logical           :: numerics_report = .false.      ! phase timers, solve counts and the register printed
+      logical           :: numerics_report = .false.      ! timers, solve counts and the register printed
       real(wp)          :: dt_years                       ! [yr] DERIVED dt_slow / yr_sec
 
       !--- [fast].

@@ -155,7 +155,7 @@ does without them, and none changes a result.
   that many slow steps, and always at the run's last; a bad value is then found up to that many
   steps late ([`science/order_of_processes.md`](science/order_of_processes.md) §2).
 - `[run].numerics_report` (default false) prints at the end of the run where the wall time and the
-  numerical work went: phase timers at the run's, the polygon day's and the patch step's level, every
+  numerical work went: timers at the run's, the polygon day's and the patch step's level, every
   solve's iterations, retakes, rejections and skips, and the numerics register, each correction's
   count and amount ([`science/numerical_scheme.md`](science/numerical_scheme.md) §5c, §6b).
 

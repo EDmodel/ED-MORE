@@ -778,18 +778,18 @@ result. Off, the clock is never read, the solve counts are not kept (their recor
 unallocated, an absent argument to every solve) and the register books nothing, so the run does the
 work it did before them.
 
-**Phase timers** (`ed_phase_timers`), at three levels. The run: the configuration, the places and
-their start-up, opening the forcing and the output files, waiting for the forcing and reading ahead,
-the parallel polygon loop, and the output and state writes. The polygon's day: the boundary
-dynamics, settling the tissue water, the fast loop's set-up, its staging, its patch loop and its fold,
-the slow step, the slow ledger's passes over the stores, the output's sub-daily tick and the state
-check. The patch step: the gather, the forcing, the fast step in its four parts (the frozen record,
-the water network, the march, the commit), the record and the scatter. Each thread keeps its own and
-the driver sums them after the loop, so a patch's seconds are CPU seconds summed over the threads,
-read against the patch loop's wall time times the threads (the "patch-loop busy" share). A region
-adds each thread's busy seconds and the heaviest polygon, against the parallel loop's wall time. The
-clock is read once per phase, about ten times a patch step; measure the overhead on the run in
-question before reading shares below a percent.
+**Timers** (`ed_timer`), each timing a section of the code, at three levels. The run: the
+configuration, the places and their start-up, opening the forcing and the output files, waiting for
+the forcing and reading ahead, the parallel polygon loop, and the output and state writes. The
+polygon's day: the boundary dynamics, settling the tissue water, the fast loop's set-up, its staging,
+its patch loop and its fold, the slow step, the slow ledger's passes over the stores, the output's
+sub-daily tick and the state check. The patch step: the gather, the forcing, the fast step in its
+four parts (the frozen record, the water network, the march, the commit), the record and the scatter.
+Each thread keeps its own and the driver sums them after the loop, so a patch's seconds are CPU
+seconds summed over the threads, read against the patch loop's wall time times the threads (the
+"patch-loop busy" share). A region adds each thread's busy seconds and the heaviest polygon, against
+the parallel loop's wall time. The clock is read once per section, about ten times a patch step;
+measure the overhead on the run in question before reading shares below a percent.
 
 **Solve counts** (`ed_solve_counts`): every evaluation, iteration, retake, rejection and skip of the
 fast step's solves, the rejected trials and the difference probes included, where the
@@ -873,7 +873,7 @@ rejections; the radiation's dark bands. Each is given in total and per fast step
 | error norm and step controller, eqs. (3)–(4) | `src/fast_dynamics/integrator/ed_fast_integ_control.f90` (`state_wrms_grouped`, `step_control_factor`); the tolerance set and the error control from config: `build_tol_set`, `build_error_control` there |
 | the ground's stage, its stack's exchange and commit | `ed_fast_integ_frozen.f90` (`ground_stage`, from `build_frozen`); `ed_water_layer.f90` (`water_layer_stage`) and `ed_surface.f90` (`ground_surface_exchange`, from `ed_fast_integ_derivs.f90`'s `surface_derivs`); `ed_fast_integ_update.f90` (`update_dynamic_state`) |
 | patch loop, per-thread step data, order-preserving reductions (§6a) | `src/fast_dynamics/driver/ed_fast_dynamics.f90` (`fast_dynamics`) |
-| the numerics register (§5c), the phase timers and the solve counts (§6b) | `src/share/ed_correction_register.f90`, `ed_phase_timers.f90`, `ed_solve_counts.f90`; the report `src/main/ed_region.f90` (`numerics_report`); the register's table lint `scripts/lint/check_register_table.py` |
+| the numerics register (§5c), the timers and the solve counts (§6b) | `src/share/ed_correction_register.f90`, `ed_timer.f90`, `ed_solve_counts.f90`; the report `src/main/ed_region.f90` (`numerics_report`); the register's table lint `scripts/lint/check_register_table.py` |
 | the linear solvers and the conservation test (§9) | `src/share/ed_linear_algebra.f90`, `src/share/ed_numerics.f90` (`conserved`) |
 
 ## 9. The shared numerical tools

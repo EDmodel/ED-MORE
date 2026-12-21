@@ -9,7 +9,7 @@
 !      record it rebuilds from the last step's included.
 !   2. A WARM WORKSPACE RESIZES: one warmed on two cohorts steps one, and one warmed on one steps
 !      two, bit for bit as a fresh workspace does.
-!   3. THE REPORT CHANGES NOTHING: the step with the numerics report on (its phase timers, solve
+!   3. THE REPORT CHANGES NOTHING: the step with the numerics report on (its timers, solve
 !      counts and register) is bit for bit the step with it off; off, nothing is timed, counted or
 !      booked, and on, the records count what the steps did.
 !   same_column, the bit-for-bit comparison of two columns' states and reported fluxes, is the
@@ -20,7 +20,7 @@ program test_fast_integ_guards
    use ed_fast_state,           only : static_state_fixture
    use ed_fast_integ_types,     only : ensure_output_capacity, ensure_forcing_capacity
    use ed_fast_integ_march,     only : surface_source_slopes_t
-   use ed_phase_timers,         only : PH_STEP_FROZEN, PH_STEP_WATER, PH_STEP_MARCH, PH_STEP_COMMIT
+   use ed_timer,                only : TM_STEP_FROZEN, TM_STEP_WATER, TM_STEP_MARCH, TM_STEP_COMMIT
    use ed_solve_counts,         only : SC_FAST_STEP, SC_COHORT_STEP, SC_TISSUE_COHORT, SC_TISSUE_SWEEP, &
                                        SC_MARCH_TRIAL, SC_CAS_SOLVE
    use ed_correction_register,  only : FIX_HELD_LATENT
@@ -101,7 +101,7 @@ contains
       end do
       call check_true('the report changes no state or flux', same_column(a, b))
       call check_true('the timers time each step''s four parts, and only when on',                            &
-                      all(a%ws%times%calls([PH_STEP_FROZEN, PH_STEP_WATER, PH_STEP_MARCH, PH_STEP_COMMIT])     &
+                      all(a%ws%times%calls([TM_STEP_FROZEN, TM_STEP_WATER, TM_STEP_MARCH, TM_STEP_COMMIT])     &
                           == int(N_STEP, lk)) .and. all(b%ws%times%calls == 0_lk))
       call check_true('off, nothing is counted or booked',                                                    &
                       .not. allocated(b%ws%counts) .and. all(b%out%report%register%n == 0_lk))

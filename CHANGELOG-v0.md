@@ -807,7 +807,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   height neglects the surface layer's humidity gradient (`docs/science/forcing.md`). (#129)
 - Measurement and checks for the performance work, all off or at today's behaviour by default, so results are bit
   for bit (docs/configuration.md, "Checks and reports"). `[run].numerics_report = true` prints at the end of the
-  run phase timers for the run, the polygon's day and the patch's step, every fast solve's iterations, retakes,
+  run timers for the run, the polygon's day and the patch's step, every fast solve's iterations, retakes,
   rejections and skips (the tissue sweep's cohorts by regime, the store behind each water-network backtrack, the
   ground stack, soil heat and canopy-air iterations among them), and the numerics register: each post-hoc
   correction of the fast step with a count and an amount, one row each in `docs/science/numerical_scheme.md` §5c.

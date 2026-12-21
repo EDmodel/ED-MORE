@@ -13,9 +13,9 @@ module ed_fast_dynamics
    use ed_numerics,             only : ascending_order
    use ed_config,               only : ed_config_t
    use ed_budget_check,         only : budget_t, budget_merge
-   use ed_phase_timers,         only : phase_times_t, timer_tick, timer_since, timer_merge, PH_FAST_SETUP,       &
-                                       PH_STAGING, PH_PATCH_LOOP, PH_FOLD, PH_GATHER, PH_PATCH_FORCING,         &
-                                       PH_FAST_STEP, PH_RECORD, PH_SCATTER
+   use ed_timer,                only : timer_t, clock_now, add_time_since, timer_merge, TM_FAST_SETUP,           &
+                                       TM_STAGING, TM_PATCH_LOOP, TM_FOLD, TM_GATHER, TM_PATCH_FORCING,         &
+                                       TM_FAST_STEP, TM_RECORD, TM_SCATTER
    use ed_solve_counts,         only : solve_counts_t, solve_counts_merge
    use ed_correction_register,  only : correction_register_t, register_merge
    use ed_calendar,             only : ed_time_t, seconds_into_day
@@ -158,10 +158,10 @@ contains
       integer(ik),         optional, intent(inout) :: run_outflow_fail
       !---~---
       !   The numerics report's records (docs/science/numerical_scheme.md §5c, §6b): the polygon's
-      ! phase times (the patches' summed over the threads), the solve counts, and the
+      ! times (the patches' summed over the threads), the solve counts, and the
       ! post-hoc corrections, folded in patch order with each patch's area.
       !---~---
-      type(phase_times_t),         optional, intent(inout) :: run_times
+      type(timer_t),               optional, intent(inout) :: run_times
       type(solve_counts_t),        optional, intent(inout) :: run_counts
       type(correction_register_t), optional, intent(inout) :: run_register
 
@@ -209,12 +209,12 @@ contains
       integer(ik), allocatable :: tn(:,:)              ! (site, day segment) samples
       real(wp)    :: open_sec
       integer(ik) :: nclose
-      type(phase_times_t) :: times    ! the polygon-level phases of this window
+      type(timer_t) :: times          ! the polygon-level sections of this window
       integer(lk) :: lap, sub_lap     ! [clock ticks] the timers' laps (0 with the report off)
 
       times%on = .false.
       if (present(run_times)) times%on = run_times%on
-      lap = timer_tick(times)
+      lap = clock_now(times)
 
       !---~---
       !   Live forcing drives the sub-steps when it is on and a source, cursor and step time are
@@ -255,9 +255,9 @@ contains
       !--- FAST-tier staging, filled when the F tier or a snapshot of a fast-loop value reads it.
       do_fast = present(out_bufs)
       if (do_fast) do_fast = out_bufs%fast_on
-      sub_lap = timer_tick(times)
+      sub_lap = clock_now(times)
       call size_staging(poly, nsub, cfg%dt_fast, do_fast, step_start, out_bufs)
-      call timer_since(times, PH_STAGING, sub_lap)
+      call add_time_since(times, TM_STAGING, sub_lap)
 
       !--- The window's forcing.
       allocate(met_sample(nsub), t_sample(nsub), met_site(nsub, poly%site%n))
@@ -331,7 +331,7 @@ contains
             call ascending_order(neg_cost, npatch, visit)
          end if
       end if
-      call timer_since(times, PH_FAST_SETUP, lap)
+      call add_time_since(times, TM_FAST_SETUP, lap)
 
       !---~---
       !   The parallel patch loop (docs/science/numerical_scheme.md §6a): patches are
@@ -352,7 +352,7 @@ contains
          associate (sd => step_data(ith))
          is_p = poly%patch%owner_site(ip)
          area = patch_polygon_area(poly, ip)
-         sub_lap = timer_tick(sd%work%times)
+         sub_lap = clock_now(sd%work%times)
          call gather_patch(poly, cfg, ip, sd%static, sd%dynamic)
          sd%out%report = step_report_t()
          !---~---
@@ -362,18 +362,18 @@ contains
          !---~---
          sd%work%stages%slopes = surface_source_slopes_t()
          patch_work(:, ip) = 0_ik
-         call timer_since(sd%work%times, PH_GATHER, sub_lap)
+         call add_time_since(sd%work%times, TM_GATHER, sub_lap)
          do isub = 1_ik, nsub
             !--- The patch's forcing, the site's air temperature (thermal acclimation) and the precipitation split.
             call patch_forcing(cfg, sd%static, met_site(isub, is_p), do_forcing, site_displace(is_p), sd%forcing)
             red_site(RED_TAIR_DAY, isub, ip) = met_site(isub, is_p)%air_temp
             red_site(RED_RAINF,      isub, ip) = area * sd%forcing%rainfall
             red_site(RED_SNOWFALL,   isub, ip) = area * sd%forcing%snowfall
-            call timer_since(sd%work%times, PH_PATCH_FORCING, sub_lap)
+            call add_time_since(sd%work%times, TM_PATCH_FORCING, sub_lap)
 
             call fast_step(cfg%dt_fast, cfg, poly%site%surface(is_p), sd%static, sd%forcing, sd%dynamic,  &
                            sd%out, sd%work)
-            call timer_since(sd%work%times, PH_FAST_STEP, sub_lap)
+            call add_time_since(sd%work%times, TM_FAST_STEP, sub_lap)
 
             !--- The step's work, area-weighted.
             do k = 1_ik, N_WORK
@@ -388,7 +388,7 @@ contains
                                          sd%static%exposed(1:sd%static%n), t_buried)
             !--- A sub-step that ends at midnight completes the calendar day.
             if (closed_sec(isub) > 0.0_wp) call close_cohort_day(poly, ip, closed_sec(isub))
-            call timer_since(sd%work%times, PH_RECORD, sub_lap)
+            call add_time_since(sd%work%times, TM_RECORD, sub_lap)
          end do
          call scatter_patch(sd%dynamic, poly, ip)
          !--- The window has delivered the patch's owed rates; the next slow step fills them again.
@@ -405,13 +405,13 @@ contains
             red_nfail_outflow(ip) = ledgers%outflow_split%n_fail
          end associate
          red_register(ip) = sd%out%report%register
-         call timer_since(sd%work%times, PH_SCATTER, sub_lap)
+         call add_time_since(sd%work%times, TM_SCATTER, sub_lap)
          end associate
          call system_clock(tick1)
          poly%patch%fast_cost(ip) = real(tick1 - tick0, wp) / real(max(tick_rate, 1_lk), wp)
       end do
       !$omp end parallel do
-      call timer_since(times, PH_PATCH_LOOP, lap)
+      call add_time_since(times, TM_PATCH_LOOP, lap)
 
       !---~---
       !   Fold the staged cells into the polygon in patch order, patch outer and sub-step inner,
@@ -549,7 +549,7 @@ contains
             call solve_counts_merge(run_counts, step_data(ith)%work%counts)
          if (present(run_times))  call timer_merge(run_times, step_data(ith)%work%times)
       end do
-      call timer_since(times, PH_FOLD, lap)
+      call add_time_since(times, TM_FOLD, lap)
       if (present(run_times)) call timer_merge(run_times, times)
    end subroutine fast_dynamics
 

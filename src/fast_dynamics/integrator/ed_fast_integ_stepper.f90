@@ -40,8 +40,8 @@ module ed_fast_integ_stepper
    use ed_plant_hydraulics, only : leaf_node_psi
    use ed_canopy_water,     only : absorb_surface_water
    use ed_fast_integ_water_types, only : WOOD, LEAF
-   use ed_phase_timers,     only : timer_tick, timer_since, PH_STEP_FROZEN, PH_STEP_WATER, PH_STEP_MARCH,      &
-                                   PH_STEP_COMMIT
+   use ed_timer,            only : clock_now, add_time_since, TM_STEP_FROZEN, TM_STEP_WATER, TM_STEP_MARCH,    &
+                                   TM_STEP_COMMIT
    use ed_solve_counts,     only : tally, SC_FAST_STEP, SC_COHORT_STEP, SC_MARCH_TRIAL, SC_MARCH_REJECT_ERROR,   &
                                    SC_MARCH_REJECT_NONFINITE
    use ed_correction_register, only : book_amount, book_times, register_merge,                                  &
@@ -86,10 +86,10 @@ contains
       real(wp)    :: dt0, dt_warm
       real(wp)    :: soil_reset   ! [kg/m2] the soil water the network's end value replaced (the register's)
       integer(ik) :: jcoh, n, nsl, nsteps, nrej
-      integer(lk) :: lap                        ! [clock ticks] the phase timers' lap (0 with the report off)
+      integer(lk) :: lap                        ! [clock ticks] the timers' lap (0 with the report off)
       logical     :: kept
 
-      lap = timer_tick(work%times)
+      lap = clock_now(work%times)
       n   = static%n
       nsl = site%soil_profile%n_active
       call ensure_report_records(work, out)
@@ -127,11 +127,11 @@ contains
       associate (frozen => work%frozen)
       call build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, work%water, frozen, y,                &
                         counts=work%counts)
-      call timer_since(work%times, PH_STEP_FROZEN, lap)
+      call add_time_since(work%times, TM_STEP_FROZEN, lap)
       call water_step(dt_fast, static, site%soil_profile, site%soil, cfg%pft%hydraulics, frozen%water_drive,     &
                       ec%tols, work%water, out%report%work, counts=work%counts)
       call record_water_flows(dt_fast, cfg, site, static, dynamic, work%water, out, frozen)
-      call timer_since(work%times, PH_STEP_WATER, lap)
+      call add_time_since(work%times, TM_STEP_WATER, lap)
 
       !---~---
       !   Warm start (docs/science/numerical_scheme.md §3 `esdirk2`): from the step this patch settled
@@ -185,7 +185,7 @@ contains
       out%report%work(WORK_STAGE_UNCONVERGED) = acc%stage_unconverged
       out%report%work(WORK_STAGE_SINGULAR) = acc%stage_singular
       out%report%work(WORK_SOIL_HEAT_UNCONVERGED) = acc%soil_heat_unconverged
-      call timer_since(work%times, PH_STEP_MARCH, lap)
+      call add_time_since(work%times, TM_STEP_MARCH, lap)
 
       !--- The march's soil water, which the update replaces by the network's end value, for the register.
       soil_reset = 0.0_wp
@@ -196,7 +196,7 @@ contains
       call atm_fluxes(out%report%exports, dt_fast, out%le_flux, out%h_flux)
       out%rnet = acc%rad_net / dt_fast
       call book_step_corrections()
-      call timer_since(work%times, PH_STEP_COMMIT, lap)
+      call add_time_since(work%times, TM_STEP_COMMIT, lap)
       end associate
 
    contains

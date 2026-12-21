@@ -19,7 +19,7 @@ module ed_fast_integ_types
    use ed_budget_check, only : budget_t
    use ed_correction_register, only : correction_register_t
    use ed_solve_counts, only : solve_counts_t
-   use ed_phase_timers, only : phase_times_t
+   use ed_timer, only : timer_t
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_plant_energy,   only : plant_energy_env_t
    use ed_canopy_water,   only : canopy_water_out_t
@@ -521,14 +521,14 @@ module ed_fast_integ_types
       type(march_state_t)  :: y_march, y_new, y_err, y_lo   ! the ESDIRK2 march's state and trial step
       type(esdirk2_stages_t)    :: stages                        ! the ESDIRK2 step's stages
       !---~---
-      !   This thread's solve counts and patch-level phase times over the window, which the driver
+      !   This thread's solve counts and patch-level times over the window, which the driver
       ! sums after the patch loop: records of their own, apart from the physics. times%on is the
       ! numerics report's switch. Off, the clock is not read, counts stays unallocated, which makes
       ! it an absent argument to every solve so that nothing is counted, and the register books
       ! nothing (ensure_report_records).
       !---~---
       type(solve_counts_t), allocatable :: counts
-      type(phase_times_t)   :: times
+      type(timer_t)         :: times
    end type fast_workspace_t
 
 contains

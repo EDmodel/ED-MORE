@@ -26,7 +26,7 @@ end_time   = "2250-01-01"      # end, exclusive: a 250-year spin-up
 # state_check_every = 1        # [slow steps] how often each polygon's state is checked for values that
                                #   cannot be (1: every step); a failure is found that many steps late
 # numerics_report = false      # print where the time and the numerical work went at the end of the run:
-                               #   phase timers, solve counts and the numerics register (changes no result)
+                               #   timers, solve counts and the numerics register (changes no result)
 
 [fast]
 # The sub-daily loop, nint(dt_slow/dt_fast) sub-steps a slow step. Off in this reference, a demographic
