@@ -57,7 +57,7 @@ program test_output
    use ed_config,               only : ed_config_t
    use ed_constants,            only : n_soil_layer_max
    use ed_polygon_state_vars,   only : polygon_t, alloc_polygon, free_polygon, rebuild_patch_map
-   use ed_work_counters,        only : WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR,         &
+   use ed_numerics_diagnostics, only : WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR,         &
                                       WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED,       &
                                       WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP, WORK_WATER_FORCED_NEWTON,          &
                                       WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT, WORK_AERO_USTAR_FLOOR,           &

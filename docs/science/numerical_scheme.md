@@ -867,7 +867,7 @@ step.
 | piece | file |
 |---|---|
 | the step, the shared adaptive march (eqs. (3)–(4)) and the RK45→ESDIRK2 stiff rescue | `src/fast_dynamics/integrator/ed_fast_integ_stepper.f90` (`fast_step`, `adaptive_march`) |
-| the records | `src/fast_dynamics/integrator/ed_fast_integ_types.f90`; the march state and its arithmetic `ed_fast_integ_march.f90`; the water network's records `ed_fast_integ_water_types.f90`; the work counters' indices `src/share/ed_work_counters.f90` |
+| the records | `src/fast_dynamics/integrator/ed_fast_integ_types.f90`; the march state and its arithmetic `ed_fast_integ_march.f90`; the water network's records `ed_fast_integ_water_types.f90`; the work counters' indices `src/share/ed_numerics_diagnostics.f90` |
 | ESDIRK2 scheme (config name `esdirk2`), eqs. (1)–(2) | `src/fast_dynamics/integrator/ed_fast_integ_esdirk2.f90` (`esdirk2_step`) |
 | adaptive Cash–Karp scheme | `src/fast_dynamics/integrator/ed_fast_integ_rk45.f90` (`rk45_step`, `rk45_state_railed`) |
 | the shared right-hand side | `src/fast_dynamics/integrator/ed_fast_integ_derivs.f90` (`march_derivs`, `surface_derivs`) |

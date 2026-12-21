@@ -10,7 +10,7 @@
 !---~---
 module ed_fast_integ_types
    use ed_kinds, only : wp, ik
-   use ed_work_counters
+   use ed_numerics_diagnostics
    use ed_constants, only : n_soil_layer_max
    use ed_ground_surface_params, only : N_POROUS, N_SURFACE
    use ed_pft_params, only : leaf_photo_table_t
@@ -18,7 +18,6 @@ module ed_fast_integ_types
                                      ground_surface_state_t, ground_store_t, set_cas_air
    use ed_biogeochem_params,   only : N_SOIL_POOL
    use ed_budget_check, only : budget_t
-   use ed_numerics_diagnostics, only : adjustments_t, solver_counts_t
    use ed_timer, only : timer_t
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_plant_energy,   only : plant_energy_env_t
@@ -36,7 +35,7 @@ module ed_fast_integ_types
 
    public :: fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t, fast_workspace_t
    public :: step_report_t, step_ledgers_t, step_exports_t
-   !--- The step report's work counters, whose indices the polygon shares (ed_work_counters).
+   !--- The step report's work counters, whose indices the polygon shares (ed_numerics_diagnostics).
    public :: WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB, WORK_WATER_NEWTON, WORK_WATER_REJECT, &
              WORK_WATER_NFAIL, WORK_RK45_RESCUE, WORK_CLAMP_STAGE, WORK_WATER_FORCED_NEWTON, &
              WORK_WATER_FORCED_FAST, WORK_WATER_FORCED_CUT, WORK_WATER_FORCED_COHORT, &

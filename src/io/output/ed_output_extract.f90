@@ -15,7 +15,7 @@ module ed_output_extract
    use ed_output_types,     only : var_desc_t, diag_setup_t, DIM_COHORT, DIM_PATCH, DIM_SOIL, DIM_PFT,            &
                                    DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE
    use ed_polygon_state_vars,   only : polygon_t
-   use ed_work_counters,        only : N_WORK
+   use ed_numerics_diagnostics, only : N_WORK
    use ed_diag_vars,            only : N_CO_FAST_ROWS, N_CO_ROWS, N_PA_ROWS, N_PY_ROWS, cohort_diag_value, patch_diag_value, &
                                        patch_diag_slow_row, polygon_diag_value, N_SI_ROWS, site_diag_value
    use ed_state_defaults,       only : is_unset_positive
@@ -179,7 +179,7 @@ module ed_output_extract
    integer(ik), parameter :: SRC_PY_ECO_CARBON       = 4008_ik ! [kgC/m2] live vegetation + soil carbon
    !---~---
    !   The fast step's work counters (4200+, among the polygon's own scalars), read from
-   ! poly%work: the id is SRC_PY_WORK0 + the counter's index (ed_work_counters, WORK_*).
+   ! poly%work: the id is SRC_PY_WORK0 + the counter's index (ed_numerics_diagnostics, WORK_*).
    !---~---
    integer(ik), parameter :: SRC_PY_WORK0            = 4200_ik
 

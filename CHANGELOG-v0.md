@@ -975,7 +975,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   the types, the lockstep routines and the state file's cohort variables from it (the lint fails when
   they differ); the state file's variables and values are unchanged. A reorder copies only the slots
   from the first to the last that move, so a day whose cohort order holds copies nothing. The polygon's
-  work counters are one array indexed by the counters' names (`src/share/ed_work_counters.f90`). The
+  work counters are one array indexed by the counters' names (`src/share/ed_numerics_diagnostics.f90`). The
   output staging is zeroed, and a period's slabs reset and filled, only over their live part; the writer
   and the fast driver keep their buffers over the run; and the snow file keys moved out of the record
   the fast step copies. Bit for bit. BCI's year on 40 threads takes 21 % less CPU and 37 % less wall
