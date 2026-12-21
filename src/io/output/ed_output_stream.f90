@@ -41,6 +41,16 @@ module ed_output_stream
 
    character(len=*), parameter :: TITLE = 'ED-MORE diagnostic aggregation output'
 
+   !---~---
+   !   A variable's chunk spans up to TIME_CHUNK_RECORDS records along time, fewer where a record
+   ! is wide, so that a chunk holds at most CHUNK_VALUES values (1 MiB of doubles). A chunk is
+   ! compressed as one block: a long one compresses a variable's time series well and keeps the
+   ! file's chunk index short, where a one-record chunk of a site's scalar is a single number that
+   ! compression makes larger.
+   !---~---
+   integer(ik), parameter :: TIME_CHUNK_RECORDS = 512_ik
+   integer(ik), parameter :: CHUNK_VALUES       = 131072_ik
+
 contains
 
    !---~---
@@ -83,8 +93,9 @@ contains
       end associate
       call write_block(files, bufs, t, i, j)
       !---~---
-      !   No per-record nc_sync for the FAST tier: ~n_fast_per_slow records a day would each
-      ! fsync. The chunk-boundary nc_close still flushes the file. Coarse tiers honour sync.
+      !   The coarse tiers honour sync, once per run of records, so a month's records reach the
+      ! disk together. The FAST tier never syncs: its file's closing at the end of its span still
+      ! flushes it.
       !---~---
       if (files%sync_every == SYNC_FLUSH .and. t /= TIER_FAST)                                            &
          call nc_check(nc_sync(int(files%stream(t)%ncid, c_int)), 'nc_sync')
@@ -117,9 +128,10 @@ contains
    end subroutine record_extents
 
    !---~---
-   !   The last record of the run from record i that write_records writes in one go: the FAST
-   ! tier's records of one file with the same cohort and patch extents, up to RUN_VALUES values of
-   ! a variable's block; one record for the other tiers, which may sync each.
+   !   The last record of the run from record i that write_records writes in one go: the tier's
+   ! records of one file with the same cohort and patch extents, up to RUN_VALUES values of a
+   ! variable's block. Every tier is written this way, so a file takes one call per variable for
+   ! a month's records and, where it syncs, one sync.
    !---~---
    integer(ik) function record_run(files, bufs, t, i, nrec) result(j)
       type(output_files_t),   intent(in) :: files
@@ -128,7 +140,6 @@ contains
       integer(ik), parameter :: RUN_VALUES = 4194304_ik   ! [-] 32 MB of doubles
       integer(ik) :: bucket, nc0, np0, nc1, np1, per_record, jj, k
       j = i
-      if (t /= TIER_FAST) return
       bucket = bucket_key(bufs(first_holder(bufs, t, i))%queue(t)%rec(i)%t_open, files%file_chunk(t))
       call record_extents(bufs, t, i, nc0, np0)
       per_record = 1_ik
@@ -324,7 +335,8 @@ contains
       call put_text_att(ncid, int(stream%v_time, c_int), 'bounds', 'time_bnds')
       dims2 = [dt, dnv]
       call define_var(ncid, 'time_bnds', NC_DOUBLE, dims2, vid, units='days since '//time_to_string(files%t_ref), &
-                      long_name='period start and end (the end of its last step)')
+                      long_name='period start and end (the end of its last step)',                              &
+                      chunk=[time_chunk(2_c_size_t), 2_c_size_t])
       stream%v_time_bnds = int(vid, ik)
       stream%v_year  = int(def_scalar_var(ncid, dt, 'year',  NC_INT,    '1', 'calendar year (period start)'), ik)
       stream%v_month = int(def_scalar_var(ncid, dt, 'month', NC_INT,    '1', 'calendar month (period start)'), ik)
@@ -346,13 +358,15 @@ contains
          dims2 = [dt, dpo]
          if (hasc) then
             call define_var(ncid, 'n_cohort', NC_INT, dims2, vid,                                              &
-                            long_name='the polygon''s live cohorts this record (the rest is fill)')
+                            long_name='the polygon''s live cohorts this record (the rest is fill)',             &
+                            chunk=[time_chunk(int(np, c_size_t)), int(np, c_size_t)])
             call nc_check(nc_put_att_int_f(ncid, vid, '_FillValue', NC_INT, int(MISSING_INT, c_int)), 'fill')
             stream%v_ncohort = int(vid, ik)
          end if
          if (hasp) then
             call define_var(ncid, 'n_patch', NC_INT, dims2, vid,                                               &
-                            long_name='the polygon''s live patches this record (the rest is fill)')
+                            long_name='the polygon''s live patches this record (the rest is fill)',             &
+                            chunk=[time_chunk(int(np, c_size_t)), int(np, c_size_t)])
             call nc_check(nc_put_att_int_f(ncid, vid, '_FillValue', NC_INT, int(MISSING_INT, c_int)), 'fill')
             stream%v_npatch = int(vid, ik)
          end if
@@ -847,8 +861,14 @@ contains
       call define_var(ncid, name, xtype, [dt], vid, units=units, long_name=lname)
    end function def_scalar_var
 
+   !--- The records per chunk along time of a variable whose record holds per_record values.
+   pure integer(c_size_t) function time_chunk(per_record) result(n)
+      integer(c_size_t), intent(in) :: per_record
+      n = int(max(1_ik, min(TIME_CHUNK_RECORDS, CHUNK_VALUES / max(int(per_record, ik), 1_ik))), c_size_t)
+   end function time_chunk
+
    !---~---
-   !   Define one registry variable: (time, polygon[, axis...]), chunked one record at a time
+   !   Define one registry variable: (time, polygon[, axis...]), chunked along time (time_chunk)
    ! and deflated, with CF attributes and _FillValue. A soil-by-patch variable is (time,
    ! polygon, patch, soil) and a site soil column (time, polygon, site, soil): the slab is
    ! patch- or site-major and strided by n_soil_layer_max, netCDF's row-major order. A mean diel
@@ -911,6 +931,7 @@ contains
          dims(rank) = dd
          chunk(rank) = int(nd, c_size_t)
       end if
+      chunk(1) = time_chunk(product(chunk(2:rank)))
       call define_var(ncid, trim(v%name), xt, dims(1:rank), vid, units=trim(v%units), long_name=trim(v%long_name), &
                       chunk=chunk(1:rank), deflate=OUTPUT_DEFLATE)
       cm = cell_methods_of(v%agg)
@@ -1126,8 +1147,8 @@ contains
    !---~---
    !   Drain every polygon's queued records to the per-tier files, in closing order, then empty
    ! the queues; called from the I/O phase at month boundaries, after a failed step and at the
-   ! end of the run, so the queues hold one month. The FAST tier's records go out in runs, one
-   ! call per variable for a run (record_run), not one per record.
+   ! end of the run, so the queues hold one month. Each tier's records go out in runs, one call
+   ! per variable for a run (record_run), not one per record.
    ! Record i of tier t is one period across the polygons. A polygon that failed earlier in
    ! the month closed fewer, so the longest queue sets the count and the others get the fill
    ! value: a failure loses no other polygon's month.
