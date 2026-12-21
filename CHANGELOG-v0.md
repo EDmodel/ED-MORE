@@ -1075,6 +1075,21 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   (`src/share/functions/ed_solar_geometry.f90`): with gfortran the runs are bit for bit, and the ifx
   build, which no longer compiles it with the calendar routines it calls, moves them at round-off (BCI's
   annual H and LE by less than 1 ppm; at Toolik the snowmelt's worst hour by 7 W/m2 in H and 11 in LE).
+- A run's threads share its polygons and their patches. Each patch's day is an OpenMP task, so a thread
+  with no polygon left runs the patches of the polygons still stepping, and a site and a region run on
+  one code path, with one parallel region per stretch of steps instead of two a day. Each thread keeps
+  one workspace for the whole run, which it sizes and first writes itself, and a polygon folds its
+  patches' results in patch order, so no result depends on which thread ran a patch. Before any month
+  or day is timed, the polygons and the patches with the most cohorts go first, and the next month's
+  forcing is read ahead whenever the run has more than one thread. The numerics report counts a thread
+  busy while it steps a polygon outside its patch loops or runs a patch's day, any polygon's. The I/O
+  phase writes the half-hourly tier in runs of records, one netCDF call per variable for a run instead
+  of one per record and variable. Its chunk shape and values are unchanged, but its files' bytes are
+  not, because HDF5 places a compressed chunk in the file when the chunk leaves its cache. Every value
+  is bit for bit, at any thread count. On 40 threads region 06 takes 18 % less wall time over January
+  and February (its threads are busy 99 % of the compute phase, 80 % before) and 19 % less from January
+  to September; BCI's year takes 11 % less (its output write fell from 6.7 to 3.6 s). Toolik on 8
+  threads takes 9 % less; a 10-day BCI run on one thread takes 0–1.5 % more.
 - The heat through the soil column's bottom (`mean_heat_bottom_py`), the throughfall (`mean_throughfall_py`) and
   the ecosystem and autotrophic respiration (`mean_reco_py`, `mean_raut_py`) are summed from the fluxes that make
   them, not formed as a budget's remainder: the bottom face's heat as the soil heat booked it, the rain and snow
