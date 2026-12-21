@@ -622,7 +622,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   relative (LE, ET and H; GPP 1.5e-6), in region 06 by less than 4e-6, and at Toolik outside the snowmelt
   days by less than 3e-5, except H and NEE, whose means are near zero (H by 5e-4 W/m2, NEE by 2.3e-4
   relative). The fast step's thread time falls by a further 7 % at BCI, 5 % in region 06 and 23 % at
-  Toolik.
+  Toolik. (#140)
 - The soil-plant water network balances each cohort on its own inside every trial of its Newton.
   Newton moves the pond, the porous layers and the soil layers; at each trial step, each cohort's wood
   and leaf balances, storage included, are solved together with the soil held, by a two-unknown Newton
@@ -643,7 +643,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   2e-5. The water network's thread time falls by 1 % at BCI, 17 % with a texture per BCI soil layer,
   14 % in Palo Verde's inventory, 31 % in region 06 and 59 % at Toolik. Wall time falls by 3 % on
   BCI's ten wet days on one thread, 8 % in region 06 over January and February and 6 % to September,
-  and 27 % at Toolik; over BCI's year on 40 threads it is unchanged.
+  and 27 % at Toolik; over BCI's year on 40 threads it is unchanged. (#140)
 
 ### Added
 
