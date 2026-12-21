@@ -981,7 +981,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   the fast step copies. Bit for bit. BCI's year on 40 threads takes 21 % less CPU and 37 % less wall
   time (starting its polygon, mostly the census read, fell from 13 to 1.3 s; the daily slow step from
   3.0 to 2.2 s); example 06's region 06 over January and February 9 % less CPU and 8 % less wall time;
-  a 10-day BCI run on one thread 8–10 % less.
+  a 10-day BCI run on one thread 8–10 % less. (#137)
 - The heat through the soil column's bottom (`mean_heat_bottom_py`), the throughfall (`mean_throughfall_py`) and
   the ecosystem and autotrophic respiration (`mean_reco_py`, `mean_raut_py`) are summed from the fluxes that make
   them, not formed as a budget's remainder: the bottom face's heat as the soil heat booked it, the rain and snow
