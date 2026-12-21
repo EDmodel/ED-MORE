@@ -192,8 +192,10 @@ the closure gap shared by the Bowen ratio). December–February: the mean differ
 - **The model gives the summer air too much heat and vapour.** Over the 4,257 June–August hours with every term
   measured, the default's H + LE is 33 W m⁻² above the tower's: the tower's own energy gap is 30 (its H + LE
   is 0.73 of its net radiation less its ground heat) and the model's net radiation is 14 larger, less the 4 W m⁻²
-  more that it puts into the soil (section 4) and 7 that over these hours goes neither to the air nor into the
-  soil. Against the closure-corrected tower the calibrated LE is 4 W m⁻² high and H 8.
+  more that it puts into the soil (section 4) and 7 that the water carries as its own heat: over these mostly
+  dry daytime hours the evaporated and drained water take out more than the rain brings in, a term the four
+  reported fluxes leave out (the whole column's budget, [diagnostics](../../../../docs/science/diagnostics.md),
+  closes with it). Against the closure-corrected tower the calibrated LE is 4 W m⁻² high and H 8.
 - **The summer stand is too dark.** Its albedo is 0.13 against the tower's 0.22 over 2021–2024, so it absorbs
   15 W m⁻² more sunlight, part of which it radiates away. The moss reflects little (0.07 of the visible and 0.33
   of the near infrared, measured on Sphagnum from Imnavait Creek) and covers the ground between the plants;
