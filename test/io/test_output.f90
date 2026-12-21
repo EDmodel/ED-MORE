@@ -57,6 +57,14 @@ program test_output
    use ed_config,               only : ed_config_t
    use ed_constants,            only : n_soil_layer_max
    use ed_polygon_state_vars,   only : polygon_t, alloc_polygon, free_polygon, rebuild_patch_map
+   use ed_numerics_diagnostics, only : WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR,         &
+                                      WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED,       &
+                                      WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP, WORK_WATER_FORCED_NEWTON,          &
+                                      WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT, WORK_AERO_USTAR_FLOOR,           &
+                                      WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP,         &
+                                      WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0,            &
+                                      WORK_LEAF_VPD_FLOOR, WORK_WATER_NEG_READ, WORK_LEAF_UNCONVERGED,              &
+                                      WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    use ed_output_params,        only : FREQ_FAST, FREQ_DAILY, FREQ_MONTHLY, FREQ_ANNUAL, FREQ_NONE, N_FREQ
    use ed_output_types,         only : output_registry_t, var_desc_t, integ_buffer_t, output_files_t,          &
                                        output_buffers_t, diag_setup_t, slab_col, MAX_OUTPUT_VARS,               &
@@ -870,29 +878,29 @@ contains
       cfg = build_test_config(86400.0_wp)
       call build_output_registry(reg, cfg)
       call extract_fixture(poly)
-      poly%work_stage_unconverged = 1.0_wp
-      poly%work_stage_singular = 2.0_wp
-      poly%work_march_floor_error = 3.0_wp
-      poly%work_march_nonfinite = 4.0_wp
-      poly%work_march_trial_cap = 5.0_wp
-      poly%work_soil_heat_unconverged = 6.0_wp
-      poly%work_stack_fallback = 7.0_wp
-      poly%work_stack_sweep_cap = 8.0_wp
-      poly%work_water_forced_newton = 9.0_wp
-      poly%work_water_forced_held = 10.0_wp
-      poly%work_water_held_out = 11.0_wp
-      poly%work_aero_ustar_floor = 12.0_wp
-      poly%work_aero_zeta_held = 13.0_wp
-      poly%work_aero_wind_floor = 14.0_wp
-      poly%work_aero_stab_cap = 15.0_wp
-      poly%work_aero_coh_wind_floor = 16.0_wp
-      poly%work_aero_gbh_floor = 17.0_wp
-      poly%work_leaf_at_g0 = 18.0_wp
-      poly%work_leaf_vpd_floor = 19.0_wp
-      poly%work_water_neg_read = 20.0_wp
-      poly%work_leaf_unconverged = 21.0_wp
-      poly%work_tissue_overfull = 22.0_wp
-      poly%work_aero_ref_height_floor = 23.0_wp
+      poly%work(WORK_STAGE_UNCONVERGED) = 1.0_wp
+      poly%work(WORK_STAGE_SINGULAR) = 2.0_wp
+      poly%work(WORK_MARCH_FLOOR_ERROR) = 3.0_wp
+      poly%work(WORK_MARCH_NONFINITE) = 4.0_wp
+      poly%work(WORK_MARCH_TRIAL_CAP) = 5.0_wp
+      poly%work(WORK_SOIL_HEAT_UNCONVERGED) = 6.0_wp
+      poly%work(WORK_STACK_FALLBACK) = 7.0_wp
+      poly%work(WORK_STACK_SWEEP_CAP) = 8.0_wp
+      poly%work(WORK_WATER_FORCED_NEWTON) = 9.0_wp
+      poly%work(WORK_WATER_FORCED_HELD) = 10.0_wp
+      poly%work(WORK_WATER_HELD_OUT) = 11.0_wp
+      poly%work(WORK_AERO_USTAR_FLOOR) = 12.0_wp
+      poly%work(WORK_AERO_ZETA_HELD) = 13.0_wp
+      poly%work(WORK_AERO_WIND_FLOOR) = 14.0_wp
+      poly%work(WORK_AERO_GROUND_STAB_CAP) = 15.0_wp
+      poly%work(WORK_AERO_COHORT_WIND_FLOOR) = 16.0_wp
+      poly%work(WORK_AERO_GBH_FLOOR) = 17.0_wp
+      poly%work(WORK_LEAF_AT_G0) = 18.0_wp
+      poly%work(WORK_LEAF_VPD_FLOOR) = 19.0_wp
+      poly%work(WORK_WATER_NEG_READ) = 20.0_wp
+      poly%work(WORK_LEAF_UNCONVERGED) = 21.0_wp
+      poly%work(WORK_TISSUE_OVERFULL) = 22.0_wp
+      poly%work(WORK_AERO_REF_HEIGHT_FLOOR) = 23.0_wp
       do i = 1_ik, size(NAMES, kind=ik)
          k = find_var_index(reg, trim(NAMES(i)))
          call check(k > 0_ik, trim(NAMES(i))//' registered')

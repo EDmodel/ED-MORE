@@ -20,7 +20,7 @@ module ed_patch_state_vars
    use ed_constants,          only : n_soil_layer_max, tiny_num, t_3ple, rho_h2o, cp_organic, c2b, mmdry
    use ed_therm_lib,          only : internal_energy_to_temp, cas_enthalpy_to_temp, cas_temp_to_enthalpy,          &
                                      specific_humidity_to_mixing_ratio
-   use ed_numerics,           only : within_roundoff
+   use ed_numerics,           only : within_roundoff, moved_window
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, soil_head_to_theta
    use ed_ground_surface_lib, only : porous_layer_depth, porous_layer_capacity, porous_layer_temp,              &
                                      porous_layer_energy, porous_layer_matter, matrix_depth_update,           &
@@ -190,45 +190,47 @@ module ed_patch_state_vars
       !--- 0. BLOCK RECORD
       integer(ik) :: n   = 0_ik       ! patches in use
       integer(ik) :: cap = 0_ik       ! allocated capacity
+      !--- GENERATED patch fields: src/state/state_fields.toml, by scripts/lint/check_state_fields.py --write
       !--- 1. IDENTITY AND AREA
-      integer(ik), allocatable :: global_id(:)      ! persistent id, never reused
-      integer(ik), allocatable :: dist_type(:)      ! disturbance/land-use class
-      integer(ik), allocatable :: owner_site(:)     ! its site in the polygon's site block
-      real(wp),    allocatable :: area(:)           ! fraction of its site, sum = 1 (kept real64)
-      real(wp),    allocatable :: age(:)            ! [yr]
-      !--- 2. COHORT MAP: a CSR map into the cohort block (rebuild_cohort_map derives it)
+      integer(ik), allocatable :: global_id(:)   ! persistent id, never reused
+      integer(ik), allocatable :: dist_type(:)   ! disturbance/land-use class
+      integer(ik), allocatable :: owner_site(:)  ! its site in the polygon's site block; the first until placed in another
+      real(wp),    allocatable :: area(:)        ! fraction of its site, sum = 1 (kept real64)
+      real(wp),    allocatable :: age(:)         ! [yr]
+      !--- 2. COHORT MAP: a CSR map into the cohort block (rebuild_cohort_map derives it, so a reorder leaves it)
       integer(ik), allocatable :: cohort_offset(:)  ! first cohort of the patch (1-based)
       integer(ik), allocatable :: cohort_count(:)   ! cohorts in the patch
       !--- 3. RECRUIT BANK
       real(wp),    allocatable :: recruit_pool(:,:)  ! [plant/m2] (pft, patch) recruits waiting to reach min_recruit_size
       !--- 4. CANOPY AIR
-      type(cas_state_t),          allocatable :: cas(:)          ! canopy air
+      type(cas_state_t), allocatable :: cas(:)  ! canopy air
       !--- 5. GROUND SURFACE LAYERS
-      type(ground_surface_state_t), allocatable :: ground_surface(:)   ! the water layer and the litter
+      type(ground_surface_state_t), allocatable :: ground_surface(:)  ! the water layer and the litter
       !--- 6. SOIL WATER AND HEAT
-      type(soil_state_t),         allocatable :: soil(:)         ! soil water and heat
+      type(soil_state_t), allocatable :: soil(:)  ! soil water and heat
       !--- 7. SOIL CARBON
-      type(soil_carbon_state_t),  allocatable :: soil_carbon(:)  ! soil-carbon pools
+      type(soil_carbon_state_t), allocatable :: soil_carbon(:)  ! soil-carbon pools
       !--- 8. OWED RATES: made at the slow step, delivered by the next fast window, then cleared
-      type(owed_t), allocatable :: owed(:)   ! shed water and its enthalpy, growth respiration (ed_state_coupling)
+      type(owed_t), allocatable :: owed(:)  ! shed water and its enthalpy, growth respiration (ed_state_coupling)
       !--- 9. WITHIN-STEP ACCUMULATORS (reset each step, never restarted)
       !---~---
-      !   On the patch, not local to the slow driver, so a patch made or fused partway
-      ! through the step keeps its own sums.
+      !   On the patch, not local to the slow driver, so a patch made or fused partway through the
+      ! step keeps its own sums.
       !---~---
-      type(decomp_xi_t),          allocatable :: decomp_xi(:)  ! the day's decomposition scalars
-      type(litter_input_t),       allocatable :: litter_in(:)  ! [kgC/m2/day] this step's litter
+      type(decomp_xi_t),    allocatable :: decomp_xi(:)  ! the day's decomposition scalars
+      type(litter_input_t), allocatable :: litter_in(:)  ! [kgC/m2/day] this step's litter
       !--- 10. SOLVER MEMORY
       !---~---
-      !   Per patch, so a patch's first sub-step does not depend on which patch ran before
-      ! it, or on the thread schedule (docs/science/numerical_scheme.md §3).
+      !   Per patch, so a patch's first sub-step does not depend on which patch ran before it, or on
+      ! the thread schedule (docs/science/numerical_scheme.md §3).
       !---~---
-      real(wp),    allocatable :: adapt_dt_last(:)     ! [s] last accepted fast-loop sub-step
+      real(wp),    allocatable :: adapt_dt_last(:)  ! [s] last accepted fast-loop sub-step
       !---~---
-      !   The patch's wall time in the last fast window, which orders the next window's patch
-      ! loop costliest first. Scheduling only: no result reads it, and it is never restarted.
+      !   The patch's wall time in the last fast window, which orders the next window's patch loop
+      ! costliest first. Scheduling only: no result reads it, and it is never restarted.
       !---~---
-      real(wp),    allocatable :: fast_cost(:)         ! [s]
+      real(wp),    allocatable :: fast_cost(:)      ! [s]
+      !--- END GENERATED patch fields
       !--- 11. OUTPUT ACCUMULATORS (ed_diag_vars; never restarted)
       type(patch_diag_block) :: diag   ! the fast loop's rows, then the slow step's
    end type patch_block
@@ -940,176 +942,195 @@ contains
       gs%depth(WATER_LAYER) = matrix_depth_update(receiver%depth, ice_before, water_layer_ice(receiver))
    end subroutine spill_surface_layer_water
 
-   !--- THE PATCH LOCKSTEP: the routines that list every patch field, in section order
+   !---~---
+   !   THE PATCH LOCKSTEP. The routines that list every patch field are written from
+   ! src/state/state_fields.toml, as the cohorts' are; the block routines after them build on them.
+   !---~---
 
+   !--- GENERATED patch lockstep: src/state/state_fields.toml, by scripts/lint/check_state_fields.py --write
+   !--- Allocate a block of `cap` patches, every slot at its unset value, a derived type's at its own defaults.
    subroutine alloc_patch_block(patch, cap, n_pft)
       type(patch_block), intent(inout) :: patch
       integer(ik),       intent(in)    :: cap, n_pft
       patch%cap = cap
       patch%n = 0_ik
       !--- 1. Identity and area
-      allocate(patch%global_id(cap), patch%dist_type(cap), patch%owner_site(cap), patch%area(cap),         &
+      allocate(patch%global_id(cap), patch%dist_type(cap), patch%owner_site(cap), patch%area(cap),               &
                patch%age(cap))
-      patch%global_id = 0_ik
-      patch%dist_type = DIST_PRIMARY
-      patch%owner_site = 1_ik                                    ! the first site, until placed in another
-      patch%area = 0.0_wp
-      patch%age = 0.0_wp
+      patch%global_id  = 0_ik
+      patch%dist_type  = DIST_PRIMARY
+      patch%owner_site = 1_ik
+      patch%area       = 0.0_wp
+      patch%age        = 0.0_wp
       !--- 2. Cohort map
       allocate(patch%cohort_offset(cap), patch%cohort_count(cap))
       patch%cohort_offset = 0_ik
-      patch%cohort_count = 0_ik
+      patch%cohort_count  = 0_ik
       !--- 3. Recruit bank
       allocate(patch%recruit_pool(n_pft, cap))
       patch%recruit_pool = 0.0_wp
       !--- 4. Canopy air
-      allocate(patch%cas(cap))                                   ! default-initialised by its type
+      allocate(patch%cas(cap))
       !--- 5. Ground surface layers
-      allocate(patch%ground_surface(cap))                        ! default-initialised by its type
+      allocate(patch%ground_surface(cap))
       !--- 6. Soil water and heat
-      allocate(patch%soil(cap))                                  ! default-initialised by its type
+      allocate(patch%soil(cap))
       !--- 7. Soil carbon
-      allocate(patch%soil_carbon(cap))                           ! default-initialised by its type
-      !--- 8. Daily slow-to-fast rates
-      allocate(patch%owed(cap))                                   ! empty by default
+      allocate(patch%soil_carbon(cap))
+      !--- 8. Owed rates
+      allocate(patch%owed(cap))
       !--- 9. Within-step accumulators
-      allocate(patch%decomp_xi(cap), patch%litter_in(cap))       ! default-initialised by its type
+      allocate(patch%decomp_xi(cap), patch%litter_in(cap))
       !--- 10. Solver memory
       allocate(patch%adapt_dt_last(cap), patch%fast_cost(cap))
       patch%adapt_dt_last = 0.0_wp
       patch%fast_cost     = 0.0_wp
    end subroutine alloc_patch_block
 
-   !---~---
-   !   Make room for at least `need` patches, growing 1.5x; a no-op when there is room
-   ! (as expand_cohort_block). A new patch field is listed here, in alloc_patch_block,
-   ! reorder_patch_block and free_patch_block.
-   !---~---
-   subroutine expand_patch_block(patch, need, n_pft)
-      type(patch_block), intent(inout) :: patch
-      integer(ik),       intent(in)    :: need, n_pft
-      type(patch_block)                :: tmp
-      integer(ik)                       :: newcap, m
-      if (need <= patch%cap) return
-      newcap = max(need, (patch%cap * 3_ik) / 2_ik + 1_ik)
-      !--- Grow the diagnostic block in place; the move_alloc list below leaves it alone.
-      call expand_patch_diag(patch%diag, newcap)
-      call alloc_patch_block(tmp, newcap, n_pft)
-      m = patch%n
-      tmp%n = m
-      !--- 1. Identity and area
-      tmp%global_id(1:m) = patch%global_id(1:m)
-      tmp%dist_type(1:m)  = patch%dist_type(1:m)
-      tmp%owner_site(1:m) = patch%owner_site(1:m)
-      tmp%area(1:m)       = patch%area(1:m)
-      tmp%age(1:m)       = patch%age(1:m)
-      !--- 2. Cohort map
-      tmp%cohort_offset(1:m) = patch%cohort_offset(1:m)
-      tmp%cohort_count(1:m)  = patch%cohort_count(1:m)
-      !--- 3. Recruit bank
-      tmp%recruit_pool(:,1:m) = patch%recruit_pool(:,1:m)
-      !--- 4. Canopy air
-      tmp%cas(1:m) = patch%cas(1:m)
-      !--- 5. Ground surface layers
-      tmp%ground_surface(1:m) = patch%ground_surface(1:m)
-      !--- 6. Soil water and heat
-      tmp%soil(1:m) = patch%soil(1:m)
-      !--- 7. Soil carbon
-      tmp%soil_carbon(1:m) = patch%soil_carbon(1:m)
-      !--- 8. Daily slow-to-fast rates
-      tmp%owed(1:m) = patch%owed(1:m)
-      !--- 9. Within-step accumulators
-      tmp%decomp_xi(1:m) = patch%decomp_xi(1:m)
-      tmp%litter_in(1:m) = patch%litter_in(1:m)
-      !--- 10. Solver memory
-      tmp%adapt_dt_last(1:m) = patch%adapt_dt_last(1:m)
-      tmp%fast_cost(1:m)     = patch%fast_cost(1:m)
-      patch%n = tmp%n
-      patch%cap = tmp%cap
-      !--- 1. Identity and area
-      call move_alloc(tmp%global_id, patch%global_id)
-      call move_alloc(tmp%dist_type, patch%dist_type)
-      call move_alloc(tmp%owner_site, patch%owner_site)
-      call move_alloc(tmp%area, patch%area)
-      call move_alloc(tmp%age, patch%age)
-      !--- 2. Cohort map
-      call move_alloc(tmp%cohort_offset, patch%cohort_offset)
-      call move_alloc(tmp%cohort_count, patch%cohort_count)
-      !--- 3. Recruit bank
-      call move_alloc(tmp%recruit_pool, patch%recruit_pool)
-      !--- 4. Canopy air
-      call move_alloc(tmp%cas, patch%cas)
-      !--- 5. Ground surface layers
-      call move_alloc(tmp%ground_surface, patch%ground_surface)
-      !--- 6. Soil water and heat
-      call move_alloc(tmp%soil, patch%soil)
-      !--- 7. Soil carbon
-      call move_alloc(tmp%soil_carbon, patch%soil_carbon)
-      !--- 8. Daily slow-to-fast rates
-      call move_alloc(tmp%owed, patch%owed)
-      !--- 9. Within-step accumulators
-      call move_alloc(tmp%decomp_xi, patch%decomp_xi)
-      call move_alloc(tmp%litter_in, patch%litter_in)
-      !--- 10. Solver memory
-      call move_alloc(tmp%adapt_dt_last, patch%adapt_dt_last)
-      call move_alloc(tmp%fast_cost, patch%fast_cost)
-   end subroutine expand_patch_block
-
-   !---~---
-   !   Put old patch perm(k) at position k, k = 1..m, in every per-patch array and the
-   ! diagnostics (as reorder_cohort_block). A vector subscript on the right is
-   ! evaluated first, so the permutation is safe in place.
-   !---~---
-   subroutine reorder_patch_block(patch, perm, m)
-      type(patch_block), intent(inout) :: patch
-      integer(ik),       intent(in)    :: perm(:)
-      integer(ik),       intent(in)    :: m
-      !--- 1. Identity and area
-      patch%global_id(1:m) = patch%global_id(perm(1:m))
-      patch%dist_type(1:m)  = patch%dist_type(perm(1:m))
-      patch%owner_site(1:m) = patch%owner_site(perm(1:m))
-      patch%area(1:m)       = patch%area(perm(1:m))
-      patch%age(1:m)       = patch%age(perm(1:m))
-      !---~---
-      !   2. Cohort map
-      ! (not permuted: rebuild_cohort_map derives the map from the cohorts afterwards)
-      !---~---
-      !--- 3. Recruit bank
-      patch%recruit_pool(:,1:m) = patch%recruit_pool(:,perm(1:m))
-      !--- 4. Canopy air
-      patch%cas(1:m) = patch%cas(perm(1:m))
-      !--- 5. Ground surface layers
-      patch%ground_surface(1:m) = patch%ground_surface(perm(1:m))
-      !--- 6. Soil water and heat
-      patch%soil(1:m) = patch%soil(perm(1:m))
-      !--- 7. Soil carbon
-      patch%soil_carbon(1:m) = patch%soil_carbon(perm(1:m))
-      !--- 8. Daily slow-to-fast rates
-      patch%owed(1:m) = patch%owed(perm(1:m))
-      !--- 9. Within-step accumulators
-      patch%decomp_xi(1:m) = patch%decomp_xi(perm(1:m))
-      patch%litter_in(1:m) = patch%litter_in(perm(1:m))
-      !--- 10. Solver memory
-      patch%adapt_dt_last(1:m) = patch%adapt_dt_last(perm(1:m))
-      patch%fast_cost(1:m)     = patch%fast_cost(perm(1:m))
-      !--- 11. Output accumulators
-      call reorder_patch_diag(patch%diag, perm, m)
-      patch%n = m
-   end subroutine reorder_patch_block
-
    !--- Free every per-patch array.
    subroutine free_patch_block(patch)
       type(patch_block), intent(inout) :: patch
       patch%n = 0_ik
       patch%cap = 0_ik
-      if (allocated(patch%area)) deallocate(patch%global_id, patch%dist_type, patch%owner_site, patch%area,    &
-                                            patch%age,                                                         &
-                                            patch%cohort_offset, patch%cohort_count, patch%recruit_pool,       &
-                                            patch%cas, patch%ground_surface, patch%soil,                       &
-                                            patch%soil_carbon, patch%owed,                                      &
-                                            patch%decomp_xi, patch%litter_in, patch%adapt_dt_last,      &
-                                            patch%fast_cost)
+      if (.not. allocated(patch%area)) return
+      deallocate(patch%global_id, patch%dist_type, patch%owner_site, patch%area, patch%age,                      &
+                 patch%cohort_offset, patch%cohort_count, patch%recruit_pool, patch%cas, patch%ground_surface,   &
+                 patch%soil, patch%soil_carbon, patch%owed, patch%decomp_xi, patch%litter_in,                    &
+                 patch%adapt_dt_last, patch%fast_cost)
    end subroutine free_patch_block
+
+   !--- Move every per-patch array from src into dst, with the counts; src's are left unallocated.
+   subroutine move_patch_block(src, dst)
+      type(patch_block), intent(inout) :: src, dst
+      dst%n = src%n
+      dst%cap = src%cap
+      !--- 1. Identity and area
+      call move_alloc(src%global_id, dst%global_id)
+      call move_alloc(src%dist_type, dst%dist_type)
+      call move_alloc(src%owner_site, dst%owner_site)
+      call move_alloc(src%area, dst%area)
+      call move_alloc(src%age, dst%age)
+      !--- 2. Cohort map
+      call move_alloc(src%cohort_offset, dst%cohort_offset)
+      call move_alloc(src%cohort_count, dst%cohort_count)
+      !--- 3. Recruit bank
+      call move_alloc(src%recruit_pool, dst%recruit_pool)
+      !--- 4. Canopy air
+      call move_alloc(src%cas, dst%cas)
+      !--- 5. Ground surface layers
+      call move_alloc(src%ground_surface, dst%ground_surface)
+      !--- 6. Soil water and heat
+      call move_alloc(src%soil, dst%soil)
+      !--- 7. Soil carbon
+      call move_alloc(src%soil_carbon, dst%soil_carbon)
+      !--- 8. Owed rates
+      call move_alloc(src%owed, dst%owed)
+      !--- 9. Within-step accumulators
+      call move_alloc(src%decomp_xi, dst%decomp_xi)
+      call move_alloc(src%litter_in, dst%litter_in)
+      !--- 10. Solver memory
+      call move_alloc(src%adapt_dt_last, dst%adapt_dt_last)
+      call move_alloc(src%fast_cost, dst%fast_cost)
+   end subroutine move_patch_block
+
+   !--- Copy slots 1:m of every per-patch field from src to dst (a block that grows).
+   subroutine copy_patch_prefix(dst, src, m)
+      type(patch_block), intent(inout) :: dst
+      type(patch_block), intent(in)    :: src
+      integer(ik),       intent(in)    :: m
+      !--- 1. Identity and area
+      dst%global_id(1:m)  = src%global_id(1:m)
+      dst%dist_type(1:m)  = src%dist_type(1:m)
+      dst%owner_site(1:m) = src%owner_site(1:m)
+      dst%area(1:m)       = src%area(1:m)
+      dst%age(1:m)        = src%age(1:m)
+      !--- 2. Cohort map
+      dst%cohort_offset(1:m) = src%cohort_offset(1:m)
+      dst%cohort_count(1:m)  = src%cohort_count(1:m)
+      !--- 3. Recruit bank
+      dst%recruit_pool(:, 1:m) = src%recruit_pool(:, 1:m)
+      !--- 4. Canopy air
+      dst%cas(1:m) = src%cas(1:m)
+      !--- 5. Ground surface layers
+      dst%ground_surface(1:m) = src%ground_surface(1:m)
+      !--- 6. Soil water and heat
+      dst%soil(1:m) = src%soil(1:m)
+      !--- 7. Soil carbon
+      dst%soil_carbon(1:m) = src%soil_carbon(1:m)
+      !--- 8. Owed rates
+      dst%owed(1:m) = src%owed(1:m)
+      !--- 9. Within-step accumulators
+      dst%decomp_xi(1:m) = src%decomp_xi(1:m)
+      dst%litter_in(1:m) = src%litter_in(1:m)
+      !--- 10. Solver memory
+      dst%adapt_dt_last(1:m) = src%adapt_dt_last(1:m)
+      dst%fast_cost(1:m)     = src%fast_cost(1:m)
+   end subroutine copy_patch_prefix
+
+   !---~---
+   !   Put old slot perm(k) at slot k, for k = lo..hi, in every per-patch field that moves with its
+   ! slot. A vector subscript on the right is evaluated first, so the permutation is safe in place.
+   !---~---
+   subroutine permute_patch_fields(patch, perm, lo, hi)
+      type(patch_block), intent(inout) :: patch
+      integer(ik),       intent(in)    :: perm(:), lo, hi
+      !--- 1. Identity and area
+      patch%global_id(lo:hi)  = patch%global_id(perm(lo:hi))
+      patch%dist_type(lo:hi)  = patch%dist_type(perm(lo:hi))
+      patch%owner_site(lo:hi) = patch%owner_site(perm(lo:hi))
+      patch%area(lo:hi)       = patch%area(perm(lo:hi))
+      patch%age(lo:hi)        = patch%age(perm(lo:hi))
+      !--- 3. Recruit bank
+      patch%recruit_pool(:, lo:hi) = patch%recruit_pool(:, perm(lo:hi))
+      !--- 4. Canopy air
+      patch%cas(lo:hi) = patch%cas(perm(lo:hi))
+      !--- 5. Ground surface layers
+      patch%ground_surface(lo:hi) = patch%ground_surface(perm(lo:hi))
+      !--- 6. Soil water and heat
+      patch%soil(lo:hi) = patch%soil(perm(lo:hi))
+      !--- 7. Soil carbon
+      patch%soil_carbon(lo:hi) = patch%soil_carbon(perm(lo:hi))
+      !--- 8. Owed rates
+      patch%owed(lo:hi) = patch%owed(perm(lo:hi))
+      !--- 9. Within-step accumulators
+      patch%decomp_xi(lo:hi) = patch%decomp_xi(perm(lo:hi))
+      patch%litter_in(lo:hi) = patch%litter_in(perm(lo:hi))
+      !--- 10. Solver memory
+      patch%adapt_dt_last(lo:hi) = patch%adapt_dt_last(perm(lo:hi))
+      patch%fast_cost(lo:hi)     = patch%fast_cost(perm(lo:hi))
+   end subroutine permute_patch_fields
+   !--- END GENERATED patch lockstep
+
+   !--- Make room for at least `need` patches, growing 1.5x; a no-op when there is room (as expand_cohort_block).
+   subroutine expand_patch_block(patch, need, n_pft)
+      type(patch_block), intent(inout) :: patch
+      integer(ik),       intent(in)    :: need, n_pft
+      type(patch_block)                :: tmp
+      integer(ik)                      :: newcap
+      if (need <= patch%cap) return
+      newcap = max(need, (patch%cap * 3_ik) / 2_ik + 1_ik)
+      call expand_patch_diag(patch%diag, newcap)      ! in place; the move below leaves it alone
+      call alloc_patch_block(tmp, newcap, n_pft)
+      tmp%n = patch%n
+      call copy_patch_prefix(tmp, patch, patch%n)
+      call move_patch_block(tmp, patch)
+   end subroutine expand_patch_block
+
+   !---~---
+   !   Put old patch perm(k) at position k, k = 1..m, in every per-patch field and the
+   ! diagnostics, and make m the count (as reorder_cohort_block): only the slots the
+   ! permutation moves are copied.
+   !---~---
+   subroutine reorder_patch_block(patch, perm, m)
+      type(patch_block), intent(inout) :: patch
+      integer(ik),       intent(in)    :: perm(:)
+      integer(ik),       intent(in)    :: m
+      integer(ik) :: lo, hi
+      call moved_window(perm, m, lo, hi)
+      if (lo <= hi) call permute_patch_fields(patch, perm, lo, hi)
+      call reorder_patch_diag(patch%diag, perm, m)
+      patch%n = m
+   end subroutine reorder_patch_block
 
    !--- THE PHYSICAL STATE A NEW COHORT IS BORN INTO
 

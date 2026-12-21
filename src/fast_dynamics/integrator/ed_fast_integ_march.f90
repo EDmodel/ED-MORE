@@ -14,7 +14,7 @@ module ed_fast_integ_march
    use ed_constants,             only : n_soil_layer_max
    use ed_therm_lib,             only : cas_temp_to_enthalpy, cas_enthalpy_to_temp
    use ed_biophysics_params,     only : aero_params_t
-   use ed_canopy_aerodynamics,   only : aero_env_t, aero_args_t
+   use ed_canopy_aerodynamics,   only : aero_env_t
    use ed_canopy_air_space,      only : cas_env_t
    use ed_surface,               only : store_exchange_t
    use ed_ground_surface_lib,    only : porous_layer_temp
@@ -26,7 +26,8 @@ module ed_fast_integ_march
    public :: error_control_t, surface_state_t, surface_tend_t, cas_boundary_t, esdirk2_stages_t
    public :: surface_source_slopes_t, march_state_t, march_tend_t, stage_bflux_t, boundary_flux_t
    public :: state_to_array, state_entry_rules, state_init, state_accum, state_extrap, state_sub
-   public :: state_err_diff, zero_like, bflux_zero, bflux_add, bflux_bweight, clamp_cas, clamp_cas_point
+   public :: state_err_diff, state_zero, bflux_zero, bflux_add, bflux_bweight, clamp_cas, clamp_cas_point
+   public :: boundary_amounts_t, amounts_zero, ensure_bflux_cohorts, ensure_cohort_arrays, counted_length
    public :: cas_extrapolate, diagnose_soil_temps, at_temp_bound, STATE_TEMP_MIN, STATE_TEMP_MAX
 
    !---~---
@@ -105,16 +106,17 @@ module ed_fast_integ_march
       !---~---
       !   The box's conductances are the state^n values, which seed the march and the diagnostics; a stage
       ! re-solves them at its own canopy-air state (docs/science/numerical_scheme.md §2, item 3;
-      ! docs/science/canopy_aerodynamics.md §2). mo_live says env and geom below are set: it
+      ! docs/science/canopy_aerodynamics.md §2). mo_live says env and the roughness below are set: it
       ! is false for a hand-built record, which supplies its own conductances (a re-solve from
       ! unset roughness and wind would not converge), true from build_frozen, and false
       ! again in ESDIRK2's stage copy once refreshed, so the Newton's repeated evaluations reuse
       ! it.
       !---~---
-      logical :: mo_live = .false.            ! env and geom are set => re-solve per evaluation
+      logical :: mo_live = .false.            ! env and the roughness are set => re-solve per evaluation
       type(aero_params_t) :: aero_cfg         ! MO constants (copy; POD)
       type(aero_env_t)    :: env              ! the step's aerodynamic environment: the reference level, the canopy air
-      type(aero_args_t)   :: geom             ! the canopy geometry the roughness and displacement come from
+      real(wp) :: displace      = 0.0_wp      ! [m] the canopy's displacement height (flow_geom's)
+      real(wp) :: rough         = 0.0_wp      ! [m] its roughness length
       real(wp) :: nee_biotic    = 0.0_wp      ! [umol/m2/s] frozen biotic CO2 source (Ra+Rh-GPP)
       !---~---
       !   The canopy air's densities and specific heat, held for the step at its start state: the
@@ -283,7 +285,12 @@ module ed_fast_integ_march
       real(wp) :: heat_bottom = 0.0_wp                           ! [W/m2]
    end type stage_bflux_t
 
-   type :: boundary_flux_t                                  ! accumulated AMOUNTS (J/m2, kg/m2, umol/m2)
+   !---~---
+   !   The boundary-flux amounts of a step or a sub-step: the column's (boundary_amounts_t, plain,
+   ! so one assignment resets them) and each cohort's (boundary_flux_t, which extends them, its
+   ! arrays sized by bflux_zero and ensure_bflux_cohorts and kept from step to step).
+   !---~---
+   type :: boundary_amounts_t                               ! accumulated AMOUNTS (J/m2, kg/m2, umol/m2)
       real(wp) :: cas_enth_in = 0.0_wp, cas_enth_out = 0.0_wp
       real(wp) :: cas_vap_in  = 0.0_wp, cas_vap_out  = 0.0_wp
       real(wp) :: cas_co2_in  = 0.0_wp, cas_co2_out  = 0.0_wp
@@ -317,6 +324,9 @@ module ed_fast_integ_march
       real(wp) :: drain_enth_out   = 0.0_wp   ! [J/m2] the drainage's liquid enthalpy
       real(wp) :: rad_net      = 0.0_wp    ! [J/m2]  net radiation the canopy and the ground booked (reported)
       real(wp) :: heat_bottom  = 0.0_wp    ! [J/m2]  heat into the soil column through its bottom (reported)
+   end type boundary_amounts_t
+
+   type, extends(boundary_amounts_t) :: boundary_flux_t
       !---~---
       !   Per-cohort tissue-temperature time integrals [K*s], b-weighted over the stages and summed
       ! over the accepted sub-steps. A tissue's energy is committed from this time average, the
@@ -344,12 +354,13 @@ contains
    pure subroutine state_to_array(y, n, nsl, v)
       type(march_state_t), intent(in)  :: y
       integer(ik),          intent(in)  :: n, nsl
-      real(wp),             intent(out) :: v(:)
+      real(wp),             intent(out) :: v(:)   ! the whole layout, or its counted_length(nsl) leading entries
       integer(ik) :: i, o
       v(1) = y%cas_enthalpy
       v(2) = y%cas_mixr
       v(3) = y%cas_co2
       v(4:3+nsl)       = y%soil_energy(1:nsl)
+      if (size(v, kind=ik) == counted_length(nsl)) return
       v(4+nsl:3+2*nsl) = y%theta(1:nsl)
       o = 3_ik + 2_ik*nsl
       do i = 1_ik, n
@@ -438,7 +449,7 @@ contains
       else if (j == 3_ik) then
          norm_group = GRP_CO2
          in_embedded_error = .true.
-      else if (j <= 3_ik + nsl) then
+      else if (j <= counted_length(nsl)) then
          norm_group = GRP_SE
          in_embedded_error = .true.
       else if (j <= o) then
@@ -452,6 +463,15 @@ contains
          in_embedded_error = .false.         ! surface water
       end if
    end subroutine state_entry_rules
+
+   !---~---
+   !   How many of the layout's entries the embedded error counts (state_entry_rules): they lead
+   ! it, the canopy air's and the soil energy's, so the error norm packs those alone.
+   !---~---
+   pure integer(ik) function counted_length(nsl)
+      integer(ik), intent(in) :: nsl
+      counted_length = 3_ik + nsl
+   end function counted_length
 
    !--- Allocate a state's per-cohort arrays for n cohorts, unless they already are.
    pure subroutine ensure_cohort_arrays(y, n)
@@ -501,7 +521,7 @@ contains
    ! times dt); zero an accumulator; add one sub-step's amounts.
    !---~---
    pure subroutine bflux_bweight(acc, s2, s3, dt, gam)
-      type(boundary_flux_t), intent(out) :: acc
+      type(boundary_amounts_t), intent(out) :: acc
       type(stage_bflux_t),  intent(in)  :: s2, s3
       real(wp),             intent(in)  :: dt, gam
       real(wp) :: b2, b3
@@ -545,20 +565,36 @@ contains
       acc%heat_bottom   = b2*s2%heat_bottom   + b3*s3%heat_bottom
    end subroutine bflux_bweight
 
+   !--- Every amount of n cohorts zero, the per-cohort arrays kept when they already hold n.
    pure subroutine bflux_zero(acc, n)
-      type(boundary_flux_t), intent(out) :: acc
-      integer(ik), optional, intent(in) :: n   ! allocate + zero the per-cohort tissue integrals
-      !--- intent(out) zeroes the scalars; no empty structure constructor (docs/building.md traps).
-      if (present(n)) then
-         allocate(acc%tissue_leaf_int(n), acc%tissue_wood_int(n), acc%transp_coh(n))
-         allocate(acc%tissue_leaf_latent(n), acc%tissue_wood_latent(n))
-         acc%tissue_leaf_int = 0.0_wp
-         acc%tissue_wood_int = 0.0_wp
-         acc%tissue_leaf_latent = 0.0_wp
-         acc%tissue_wood_latent = 0.0_wp
-         acc%transp_coh = 0.0_wp
-      end if
+      type(boundary_flux_t), intent(inout) :: acc
+      integer(ik),           intent(in)    :: n
+      call amounts_zero(acc%boundary_amounts_t)
+      call ensure_bflux_cohorts(acc, n)
+      acc%tissue_leaf_int = 0.0_wp
+      acc%tissue_wood_int = 0.0_wp
+      acc%tissue_leaf_latent = 0.0_wp
+      acc%tissue_wood_latent = 0.0_wp
+      acc%transp_coh = 0.0_wp
    end subroutine bflux_zero
+
+   !--- Every amount zero, by intent(out) (an empty constructor is a docs/building.md trap).
+   pure subroutine amounts_zero(acc)
+      type(boundary_amounts_t), intent(out) :: acc
+   end subroutine amounts_zero
+
+   !--- The per-cohort arrays of n cohorts, kept when they already hold n; their values are the caller's to set.
+   pure subroutine ensure_bflux_cohorts(acc, n)
+      type(boundary_flux_t), intent(inout) :: acc
+      integer(ik),           intent(in)    :: n
+      if (allocated(acc%tissue_leaf_int)) then
+         if (size(acc%tissue_leaf_int, kind=ik) == n) return
+         deallocate(acc%tissue_leaf_int, acc%tissue_wood_int, acc%transp_coh, acc%tissue_leaf_latent,           &
+                    acc%tissue_wood_latent)
+      end if
+      allocate(acc%tissue_leaf_int(n), acc%tissue_wood_int(n), acc%transp_coh(n))
+      allocate(acc%tissue_leaf_latent(n), acc%tissue_wood_latent(n))
+   end subroutine ensure_bflux_cohorts
 
    pure subroutine bflux_add(acc, s)
       type(boundary_flux_t), intent(inout) :: acc
@@ -743,17 +779,16 @@ contains
    end subroutine state_sub
 
    !---~---
-   !   A state for n cohorts with every field zero, so the step-size norm can read an error that
-   ! is already a difference (state_wrms_grouped takes two states).
+   !   A state for n cohorts with every field zero, filled in place, so the step-size norm can
+   ! read an error that is already a difference (state_wrms_grouped takes two states).
    !---~---
-   pure function zero_like(ref, n, nsl) result(z)
-      type(march_state_t), intent(in) :: ref
-      integer(ik),          intent(in) :: n, nsl
-      type(march_state_t) :: z
+   pure subroutine state_zero(n, nsl, z)
+      integer(ik),          intent(in)    :: n, nsl
+      type(march_state_t), intent(inout) :: z
       real(wp) :: v(3_ik + 2_ik*nsl + 4_ik*n)
       v = 0.0_wp
       call array_to_state(v, n, nsl, z)
-   end function zero_like
+   end subroutine state_zero
 
    !--- Re-diagnose every layer's temperature and liquid fraction from the committed energy + water.
    pure subroutine diagnose_soil_temps(y_out, profile, nsl, soil_temp, soil_fliq)

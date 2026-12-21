@@ -89,22 +89,30 @@ contains
       buf%active = .true.
       if (slab_var(v)) then
          allocate(buf%slab(cap), buf%wsum_slab(cap), buf%hits(cap))
+         buf%slab      = 0.0_wp
+         buf%wsum_slab = 0.0_wp
+         buf%hits      = 0_ik
       end if
       call reset_buffer(buf)
    end subroutine alloc_integ_buffer
 
-   !--- Re-seed a buffer for the next period.
+   !---~---
+   !   Re-seed a buffer for the next period. A fold writes only the slots up to n_slab, which it
+   ! raises to cover them, so the slots past it are still zero and only the live ones are reset.
+   !---~---
    subroutine reset_buffer(buf)
       type(integ_buffer_t), intent(inout) :: buf
+      integer(ik) :: n
       buf%scal  = 0.0_wp
       buf%wsum  = 0.0_wp
       buf%nsamp = 0_ik
-      buf%n_slab = 0_ik
       if (allocated(buf%slab)) then
-         buf%slab(:)      = 0.0_wp
-         buf%wsum_slab(:) = 0.0_wp
-         buf%hits(:)      = 0_ik
+         n = min(buf%n_slab, size(buf%slab, kind=ik))
+         buf%slab(1:n)      = 0.0_wp
+         buf%wsum_slab(1:n) = 0.0_wp
+         buf%hits(1:n)      = 0_ik
       end if
+      buf%n_slab = 0_ik
    end subroutine reset_buffer
 
 
@@ -221,13 +229,18 @@ contains
       end select
    end subroutine normalize_scalar
 
-   !--- Slab normalize: one value + validity per live slot [1:n_out].
+   !---~---
+   !   Slab normalize: one value + validity per live slot [1:n_out], and the fill value over the
+   ! rest of the variable's own axis (its buffer's length), which the record's readers may reach
+   ! (a soil-by-patch block, the cohort rows of the record's count); the column past it is never
+   ! read for this variable.
+   !---~---
    subroutine normalize_slab(buf, out, valid, n_out)
-      type(integ_buffer_t), intent(in)  :: buf
-      real(wp),             intent(out) :: out(:)
-      logical,              intent(out) :: valid(:)
-      integer(ik),          intent(out) :: n_out
-      integer(ik) :: i
+      type(integ_buffer_t), intent(in)    :: buf
+      real(wp),             intent(inout) :: out(:)
+      logical,              intent(inout) :: valid(:)
+      integer(ik),          intent(out)   :: n_out
+      integer(ik) :: i, m
       n_out = buf%n_slab
       !---~---
       !   A record row per live slot. A shorter record means the slab was sized before the
@@ -235,8 +248,9 @@ contains
       !---~---
       if (n_out > size(out, kind=ik))                                                            &
          error stop 'ed_output_integrate: a slab is longer than its record (max_slab sized too early)'
-      out(:)   = MISSING_VALUE
-      valid(:) = .false.
+      m = min(size(out, kind=ik), size(buf%slab, kind=ik))
+      out(1:m)   = MISSING_VALUE
+      valid(1:m) = .false.
       do i = 1_ik, n_out
          select case (buf%agg)
          case (AGG_MEAN)

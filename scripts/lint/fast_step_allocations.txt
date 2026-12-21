@@ -3,19 +3,11 @@
 # is missing or the wrong size reuses it from step to step; the others allocate every time they run.
 #
 # Allocate only when missing or resized, or outside the fast step:
-src/fast_dynamics/integrator/ed_fast_integ_frozen.f90 fit                      # the frozen record's arrays, kept at their size
 src/fast_dynamics/integrator/ed_fast_integ_water_types.f90 tend_allocate       # a network evaluation's record, when resized
 src/fast_dynamics/integrator/ed_fast_integ_types.f90 alloc_static_state        # grown by ensure_static_capacity only
 src/fast_dynamics/integrator/ed_fast_integ_types.f90 alloc_dynamic_state       # the tests' own records, outside the fast step
 src/fast_dynamics/processes/ed_canopy_aerodynamics.f90 alloc_aero_out          # grown by ensure_aero_out_capacity only
 src/fast_dynamics/processes/ed_canopy_water.f90 fresh                         # the canopy water's per-cohort arrays, when resized
-src/fast_dynamics/processes/ed_canopy_radiation.f90 alloc_rad_env             # the C API's radiation forcing, outside the fast step
 #
 # Allocate every time they run:
-src/fast_dynamics/processes/ed_canopy_radiation.f90 alloc_rad_out             # the two-stream's output, each radiation solve
-src/fast_dynamics/integrator/ed_fast_integ_radiation.f90 canopy_ground_radiation  # the soil albedo's bands, each radiation solve
-src/fast_dynamics/integrator/ed_fast_integ_frozen.f90 pack_march_start         # the march's start state, each step
-src/fast_dynamics/integrator/ed_fast_integ_march.f90 bflux_zero                # the step's per-cohort amounts, each step
-src/fast_dynamics/integrator/ed_fast_integ_esdirk2.f90 esdirk2_step            # a trial's per-cohort amounts (intent(out)), each trial
-src/fast_dynamics/integrator/ed_fast_integ_rk45.f90 rk45_step                  # a trial's per-cohort amounts (intent(out)), each trial
 src/fast_dynamics/integrator/ed_fast_integ_derivs.f90 march_derivs             # an RK45 stage's per-cohort tendencies, each stage

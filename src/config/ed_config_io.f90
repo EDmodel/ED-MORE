@@ -551,8 +551,10 @@ contains
          w%drift_time_scale = toml_real(tm, 'ground_surface_layer.water.drift_time_scale', w%drift_time_scale)
          w%drift_density_max = toml_real(tm, 'ground_surface_layer.water.drift_density_max', w%drift_density_max)
          call toml_real_list(tm, 'ground_surface_layer.water.conductivity_coeffs', w%conductivity_coeffs)
-         w%grain_growth_file = toml_string(tm, 'ground_surface_layer.water.grain_growth_file', w%grain_growth_file)
-         w%snow_optics_file = toml_string(tm, 'ground_surface_layer.water.snow_optics_file', w%snow_optics_file)
+         associate (st => g%snow_tables)
+            st%grain_growth_file = toml_string(tm, 'ground_surface_layer.water.grain_growth_file', st%grain_growth_file)
+            st%snow_optics_file = toml_string(tm, 'ground_surface_layer.water.snow_optics_file', st%snow_optics_file)
+         end associate
          w%grain_wet_growth_coef = toml_real(tm, 'ground_surface_layer.water.grain_wet_growth_coef', w%grain_wet_growth_coef)
          w%grain_wet_liquid_max = toml_real(tm, 'ground_surface_layer.water.grain_wet_liquid_max', w%grain_wet_liquid_max)
          w%refrozen_radius = toml_real(tm, 'ground_surface_layer.water.refrozen_radius', w%refrozen_radius)

@@ -20,6 +20,7 @@ module ed_fast_integ_water_types
 
    public :: soil_hydrology_t, root_zone_t, plant_water_t, POND, WOOD, LEAF, COHORT_STORES, water_porous_t
    public :: water_drive_t, water_tend_t, water_state_t, water_flows_t, water_work_t, ensure_water_capacity
+   public :: ensure_plant_water, reset_water_drive, reset_soil_hydrology, reset_root_zone
 
    !---~---
    !   The soil-plant water network's nodes (docs/science/soil_plant_water.md §1): the pond is
@@ -59,13 +60,11 @@ module ed_fast_integ_water_types
    !---~---
    !   Root zone over this dt_fast, from the water network: the patch's root uptake, its shares by
    ! layer (sum 1; the root profile when the roots took nothing), and the liquid enthalpy it
-   ! carries out of the soil, by cohort (what each wood is credited) and by layer, at each
-   ! layer's start-of-step temperature.
+   ! carries out of the soil by layer, at each layer's start-of-step temperature.
    !---~---
    type :: root_zone_t
       real(wp) :: uptake        = 0.0_wp          ! [kg/m2/s] the patch's root uptake
       real(wp), allocatable :: root_share(:)      ! [-]       per-layer root-sink shares (sum = 1)
-      real(wp), allocatable :: qloss_frozen(:)    ! [W/m2 ground] (ncoh) advected enthalpy leaving the soil with uptake
       !--- By layer [W/m2], so the soil loses heat where it loses water (docs/science/soil_plant_water.md §5).
       real(wp), allocatable :: root_heat(:)       ! (nsl)
    end type root_zone_t
@@ -82,16 +81,16 @@ module ed_fast_integ_water_types
 
    !---~---
    !   The porous layers in the network, top down (docs/science/ground_surface_layers.md §4):
-   ! each node's layer (LITTER_LAYER), its retention curve and ice, held over the
-   ! step, its depth and its water at the step's start, the water it lacks of its residual, and the
-   ! boundary it evaporates to, by the soil's law, through the porous layers above it. n = 0
-   ! without a porous layer: the network is the pond and the soil.
+   ! each node's layer (LITTER_LAYER), its retention curve and ice, held over the step (its
+   ! Kirchhoff table is its material's, in water_drive_t), its depth and its water at the step's
+   ! start, the water it lacks of its residual, and the boundary it evaporates to, by the soil's
+   ! law, through the porous layers above it. n = 0 without a porous layer: the network is the
+   ! pond and the soil.
    !---~---
    type :: water_porous_t
       integer(ik) :: n = 0_ik                            ! porous layers in the network
       integer(ik) :: slot(N_POROUS) = 0_ik               ! node j's layer (LITTER_LAYER)
       type(soil_layer_curve_t) :: curve(N_POROUS)        ! node j's retention and conductivity
-      type(kirchhoff_curve_t)  :: kirchhoff(N_POROUS)    ! its Kirchhoff table, a van Genuchten material's
       type(soil_ice_t)         :: ice(N_POROUS)          ! its ice, held over the step
       real(wp) :: depth(N_POROUS) = 0.0_wp               ! [m]
       real(wp) :: water(N_POROUS) = 0.0_wp               ! [kg/m2] at the step's start, liquid and ice
@@ -114,6 +113,12 @@ module ed_fast_integ_water_types
       real(wp), allocatable :: e_demand(:)                 ! (ncoh) [kg/m2/s] the stomata's transpiration demand
       type(ground_evap_env_t) :: ground                    ! the ground evaporation's boundary
       type(water_porous_t)    :: porous                    ! the porous layers in the network
+      !---~---
+      !   Each porous material's Kirchhoff table (by its layer, LITTER_LAYER), a van Genuchten
+      ! material's: the run's tables, which a thread's record copies at its first step and keeps
+      ! (reset_water_drive), so a node reads its material's table in place.
+      !---~---
+      type(kirchhoff_curve_t), allocatable :: porous_kirchhoff(:)
    end type water_drive_t
 
    !---~---
@@ -171,7 +176,8 @@ module ed_fast_integ_water_types
    ! when the shape changes: its size, its state and flows, and the Newton scratch. ev(i_start)
    ! is the network at a sub-step's start; Newton evaluates its iterates into the other. sys
    ! holds the flows' Jacobian of the latest evaluation (its factorisation is kept apart);
-   ! sys_start keeps the sub-step's first factorisation, at its start, for the error filter. A
+   ! sys_start keeps the sub-step's first factorisation, at its start, for the error filter, the
+   ! two exchanged (arrowhead_swap) rather than copied. A
    ! sub-step starts where the last accepted one ended, so while start_ready holds, its start's
    ! evaluation and Jacobian are already there.
    !---~---
@@ -196,6 +202,85 @@ module ed_fast_integ_water_types
    end type water_work_t
 
 contains
+
+   !--- The plant water of n cohorts, its arrays kept when they already hold n.
+   pure subroutine ensure_plant_water(plant, n)
+      type(plant_water_t), intent(inout) :: plant
+      integer(ik),         intent(in)    :: n
+      call ensure_length(plant%nplant, n)
+      call ensure_length(plant%sapflow_frozen, n)
+      call ensure_length(plant%uptake_frozen, n)
+   end subroutine ensure_plant_water
+
+   !---~---
+   !   The drive of n cohorts as a step starts: every value back at its default, as a fresh record
+   ! has it, the demand's array kept when it already holds n, and the porous materials' tables kept.
+   !---~---
+   pure subroutine reset_water_drive(drive, n)
+      type(water_drive_t), intent(inout) :: drive
+      integer(ik),         intent(in)    :: n
+      real(wp),                allocatable :: e_demand(:)
+      type(kirchhoff_curve_t), allocatable :: porous_kirchhoff(:)
+      call move_alloc(drive%e_demand, e_demand)
+      call move_alloc(drive%porous_kirchhoff, porous_kirchhoff)
+      call reset_defaults(drive)
+      call move_alloc(e_demand, drive%e_demand)
+      call move_alloc(porous_kirchhoff, drive%porous_kirchhoff)
+      call ensure_length(drive%e_demand, n)
+   contains
+      !--- Every value at its default, by intent(out) (an empty constructor is a docs/building.md trap).
+      pure subroutine reset_defaults(d)
+         type(water_drive_t), intent(out) :: d
+      end subroutine reset_defaults
+   end subroutine reset_water_drive
+
+   !---~---
+   !   The soil water and the root zone of nsl layers as a step starts: every value back at its
+   ! default, as a fresh record has it, the per-layer arrays kept when they already hold nsl.
+   ! They stay allocatable: the network's flows fill them layer by layer, and their readers'
+   ! code, so their round-off, is the same as before they were kept.
+   !---~---
+   pure subroutine reset_soil_hydrology(hydrology, nsl)
+      type(soil_hydrology_t), intent(inout) :: hydrology
+      integer(ik),            intent(in)    :: nsl
+      real(wp), allocatable :: theta1(:)
+      call move_alloc(hydrology%theta1, theta1)
+      call reset_defaults(hydrology)
+      call move_alloc(theta1, hydrology%theta1)
+      call ensure_length(hydrology%theta1, nsl)
+   contains
+      pure subroutine reset_defaults(h)
+         type(soil_hydrology_t), intent(out) :: h
+      end subroutine reset_defaults
+   end subroutine reset_soil_hydrology
+
+   pure subroutine reset_root_zone(roots, nsl)
+      type(root_zone_t), intent(inout) :: roots
+      integer(ik),       intent(in)    :: nsl
+      real(wp), allocatable :: root_share(:), root_heat(:)
+      call move_alloc(roots%root_share, root_share)
+      call move_alloc(roots%root_heat, root_heat)
+      call reset_defaults(roots)
+      call move_alloc(root_share, roots%root_share)
+      call move_alloc(root_heat, roots%root_heat)
+      call ensure_length(roots%root_share, nsl)
+      call ensure_length(roots%root_heat, nsl)
+   contains
+      pure subroutine reset_defaults(r)
+         type(root_zone_t), intent(out) :: r
+      end subroutine reset_defaults
+   end subroutine reset_root_zone
+
+   !--- An array of n elements, kept when it already is one.
+   pure subroutine ensure_length(a, n)
+      real(wp), allocatable, intent(inout) :: a(:)
+      integer(ik),           intent(in)    :: n
+      if (allocated(a)) then
+         if (size(a, kind=ik) == n) return
+         deallocate(a)
+      end if
+      allocate(a(n))
+   end subroutine ensure_length
 
    !---~---
    !   Size the water network for nsl soil layers, n_porous porous layers and ncoh cohorts, keeping

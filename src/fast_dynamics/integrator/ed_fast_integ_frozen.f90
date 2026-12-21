@@ -38,13 +38,15 @@ module ed_fast_integ_frozen
    use ed_canopy_aerodynamics, only : aero_env_t, aero_args_t, aero_out_t, set_aero_env_atm, set_aero_env_canopy
    use ed_pft_params,       only : leaf_photo_table_t, hydraulics_table_t
    use ed_fast_integ_types,       only : fast_dynamic_state_t, fast_static_state_t, fast_forcing_t, &
-                                         fast_output_t, frozen_t, step_exports_t, WORK_WATER_NFAIL, &
+                                         fast_output_t, frozen_t, frozen_plain_t, radiation_work_t, step_exports_t, &
+                                         WORK_WATER_NFAIL, &
                                          WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
                                          WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, &
                                          WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, &
                                          WORK_WATER_NEG_READ, WORK_AERO_REF_HEIGHT_FLOOR
-   use ed_fast_integ_march,       only : march_state_t, surface_state_t, surface_tend_t, cas_boundary_t
-   use ed_fast_integ_water_types, only : plant_water_t, water_work_t, POND, WOOD
+   use ed_fast_integ_march,       only : march_state_t, surface_state_t, surface_tend_t, cas_boundary_t, ensure_cohort_arrays
+   use ed_fast_integ_water_types, only : plant_water_t, water_work_t, POND, WOOD, ensure_plant_water, reset_water_drive, &
+                                         reset_soil_hydrology, reset_root_zone
    use ed_fast_integ_derivs, only : canopy_demand
    use ed_fast_integ_water_derivs, only : set_water_state
    use ed_state_defaults,   only : is_unset_negative
@@ -57,9 +59,9 @@ module ed_fast_integ_frozen
                                         WATER_LAYER, LITTER_LAYER
    use ed_biogeochem_params, only : N_SOIL_POOL
    use ed_canopy_aerodynamics, only : canopy_aerodynamics, cas_atm_conductances
-   use ed_plant_energy,   only : plant_energy_env_t, sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff, &
-                                 tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_EVAP
-   use ed_canopy_water,   only : canopy_water_out_t, canopy_interception,             &
+   use ed_plant_energy,   only : plant_energy_env_t, reset_plant_energy_env, sensible_heat_coeff, leaf_transp_coeff, &
+                                 leaf_surface_evap_coeff, tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_EVAP
+   use ed_canopy_water,   only : canopy_water_out_t, alloc_canopy_water_out, canopy_interception,         &
                                  precip_stream_t, canopy_water_law_t, surface_water_below_floor
    use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
@@ -92,7 +94,8 @@ contains
    ! aerodynamics, the per-cohort rates, the step's GPP, NEE and decomposition scalars, and,
    ! with out%capture, the per-cohort diagnostics (docs/science/diagnostics.md §1, stage [2]).
    !---~---
-   subroutine build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, water, frozen, y, counts)
+   subroutine build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, water, frozen, y, demand_tend, rad, &
+                           counts)
       real(wp),                   intent(in)    :: dt_fast
       type(ed_config_t),          intent(in)    :: cfg
       type(site_surface_t),       intent(in)    :: site
@@ -102,7 +105,9 @@ contains
       type(fast_output_t),        intent(inout) :: out
       type(water_work_t),         intent(inout) :: water    ! the soil-plant water network
       type(frozen_t),             intent(inout) :: frozen
-      type(march_state_t),       intent(out)   :: y
+      type(march_state_t),        intent(inout) :: y          ! the march's start, filled in place
+      type(surface_tend_t),       intent(inout) :: demand_tend   ! the start-of-step surface solve's, reused
+      type(radiation_work_t),     intent(inout) :: rad        ! the two-stream's records, reused
       type(solver_counts_t), optional, intent(inout) :: counts  ! the solves' work (ed_numerics_diagnostics)
       !---~---
       !   The canopy air's temperature and specific humidity at the start state, its pressure, density
@@ -128,7 +133,7 @@ contains
       !---~---
       call ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
       if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground, frozen%surface,   &
-                                                         frozen%veg_surface%frozen_cover, forcing, counts)
+                                                         frozen%veg_surface%frozen_cover, forcing, rad, counts)
 
       !---~---
       !   The processes' rates at the start state. The ground's top beneath the water layer is the
@@ -225,7 +230,7 @@ contains
       call ground_inflow(site%soil_profile, forcing, dynamic, out%aero%ggnet, qcas, rho, &
                          t_soil_top, nsl, cfg%ground_surface, frozen)
       frozen%water_drive%pond_capacity = cfg%ground_surface%water%pond_capacity
-      call transpiration_demand(dt_fast, n, dynamic, frozen, counts)
+      call transpiration_demand(dt_fast, n, dynamic, frozen, demand_tend, counts)
       call porous_network_drive(cfg%ground_surface, frozen)
 
       !--- The start states: the water network's, from the stores' state^n water and an empty pond, and the march's.
@@ -319,157 +324,30 @@ contains
    end subroutine ground_stage
 
    !---~---
-   !   The frozen record for a step, reused from the last: every scalar back at its default, as
-   ! a fresh record has it, and the per-cohort and per-layer arrays kept when their sizes still
-   ! fit. The plant water's heat terms start at zero: the start-of-step surface solves read them
-   ! (as q_extra, whose default is 0) before the water network's flows give them their values.
+   !   The frozen record for a step, reused from the last: its plain records back at their
+   ! defaults, as a fresh record has them, and each record with per-cohort or per-layer arrays
+   ! reset by its own routine, the arrays kept when their sizes still fit (the canopy's surface
+   ! water is sized and cleared where the step catches the rain, intercept_precip). The plant
+   ! water's heat terms start at zero: the start-of-step surface solves read them (as q_extra,
+   ! whose default is 0) before the water network's flows give them their values.
    !---~---
    subroutine prepare_frozen(n, nsl, frozen)
       integer(ik),    intent(in)    :: n, nsl
       type(frozen_t), intent(inout) :: frozen
-      type(frozen_t) :: defaults   ! default-initialised and never written: the defaults
-      type(frozen_t) :: arrays     ! holds the arrays while the scalars are reset
-      call move_frozen_arrays(frozen, arrays)
-      frozen = defaults
-      call move_frozen_arrays(arrays, frozen)
-      call fit(frozen%tissue%h_coeff_leaf, n)
-      call fit(frozen%tissue%g_transp_leaf, n)
-      call fit(frozen%tissue%g_bl_leaf, n)
-      call fit(frozen%tissue%g_st_leaf, n)
-      call fit(frozen%tissue%abs_sw, n)
-      call fit(frozen%tissue%abs_lw, n)
-      call fit(frozen%tissue%h_coeff_w, n)
-      call fit(frozen%tissue%abs_sw_wood, n)
-      call fit(frozen%tissue%abs_lw_wood, n)
-      call fit(frozen%tissue%wood_dry_hcap, n)
-      call fit(frozen%tissue%wood_wmass, n)
-      call fit(frozen%tissue%leaf_dry_hcap, n)
-      call fit(frozen%tissue%leaf_wmass, n)
-      call fit(frozen%tissue%buried, n)
-      call fit(frozen%tissue%leaf_humidity, n)
-      call fit(frozen%tissue%leaf_hcap_per_dt, n)
-      call fit(frozen%tissue%wood_hcap_per_dt, n)
-      call fit(frozen%tissue%t_leaf0, n)
-      call fit(frozen%tissue%t_wood0, n)
-      call fit(frozen%tissue%leaf_surf_fliq0, n)
-      call fit(frozen%tissue%wood_surf_fliq0, n)
-      call fit(frozen%tissue%leaf_surf_u0, n)
-      call fit(frozen%tissue%wood_surf_u0, n)
-      call fit(frozen%tissue%leaf_melt_room, n)
-      call fit(frozen%tissue%leaf_freeze_room, n)
-      call fit(frozen%tissue%wood_melt_room, n)
-      call fit(frozen%tissue%wood_freeze_room, n)
-      call fit(frozen%tissue%qwflux_wl, n)
-      call fit(frozen%tissue%q_wood_net, n)
-      call fit(frozen%tissue%leaf_water_enth, n)
-      call fit(frozen%tissue%wood_water_enth, n)
-      call fit(frozen%tissue%transp_net, n)
-      call fit(frozen%veg_surface%f_wet_c, n)
-      call fit(frozen%veg_surface%g_surf_leaf, n)
-      call fit(frozen%veg_surface%g_surf_wood, n)
-      call fit(frozen%veg_surface%intercept_leaf, n)
-      call fit(frozen%veg_surface%intercept_wood, n)
-      call fit(frozen%veg_surface%transfer_lw, n)
-      call fit(frozen%veg_surface%frozen_cover, n)
-      call fit(frozen%veg_surface%cap_leaf, n)
-      call fit(frozen%veg_surface%cap_wood, n)
-      call fit(frozen%veg_surface%capture_leaf, n)
-      call fit(frozen%veg_surface%capture_wood, n)
-      call fit(frozen%veg_surface%capture_h, n)
-      call fit(frozen%veg_surface%unload_leaf, n)
-      call fit(frozen%veg_surface%unload_wood, n)
-      call fit(frozen%veg_surface%drip_leaf, n)
-      call fit(frozen%veg_surface%drip_wood, n)
-      call fit(frozen%veg_surface%supply_leaf, n)
-      call fit(frozen%veg_surface%supply_wood, n)
-      call fit(frozen%roots%root_share, nsl)
-      call fit(frozen%roots%qloss_frozen, n)
-      call fit(frozen%roots%root_heat, nsl)
-      call fit(frozen%plant%nplant, n)
-      call fit(frozen%plant%sapflow_frozen, n)
-      call fit(frozen%plant%uptake_frozen, n)
-      call fit(frozen%hydrology%theta1, nsl)
-      call fit(frozen%water_drive%e_demand, n)
+      call reset_plain(frozen%frozen_plain_t)
+      call reset_plant_energy_env(frozen%tissue, n)
+      call ensure_plant_water(frozen%plant, n)
+      call reset_water_drive(frozen%water_drive, n)
+      call reset_soil_hydrology(frozen%hydrology, nsl)
+      call reset_root_zone(frozen%roots, nsl)
       frozen%tissue%qwflux_wl(1:n)  = 0.0_wp
       frozen%tissue%q_wood_net(1:n) = 0.0_wp
+   contains
+      !--- Every plain record at its defaults, by intent(out) (an empty constructor is a docs/building.md trap).
+      pure subroutine reset_plain(plain)
+         type(frozen_plain_t), intent(out) :: plain
+      end subroutine reset_plain
    end subroutine prepare_frozen
-
-   !---~---
-   !   Move every array of the frozen record from one record to another (the list prepare_frozen
-   ! sizes). An array this list missed would be freed by the reset and allocated afresh.
-   !---~---
-   subroutine move_frozen_arrays(from, to)
-      type(frozen_t), intent(inout) :: from, to
-      call move_alloc(from%tissue%h_coeff_leaf, to%tissue%h_coeff_leaf)
-      call move_alloc(from%tissue%g_transp_leaf, to%tissue%g_transp_leaf)
-      call move_alloc(from%tissue%g_bl_leaf, to%tissue%g_bl_leaf)
-      call move_alloc(from%tissue%g_st_leaf, to%tissue%g_st_leaf)
-      call move_alloc(from%tissue%abs_sw, to%tissue%abs_sw)
-      call move_alloc(from%tissue%abs_lw, to%tissue%abs_lw)
-      call move_alloc(from%tissue%h_coeff_w, to%tissue%h_coeff_w)
-      call move_alloc(from%tissue%abs_sw_wood, to%tissue%abs_sw_wood)
-      call move_alloc(from%tissue%abs_lw_wood, to%tissue%abs_lw_wood)
-      call move_alloc(from%tissue%wood_dry_hcap, to%tissue%wood_dry_hcap)
-      call move_alloc(from%tissue%wood_wmass, to%tissue%wood_wmass)
-      call move_alloc(from%tissue%leaf_dry_hcap, to%tissue%leaf_dry_hcap)
-      call move_alloc(from%tissue%leaf_wmass, to%tissue%leaf_wmass)
-      call move_alloc(from%tissue%buried, to%tissue%buried)
-      call move_alloc(from%tissue%leaf_humidity, to%tissue%leaf_humidity)
-      call move_alloc(from%tissue%leaf_hcap_per_dt, to%tissue%leaf_hcap_per_dt)
-      call move_alloc(from%tissue%wood_hcap_per_dt, to%tissue%wood_hcap_per_dt)
-      call move_alloc(from%tissue%t_leaf0, to%tissue%t_leaf0)
-      call move_alloc(from%tissue%t_wood0, to%tissue%t_wood0)
-      call move_alloc(from%tissue%leaf_surf_fliq0, to%tissue%leaf_surf_fliq0)
-      call move_alloc(from%tissue%wood_surf_fliq0, to%tissue%wood_surf_fliq0)
-      call move_alloc(from%tissue%leaf_surf_u0, to%tissue%leaf_surf_u0)
-      call move_alloc(from%tissue%wood_surf_u0, to%tissue%wood_surf_u0)
-      call move_alloc(from%tissue%leaf_melt_room, to%tissue%leaf_melt_room)
-      call move_alloc(from%tissue%leaf_freeze_room, to%tissue%leaf_freeze_room)
-      call move_alloc(from%tissue%wood_melt_room, to%tissue%wood_melt_room)
-      call move_alloc(from%tissue%wood_freeze_room, to%tissue%wood_freeze_room)
-      call move_alloc(from%tissue%qwflux_wl, to%tissue%qwflux_wl)
-      call move_alloc(from%tissue%q_wood_net, to%tissue%q_wood_net)
-      call move_alloc(from%tissue%leaf_water_enth, to%tissue%leaf_water_enth)
-      call move_alloc(from%tissue%wood_water_enth, to%tissue%wood_water_enth)
-      call move_alloc(from%tissue%transp_net, to%tissue%transp_net)
-      call move_alloc(from%veg_surface%f_wet_c, to%veg_surface%f_wet_c)
-      call move_alloc(from%veg_surface%g_surf_leaf, to%veg_surface%g_surf_leaf)
-      call move_alloc(from%veg_surface%g_surf_wood, to%veg_surface%g_surf_wood)
-      call move_alloc(from%veg_surface%intercept_leaf, to%veg_surface%intercept_leaf)
-      call move_alloc(from%veg_surface%intercept_wood, to%veg_surface%intercept_wood)
-      call move_alloc(from%veg_surface%transfer_lw, to%veg_surface%transfer_lw)
-      call move_alloc(from%veg_surface%frozen_cover, to%veg_surface%frozen_cover)
-      call move_alloc(from%veg_surface%cap_leaf, to%veg_surface%cap_leaf)
-      call move_alloc(from%veg_surface%cap_wood, to%veg_surface%cap_wood)
-      call move_alloc(from%veg_surface%capture_leaf, to%veg_surface%capture_leaf)
-      call move_alloc(from%veg_surface%capture_wood, to%veg_surface%capture_wood)
-      call move_alloc(from%veg_surface%capture_h, to%veg_surface%capture_h)
-      call move_alloc(from%veg_surface%unload_leaf, to%veg_surface%unload_leaf)
-      call move_alloc(from%veg_surface%unload_wood, to%veg_surface%unload_wood)
-      call move_alloc(from%veg_surface%drip_leaf, to%veg_surface%drip_leaf)
-      call move_alloc(from%veg_surface%drip_wood, to%veg_surface%drip_wood)
-      call move_alloc(from%veg_surface%supply_leaf, to%veg_surface%supply_leaf)
-      call move_alloc(from%veg_surface%supply_wood, to%veg_surface%supply_wood)
-      call move_alloc(from%roots%root_share, to%roots%root_share)
-      call move_alloc(from%roots%qloss_frozen, to%roots%qloss_frozen)
-      call move_alloc(from%roots%root_heat, to%roots%root_heat)
-      call move_alloc(from%plant%nplant, to%plant%nplant)
-      call move_alloc(from%plant%sapflow_frozen, to%plant%sapflow_frozen)
-      call move_alloc(from%plant%uptake_frozen, to%plant%uptake_frozen)
-      call move_alloc(from%hydrology%theta1, to%hydrology%theta1)
-      call move_alloc(from%water_drive%e_demand, to%water_drive%e_demand)
-   end subroutine move_frozen_arrays
-
-   !--- Make a an array of m elements, keeping it when it already is one.
-   pure subroutine fit(a, m)
-      real(wp), allocatable, intent(inout) :: a(:)
-      integer(ik),           intent(in)    :: m
-      if (allocated(a)) then
-         if (size(a, kind=ik) == m) return
-         deallocate(a)
-      end if
-      allocate(a(m))
-   end subroutine fit
 
    !---~---
    !   refresh_canopy_aerodynamics -- the aerodynamic environment: its atmosphere from the
@@ -774,25 +652,7 @@ contains
       type(canopy_water_law_t) :: law
       integer(ik) :: n
       n = static%n
-      veg_surface%intercept_leaf = 0.0_wp
-      veg_surface%intercept_wood = 0.0_wp
-      veg_surface%transfer_lw    = 0.0_wp
-      veg_surface%f_wet_c        = 0.0_wp
-      veg_surface%frozen_cover   = 0.0_wp
-      veg_surface%cap_leaf       = 0.0_wp
-      veg_surface%cap_wood       = 0.0_wp
-      veg_surface%capture_leaf   = 0.0_wp
-      veg_surface%capture_wood   = 0.0_wp
-      veg_surface%capture_h      = 0.0_wp
-      veg_surface%unload_leaf    = 0.0_wp
-      veg_surface%unload_wood    = 0.0_wp
-      veg_surface%drip_leaf      = 0.0_wp
-      veg_surface%drip_wood      = 0.0_wp
-      veg_surface%supply_leaf    = 0.0_wp
-      veg_surface%supply_wood    = 0.0_wp
-      veg_surface%enth_in        = 0.0_wp
-      veg_surface%g_surf_leaf    = 0.0_wp
-      veg_surface%g_surf_wood    = 0.0_wp
+      call alloc_canopy_water_out(veg_surface, n)   ! every cohort's catch and cover at zero
       top = precip_stream_t(rain=forcing%rainfall, snow=forcing%snowfall,                                       &
                             rain_h=precip_enthalpy(1.0_wp, 0.0_wp, forcing%air_temp),                           &
                             snow_h=precip_enthalpy(0.0_wp, 1.0_wp, forcing%air_temp))
@@ -938,7 +798,8 @@ contains
       type(cas_boundary_t),    intent(inout) :: cas
       type(surface_env_t),     intent(inout) :: ground
       cas%aero_cfg     = aero_cfg
-      cas%geom         = geom
+      cas%displace     = geom%displace
+      cas%rough        = geom%rough
       !---~---
       !   Live inputs license the per-stage re-solve; a record not built here (a test fixture)
       ! leaves mo_live false, and its box conductances are used as given.
@@ -966,14 +827,14 @@ contains
    ! The leaf is credited the liquid enthalpy of the sapflow that replaces its transpiration,
    ! as the stages will, estimated as if the sapflow matched it, and the surface is solved again.
    !---~---
-   subroutine transpiration_demand(dt_fast, n, dynamic, frozen, counts)
+   subroutine transpiration_demand(dt_fast, n, dynamic, frozen, sf0, counts)
       real(wp),                   intent(in)    :: dt_fast
       integer(ik),                intent(in)    :: n
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       type(frozen_t),      intent(inout) :: frozen
+      type(surface_tend_t),       intent(inout) :: sf0   ! the solve's tendencies: the thread's, reused
       type(solver_counts_t), optional, intent(inout) :: counts  ! the tissue sweeps' work (ed_numerics_diagnostics)
       type(surface_state_t) :: y_stage
-      type(surface_tend_t)  :: sf0
       type(cas_boundary_t)  :: cas_start   ! the boundary with the pre-pass's conductances
       real(wp)    :: t_up_wl
       integer(ik) :: i
@@ -1034,6 +895,9 @@ contains
       type(surface_layer_t)   :: layer
       real(wp)    :: depth, theta, ice, path
       integer(ik) :: k
+      !--- The porous materials' Kirchhoff tables, the run's, copied into the thread's record once.
+      if (.not. allocated(frozen%water_drive%porous_kirchhoff))                                                &
+         frozen%water_drive%porous_kirchhoff = params%porous_kirchhoff
       associate (o => frozen%water_drive%porous)
          o%n = 0_ik
          path = 0.0_wp
@@ -1047,7 +911,6 @@ contains
             o%depth(o%n)   = depth
             o%water(o%n)   = layer%water
             o%curve(o%n)   = surface_layer_curve(m, layer)
-            o%kirchhoff(o%n) = params%porous_kirchhoff(k)
             o%cover(o%n)     = frozen%ground%porous_cover(k)
             theta = layer%water / (rho_h2o * depth)
             o%air(o%n)     = slot_evaporation_setup(frozen%water_drive%ground, layer%temp, path, m%theta_sat)
@@ -1115,11 +978,13 @@ contains
       real(wp),                   intent(in)  :: dz1         ! [m] the top soil layer's thickness
       real(wp),                   intent(in)  :: film_heat   ! [J/m2] what a film took from it
       integer(ik),                intent(in)  :: n, nsl
-      type(march_state_t),       intent(out) :: y
-      allocate(y%leaf_water_mass(n), y%wood_water_mass(n), y%leaf_surf_water(n), y%wood_surf_water(n))
+      type(march_state_t),        intent(inout) :: y   ! filled in place; its soil layers past nsl are 0
+      call ensure_cohort_arrays(y, n)
       y%cas_enthalpy = dynamic%cas%can_enthalpy
       y%cas_mixr = dynamic%cas%can_mixr
       y%cas_co2 = dynamic%cas%can_co2
+      y%soil_energy = 0.0_wp
+      y%theta = 0.0_wp
       y%soil_energy(1:nsl) = dynamic%soil%energy(1:nsl)
       y%soil_energy(1)     = y%soil_energy(1) - film_heat / dz1
       y%theta(1:nsl)       = dynamic%soil%theta(1:nsl)
@@ -1149,6 +1014,7 @@ contains
       real(wp)    :: share_tot, face_resid, f_in, f_out, u_liq_soil_k(site%soil_profile%n_active)
       real(wp)    :: t_up_wl, u_liq_up, u_liq_leaf, u_liq_wood, sapflow_gnd, uptake_gnd, transp_gnd
       real(wp)    :: top                 ! [kg/m2] net into the top soil layer across its top face
+      real(wp)    :: qloss(static%n)     ! [W/m2 ground] each cohort's uptake's liquid enthalpy, out of the soil
       integer(ik) :: i, k, n, nsl, soff
       n    = static%n
       nsl  = site%soil_profile%n_active
@@ -1217,7 +1083,7 @@ contains
             frozen%roots%root_share(1:nsl) = static%root_frac_patch(1:nsl)
          end if
          do i = 1_ik, n
-            frozen%roots%qloss_frozen(i)   = sum(fl%uptake(1:nsl, i) * u_liq_soil_k(1:nsl)) / dt_fast
+            qloss(i) = sum(fl%uptake(1:nsl, i) * u_liq_soil_k(1:nsl)) / dt_fast
             frozen%plant%sapflow_frozen(i) = fl%sapflow(i) / (max(static%nplant(i), tiny_num) * dt_fast)
             frozen%plant%uptake_frozen(i)  = sum(fl%uptake(1:nsl, i)) / (max(static%nplant(i), tiny_num) * dt_fast)
             frozen%tissue%transp_net(i)    = fl%transp(i) / dt_fast
@@ -1256,7 +1122,7 @@ contains
             uptake_gnd  = sum(fl%uptake(1:nsl, i)) / dt_fast
             transp_gnd  = fl%transp(i) / dt_fast
             frozen%tissue%qwflux_wl(i)  = sapflow_gnd * u_liq_up - (sapflow_gnd - transp_gnd) * u_liq_leaf
-            frozen%tissue%q_wood_net(i) = frozen%roots%qloss_frozen(i) - uptake_gnd * u_liq_wood                &
+            frozen%tissue%q_wood_net(i) = qloss(i) - uptake_gnd * u_liq_wood                                    &
                                           - sapflow_gnd * (u_liq_up - u_liq_wood)
             frozen%tissue%wood_water_enth(i) = (uptake_gnd - sapflow_gnd) * u_liq_wood
             frozen%tissue%leaf_water_enth(i) = (sapflow_gnd - transp_gnd) * u_liq_leaf

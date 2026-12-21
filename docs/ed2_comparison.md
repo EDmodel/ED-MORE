@@ -445,8 +445,9 @@ database.
 
 **The model state.** ED-MORE's `src/state/ed_{cohort,patch,site,polygon}_state_vars.f90` do the job of ED2's
 `memory/ed_state_vars.F90` and are named after it. No module holds the state: it is passed as an argument,
-where ED2 holds it in `edgrid_g`. Every cohort field is listed once in each of a few lockstep routines
-(allocate, free, grow, move, reorder, copy), and every sort, fusion and compaction goes through them. Rates are
+where ED2 holds it in `edgrid_g`. Every cohort and patch field is listed once, in `src/state/state_fields.toml`,
+from which a lint writes the few lockstep routines (allocate, free, grow, move, reorder, copy), and every sort,
+fusion and compaction goes through them. Rates are
 not state: the tendencies are computed into a separate bundle each step and applied at once, where ED2 keeps
 `ddiameter_dt`, `dagb_dt` and `mort_rate` in the cohort type.
 

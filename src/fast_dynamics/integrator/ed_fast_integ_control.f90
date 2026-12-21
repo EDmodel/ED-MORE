@@ -17,7 +17,7 @@ module ed_fast_integ_control
    use ed_config,        only : ed_config_t
    use ed_fast_integ_types,  only : fast_static_state_t
    use ed_fast_integ_march,  only : march_state_t, tol_set_t, error_control_t, GRP_THETA, state_to_array, &
-                                    state_entry_rules
+                                    state_entry_rules, counted_length
    use ed_fast_integ_water_types, only : POND, water_porous_t
    use ed_soil_params,   only : soil_profile_t
    use ed_pft_params,    only : hydraulics_table_t
@@ -97,7 +97,8 @@ contains
       integer(ik),          intent(in) :: n, nsl
       type(tol_set_t),      intent(in) :: tols
       real(wp)    :: err, s
-      real(wp)    :: va(3_ik + 2_ik*nsl + 4_ik*n), vb(3_ik + 2_ik*nsl + 4_ik*n), vr(3_ik + 2_ik*nsl + 4_ik*n)
+      !--- The entries the error counts, which lead the layout: the canopy air's and the soil energy's.
+      real(wp)    :: va(counted_length(nsl)), vb(counted_length(nsl)), vr(counted_length(nsl))
       integer(ik) :: j, grp, cnt
       logical     :: counted
       call state_to_array(a, n, nsl, va)

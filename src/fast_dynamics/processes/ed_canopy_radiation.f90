@@ -20,7 +20,7 @@ module ed_canopy_radiation
 
    public :: ground_optics
    public :: canopy_radiation
-   public :: rad_env_t, rad_out_t, ground_optics_env_t, alloc_rad_env
+   public :: rad_env_t, rad_out_t, ground_optics_env_t, ensure_rad_env, ensure_ground_optics_env
    public :: layer_beam_sources   ! used only by the tests
 
    !---~---
@@ -418,7 +418,7 @@ contains
       real(wp),               intent(in)  :: height(ncoh)   ! [m] ascending; exact ties are co-dominant
       real(wp),               intent(in)  :: lai(ncoh), wai(ncoh)               ! [m2/m2]
       real(wp),               intent(in)  :: leaf_temp(ncoh), wood_temp(ncoh)   ! [K]
-      type(rad_out_t),       intent(out) :: flux        ! absorbed, incident and ground fluxes, and the albedo
+      type(rad_out_t),       intent(inout) :: flux      ! absorbed, incident and ground fluxes, and the albedo
       real(wp), optional,     intent(in)  :: snow_cover(ncoh)   ! [-] the crowns' snow's cover of each cohort
       real(wp), optional,     intent(in)  :: snow_reflect(:), snow_transmit(:)   ! (band) [-] the snow's optics
       integer(ik), optional,  intent(out) :: n_dark     ! the bands skipped as dark (the work counts)
@@ -440,7 +440,7 @@ contains
       real(wp)    :: gc_l, dn_ground, up_ground, albedo, incid_tot, beam_abs_l
       integer(ik) :: b, i, ip
 
-      call alloc_rad_out(flux, forcing%n_band, ncoh)
+      call ensure_rad_out(flux, forcing%n_band, ncoh)
 
       !--- No resolvable cohorts: all radiation reaches the ground.
       if (ncoh < 1_ik) then
@@ -496,7 +496,7 @@ contains
 
       !---~---
       !   Loop the configured bands. A band with no light and no emission (VIS and NIR at
-      ! night) absorbs, reflects and passes nothing: its fluxes keep the zeros alloc_rad_out
+      ! night) absorbs, reflects and passes nothing: its fluxes keep the zeros ensure_rad_out
       ! set, which are what the solve would return.
       !---~---
       if (present(n_dark)) n_dark = 0_ik
@@ -664,32 +664,65 @@ contains
       end do
    end subroutine canopy_radiation
 
-   !--- Allocate the per-band forcing for n_band bands, all zero.
-   subroutine alloc_rad_env(f, n_band)
-      type(rad_env_t), intent(out) :: f            ! the forcing record
-      integer(ik),         intent(in)  :: n_band   ! number of bands
+   !---~---
+   !   The two-stream's records for n_band bands (and n_coh cohorts), every value zero or at its
+   ! default: their arrays are kept when they already have the shape, so a caller that keeps the
+   ! records (the fast step's workspace) allocates them once.
+   !---~---
+   !--- The per-band forcing: the incident light and the ground's boundary.
+   subroutine ensure_rad_env(f, n_band)
+      type(rad_env_t), intent(inout) :: f            ! the forcing record
+      integer(ik),     intent(in)    :: n_band       ! number of bands
       f%n_band = n_band
-      allocate(f%incid_beam(n_band), f%incid_diff(n_band), f%grnd_refl(n_band), f%grnd_emiss(n_band))
-      f%incid_beam = 0.0_wp
-      f%incid_diff = 0.0_wp
-      f%grnd_refl  = 0.0_wp
-      f%grnd_emiss = 0.0_wp
-   end subroutine alloc_rad_env
+      f%cosz   = 1.0_wp
+      call ensure_vector(f%incid_beam, n_band)
+      call ensure_vector(f%incid_diff, n_band)
+      call ensure_vector(f%grnd_refl, n_band)
+      call ensure_vector(f%grnd_emiss, n_band)
+   end subroutine ensure_rad_env
 
-   !--- Allocate the returned fluxes for n_band bands and n_coh cohorts, all zero.
-   subroutine alloc_rad_out(flux, n_band, n_coh)
-      type(rad_out_t), intent(out) :: flux             ! the returned fluxes
-      integer(ik),      intent(in)  :: n_band, n_coh   ! number of bands, number of cohorts
+   !--- The returned fluxes.
+   subroutine ensure_rad_out(flux, n_band, n_coh)
+      type(rad_out_t), intent(inout) :: flux             ! the returned fluxes
+      integer(ik),     intent(in)    :: n_band, n_coh    ! number of bands, number of cohorts
       flux%n_band = n_band
       flux%n_coh  = n_coh
-      allocate(flux%abs_leaf(n_band, n_coh), flux%abs_wood(n_band, n_coh), flux%incid_top(n_band, n_coh))
-      allocate(flux%albedo(n_band), flux%dn_ground(n_band), flux%up_ground(n_band))
-      flux%abs_leaf = 0.0_wp
-      flux%abs_wood = 0.0_wp
-      flux%incid_top = 0.0_wp
-      flux%albedo = 0.0_wp
-      flux%dn_ground = 0.0_wp
-      flux%up_ground = 0.0_wp
-   end subroutine alloc_rad_out
+      call ensure_matrix(flux%abs_leaf, n_band, n_coh)
+      call ensure_matrix(flux%abs_wood, n_band, n_coh)
+      call ensure_matrix(flux%incid_top, n_band, n_coh)
+      call ensure_vector(flux%albedo, n_band)
+      call ensure_vector(flux%dn_ground, n_band)
+      call ensure_vector(flux%up_ground, n_band)
+   end subroutine ensure_rad_out
+
+   !--- The ground's optics: the soil's albedo per band (its emissivity and temperature the caller's to set).
+   subroutine ensure_ground_optics_env(surf, n_band)
+      type(ground_optics_env_t), intent(inout) :: surf
+      integer(ik),               intent(in)    :: n_band   ! number of bands
+      surf%n_band = n_band
+      call ensure_vector(surf%soil_albedo, n_band)
+   end subroutine ensure_ground_optics_env
+
+   !--- An array of n entries, all zero, kept when it already holds n.
+   pure subroutine ensure_vector(a, n)
+      real(wp), allocatable, intent(inout) :: a(:)
+      integer(ik),           intent(in)    :: n
+      if (allocated(a)) then
+         if (size(a) /= n) deallocate(a)
+      end if
+      if (.not. allocated(a)) allocate(a(n))
+      a = 0.0_wp
+   end subroutine ensure_vector
+
+   !--- An array of n1 by n2 entries, all zero, kept when it already has that shape.
+   pure subroutine ensure_matrix(a, n1, n2)
+      real(wp), allocatable, intent(inout) :: a(:,:)
+      integer(ik),           intent(in)    :: n1, n2
+      if (allocated(a)) then
+         if (size(a, 1) /= n1 .or. size(a, 2) /= n2) deallocate(a)
+      end if
+      if (.not. allocated(a)) allocate(a(n1, n2))
+      a = 0.0_wp
+   end subroutine ensure_matrix
 
 end module ed_canopy_radiation

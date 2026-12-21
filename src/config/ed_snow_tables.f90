@@ -15,7 +15,7 @@
 module ed_snow_tables
    use ed_kinds,                 only : wp, ik
    use ed_constants,             only : pi
-   use ed_ground_surface_params, only : water_material_t, snow_tables_t, SNOW_PATH_LEN, N_ALBEDO_Z,         &
+   use ed_ground_surface_params, only : snow_tables_t, SNOW_PATH_LEN, N_ALBEDO_Z,                           &
                                         ALBEDO_Z_MIN, ALBEDO_Z_MAX, BAND_VIS, BAND_NIR, BEAM_DIRECT, BEAM_DIFFUSE
    implicit none
    private
@@ -42,19 +42,18 @@ contains
    end function snow_file_path
 
    !---~---
-   !   load_snow_tables -- the tables from the files w names, each read again only when it names
-   ! another file than the one the tables were read from.
+   !   load_snow_tables -- the tables from the files their keys name, each read again only when its
+   ! key names another file than the one the tables were read from.
    !---~---
-   subroutine load_snow_tables(w, tables)
-      type(water_material_t), intent(in)    :: w
-      type(snow_tables_t),    intent(inout) :: tables
+   subroutine load_snow_tables(tables)
+      type(snow_tables_t), intent(inout) :: tables
       character(len=SNOW_PATH_LEN) :: path
-      path = snow_file_path(w%grain_growth_file, GROWTH_FILE_DEFAULT)
+      path = snow_file_path(tables%grain_growth_file, GROWTH_FILE_DEFAULT)
       if (path /= tables%growth_path) then
          call read_grain_growth(path, tables)
          tables%growth_path = path
       end if
-      path = snow_file_path(w%snow_optics_file, OPTICS_FILE_DEFAULT)
+      path = snow_file_path(tables%snow_optics_file, OPTICS_FILE_DEFAULT)
       if (path /= tables%optics_path) then
          call read_snow_optics(path, tables)
          tables%optics_path = path

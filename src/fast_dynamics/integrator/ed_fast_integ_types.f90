@@ -10,6 +10,7 @@
 !---~---
 module ed_fast_integ_types
    use ed_kinds, only : wp, ik
+   use ed_numerics_diagnostics
    use ed_constants, only : n_soil_layer_max
    use ed_ground_surface_params, only : N_POROUS, N_SURFACE
    use ed_pft_params, only : leaf_photo_table_t
@@ -17,16 +18,16 @@ module ed_fast_integ_types
                                      ground_surface_state_t, ground_store_t, set_cas_air
    use ed_biogeochem_params,   only : N_SOIL_POOL
    use ed_budget_check, only : budget_t
-   use ed_numerics_diagnostics, only : adjustments_t, solver_counts_t
    use ed_timer, only : timer_t
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_plant_energy,   only : plant_energy_env_t
    use ed_canopy_water,   only : canopy_water_out_t
+   use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t
    use ed_surface, only : surface_env_t
    use ed_water_layer, only : water_stage_out_t
    use ed_diag_vars, only : N_CO_FAST_ROWS
    use ed_state_defaults,    only : UNSET_NEGATIVE
-   use ed_fast_integ_march,      only : cas_boundary_t, esdirk2_stages_t, march_state_t
+   use ed_fast_integ_march,      only : cas_boundary_t, esdirk2_stages_t, march_state_t, boundary_flux_t, surface_tend_t
    use ed_fast_integ_water_types, only : plant_water_t, root_zone_t, soil_hydrology_t, water_drive_t, &
                                         water_work_t
    implicit none
@@ -34,6 +35,7 @@ module ed_fast_integ_types
 
    public :: fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t, fast_workspace_t
    public :: step_report_t, step_ledgers_t, step_exports_t, split_fails
+   !--- The step report's work counters, whose indices the polygon shares (ed_numerics_diagnostics).
    public :: WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB, WORK_WATER_NEWTON, WORK_WATER_REJECT, &
              WORK_WATER_NFAIL, WORK_RK45_RESCUE, WORK_CLAMP_STAGE, WORK_WATER_FORCED_NEWTON, &
              WORK_WATER_FORCED_FAST, WORK_WATER_FORCED_CUT, WORK_WATER_FORCED_COHORT, &
@@ -47,7 +49,7 @@ module ed_fast_integ_types
              WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
    public :: ensure_report_records
-   public :: frozen_t
+   public :: frozen_t, frozen_plain_t, radiation_work_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
 
    !---~---
@@ -226,120 +228,6 @@ module ed_fast_integ_types
    end type fast_forcing_t
 
    !---~---
-   !   The work counters of one fast step, the cost axis of a numerics comparison: indices of
-   ! step_report_t%work, set by the step and accumulated site-wide by the fast driver.
-   !---~---
-   integer(ik), parameter :: WORK_INTEG_STEPS  = 1_ik   ! accepted integrator sub-steps
-   integer(ik), parameter :: WORK_INTEG_REJECT = 2_ik   ! rejected integrator steps
-   integer(ik), parameter :: WORK_WATER_NSUB   = 3_ik   ! the water network's accepted sub-steps
-   integer(ik), parameter :: WORK_WATER_NEWTON = 4_ik   ! its Newton iterations
-   integer(ik), parameter :: WORK_WATER_REJECT = 5_ik   ! its rejected sub-steps (too large an error, or Newton failed)
-   integer(ik), parameter :: WORK_WATER_NFAIL  = 6_ik   ! its sub-steps taken at the shortest length although unconverged
-   !---~---
-   !   dt_fast steps whose RK45 step bailed or committed a railed state and were redone on
-   ! ESDIRK2 (docs/science/numerical_scheme.md §3, `rk45`); a persistently high count flags a
-   ! stiff regime.
-   !---~---
-   integer(ik), parameter :: WORK_RK45_RESCUE  = 7_ik
-   !---~---
-   !   Stage-clamp activations: how often clamp_cas bounded a throwaway stage input's canopy air
-   ! so the right-hand side stays evaluable. A rising count means the trial step is too big;
-   ! neither scheme clamps the committed state.
-   !---~---
-   integer(ik), parameter :: WORK_CLAMP_STAGE  = 8_ik
-   !---~---
-   !   Why the water network's sub-steps were taken although unconverged (WORK_WATER_NFAIL):
-   ! those whose Newton had not converged, the rest having failed the error filter; and the class
-   ! of the store whose imbalance (or error) was worst, an eliminated or a detached core node or a
-   ! cohort's store, the rest a core node in the solve. Then the evaluations of an eliminated or
-   ! detached node whose own balance solve_node left unsolved (solved to its tolerance it was not).
-   !---~---
-   integer(ik), parameter :: WORK_WATER_FORCED_NEWTON = 9_ik
-   integer(ik), parameter :: WORK_WATER_FORCED_FAST   = 10_ik
-   integer(ik), parameter :: WORK_WATER_FORCED_CUT    = 11_ik
-   integer(ik), parameter :: WORK_WATER_FORCED_COHORT = 12_ik
-   integer(ik), parameter :: WORK_WATER_NODE_UNSOLVED = 13_ik
-   !---~---
-   !   The water network's core nodes by class over its accepted sub-steps
-   ! (docs/science/soil_plant_water.md §3, "Node classes"): eliminated (fast) and detached (cut),
-   ! for the pond, the porous layers and the soil layers.
-   !---~---
-   integer(ik), parameter :: WORK_WATER_FAST_POND  = 14_ik
-   integer(ik), parameter :: WORK_WATER_FAST_SLOT  = 15_ik
-   integer(ik), parameter :: WORK_WATER_FAST_LAYER = 16_ik
-   integer(ik), parameter :: WORK_WATER_CUT_POND   = 17_ik
-   integer(ik), parameter :: WORK_WATER_CUT_SLOT   = 18_ik
-   integer(ik), parameter :: WORK_WATER_CUT_LAYER  = 19_ik
-   !---~---
-   !   The ground surface's stack (surface_stack_balance) over the evaluations the march committed:
-   ! its Newton iterations, and the evaluations that fell back to Gauss-Seidel sweeps.
-   !---~---
-   integer(ik), parameter :: WORK_STACK_NEWTON     = 20_ik
-   integer(ik), parameter :: WORK_STACK_FALLBACK   = 21_ik
-   !---~---
-   !   The water network's failure paths: the core nodes held out of the network for the rest of
-   ! a step because its Newton failed at the shortest sub-step with that node's balance the worst
-   ! (WORK_WATER_HELD_OUT); the sub-steps forced at the shortest length with no node left to hold
-   ! out, whose unconverged Newton iterate would have committed a store out of its bounds, from
-   ! which the network held still for the rest of the step instead (WORK_WATER_FORCED_HELD); the
-   ! Newton iterations stopped because no backtracked step lowered the merit
-   ! (WORK_WATER_LINE_SEARCH); and the solves of a block of eliminated nodes whose Newton fell back
-   ! to Gauss-Seidel sweeps (WORK_WATER_BLOCK_SWEEP).
-   !---~---
-   integer(ik), parameter :: WORK_WATER_FORCED_HELD = 22_ik
-   integer(ik), parameter :: WORK_WATER_LINE_SEARCH = 23_ik
-   integer(ik), parameter :: WORK_WATER_BLOCK_SWEEP = 24_ik
-   integer(ik), parameter :: WORK_WATER_HELD_OUT    = 25_ik
-   !---~---
-   !   Where the fast step's numerics gave up on an exact answer, each over the committed march. The
-   ! stage Newton (newton_surface_solve) of the canopy air left unconverged, and the stages that
-   ! took its singular-Jacobian damped-diagonal step; the sub-steps accepted at the floor length
-   ! although their error was above tolerance, the non-finite sub-steps committed at the floor, and
-   ! the marches that stopped at the trial cap before the end of the interval; the soil heat's
-   ! Newton left unconverged (soil_energy_step_implicit); and the ground surface stack's
-   ! evaluations whose Gauss-Seidel sweeps reached their cap. The stage counts are of the ESDIRK2
-   ! stages of the accepted sub-steps.
-   !---~---
-   integer(ik), parameter :: WORK_STAGE_UNCONVERGED    = 26_ik
-   integer(ik), parameter :: WORK_STAGE_SINGULAR       = 27_ik
-   integer(ik), parameter :: WORK_MARCH_FLOOR_ERROR    = 28_ik
-   integer(ik), parameter :: WORK_MARCH_NONFINITE      = 29_ik
-   integer(ik), parameter :: WORK_MARCH_TRIAL_CAP      = 30_ik
-   integer(ik), parameter :: WORK_SOIL_HEAT_UNCONVERGED = 31_ik
-   integer(ik), parameter :: WORK_STACK_SWEEP_CAP      = 32_ik
-   !---~---
-   !   Where a floor or a cap bound the step's surface-layer and leaf-solve results, counted at the
-   ! step's start evaluation, the one every stage's conductances come from: the surface layer's
-   ! friction velocity at its floor, a stability sweep held at a bound, the reference wind at its
-   ! floor, the ground's stability at its cap; the cohorts whose in-canopy wind or boundary-layer
-   ! conductance sat at its floor; and the leaves whose stomata sat at the cuticular conductance, whose
-   ! vapour deficit was raised to its floor, or whose Ci solve left its tolerance unmet.
-   !---~---
-   integer(ik), parameter :: WORK_AERO_USTAR_FLOOR = 33_ik   ! surface-layer solves whose friction velocity sat at its floor
-   integer(ik), parameter :: WORK_AERO_ZETA_HELD = 34_ik   ! surface-layer solves in which a sweep held the stability at a bound
-   integer(ik), parameter :: WORK_AERO_WIND_FLOOR = 35_ik   ! solves whose reference wind was raised to its floor
-   integer(ik), parameter :: WORK_AERO_GROUND_STAB_CAP = 36_ik   ! solves whose ground stability sat at its cap
-   integer(ik), parameter :: WORK_AERO_COHORT_WIND_FLOOR = 37_ik   ! cohorts whose in-canopy wind was raised to its floor
-   integer(ik), parameter :: WORK_AERO_GBH_FLOOR = 38_ik   ! leaf and wood boundary-layer conductances at their floor
-   integer(ik), parameter :: WORK_LEAF_AT_G0 = 39_ik   ! leaf solves whose stomata sat at the cuticular conductance
-   integer(ik), parameter :: WORK_LEAF_VPD_FLOOR = 40_ik   ! leaf solves whose vapour deficit was raised to its floor
-   integer(ik), parameter :: WORK_WATER_NEG_READ = 41_ik   ! cohorts whose tissue or surface water read negative
-   integer(ik), parameter :: WORK_LEAF_UNCONVERGED = 42_ik   ! leaf solves whose Ci solve did not meet its tolerance
-   !---~---
-   !   The cohorts that ended the step with a leaf or wood store above its saturated water by more
-   ! than the water network's tolerance. No path of the network fills a store past saturation, so
-   ! a count above zero is a path that does.
-   !---~---
-   integer(ik), parameter :: WORK_TISSUE_OVERFULL = 43_ik
-   !---~---
-   !   The surface-layer solves whose reference height above the zero plane, the wind's or the
-   ! scalars', was raised to its floor of 2 z0: the sensor is within two roughness lengths of the
-   ! patch's zero plane, or below it.
-   !---~---
-   integer(ik), parameter :: WORK_AERO_REF_HEIGHT_FLOOR = 44_ik
-   integer(ik), parameter :: N_WORK                 = 44_ik
-
-   !---~---
    !   The per-patch conservation ledgers. The per-kernel ledgers close by construction;
    ! whole_energy and whole_water set every store against the column's true boundary fluxes,
    ! which is what catches a leak across a seam (docs/science/numerical_scheme.md §5b).
@@ -506,18 +394,17 @@ module ed_fast_integ_types
    ! veg_surface, ground, snow). The CAS <-> atmosphere conductances are re-solved per stage.
    !---~---
 
-   !--- The container: everything held constant over one dt_fast, by physical content.
-   type :: frozen_t
+   !---~---
+   !   The container: everything held constant over one dt_fast, by physical content. Its plain
+   ! records (scalars and fixed arrays) are frozen_plain_t's, which one assignment sets back to
+   ! their defaults, by intent(out); the records with per-cohort arrays extend it, each reset by
+   ! its own routine (prepare_frozen).
+   !---~---
+   type :: frozen_plain_t
       type(cas_boundary_t)         :: cas          ! CAS <-> atmosphere boundary
-      type(plant_energy_env_t)     :: tissue       ! per-cohort leaf/wood energy coefficients + heat store
-      type(canopy_water_out_t)     :: veg_surface         ! the canopy's surface water
       type(surface_env_t)          :: ground       ! what the ground surface reads, the water layer among it
       type(water_stage_out_t)      :: stage        ! the water layer's stage: its free water, and what it moved
       real(wp) :: stage_soil_heat = 0.0_wp         ! [J/m2] the heat a film took from the top soil layer at the stage
-      type(soil_hydrology_t)       :: hydrology    ! the water network's soil flows over the step
-      type(root_zone_t)            :: roots        ! the network's root uptake and its placement by layer
-      type(plant_water_t)          :: plant        ! the network's sapflow and uptake per plant
-      type(water_drive_t)          :: water_drive  ! what drives the water network over the step
       !---~---
       !   The ground's surface layers over the step: the porous layers' energy at its start, and the
       ! water the network leaves them with their own evaporation not yet gone, which the update
@@ -529,13 +416,36 @@ module ed_fast_integ_types
       ! water [kg/m2] and energy [J/m2] the whole-column ledgers start from.
       !---~---
       type(ground_store_t)         :: surface0
+   end type frozen_plain_t
+
+   type, extends(frozen_plain_t) :: frozen_t
+      type(plant_energy_env_t)     :: tissue       ! per-cohort leaf/wood energy coefficients + heat store
+      type(canopy_water_out_t)     :: veg_surface  ! the canopy's surface water
+      type(plant_water_t)          :: plant        ! the network's sapflow and uptake per plant
+      type(water_drive_t)          :: water_drive  ! what drives the water network over the step
+      type(soil_hydrology_t)       :: hydrology    ! the water network's soil flows over the step
+      type(root_zone_t)            :: roots        ! the network's root uptake and its placement by layer
    end type frozen_t
+
+   !---~---
+   !   The two-stream's records (canopy_ground_radiation): its forcing, its output and the
+   ! ground's optics. Their ensure_* routines set every value each solve and keep the arrays.
+   !---~---
+   type :: radiation_work_t
+      type(rad_env_t)           :: forcing
+      type(rad_out_t)           :: flux
+      type(ground_optics_env_t) :: ground
+   end type radiation_work_t
 
    type :: fast_workspace_t
       type(water_work_t)    :: water                         ! the soil-plant water network
       type(frozen_t)        :: frozen                        ! the frozen record (prepare_frozen resets it)
       type(march_state_t)  :: y_march, y_new, y_err, y_lo   ! the ESDIRK2 march's state and trial step
       type(esdirk2_stages_t)    :: stages                        ! the ESDIRK2 step's stages
+      type(march_state_t)  :: y_start, y_end                ! the step's march: its start (build_frozen) and end
+      type(boundary_flux_t) :: step_flux, trial_flux        ! the boundary-flux amounts of the step and of a trial
+      type(surface_tend_t) :: demand_tend                   ! the start-of-step surface solve's (transpiration_demand)
+      type(radiation_work_t) :: radiation                   ! the two-stream's records (canopy_ground_radiation)
       !---~---
       !   This thread's solver counts and patch-level times over the window, which the driver
       ! sums after the patch loop: records of their own, apart from the physics. times%on is the

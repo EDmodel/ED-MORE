@@ -13,7 +13,7 @@ module ed_fast_integ_esdirk2
    use ed_fast_integ_types, only : frozen_t
    use ed_fast_integ_march, only : march_state_t, stage_bflux_t, boundary_flux_t, error_control_t, &
                                    esdirk2_stages_t, state_init, state_extrap, state_err_diff, &
-                                   bflux_bweight, cas_extrapolate
+                                   bflux_bweight, cas_extrapolate, ensure_bflux_cohorts
    use ed_fast_integ_stage,          only : backward_euler_stage, advance_plant_water, &
                                             advance_surf_water_full
    implicit none
@@ -40,7 +40,7 @@ contains
       real(wp),              intent(in)  :: dt
       type(march_state_t),  intent(inout) :: y_out, y_err   ! filled in place
       type(esdirk2_stages_t),    intent(inout) :: stages    ! this thread's stage storage and source slopes
-      type(boundary_flux_t), optional, intent(out) :: bf   ! b-weighted boundary-flux AMOUNTS over dt (ledger)
+      type(boundary_flux_t), optional, intent(inout) :: bf   ! b-weighted boundary-flux AMOUNTS over dt (ledger)
       !--- Stage-clamp count (the report's WORK_CLAMP_STAGE): the stage-3 evaluations with no extrapolation to form.
       integer(ik), optional, intent(inout) :: clamp_n
       type(solver_counts_t), optional, intent(inout) :: counts  ! the stages' solves (ed_numerics_diagnostics)
@@ -82,16 +82,14 @@ contains
          call state_err_diff(Y3, base3, Y2, y, n, nsl, y_err)
          !--- b-weighted boundary-flux amounts, b = (0, 1-gamma, gamma), which telescope exactly.
          if (present(bf)) then
-            call bflux_bweight(bf, bf2, bf3, dt, GAMMA)
+            call bflux_bweight(bf%boundary_amounts_t, bf2, bf3, dt, GAMMA)
             !--- ...the tissue-temperature time integrals the tissues' energy is committed from.
-            allocate(bf%tissue_leaf_int(n), bf%tissue_wood_int(n))
+            call ensure_bflux_cohorts(bf, n)
             bf%tissue_leaf_int(1:n) = dt * ((1.0_wp - GAMMA)*sf2%leaf_temp(1:n) + GAMMA*sf3%leaf_temp(1:n))
             bf%tissue_wood_int(1:n) = dt * ((1.0_wp - GAMMA)*sf2%wood_temp(1:n) + GAMMA*sf3%wood_temp(1:n))
-            allocate(bf%tissue_leaf_latent(n), bf%tissue_wood_latent(n))
             bf%tissue_leaf_latent(1:n) = dt * ((1.0_wp - GAMMA)*sf2%leaf_latent(1:n) + GAMMA*sf3%leaf_latent(1:n))
             bf%tissue_wood_latent(1:n) = dt * ((1.0_wp - GAMMA)*sf2%wood_latent(1:n) + GAMMA*sf3%wood_latent(1:n))
             !--- ...and each cohort's transpiration, the transp_bw the leaf water was debited.
-            allocate(bf%transp_coh(n))
             bf%transp_coh(1:n) = dt * transp_bw(1:n)
          end if
       end associate

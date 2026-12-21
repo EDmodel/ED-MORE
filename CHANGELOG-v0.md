@@ -963,6 +963,25 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   evaporating temperature is its top node's (it has no skin temperature of its own), the canopy air's three
   conductances take one profile factor, and the water network's page names its seven output counters, its
   modules and its gravity ramp as the code has them. No result changes. (#134)
+- The fast step keeps its working records from step to step instead of allocating them again. The
+  frozen record is reset by its structure, a plain part set back to its defaults and one reset routine
+  for each record with arrays, rather than by a hand-kept list; the march's start and end states, its
+  boundary-flux amounts and the two-stream's records live in each thread's workspace; the water network
+  exchanges its two Newton systems rather than copying one every sub-step; the error norm packs only the
+  canopy air and the soil it counts; and each thread keeps its workspace for the whole run, sized and
+  first written by that thread. A run reads its census in two passes, sized once, and a restart opens its
+  state file once and reads each polygon's growth history in one call. Every cohort and patch field is
+  listed once, in `src/state/state_fields.toml`, and `scripts/lint/check_state_fields.py --write` writes
+  the types, the lockstep routines and the state file's cohort variables from it (the lint fails when
+  they differ); the state file's variables and values are unchanged. A reorder copies only the slots
+  from the first to the last that move, so a day whose cohort order holds copies nothing. The polygon's
+  work counters are one array indexed by the counters' names (`src/share/ed_numerics_diagnostics.f90`). The
+  output staging is zeroed, and a period's slabs reset and filled, only over their live part; the writer
+  and the fast driver keep their buffers over the run; and the snow file keys moved out of the record
+  the fast step copies. Bit for bit. BCI's year on 40 threads takes 21 % less CPU and 37 % less wall
+  time (starting its polygon, mostly the census read, fell from 13 to 1.3 s; the daily slow step from
+  3.0 to 2.2 s); example 06's region 06 over January and February 9 % less CPU and 8 % less wall time;
+  a 10-day BCI run on one thread 8–10 % less. (#137)
 - The heat through the soil column's bottom (`mean_heat_bottom_py`), the throughfall (`mean_throughfall_py`) and
   the ecosystem and autotrophic respiration (`mean_reco_py`, `mean_raut_py`) are summed from the fluxes that make
   them, not formed as a budget's remainder: the bottom face's heat as the soil heat booked it, the rain and snow

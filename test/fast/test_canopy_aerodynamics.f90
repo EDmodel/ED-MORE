@@ -683,7 +683,7 @@ contains
       integer(ik) :: k
       env = neutral_env(U)
       call flow_geom(cfg, 1_ik, [H], [PAI], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
-      call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm, env%shv_atm, gh, gv, gc)
+      call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm, env%shv_atm, gh, gv, gc)
       ln    = log((ZREF - geom%displace) / geom%rough)
       g_log = RHO * von_karman ** 2 * U / ln ** 2
       call check('neutral: g = rho_dry kappa^2 u / ln^2((zref - d)/z0)', gh, g_log, 1.0e-12_wp * g_log)
@@ -693,7 +693,7 @@ contains
       !--- More wind conducts more: neutral, in proportion to it.
       do k = 1_ik, 4_ik
          env = neutral_env(U * 2.0_wp ** (k - 1_ik))
-         call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
+         call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
       end do
       call check_true('a stronger wind conducts more', all(g(2:) > g(:3)), minval(g(2:) - g(:3)))
       call check('neutral, the conductance is linear in the wind', g(4), 8.0_wp * g(1), 1.0e-12_wp * g(4))
@@ -701,7 +701,7 @@ contains
       env = neutral_env(U)
       do k = 1_ik, 4_ik
          call flow_geom(cfg, 1_ik, [2.5_wp * 2.0_wp ** (k - 1_ik)], [PAI], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
-         call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
+         call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
       end do
       call check_true('a rougher canopy conducts more (h 2.5, 5, 10, 20 m)', all(g(2:) > g(:3)),               &
                       minval(g(2:) - g(:3)))
@@ -709,7 +709,7 @@ contains
       do k = 1_ik, 4_ik
          exposed = crown_exposed_fraction(2.0_wp, PACK_DEPTH(k), 0.5_wp, 0.0_wp)
          call flow_geom(cfg, 1_ik, [2.0_wp], [1.5_wp * exposed], [0.0_wp], PACK_DEPTH(k), cfg%soil_rough, geom, ratio)
-         call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
+         call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
       end do
       call check_true('a canopy on a deepening pack conducts less', all(g(2:) < g(:3)), maxval(g(2:) - g(:3)))
       !---~---
@@ -717,8 +717,8 @@ contains
       ! (unstable) more.
       !---~---
       call flow_geom(cfg, 1_ik, [H], [PAI], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
-      call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm - 3.0_wp, env%shv_atm, g(1), gv, gc)
-      call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm + 3.0_wp, env%shv_atm, g(2), gv, gc)
+      call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm - 3.0_wp, env%shv_atm, g(1), gv, gc)
+      call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm + 3.0_wp, env%shv_atm, g(2), gv, gc)
       call check_true('stable canopy air conducts less than neutral', g(1) < gh, gh - g(1))
       call check_true('unstable canopy air conducts more than neutral', g(2) > gh, g(2) - gh)
       !---~---
@@ -732,7 +732,7 @@ contains
       call canopy_aerodynamics(cfg, env, geom, 1_ik, ratio, [env%can_temp], [env%can_temp], [0.05_wp], [0.02_wp], out)
       call cas_atm_conductances(RHO, out%ustar, out%heat_transfer_factor, out%vapour_transfer_factor, gk_h, gk_v, &
                                 gk_c)
-      call canopy_air_conductances(cfg, env, geom, RHO, env%can_temp, env%can_shv, gh, gv, gc)
+      call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%can_temp, env%can_shv, gh, gv, gc)
       call check('the kernel''s u* through cas_atm_conductances: the re-solved enthalpy conductance', gk_h, gh,   &
                  1.0e-12_wp * gh)
       call check('... and the re-solved vapour and CO2 conductances', abs(gk_v - gv) / gv + abs(gk_c - gc) / gc,  &

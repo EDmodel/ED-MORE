@@ -30,7 +30,7 @@ module ed_fast_integ_stepper
                                          WORK_AERO_REF_HEIGHT_FLOOR, WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, &
                                          WORK_WATER_NEG_READ, WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT
    use ed_fast_integ_march,       only : march_state_t, boundary_flux_t, error_control_t, state_init, &
-                                         state_sub, zero_like, bflux_zero, bflux_add
+                                         state_sub, state_zero, bflux_zero, bflux_add
    use ed_fast_integ_control,       only : build_error_control, state_wrms_grouped, step_control_factor
    use ed_fast_integ_frozen,        only : build_frozen, record_water_flows
    use ed_fast_integ_water,    only : water_step
@@ -78,8 +78,6 @@ contains
       type(fast_dynamic_state_t), intent(inout) :: dynamic
       type(fast_output_t),        intent(inout) :: out       ! sized by the caller (ensure_output_capacity)
       type(fast_workspace_t),     intent(inout) :: work      ! this thread's step storage, reused step to step
-      type(march_state_t)   :: y, y_out
-      type(boundary_flux_t)   :: acc
       type(commit_amounts_t) :: moved
       type(error_control_t)  :: ec, ec_rk45
       real(wp)    :: dt0, dt_warm
@@ -123,9 +121,9 @@ contains
       ! time-mean flows are constants of the march (operator splitting; docs/science/
       ! numerical_scheme.md §2).
       !---~---
-      associate (frozen => work%frozen)
-      call build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, work%water, frozen, y,                &
-                        counts=work%counts)
+      associate (frozen => work%frozen, y => work%y_start, y_out => work%y_end, acc => work%step_flux)
+      call build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, work%water, frozen, y, work%demand_tend, &
+                        work%radiation, counts=work%counts)
       call add_time_since(work%times, TM_STEP_FROZEN, lap)
       call water_step(dt_fast, static, site%soil_profile, site%soil, cfg%pft%hydraulics, frozen%water_drive,     &
                       ec%tols, work%water, out%report%work, counts=work%counts)
@@ -210,7 +208,7 @@ contains
          real(wp)    :: plant
          if (.not. out%report%adjustments%on) return
          associate (adj => out%report%adjustments, w => out%report%work, ex => out%report%exports,                &
-                    fz => work%frozen)
+                    fz => work%frozen, acc => work%step_flux)
             call count_adjustment(adj, ADJ_HELD_LATENT, 1_ik)
             plant = 0.0_wp
             do i = 1_ik, n
@@ -267,7 +265,7 @@ contains
       type(march_state_t),  intent(inout) :: y_out  ! filled in place
       type(fast_workspace_t), intent(inout) :: work  ! this thread's march and stage storage
       integer(ik),           intent(out) :: nsteps, nrej
-      type(boundary_flux_t), optional, intent(out) :: acc  ! accumulated boundary-flux amounts (ledger)
+      type(boundary_flux_t), optional, intent(inout) :: acc  ! accumulated boundary-flux amounts (ledger)
       !---~---
       !   Warm start (docs/science/numerical_scheme.md §3 `esdirk2`): the last accepted step that the
       ! interval's end did not cut short, or larger, what an end-cut step's controller proposes,
@@ -291,14 +289,14 @@ contains
       !---~---
       integer(ik), optional, intent(inout) :: work_count(:)
 
-      type(boundary_flux_t) :: bfsub
       real(wp)             :: t, dt, err, fac, dt_floor
       real(wp)             :: dt_try, dt_warm
       integer(ik)          :: trial_cap, k
       logical              :: clamped
       trial_cap = ESDIRK2_TRIAL_CAP
       if (scheme == INTEG_RK45) trial_cap = RK45_WORK_CAP
-      associate (y => work%y_march, y_new => work%y_new, y_err => work%y_err, y_lo => work%y_lo)
+      associate (y => work%y_march, y_new => work%y_new, y_err => work%y_err, y_lo => work%y_lo,                 &
+                 bfsub => work%trial_flux)
          if (present(acc)) call bflux_zero(acc, n)
          !---~---
          !   Sub-step floor t_end/64, at least 1e-2 s. ESDIRK2's backward-Euler stages are L-stable,
@@ -335,7 +333,7 @@ contains
             case (INTEG_RK45)
                call rk45_step(y, frozen, site, n, nsl, dt, y_new, y_err, bf=bfsub, clamp_stage_n=clamp_n,         &
                               counts=work%counts)
-               y_lo = zero_like(y_err, n, nsl)
+               call state_zero(n, nsl, y_lo)
                err = state_wrms_grouped(y_err, y_lo, y_new, n, nsl, ec%tols)
             case default
                call esdirk2_step(y, frozen, site, ec, n, nsl, dt, y_new, y_err, work%stages, bf=bfsub,      &

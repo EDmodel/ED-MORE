@@ -912,7 +912,7 @@ module test_slow_dynamics_seam
    use ed_test_soil_grid, only : geometric_layer_bottoms
    use ed_constants,     only : n_soil_layer_max, day_sec
    use ed_soil_hydr_lib,   only : SOIL_RETENTION_VG
-   use ed_fast_dynamics,         only : fast_dynamics
+   use ed_fast_dynamics,         only : fast_dynamics, fast_threads_t
    use ed_init,                  only : init_fast_state
    use ed_slow_dynamics, only : advance_slow_dynamics
    use ed_slow_ledger, only : slow_ledger_t
@@ -928,6 +928,7 @@ module test_slow_dynamics_seam
    integer(ik), parameter :: NSL = 10_ik
    type(ed_config_t)    :: cfg
    type(polygon_t)      :: poly
+   type(fast_threads_t) :: threads        ! the fast loop's step data, kept over the windows as a run keeps it
    type(soil_profile_t) :: test_profile   ! the site's soil column (use_test_column)
    real(wp) :: total0, total1
    type(slow_ledger_t) :: seam   ! an inactive ledger, which keeps the run's seam worsts
@@ -971,7 +972,7 @@ contains
       ! pool seeded above) THEN advance_slow_dynamics (vegetation turnover -> litter, then the
       ! daily soil_carbon_step consuming that litter + xi_int).
       !---~---
-      call fast_dynamics(poly, cfg, worst_energy=we, worst_water=ww, n_budget_fail=n_budget_fail)
+      call fast_dynamics(poly, cfg, threads, worst_energy=we, worst_water=ww, n_budget_fail=n_budget_fail)
       call check(n_budget_fail == 0_ik, 'fast loop whole-column budgets closed (n_fail == 0)')
 
       block
@@ -1023,7 +1024,7 @@ contains
          call init_fast_state(poly2, cfg)
          poly2%patch%soil_carbon(1)%carbon(IP_SLOW) = 500.0_wp
          totalA = poly2%patch%soil_carbon(1)%carbon(IP_SLOW)
-         call fast_dynamics(poly2, cfg)
+         call fast_dynamics(poly2, cfg, threads)
          call advance_slow_dynamics(poly2, cfg, no_ledger)
          totalB = sum(poly2%patch%soil_carbon(1)%carbon)
          call check_close(totalB, totalA, 1.0e-12_wp, 'soil_carbon_on=.false.: pool exactly untouched')
@@ -1085,7 +1086,7 @@ module test_slow_dynamics_diag
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_test_soil_grid, only : geometric_layer_bottoms
    use ed_soil_hydr_lib,         only : SOIL_RETENTION_VG
-   use ed_fast_dynamics,         only : fast_dynamics
+   use ed_fast_dynamics,         only : fast_dynamics, fast_threads_t
    use ed_init,                  only : init_fast_state
    use ed_slow_dynamics, only : advance_slow_dynamics, advance_boundary_dynamics, vegetation_dynamics
    use ed_test_support,          only : banner, build_test_config, check, check_close, check_true
@@ -1100,6 +1101,7 @@ module test_slow_dynamics_diag
    integer(ik), parameter :: NSL = 10_ik
    type(ed_config_t)    :: cfg
    type(polygon_t)      :: poly
+   type(fast_threads_t) :: threads        ! the fast loop's step data, kept over the windows as a run keeps it
    type(soil_profile_t) :: test_profile   ! the site's soil column (use_test_column)
    real(wp)             :: x(8), pool0, pool1, elapsed_yr, frac_expected
    integer(ik)          :: np
@@ -1140,7 +1142,7 @@ contains
       call alloc_patch_diag(poly%patch%diag, max(poly%patch%cap, 1_ik), .true.)
 
       !--- 1. THE FIXTURE MIRRORS THE DRIVER: one fast window weighs exactly one slow step.
-      call fast_dynamics(poly, cfg)
+      call fast_dynamics(poly, cfg, threads)
       call check_close(poly%patch%diag%w(1), cfg%dt_slow, 1.0e-9_wp,                                  &
                        'fast window accumulates exactly dt_slow of weight (the fixture mirrors the driver)')
       elapsed_yr = poly%patch%diag%w(1) / yr_sec
@@ -1190,7 +1192,7 @@ contains
       block
          call reset_step_diagnostics(poly)                          ! the output has read step 1
          call advance_boundary_dynamics(poly, cfg, .true., .true., no_ledger)  ! new month AND new year
-         call fast_dynamics(poly, cfg)                              ! the next step's window
+         call fast_dynamics(poly, cfg, threads)                              ! the next step's window
          elapsed_yr = poly%patch%diag%w(1) / yr_sec
          call check_close(poly%patch%diag%w(1), cfg%dt_slow, 1.0e-9_wp,                               &
                           'the window after the boundary weighs exactly one slow step')

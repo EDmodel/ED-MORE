@@ -27,22 +27,7 @@ module ed_fast_dynamics
    use ed_fast_integ_types,         only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
                                            fast_output_t, fast_workspace_t, step_report_t, &
                                            ensure_static_capacity, ensure_dynamic_capacity, &
-                                           ensure_forcing_capacity, ensure_output_capacity, N_WORK, &
-                                           WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB, &
-                                           WORK_WATER_NEWTON, WORK_WATER_REJECT, WORK_WATER_NFAIL, &
-                                           WORK_RK45_RESCUE, WORK_CLAMP_STAGE, WORK_STAGE_UNCONVERGED, &
-                                           WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR, &
-                                           WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, &
-                                           WORK_SOIL_HEAT_UNCONVERGED, WORK_STACK_FALLBACK, &
-                                           WORK_STACK_SWEEP_CAP, WORK_WATER_FORCED_NEWTON, &
-                                           WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT, &
-                                           WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, &
-                                           WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP, &
-                                           WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, &
-                                           WORK_LEAF_AT_G0, WORK_LEAF_VPD_FLOOR, &
-                                           WORK_LEAF_UNCONVERGED, &
-                                           WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR, &
-                                           split_fails
+                                           ensure_forcing_capacity, ensure_output_capacity, N_WORK, split_fails
    use ed_fast_integ_march,         only : surface_source_slopes_t
    use ed_fast_integ_stepper,          only : fast_step
    use ed_fast_state,           only : gather_patch, scatter_patch, accumulate_fast_to_slow,  &
@@ -53,7 +38,7 @@ module ed_fast_dynamics
    implicit none
    private
 
-   public :: fast_dynamics
+   public :: fast_dynamics, fast_threads_t
 
    !---~---
    !   Slots of the reduction staging: each (patch, sub-step) writes its own cells, folded in patch
@@ -71,7 +56,7 @@ module ed_fast_dynamics
    !---~---
    !   Everything one fast step reads and writes besides cfg and the site, one per thread: the
    ! patch's static and dynamic state, its forcing, the step's output and its workspace.
-   ! Each is sized once per window, to the largest patch, and every reader loops to the
+   ! Each is sized to the largest patch its thread has met, and every reader loops to the
    ! active count, never to size().
    !---~---
    type :: fast_step_data_t
@@ -86,6 +71,22 @@ module ed_fast_dynamics
       !---~---
       type(fast_workspace_t), allocatable :: work
    end type fast_step_data_t
+
+   !---~---
+   !   The patch loop's step data, one slot per thread, kept over the run: its own thread sizes
+   ! a slot and writes it first (ensure_step_data, in the loop), so its memory is that thread's
+   ! and a window allocates nothing the last one had. A step reads nothing a patch leaves in
+   ! them: every record the step reads it sets first (docs/science/numerical_scheme.md §6a).
+   ! A region keeps one per thread of its polygon loop (polygon_step); a test keeps its own.
+   !---~---
+   type :: fast_threads_t
+      type(fast_step_data_t), allocatable :: slot(:)
+      !---~---
+      !   The window's per-(sub-step, patch) reduction staging (N_RED, sub-step, patch), grown to
+      ! the largest window and kept: every cell a window reads it assigns first.
+      !---~---
+      real(wp), allocatable :: red_site(:,:,:)
+   end type fast_threads_t
 
 contains
 
@@ -131,12 +132,13 @@ contains
    ! (poly%deferred%seed_canopy_air) puts the canopy air at the window's first sample and clears
    ! the flag.
    !---~---
-   subroutine fast_dynamics(poly, cfg, met_src, met_cur, step_start, worst_energy, worst_water,  &
+   subroutine fast_dynamics(poly, cfg, threads, met_src, met_cur, step_start, worst_energy, worst_water,  &
                             n_budget_fail, out_bufs, run_energy_budget, run_water_budget,      &
                             run_face_budget, patch_threads, run_work, run_split_fail, run_times,       &
                             run_counts, run_adjustments)
       type(polygon_t),      intent(inout) :: poly
       type(ed_config_t),  intent(in)      :: cfg
+      type(fast_threads_t), intent(inout) :: threads              ! the patch loop's step data, kept over the run
       type(met_source_t), optional, intent(in)    :: met_src       ! the run's forcing source (read-only here)
       type(met_cursor_t), optional, intent(inout) :: met_cur       ! this polygon's cursor (per-sub-step met)
       type(ed_time_t),    optional, intent(in)    :: step_start    ! calendar time at the start of this slow step
@@ -180,7 +182,6 @@ contains
       !   Reduction staging: one cell per (slot, sub-step, patch), assigned once in the patch loop
       ! (so never zeroed) and folded into the polygon in patch order after it.
       !---~---
-      real(wp),       allocatable :: red_site(:,:,:)                           ! (N_RED, sub-step, patch)
       real(wp),       allocatable :: red_worst_energy(:), red_worst_water(:)   ! (patch); max-folded
       type(budget_t), allocatable :: red_budget_energy(:), red_budget_water(:) ! (patch); area-merged
       type(budget_t), allocatable :: red_budget_face(:)                        ! (patch); area-merged
@@ -190,12 +191,6 @@ contains
       integer(ik),    allocatable :: patch_work(:,:)                             ! (N_WORK, patch) work over the steps
       real(wp),       allocatable :: rain_sub(:), snow_sub(:)                  ! (sub-step) the patches' split
       type(budget_t) :: site_energy_budget, site_water_budget, site_face_budget
-      !---~---
-      !   The step data: one per thread, indexed by thread number and aliased with `associate`
-      ! in the loop. An array, not OpenMP private copies or BLOCK locals, which ifx builds
-      ! through shared compiler-made storage (docs/building.md, "Compilers").
-      !---~---
-      type(fast_step_data_t), allocatable :: step_data(:)
       real(wp)    :: area
       real(wp)    :: t_buried   ! [K] the ground's surface, where a buried crown sits
       integer(ik) :: ip, isub, npatch, ncoh_max, nsub, n_thread, ith, is_p, k, iv
@@ -281,23 +276,31 @@ contains
       end if
 
       !--- The per-(sub-step, patch) reduction staging; every cell is assigned, so none is zeroed.
-      allocate(red_site(N_RED, nsub, max(npatch,1_ik)))
+      if (allocated(threads%red_site)) then
+         if (size(threads%red_site, 2, kind=ik) < nsub .or. size(threads%red_site, 3, kind=ik) < max(npatch, 1_ik)) &
+            deallocate(threads%red_site)
+      end if
+      if (.not. allocated(threads%red_site)) allocate(threads%red_site(N_RED, nsub, max(npatch, 1_ik)))
       allocate(red_budget_energy(max(npatch,1_ik)), red_budget_water(max(npatch,1_ik)))
       allocate(red_budget_face(max(npatch,1_ik)))
       allocate(red_worst_energy(max(npatch,1_ik)), red_worst_water(max(npatch,1_ik)),               &
                red_nfail(max(npatch,1_ik)), patch_work(N_WORK, max(npatch,1_ik)))
       allocate(red_nfail_split(max(npatch,1_ik)), red_adjustments(max(npatch,1_ik)))
 
-      !--- The step data, sized to the largest patch.
+      !---~---
+      !   The step data: a slot per thread, indexed by thread number and aliased with `associate`
+      ! in the loop, which its thread sizes to the largest patch. An array, not OpenMP private
+      ! copies or BLOCK locals, which ifx builds through shared compiler-made storage
+      ! (docs/building.md, "Compilers").
+      !---~---
       ncoh_max = 0_ik
       do ip = 1_ik, npatch
          ncoh_max = max(ncoh_max, poly%patch%cohort_count(ip))
       end do
-      allocate(step_data(n_thread))
-      do ith = 1_ik, n_thread
-         call ensure_step_data(step_data(ith), ncoh_max, poly%cohort%diag%active)
-         step_data(ith)%work%times%on = times%on
-      end do
+      if (allocated(threads%slot)) then
+         if (size(threads%slot) < n_thread) deallocate(threads%slot)
+      end if
+      if (.not. allocated(threads%slot)) allocate(threads%slot(n_thread))
 
       !---~---
       !   A tower's sensor stands a fixed height above the site's mean zero plane, so each patch's
@@ -314,8 +317,9 @@ contains
          do iv = 1_ik, npatch
             ith = 1_ik
             !$ ith = int(omp_get_thread_num(), ik) + 1_ik
-            call gather_patch(poly, cfg, iv, step_data(ith)%static, step_data(ith)%dynamic)
-            patch_displace(iv) = step_data(ith)%static%displace
+            call ensure_step_data(threads%slot(ith), ncoh_max, poly%cohort%diag%active, times%on)
+            call gather_patch(poly, cfg, iv, threads%slot(ith)%static, threads%slot(ith)%dynamic)
+            patch_displace(iv) = threads%slot(ith)%static%displace
          end do
          call site_mean_displacement(poly, patch_displace, site_displace)
       end if
@@ -352,7 +356,8 @@ contains
          !--- This thread's step data; without OpenMP the `!$` line is a comment: slot 1.
          ith = 1_ik
          !$ ith = int(omp_get_thread_num(), ik) + 1_ik
-         associate (sd => step_data(ith))
+         call ensure_step_data(threads%slot(ith), ncoh_max, poly%cohort%diag%active, times%on)
+         associate (sd => threads%slot(ith))
          is_p = poly%patch%owner_site(ip)
          area = patch_polygon_area(poly, ip)
          sub_lap = clock_now(sd%work%times)
@@ -369,9 +374,9 @@ contains
          do isub = 1_ik, nsub
             !--- The patch's forcing, the site's air temperature (thermal acclimation) and the precipitation split.
             call patch_forcing(cfg, sd%static, met_site(isub, is_p), do_forcing, site_displace(is_p), sd%forcing)
-            red_site(RED_TAIR_DAY, isub, ip) = met_site(isub, is_p)%air_temp
-            red_site(RED_RAINF,      isub, ip) = area * sd%forcing%rainfall
-            red_site(RED_SNOWFALL,   isub, ip) = area * sd%forcing%snowfall
+            threads%red_site(RED_TAIR_DAY, isub, ip) = met_site(isub, is_p)%air_temp
+            threads%red_site(RED_RAINF,      isub, ip) = area * sd%forcing%rainfall
+            threads%red_site(RED_SNOWFALL,   isub, ip) = area * sd%forcing%snowfall
             call add_time_since(sd%work%times, TM_PATCH_FORCING, sub_lap)
 
             call fast_step(cfg%dt_fast, cfg, poly%site%surface(is_p), sd%static, sd%forcing, sd%dynamic,  &
@@ -380,7 +385,7 @@ contains
 
             !--- The step's work, area-weighted.
             do k = 1_ik, N_WORK
-               red_site(RED_WORK + k, isub, ip) = area * real(sd%out%report%work(k), wp)
+               threads%red_site(RED_WORK + k, isub, ip) = area * real(sd%out%report%work(k), wp)
             end do
             patch_work(:, ip) = patch_work(:, ip) + sd%out%report%work
             call record_substep(poly, ip, isub, cfg%dt_fast, sd%static, sd%dynamic, sd%forcing, sd%out,  &
@@ -422,76 +427,14 @@ contains
       ! (docs/science/numerical_scheme.md §6a). A site's patches share its air temperature,
       ! so the mean over (patch, sub-step) samples is the daily mean.
       !---~---
-      poly%work_integ_steps    = 0.0_wp
-      poly%work_integ_rej      = 0.0_wp
-      poly%work_water_nsub     = 0.0_wp
-      poly%work_water_newton   = 0.0_wp
-      poly%work_water_nfail    = 0.0_wp
-      poly%work_water_reject   = 0.0_wp
-      poly%work_rk45_rescue    = 0.0_wp
-      poly%work_clamp_stage    = 0.0_wp
-      poly%work_stage_unconverged    = 0.0_wp
-      poly%work_stage_singular       = 0.0_wp
-      poly%work_march_floor_error    = 0.0_wp
-      poly%work_march_nonfinite      = 0.0_wp
-      poly%work_march_trial_cap      = 0.0_wp
-      poly%work_soil_heat_unconverged= 0.0_wp
-      poly%work_stack_fallback       = 0.0_wp
-      poly%work_stack_sweep_cap      = 0.0_wp
-      poly%work_water_forced_newton  = 0.0_wp
-      poly%work_water_forced_held    = 0.0_wp
-      poly%work_water_held_out       = 0.0_wp
-      poly%work_aero_ustar_floor = 0.0_wp
-      poly%work_aero_zeta_held = 0.0_wp
-      poly%work_aero_wind_floor = 0.0_wp
-      poly%work_aero_stab_cap = 0.0_wp
-      poly%work_aero_coh_wind_floor = 0.0_wp
-      poly%work_aero_gbh_floor = 0.0_wp
-      poly%work_leaf_at_g0 = 0.0_wp
-      poly%work_leaf_vpd_floor = 0.0_wp
-      poly%work_water_neg_read = 0.0_wp
-      poly%work_leaf_unconverged = 0.0_wp
-      poly%work_tissue_overfull = 0.0_wp
-      poly%work_aero_ref_height_floor = 0.0_wp
+      poly%work = 0.0_wp
       do ip = 1_ik, npatch
          do isub = 1_ik, nsub
             associate (is_s => poly%patch%owner_site(ip))
-               tsum(is_s, day_seg(isub)) = tsum(is_s, day_seg(isub)) + red_site(RED_TAIR_DAY, isub, ip)
+               tsum(is_s, day_seg(isub)) = tsum(is_s, day_seg(isub)) + threads%red_site(RED_TAIR_DAY, isub, ip)
                tn(is_s, day_seg(isub))   = tn(is_s, day_seg(isub)) + 1_ik
             end associate
-            associate (w => red_site(RED_WORK + 1_ik:RED_WORK + N_WORK, isub, ip))
-               poly%work_integ_steps  = poly%work_integ_steps  + w(WORK_INTEG_STEPS)
-               poly%work_integ_rej    = poly%work_integ_rej    + w(WORK_INTEG_REJECT)
-               poly%work_water_nsub   = poly%work_water_nsub   + w(WORK_WATER_NSUB)
-               poly%work_water_newton = poly%work_water_newton + w(WORK_WATER_NEWTON)
-               poly%work_water_reject = poly%work_water_reject + w(WORK_WATER_REJECT)
-               poly%work_water_nfail  = poly%work_water_nfail  + w(WORK_WATER_NFAIL)
-               poly%work_rk45_rescue  = poly%work_rk45_rescue  + w(WORK_RK45_RESCUE)
-               poly%work_clamp_stage  = poly%work_clamp_stage  + w(WORK_CLAMP_STAGE)
-               poly%work_stage_unconverged    = poly%work_stage_unconverged + w(WORK_STAGE_UNCONVERGED)
-               poly%work_stage_singular       = poly%work_stage_singular + w(WORK_STAGE_SINGULAR)
-               poly%work_march_floor_error    = poly%work_march_floor_error + w(WORK_MARCH_FLOOR_ERROR)
-               poly%work_march_nonfinite      = poly%work_march_nonfinite + w(WORK_MARCH_NONFINITE)
-               poly%work_march_trial_cap      = poly%work_march_trial_cap + w(WORK_MARCH_TRIAL_CAP)
-               poly%work_soil_heat_unconverged= poly%work_soil_heat_unconverged + w(WORK_SOIL_HEAT_UNCONVERGED)
-               poly%work_stack_fallback       = poly%work_stack_fallback + w(WORK_STACK_FALLBACK)
-               poly%work_stack_sweep_cap      = poly%work_stack_sweep_cap + w(WORK_STACK_SWEEP_CAP)
-               poly%work_water_forced_newton  = poly%work_water_forced_newton + w(WORK_WATER_FORCED_NEWTON)
-               poly%work_water_forced_held    = poly%work_water_forced_held + w(WORK_WATER_FORCED_HELD)
-               poly%work_water_held_out       = poly%work_water_held_out + w(WORK_WATER_HELD_OUT)
-               poly%work_aero_ustar_floor = poly%work_aero_ustar_floor + w(WORK_AERO_USTAR_FLOOR)
-               poly%work_aero_zeta_held = poly%work_aero_zeta_held + w(WORK_AERO_ZETA_HELD)
-               poly%work_aero_wind_floor = poly%work_aero_wind_floor + w(WORK_AERO_WIND_FLOOR)
-               poly%work_aero_stab_cap = poly%work_aero_stab_cap + w(WORK_AERO_GROUND_STAB_CAP)
-               poly%work_aero_coh_wind_floor = poly%work_aero_coh_wind_floor + w(WORK_AERO_COHORT_WIND_FLOOR)
-               poly%work_aero_gbh_floor = poly%work_aero_gbh_floor + w(WORK_AERO_GBH_FLOOR)
-               poly%work_leaf_at_g0 = poly%work_leaf_at_g0 + w(WORK_LEAF_AT_G0)
-               poly%work_leaf_vpd_floor = poly%work_leaf_vpd_floor + w(WORK_LEAF_VPD_FLOOR)
-               poly%work_water_neg_read = poly%work_water_neg_read + w(WORK_WATER_NEG_READ)
-               poly%work_leaf_unconverged = poly%work_leaf_unconverged + w(WORK_LEAF_UNCONVERGED)
-               poly%work_tissue_overfull = poly%work_tissue_overfull + w(WORK_TISSUE_OVERFULL)
-               poly%work_aero_ref_height_floor = poly%work_aero_ref_height_floor + w(WORK_AERO_REF_HEIGHT_FLOOR)
-            end associate
+            poly%work = poly%work + threads%red_site(RED_WORK + 1_ik:RED_WORK + N_WORK, isub, ip)
          end do
       end do
       call fold_site_air_days(poly, tsum, tn, nclose)
@@ -499,13 +442,11 @@ contains
       poly%day_open_seconds = open_sec
       !--- The precipitation split each sub-step's patches received, for the forcing echo.
       allocate(rain_sub(nsub), snow_sub(nsub))
-      do isub = 1_ik, nsub
-         rain_sub(isub) = 0.0_wp
-         snow_sub(isub) = 0.0_wp
-         do ip = 1_ik, npatch
-            rain_sub(isub) = rain_sub(isub) + red_site(RED_RAINF,    isub, ip)
-            snow_sub(isub) = snow_sub(isub) + red_site(RED_SNOWFALL, isub, ip)
-         end do
+      rain_sub = 0.0_wp
+      snow_sub = 0.0_wp
+      do ip = 1_ik, npatch
+         rain_sub = rain_sub + threads%red_site(RED_RAINF,    1:nsub, ip)
+         snow_sub = snow_sub + threads%red_site(RED_SNOWFALL, 1:nsub, ip)
       end do
       call fold_window(poly, cfg%dt_fast, met_sample, met_site, rain_sub, snow_sub, do_fast, out_bufs)
 
@@ -548,27 +489,34 @@ contains
          end do
       end if
       do ith = 1_ik, n_thread
-         if (present(run_counts) .and. allocated(step_data(ith)%work%counts))                                  &
-            call solver_counts_merge(run_counts, step_data(ith)%work%counts)
-         if (present(run_times))  call timer_merge(run_times, step_data(ith)%work%times)
+         if (.not. allocated(threads%slot(ith)%work)) cycle   ! a thread that ran no patch
+         associate (work => threads%slot(ith)%work)
+            if (allocated(work%counts)) then
+               if (present(run_counts)) call solver_counts_merge(run_counts, work%counts)
+               work%counts = solver_counts_t()
+            end if
+            if (present(run_times)) call timer_merge(run_times, work%times)
+            work%times = timer_t()   ! the thread's records start the next window empty
+         end associate
       end do
       call add_time_since(times, TM_FOLD, lap)
       if (present(run_times)) call timer_merge(run_times, times)
    end subroutine fast_dynamics
 
    !---~---
-   !   Size one thread's step data for patches of up to n cohorts; capture turns the per-cohort
-   ! diagnostic capture on.
+   !   Size one thread's step data for patches of up to n cohorts, keeping what already holds
+   ! them; capture turns the per-cohort diagnostic capture on, timed the timers.
    !---~---
-   subroutine ensure_step_data(sd, n, capture)
+   subroutine ensure_step_data(sd, n, capture, timed)
       type(fast_step_data_t), intent(inout) :: sd
       integer(ik),            intent(in)    :: n
-      logical,                intent(in)    :: capture
+      logical,                intent(in)    :: capture, timed
       call ensure_static_capacity(sd%static, n)
       call ensure_dynamic_capacity(sd%dynamic, n)
       call ensure_forcing_capacity(sd%forcing, n)
       call ensure_output_capacity(sd%out, n, capture)
       if (.not. allocated(sd%work)) allocate(sd%work)
+      sd%work%times%on = timed
    end subroutine ensure_step_data
 
 end module ed_fast_dynamics

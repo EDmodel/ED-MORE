@@ -32,14 +32,14 @@ module ed_init_restart
    use ed_patch_state_vars,             only : patch_block, water_layer_ice, surface_layer_of, &
                                               ground_surface_state_t
    use ed_site_state_vars,              only : make_site_surface
-   use ed_cohort_state_vars,            only : set_cohort_size_from_carbon, cohort_tissue_state
+   use ed_cohort_state_vars,            only : cohort_block, set_cohort_size_from_carbon, cohort_tissue_state
    use ed_slow_restructure_cohorts, only : sort_cohorts
    use ed_slow_state,  only : rebuild_site_leaf_tables
    implicit none
    private
 
    public :: restart_file_t, restart_file_open, restart_file_write, restart_file_close
-   public :: read_restart_file, restart_file_slots
+   public :: read_restart_file, restart_file_slots, restart_reader_t, restart_reader_open, restart_reader_close
 
    character(len=*), parameter :: STATE_TITLE = 'ED-MORE instantaneous state (restart) file'
    !--- The layout written and read: the global attribute state_format, counted up by a change to it.
@@ -48,6 +48,15 @@ module ed_init_restart
    character(len=*), parameter :: SURF_WATER_UNITS  = 'kg/plant'   ! the surface water's units attribute
 
    !--- An open state file, its polygon axis ahead of every other.
+   !---~---
+   !   A state file open for reading, so a run that starts many polygons from it opens it once
+   ! (restart_reader_open) and reads each one's row from it (read_restart_file). ncid < 0: not
+   ! open, and a read opens the file itself.
+   !---~---
+   type :: restart_reader_t
+      integer(c_int) :: ncid = -1_c_int
+   end type restart_reader_t
+
    type :: restart_file_t
       integer(c_int)     :: ncid   = -1_c_int
       character(len=512) :: path   = ''
@@ -154,7 +163,7 @@ contains
    ! cannot be opened or has a PFT, site or soil-layer count unlike the run's; a file
    ! without one of the variables stops the run, naming it.
    !---~---
-   subroutine read_restart_file(poly, cfg, path, restart_time, found, polygon, site_cfg, why)
+   subroutine read_restart_file(poly, cfg, path, restart_time, found, polygon, site_cfg, why, reader)
       type(polygon_t),     intent(out) :: poly
       type(ed_config_t),   intent(in)  :: cfg
       character(len=*),    intent(in)  :: path
@@ -163,19 +172,26 @@ contains
       integer(ik),         intent(in)  :: polygon    ! its row (1-based)
       type(ed_config_t), optional, intent(in) :: site_cfg(:)   ! each site's configuration
       character(len=:), allocatable, optional, intent(out) :: why  ! why found = .false.; '' when found
+      type(restart_reader_t), optional, intent(in) :: reader      ! the file at path when the caller holds it open
       character(len=:), allocatable :: msg
       type(file_row_t) :: r
       integer(c_int)   :: ncid, st
-      logical          :: same_window
+      logical          :: same_window, own   ! own: the file is opened and closed here
 
       found = .false.
       restart_time = ed_time_t()
       if (present(why)) why = 'cannot be opened'
-      if (nc_open_f(trim(path), NC_NOWRITE, ncid) /= NC_NOERR) return
+      own = .true.
+      if (present(reader)) own = reader%ncid < 0_c_int
+      if (own) then
+         if (nc_open_f(trim(path), NC_NOWRITE, ncid) /= NC_NOERR) return
+      else
+         ncid = reader%ncid
+      end if
       r = file_row_t(ncid=ncid, row=polygon)
       call get_polygon_vars(r, poly, cfg, restart_time, msg, site_cfg)
       if (len(msg) > 0) then
-         st = nc_close(ncid)
+         if (own) st = nc_close(ncid)
          if (present(why)) why = msg
          return
       end if
@@ -186,11 +202,24 @@ contains
          call get_growth_slot(r, poly, cfg)
       end if
       if (poly%patch%n > 0_ik)  call get_patch_vars(r, poly, cfg)
-      call nc_check(nc_close(ncid), 'state nc_close (read)')
+      if (own) call nc_check(nc_close(ncid), 'state nc_close (read)')
       call derive_after_read(poly, cfg, same_window)
       if (present(why)) why = ''
       found = .true.
    end subroutine read_restart_file
+
+   !--- Open the state file at path for a run's reads; left closed (ncid < 0) when it cannot be opened.
+   subroutine restart_reader_open(path, reader)
+      character(len=*),       intent(in)    :: path
+      type(restart_reader_t), intent(inout) :: reader
+      if (nc_open_f(trim(path), NC_NOWRITE, reader%ncid) /= NC_NOERR) reader%ncid = -1_c_int
+   end subroutine restart_reader_open
+
+   subroutine restart_reader_close(reader)
+      type(restart_reader_t), intent(inout) :: reader
+      if (reader%ncid >= 0_c_int) call nc_check(nc_close(reader%ncid), 'state nc_close (read)')
+      reader%ncid = -1_c_int
+   end subroutine restart_reader_close
 
    !---~---
    !   Each polygon's row of the restart file at `path`, by its id. why = '' when the file can
@@ -353,6 +382,17 @@ contains
       call where_in_file(r, size(x, kind=ik), item, st, ct, nd)
       call nc_check(nc_get_vara_double(r%ncid, var_id(r%ncid, name), st(1:nd), ct(1:nd), x), 'get '//name)
    end subroutine get_dbl
+
+   !--- A per-cohort window variable of the polygon's row, (window, cohort), every cohort's in one read.
+   subroutine get_dbl_cohorts(r, name, x)
+      type(file_row_t), intent(in)  :: r
+      character(len=*), intent(in)  :: name
+      real(wp), contiguous, intent(out) :: x(:,:)   ! (window, cohort), the file's cohort-major order
+      integer(c_size_t) :: st(3), ct(3)
+      st = [int(r%row - 1_ik, c_size_t), 0_c_size_t, 0_c_size_t]
+      ct = [1_c_size_t, int(size(x, 2), c_size_t), int(size(x, 1), c_size_t)]
+      call nc_check(nc_get_vara_double(r%ncid, var_id(r%ncid, name), st, ct, x), 'get '//name)
+   end subroutine get_dbl_cohorts
 
    subroutine get_int(r, name, x)
       type(file_row_t), intent(in)  :: r
@@ -625,143 +665,187 @@ contains
 
    !--- 2. THE COHORTS, in ed_cohort_state_vars' section order
 
+   !--- GENERATED cohort state file: src/state/state_fields.toml, by scripts/lint/check_state_fields.py --write
+   !--- Define every cohort variable the file holds, in section order.
    subroutine define_cohort_vars(d)
       type(file_dims_t), intent(in) :: d
-      !--- 1. Identity and density.
-      call def_var(d, 'pft_co',              NC_INT,    [d%cohort], 'plant functional type index')
+      !--- 1. Identity and density
+      call def_var(d, 'pft_co',           NC_INT,    [d%cohort], 'plant functional type index')
       call def_var(d, 'global_cohort_id', NC_INT,    [d%cohort], 'persistent cohort id')
       call def_var(d, 'owner_patch',      NC_INT,    [d%cohort], 'owning patch index (1-based)')
-      call def_var(d, 'nplant_co',           NC_DOUBLE, [d%cohort], 'plant number density [plant/m2]')
-      !--- 2. The carbon pools, as the run holds them.
+      call def_var(d, 'nplant_co',        NC_DOUBLE, [d%cohort], 'plant number density [plant/m2]')
+      !--- 2. Carbon pools
       call def_var(d, 'leaf_carbon_co',          NC_DOUBLE, [d%cohort], 'leaf carbon per plant [kgC]')
       call def_var(d, 'fineroot_carbon_co',      NC_DOUBLE, [d%cohort], 'fine-root carbon per plant [kgC]')
       call def_var(d, 'wood_carbon_co',          NC_DOUBLE, [d%cohort], 'wood carbon per plant [kgC]')
       call def_var(d, 'nonstructural_carbon_co', NC_DOUBLE, [d%cohort], 'nonstructural carbon per plant [kgC]')
-      !---~---
-      !   3. Size: the reader derives it from the pools, so diameter, height, basal_area, agb and
-      ! leaf_area are for readers of the file; overtopping_lai is the cohort's light.
-      !---~---
-      call def_var(d, 'diameter_co',             NC_DOUBLE, [d%cohort], 'stem diameter [cm]')
+      !--- 3. Size, derived from the carbon pools
+      call def_var(d, 'diameter_co',        NC_DOUBLE, [d%cohort], 'stem diameter [cm]')
       call def_var(d, 'height_co',          NC_DOUBLE, [d%cohort], 'height [m]')
       call def_var(d, 'basal_area_co',      NC_DOUBLE, [d%cohort], 'basal area per plant [cm2]')
       call def_var(d, 'agb_co',             NC_DOUBLE, [d%cohort], 'aboveground biomass per plant [kgC]')
       call def_var(d, 'leaf_area_co',       NC_DOUBLE, [d%cohort], 'leaf area per plant [m2]')
       call def_var(d, 'overtopping_lai_co', NC_DOUBLE, [d%cohort], 'LAI of the taller cohorts in the patch [m2/m2]')
-      !---~---
-      !   4. Water: the tissue water; the canopy's surface water ([fast].canopy_water_on),
-      ! per plant and marked so; the stomatal feedback's predawn potential
-      ! (docs/science/leaf_gas_exchange.md §4.2).
-      !---~---
+      !--- 4. Water
       call def_var(d, 'leaf_water_mass_co', NC_DOUBLE, [d%cohort], 'per-cohort internal leaf water [kg/plant]')
       call def_var(d, 'wood_water_mass_co', NC_DOUBLE, [d%cohort], 'per-cohort internal wood water [kg/plant]')
-      call def_var(d, 'leaf_surf_water_co', NC_DOUBLE, [d%cohort], 'water on the leaf surfaces [kg/plant]',          &
-                   units=SURF_WATER_UNITS)
-      call def_var(d, 'wood_surf_water_co', NC_DOUBLE, [d%cohort], 'water on the wood surfaces [kg/plant]',          &
-                   units=SURF_WATER_UNITS)
-      call def_var(d, 'dmax_psi_leaf_co',   NC_DOUBLE, [d%cohort],                                                 &
-                   'yesterday daily-max leaf water potential [MPa] (drives beta_stomata)')
-      !--- 5. Energy: the tissue energies, with their temperatures as twins.
+      call def_var(d, 'leaf_surf_water_co', NC_DOUBLE, [d%cohort], 'water on the leaf surfaces [kg/plant]', units=SURF_WATER_UNITS)
+      call def_var(d, 'wood_surf_water_co', NC_DOUBLE, [d%cohort], 'water on the wood surfaces [kg/plant]', units=SURF_WATER_UNITS)
+      call def_var(d, 'dmax_psi_leaf_co',   NC_DOUBLE, [d%cohort],                                               &
+                  'yesterday daily-max leaf water potential [MPa] (drives beta_stomata)')
+      !--- 5. Energy
       call def_var(d, 'leaf_energy_co', NC_DOUBLE, [d%cohort], 'per-cohort leaf internal energy [J/plant] (prognostic)')
       call def_var(d, 'wood_energy_co', NC_DOUBLE, [d%cohort], 'per-cohort wood internal energy [J/plant] (prognostic)')
       call def_var(d, 'leaf_temp_co',   NC_DOUBLE, [d%cohort], 'per-cohort leaf temperature [K] (diagnosed twin)')
       call def_var(d, 'wood_temp_co',   NC_DOUBLE, [d%cohort], 'per-cohort wood temperature [K] (diagnosed twin)')
-      !--- 6. Plastic leaf traits.
+      !--- 6. Plastic leaf traits
       call def_var(d, 'sla_co',                NC_DOUBLE, [d%cohort], 'specific leaf area [m2/kgC] (plastic)')
       call def_var(d, 'vcmax25_co',            NC_DOUBLE, [d%cohort], 'max carboxylation @25C [umol/m2/s] (plastic)')
       call def_var(d, 'rd25_co',               NC_DOUBLE, [d%cohort], 'leaf dark respiration @25C [umol/m2/s] (plastic)')
       call def_var(d, 'leaf_turnover_rate_co', NC_DOUBLE, [d%cohort], 'baseline leaf turnover rate [1/yr] (plastic)')
-      !--- 7. Leaf phenology: the season's cue sums and running light mean.
+      !--- 7. Leaf phenology
       call def_var(d, 'leaf_flush_tendency_co', NC_DOUBLE, [d%cohort], 'smoothed flush signal [0,1]')
       call def_var(d, 'leaf_shed_tendency_co',  NC_DOUBLE, [d%cohort], 'smoothed senescence signal [0,1]')
       call def_var(d, 'growing_degree_days_co', NC_DOUBLE, [d%cohort], 'warmth sum since midwinter [K day]')
       call def_var(d, 'cold_degree_days_co',    NC_DOUBLE, [d%cohort], 'cold sum since midsummer [K day]')
       call def_var(d, 'dry_psi_sum_co',         NC_DOUBLE, [d%cohort], 'predawn leaf psi below the TLP, summed [MPa day]')
       call def_var(d, 'wet_psi_sum_co',         NC_DOUBLE, [d%cohort], 'predawn leaf psi above the TLP, summed [MPa day]')
-      call def_var(d, 'light_hours_avg_co',    NC_DOUBLE, [d%cohort],                                             &
-                   'running-mean hours of light at the cohort top [h/day]')
-      !--- 8. Growth history: growth_avg (the mortality predictor) and the ring buffer behind it.
+      call def_var(d, 'light_hours_avg_co',     NC_DOUBLE, [d%cohort], 'running-mean hours of light at the cohort top [h/day]')
+      !--- 8. Growth history
       call def_var(d, 'growth_avg_co',   NC_DOUBLE, [d%cohort], 'simple moving-average growth [cm/yr] (mortality predictor)')
       call def_var(d, 'growth_accum_co', NC_DOUBLE, [d%cohort], 'running sum of the growth window [cm/yr]')
       call def_var(d, 'growth_count_co', NC_INT,    [d%cohort], 'samples in the growth window')
       call def_var(d, 'growth_hist_co',  NC_DOUBLE, [d%cohort, d%growth_window], 'growth-rate ring buffer [cm/yr]')
-      !--- 9. The phenology's calendar day: the day in progress and the last completed day.
-      call def_var(d, 'dmax_psi_leaf_accum_co', NC_DOUBLE, [d%cohort],                                             &
-                   'running daily-max leaf water potential accumulator of the day in progress [MPa]')
-      call def_var(d, 'light_hours_accum_co', NC_DOUBLE, [d%cohort], 'hours of light so far in the day in progress [h]')
-      call def_var(d, 'pheno_temp_accum_co', NC_DOUBLE, [d%cohort],                                                &
-                   'canopy-air temperature integrated over the day in progress [K h]')
-      call def_var(d, 'light_hours_day_co', NC_DOUBLE, [d%cohort], 'hours of light of the last completed day [h]')
-      call def_var(d, 'pheno_temp_day_co', NC_DOUBLE, [d%cohort], 'canopy-air temperature of the last completed day [K]')
-      call def_var(d, 'predawn_psi_leaf_co', NC_DOUBLE, [d%cohort],                                                &
-                   'maximum leaf water potential of the last completed day [MPa]')
+      !--- 9. Fast-to-slow accumulators
+      call def_var(d, 'light_hours_accum_co',   NC_DOUBLE, [d%cohort], 'hours of light so far in the day in progress [h]')
+      call def_var(d, 'pheno_temp_accum_co',    NC_DOUBLE, [d%cohort],                                           &
+                  'canopy-air temperature integrated over the day in progress [K h]')
+      call def_var(d, 'dmax_psi_leaf_accum_co', NC_DOUBLE, [d%cohort],                                           &
+                  'running daily-max leaf water potential accumulator of the day in progress [MPa]')
+      call def_var(d, 'light_hours_day_co',     NC_DOUBLE, [d%cohort], 'hours of light of the last completed day [h]')
+      call def_var(d, 'pheno_temp_day_co',      NC_DOUBLE, [d%cohort], 'canopy-air temperature of the last completed day [K]')
+      call def_var(d, 'predawn_psi_leaf_co',    NC_DOUBLE, [d%cohort],                                           &
+                  'maximum leaf water potential of the last completed day [MPa]')
    end subroutine define_cohort_vars
 
+   !--- Write every cohort variable the file holds; a field with a leading size one cohort at a time.
    subroutine put_cohort_vars(r, poly)
       type(file_row_t), intent(in) :: r
       type(polygon_t),  intent(in) :: poly
-      integer(ik) :: ncoh, nwin, ic
+      integer(ik) :: ncoh, ic
       ncoh = poly%cohort%n
-      nwin = int(size(poly%cohort%growth_hist, 1), ik)
       associate (c => poly%cohort)
-         !--- 1. Identity and density.
-         call put_int(r, 'pft_co',              c%pft(1:ncoh))
+         !--- 1. Identity and density
+         call put_int(r, 'pft_co',           c%pft(1:ncoh))
          call put_int(r, 'global_cohort_id', c%global_id(1:ncoh))
          call put_int(r, 'owner_patch',      c%owner_patch(1:ncoh))
-         call put_dbl(r, 'nplant_co',           c%nplant(1:ncoh))
-         !--- 2. Carbon pools.
+         call put_dbl(r, 'nplant_co',        c%nplant(1:ncoh))
+         !--- 2. Carbon pools
          call put_dbl(r, 'leaf_carbon_co',          c%leaf_carbon(1:ncoh))
          call put_dbl(r, 'fineroot_carbon_co',      c%fineroot_carbon(1:ncoh))
          call put_dbl(r, 'wood_carbon_co',          c%wood_carbon(1:ncoh))
          call put_dbl(r, 'nonstructural_carbon_co', c%nonstructural_carbon(1:ncoh))
-         !--- 3. Size.
-         call put_dbl(r, 'diameter_co',             c%diameter(1:ncoh))
+         !--- 3. Size, derived from the carbon pools
+         call put_dbl(r, 'diameter_co',        c%diameter(1:ncoh))
          call put_dbl(r, 'height_co',          c%height(1:ncoh))
          call put_dbl(r, 'basal_area_co',      c%basal_area(1:ncoh))
          call put_dbl(r, 'agb_co',             c%agb(1:ncoh))
          call put_dbl(r, 'leaf_area_co',       c%leaf_area(1:ncoh))
          call put_dbl(r, 'overtopping_lai_co', c%overtopping_lai(1:ncoh))
-         !--- 4. Water.
+         !--- 4. Water
          call put_dbl(r, 'leaf_water_mass_co', c%leaf_water_mass(1:ncoh))
          call put_dbl(r, 'wood_water_mass_co', c%wood_water_mass(1:ncoh))
          call put_dbl(r, 'leaf_surf_water_co', c%leaf_surf_water(1:ncoh))
          call put_dbl(r, 'wood_surf_water_co', c%wood_surf_water(1:ncoh))
          call put_dbl(r, 'dmax_psi_leaf_co',   c%dmax_psi_leaf(1:ncoh))
-         !--- 5. Energy.
+         !--- 5. Energy
          call put_dbl(r, 'leaf_energy_co', c%leaf_energy(1:ncoh))
          call put_dbl(r, 'wood_energy_co', c%wood_energy(1:ncoh))
          call put_dbl(r, 'leaf_temp_co',   c%leaf_temp(1:ncoh))
          call put_dbl(r, 'wood_temp_co',   c%wood_temp(1:ncoh))
-         !--- 6. Plastic leaf traits.
+         !--- 6. Plastic leaf traits
          call put_dbl(r, 'sla_co',                c%sla(1:ncoh))
          call put_dbl(r, 'vcmax25_co',            c%vcmax25(1:ncoh))
          call put_dbl(r, 'rd25_co',               c%rd25(1:ncoh))
          call put_dbl(r, 'leaf_turnover_rate_co', c%leaf_turnover_rate(1:ncoh))
-         !--- 7. Leaf phenology.
+         !--- 7. Leaf phenology
          call put_dbl(r, 'leaf_flush_tendency_co', c%leaf_flush_tendency(1:ncoh))
          call put_dbl(r, 'leaf_shed_tendency_co',  c%leaf_shed_tendency(1:ncoh))
          call put_dbl(r, 'growing_degree_days_co', c%growing_degree_days(1:ncoh))
          call put_dbl(r, 'cold_degree_days_co',    c%cold_degree_days(1:ncoh))
          call put_dbl(r, 'dry_psi_sum_co',         c%dry_psi_sum(1:ncoh))
          call put_dbl(r, 'wet_psi_sum_co',         c%wet_psi_sum(1:ncoh))
-         call put_dbl(r, 'light_hours_avg_co',    c%light_hours_mean(1:ncoh))
-         !--- 8. Growth history.
+         call put_dbl(r, 'light_hours_avg_co',     c%light_hours_mean(1:ncoh))
+         !--- 8. Growth history
          call put_dbl(r, 'growth_avg_co',   c%growth_avg(1:ncoh))
          call put_dbl(r, 'growth_accum_co', c%growth_accum(1:ncoh))
          call put_int(r, 'growth_count_co', c%growth_count(1:ncoh))
-         if (nwin > 0_ik) then
+         if (size(c%growth_hist, 1) > 0) then
             do ic = 1_ik, ncoh
-               call put_dbl(r, 'growth_hist_co', c%growth_hist(1:nwin, ic), item=ic)
+               call put_dbl(r, 'growth_hist_co', c%growth_hist(:, ic), item=ic)
             end do
          end if
-         !--- 9. Fast-to-slow accumulators.
-         call put_dbl(r, 'dmax_psi_leaf_accum_co', c%dmax_psi_leaf_accum(1:ncoh))
+         !--- 9. Fast-to-slow accumulators
          call put_dbl(r, 'light_hours_accum_co',   c%light_hours_accum(1:ncoh))
          call put_dbl(r, 'pheno_temp_accum_co',    c%pheno_temp_accum(1:ncoh))
+         call put_dbl(r, 'dmax_psi_leaf_accum_co', c%dmax_psi_leaf_accum(1:ncoh))
          call put_dbl(r, 'light_hours_day_co',     c%light_hours_day(1:ncoh))
          call put_dbl(r, 'pheno_temp_day_co',      c%pheno_temp_day(1:ncoh))
          call put_dbl(r, 'predawn_psi_leaf_co',    c%predawn_psi_leaf(1:ncoh))
       end associate
    end subroutine put_cohort_vars
+
+   !---~---
+   !   Read the cohorts' state that every file holds alike; get_cohort_vars reads the rest by
+   ! what the file holds, and derive_after_read derives the size.
+   !---~---
+   subroutine get_cohort_state_vars(r, c)
+      type(file_row_t),   intent(in)    :: r
+      type(cohort_block), intent(inout) :: c
+      integer(ik) :: ncoh
+      ncoh = c%n
+      !--- 1. Identity and density
+      call get_int(r, 'pft_co',           c%pft(1:ncoh))
+      call get_int(r, 'global_cohort_id', c%global_id(1:ncoh))
+      call get_int(r, 'owner_patch',      c%owner_patch(1:ncoh))
+      call get_dbl(r, 'nplant_co',        c%nplant(1:ncoh))
+      !--- 2. Carbon pools
+      call get_dbl(r, 'leaf_carbon_co',          c%leaf_carbon(1:ncoh))
+      call get_dbl(r, 'fineroot_carbon_co',      c%fineroot_carbon(1:ncoh))
+      call get_dbl(r, 'wood_carbon_co',          c%wood_carbon(1:ncoh))
+      call get_dbl(r, 'nonstructural_carbon_co', c%nonstructural_carbon(1:ncoh))
+      !--- 3. Size, derived from the carbon pools
+      call get_dbl(r, 'overtopping_lai_co', c%overtopping_lai(1:ncoh))
+      !--- 4. Water
+      call get_dbl(r, 'leaf_water_mass_co', c%leaf_water_mass(1:ncoh))
+      call get_dbl(r, 'wood_water_mass_co', c%wood_water_mass(1:ncoh))
+      call get_dbl(r, 'leaf_surf_water_co', c%leaf_surf_water(1:ncoh))
+      call get_dbl(r, 'wood_surf_water_co', c%wood_surf_water(1:ncoh))
+      call get_dbl(r, 'dmax_psi_leaf_co',   c%dmax_psi_leaf(1:ncoh))
+      !--- 5. Energy
+      call get_dbl(r, 'leaf_energy_co', c%leaf_energy(1:ncoh))
+      call get_dbl(r, 'wood_energy_co', c%wood_energy(1:ncoh))
+      call get_dbl(r, 'leaf_temp_co',   c%leaf_temp(1:ncoh))
+      call get_dbl(r, 'wood_temp_co',   c%wood_temp(1:ncoh))
+      !--- 6. Plastic leaf traits
+      call get_dbl(r, 'sla_co',                c%sla(1:ncoh))
+      call get_dbl(r, 'vcmax25_co',            c%vcmax25(1:ncoh))
+      call get_dbl(r, 'rd25_co',               c%rd25(1:ncoh))
+      call get_dbl(r, 'leaf_turnover_rate_co', c%leaf_turnover_rate(1:ncoh))
+      !--- 7. Leaf phenology
+      call get_dbl(r, 'leaf_flush_tendency_co', c%leaf_flush_tendency(1:ncoh))
+      call get_dbl(r, 'leaf_shed_tendency_co',  c%leaf_shed_tendency(1:ncoh))
+      call get_dbl(r, 'growing_degree_days_co', c%growing_degree_days(1:ncoh))
+      call get_dbl(r, 'cold_degree_days_co',    c%cold_degree_days(1:ncoh))
+      call get_dbl(r, 'dry_psi_sum_co',         c%dry_psi_sum(1:ncoh))
+      call get_dbl(r, 'wet_psi_sum_co',         c%wet_psi_sum(1:ncoh))
+      call get_dbl(r, 'light_hours_avg_co',     c%light_hours_mean(1:ncoh))
+      !--- 8. Growth history
+      call get_dbl(r, 'growth_avg_co', c%growth_avg(1:ncoh))
+      !--- 9. Fast-to-slow accumulators
+      call get_dbl(r, 'dmax_psi_leaf_accum_co', c%dmax_psi_leaf_accum(1:ncoh))
+   end subroutine get_cohort_state_vars
+   !--- END GENERATED cohort state file
 
    !---~---
    !   A polygon with no cohort still owns the growth history's write slot: the file's, when its
@@ -780,8 +864,10 @@ contains
    end subroutine get_growth_slot
 
    !---~---
-   !   The cohorts as the file holds them. same_window says the file's growth window is this
-   ! run's length, so its rings are read; otherwise section 4 seeds them from growth_avg.
+   !   The cohorts as the file holds them: the state every file holds alike
+   ! (get_cohort_state_vars), then what depends on the file. same_window says the file's growth
+   ! window is this run's length, so its rings are read; otherwise section 4 seeds them from
+   ! growth_avg.
    !---~---
    subroutine get_cohort_vars(r, poly, cfg, same_window)
       type(file_row_t),    intent(in)    :: r
@@ -792,69 +878,24 @@ contains
       integer(ik)       :: ncoh, nwin, i, gpos(1)
       real(wp)          :: t_leaf, t_wood   ! [K] the temperatures the energies give
       ncoh = poly%cohort%n
+      call get_cohort_state_vars(r, poly%cohort)
       associate (c => poly%cohort)
-         !--- 1. Identity and density.
-         call get_int(r, 'pft_co',              c%pft(1:ncoh))
-         call get_int(r, 'global_cohort_id', c%global_id(1:ncoh))
-         call get_int(r, 'owner_patch',      c%owner_patch(1:ncoh))
-         call get_dbl(r, 'nplant_co',           c%nplant(1:ncoh))
-         !--- 2. Carbon pools.
-         call get_dbl(r, 'leaf_carbon_co',          c%leaf_carbon(1:ncoh))
-         call get_dbl(r, 'fineroot_carbon_co',      c%fineroot_carbon(1:ncoh))
-         call get_dbl(r, 'wood_carbon_co',          c%wood_carbon(1:ncoh))
-         call get_dbl(r, 'nonstructural_carbon_co', c%nonstructural_carbon(1:ncoh))
-         !---~---
-         !   3. Size: derived from the pools in section 4; the overtopping LAI is the cohort's
-         ! light.
-         !---~---
-         call get_dbl(r, 'overtopping_lai_co', c%overtopping_lai(1:ncoh))
-         !--- 4. Water.
-         call get_dbl(r, 'leaf_water_mass_co', c%leaf_water_mass(1:ncoh))
-         call get_dbl(r, 'wood_water_mass_co', c%wood_water_mass(1:ncoh))
-         call get_dbl(r, 'leaf_surf_water_co', c%leaf_surf_water(1:ncoh))
-         call get_dbl(r, 'wood_surf_water_co', c%wood_surf_water(1:ncoh))
-         call get_dbl(r, 'dmax_psi_leaf_co',   c%dmax_psi_leaf(1:ncoh))
-         !--- 5. Energy.
-         call get_dbl(r, 'leaf_energy_co', c%leaf_energy(1:ncoh))
-         call get_dbl(r, 'wood_energy_co', c%wood_energy(1:ncoh))
-         call get_dbl(r, 'leaf_temp_co',   c%leaf_temp(1:ncoh))
-         call get_dbl(r, 'wood_temp_co',   c%wood_temp(1:ncoh))
-         !--- The surface water's liquid shares, derived from the energies beside the temperatures.
+         !--- 5. The surface water's liquid shares, derived from the energies beside the temperatures.
          do i = 1_ik, ncoh
             call cohort_tissue_state(c, i, t_leaf, t_wood, c%leaf_surf_fliq(i), c%wood_surf_fliq(i))
          end do
-         !--- 6. Plastic leaf traits.
-         call get_dbl(r, 'sla_co',                c%sla(1:ncoh))
-         call get_dbl(r, 'vcmax25_co',            c%vcmax25(1:ncoh))
-         call get_dbl(r, 'rd25_co',               c%rd25(1:ncoh))
-         call get_dbl(r, 'leaf_turnover_rate_co', c%leaf_turnover_rate(1:ncoh))
-         !--- 7. Leaf phenology.
-         call get_dbl(r, 'leaf_flush_tendency_co', c%leaf_flush_tendency(1:ncoh))
-         call get_dbl(r, 'leaf_shed_tendency_co',  c%leaf_shed_tendency(1:ncoh))
-         call get_dbl(r, 'growing_degree_days_co', c%growing_degree_days(1:ncoh))
-         call get_dbl(r, 'cold_degree_days_co',    c%cold_degree_days(1:ncoh))
-         call get_dbl(r, 'dry_psi_sum_co',         c%dry_psi_sum(1:ncoh))
-         call get_dbl(r, 'wet_psi_sum_co',         c%wet_psi_sum(1:ncoh))
-         call get_dbl(r, 'light_hours_avg_co',    c%light_hours_mean(1:ncoh))
-         !---~---
-         !   8. Growth history: the ring buffer, with the polygon's write slot, when the file's
-         ! window is this run's length.
-         !---~---
-         call get_dbl(r, 'growth_avg_co', c%growth_avg(1:ncoh))
+         !--- 8. The growth ring buffer, with the polygon's write slot, when the file's window is this run's length.
          nwin = growth_window_steps(cfg)
          call nc_check(nc_inq_dimlen_f(r%ncid, 'growth_window', nwin_file), 'inq growth_window')
          same_window = int(nwin_file, ik) == nwin .and. int(size(c%growth_hist, 1), ik) == nwin
          if (same_window) then
             call get_dbl(r, 'growth_accum_co', c%growth_accum(1:ncoh))
             call get_int(r, 'growth_count_co', c%growth_count(1:ncoh))
-            do i = 1_ik, ncoh
-               call get_dbl(r, 'growth_hist_co', c%growth_hist(1:nwin, i), item=i)
-            end do
+            call get_dbl_cohorts(r, 'growth_hist_co', c%growth_hist(1:nwin, 1:ncoh))
             call get_int(r, 'growth_hist_pos_py', gpos)
             poly%growth_hist_pos = gpos(1)
          end if
-         !--- 9. Fast-to-slow accumulators.
-         call get_dbl(r, 'dmax_psi_leaf_accum_co', c%dmax_psi_leaf_accum(1:ncoh))
+         !--- 9. The phenology's calendar day.
          if (has_var(r%ncid, 'predawn_psi_leaf_co')) then
             call get_dbl(r, 'light_hours_accum_co', c%light_hours_accum(1:ncoh))
             call get_dbl(r, 'pheno_temp_accum_co',  c%pheno_temp_accum(1:ncoh))

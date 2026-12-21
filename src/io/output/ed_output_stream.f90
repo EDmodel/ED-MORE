@@ -851,9 +851,7 @@ contains
       integer(ik),            intent(in)    :: t, i, p1
       integer(c_int)    :: ncid, rank
       integer(c_size_t) :: t0, i1(1), st(5), cn(5)
-      integer(ik)       :: j, k, np, p, n, ns, c, m, n_cohort, n_patch, nbase
-      real(c_double),  allocatable :: x(:,:)
-      integer(c_int),  allocatable :: kx(:,:)
+      integer(ik)       :: j, k, np, p, n, ns, c, m, n_cohort, n_patch, nbase, off
       associate (stream => files%stream(t), reg => files%reg, r1 => bufs(p1)%queue(t)%rec(i))
       ncid = int(stream%ncid, c_int)
       t0 = int(stream%nrec, c_size_t)
@@ -934,44 +932,48 @@ contains
             st(rank) = 0_c_size_t
             cn(rank) = int(files%n_diel, c_size_t)
          end if
+         !---~---
+         !   The block, polygon p's n values at off = (p - 1) n, in the stream's buffer, which grows
+         ! to the longest block and is kept: netCDF reads the first n np values.
+         !---~---
          if (reg%var(k)%xtype == XTYPE_INT) then
-            allocate(kx(n, np))
-            kx = int(MISSING_INT, c_int)
+            call reserve_int(stream%kbuf, n * np)
+            stream%kbuf(1:n*np) = int(MISSING_INT, c_int)
             do p = 1_ik, np
                if (bufs(p)%queue(t)%n < i) cycle
+               off = (p - 1_ik) * n
                associate (r => bufs(p)%queue(t)%rec(i))
                   if (.not. slab_var(reg%var(k))) then
-                     kx(1, p) = real_to_int(r%sval(k), r%svalid(k))
+                     stream%kbuf(off + 1_ik) = real_to_int(r%sval(k), r%svalid(k))
                   else
                      ns = min(record_length(r, reg%var(k), k, files%n_diel), n)
                      c = slab_col(r, k)
                      do m = 1_ik, ns
-                        kx(m, p) = real_to_int(r%slab(m, c), r%slabvalid(m, c))
+                        stream%kbuf(off + m) = real_to_int(r%slab(m, c), r%slabvalid(m, c))
                      end do
                   end if
                end associate
             end do
-            call nc_check(nc_put_vara_int(ncid, int(stream%vid(k), c_int), st(1:rank), cn(1:rank), kx),   &
+            call nc_check(nc_put_vara_int(ncid, int(stream%vid(k), c_int), st(1:rank), cn(1:rank), stream%kbuf), &
                           'put '//trim(reg%var(k)%name))
-            deallocate(kx)
          else
-            allocate(x(n, np))
-            x = real(MISSING_VALUE, c_double)
+            call reserve_real(stream%xbuf, n * np)
+            stream%xbuf(1:n*np) = real(MISSING_VALUE, c_double)
             do p = 1_ik, np
                if (bufs(p)%queue(t)%n < i) cycle
+               off = (p - 1_ik) * n
                associate (r => bufs(p)%queue(t)%rec(i))
                   if (.not. slab_var(reg%var(k))) then
-                     x(1, p) = r%sval(k)
+                     stream%xbuf(off + 1_ik) = r%sval(k)
                   else
                      ns = min(record_length(r, reg%var(k), k, files%n_diel), n)
                      c = slab_col(r, k)
-                     if (ns > 0_ik) x(1:ns, p) = r%slab(1:ns, c)
+                     if (ns > 0_ik) stream%xbuf(off + 1_ik:off + ns) = r%slab(1:ns, c)
                   end if
                end associate
             end do
-            call nc_check(nc_put_vara_double(ncid, int(stream%vid(k), c_int), st(1:rank), cn(1:rank), x),  &
+            call nc_check(nc_put_vara_double(ncid, int(stream%vid(k), c_int), st(1:rank), cn(1:rank), stream%xbuf), &
                           'put '//trim(reg%var(k)%name))
-            deallocate(x)
          end if
       end do
       stream%nrec = stream%nrec + 1_ik
@@ -1001,6 +1003,27 @@ contains
    end subroutine write_one
 
 
+
+   !--- Grow a packing buffer to hold at least n values; it keeps what it held only in size.
+   subroutine reserve_real(buf, n)
+      real(c_double), allocatable, intent(inout) :: buf(:)
+      integer(ik),                 intent(in)    :: n
+      if (allocated(buf)) then
+         if (size(buf, kind=ik) >= n) return
+         deallocate(buf)
+      end if
+      allocate(buf(n))
+   end subroutine reserve_real
+
+   subroutine reserve_int(buf, n)
+      integer(c_int), allocatable, intent(inout) :: buf(:)
+      integer(ik),                 intent(in)    :: n
+      if (allocated(buf)) then
+         if (size(buf, kind=ik) >= n) return
+         deallocate(buf)
+      end if
+      allocate(buf(n))
+   end subroutine reserve_int
 
    !--- Map a normalized real (with validity) to an int record value (MISSING_INT if invalid).
    pure integer(c_int) function real_to_int(x, valid) result(iv)

@@ -26,12 +26,15 @@
 !      or the supply, it goes to zero with the supply, and its slope is the flux's derivative.
 !  15. mean_solar_cosz across UTC midnight: each sub-sample on its own UTC date, so an hour across
 !      midnight is the mean of its halves and a window before its date's midnight is on the day before.
+!  16. moved_window: the slots a permutation moves -- none for the identity, the span from the
+!      first to the last moved slot otherwise (a swap, a compaction that drops a slot).
 !---~---
 program test_numerics
    use ed_test_assert, only : check, check_true, test_report
    use ed_kinds,          only : wp, ik
    use ed_numerics,       only : quadratic_smaller_root, adaptive_step_update, ascending_order, conserved, &
-                                 pair_mean, equal_height_layers, linear_interpolate, cbrt, exp_minus_one, supply_limit
+                                 pair_mean, equal_height_layers, linear_interpolate, cbrt, exp_minus_one, supply_limit, &
+                                 moved_window
    use ed_linear_algebra,   only : thomas_solve
    use ed_calendar,       only : ed_time_t, is_leap_year, days_in_month, days_in_year, day_of_year,           &
                                  time_advance_days, time_advance_months, time_lt, time_eq, string_to_time,    &
@@ -50,6 +53,7 @@ program test_numerics
    call test_step_update()
    call test_budget()
    call test_ascending_order()
+   call test_moved_window()
    call test_conserved()
    call test_pair_mean()
    call test_equal_height_layers()
@@ -218,6 +222,19 @@ contains
       call ascending_order(shuffled, 1_ik, ord1)
       call check_true('ascending_order: one cohort', ord1(1) == 1_ik, real(ord1(1), wp))
    end subroutine test_ascending_order
+
+   !--- 16. moved_window.
+   subroutine test_moved_window()
+      integer(ik) :: lo, hi
+      call moved_window([1_ik, 2_ik, 3_ik, 4_ik], 4_ik, lo, hi)
+      call check_true('moved_window: the identity moves nothing', lo > hi, real(lo - hi, wp))
+      call moved_window([1_ik, 3_ik, 2_ik, 4_ik], 4_ik, lo, hi)
+      call check_true('moved_window: a swap moves its two slots', lo == 2_ik .and. hi == 3_ik, real(lo, wp))
+      call moved_window([1_ik, 2_ik, 4_ik], 3_ik, lo, hi)
+      call check_true('moved_window: dropping slot 3 of 4 moves slot 3 only', lo == 3_ik .and. hi == 3_ik, real(hi, wp))
+      call moved_window([2_ik, 1_ik], 0_ik, lo, hi)
+      call check_true('moved_window: an empty block moves nothing', lo > hi, real(lo - hi, wp))
+   end subroutine test_moved_window
 
    !---~---
    !   8. Cohorts of exactly equal height share a layer, numbered from the first cohort, in

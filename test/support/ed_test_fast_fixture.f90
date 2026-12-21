@@ -285,7 +285,8 @@ contains
       h = DT_FAST
       if (present(dt)) h = dt
       ec = build_error_control(col%cfg)
-      call build_frozen(h, col%cfg, col%site, col%static, col%forcing, col%dynamic, col%out, col%ws%water, fz, ys)
+      call build_frozen(h, col%cfg, col%site, col%static, col%forcing, col%dynamic, col%out, col%ws%water, fz, ys,    &
+                        col%ws%demand_tend, col%ws%radiation)
       call water_step(h, col%static, col%site%soil_profile, col%site%soil, col%cfg%pft%hydraulics, fz%water_drive,  &
                       ec%tols, col%ws%water, col%out%report%work)
       call record_water_flows(h, col%cfg, col%site, col%static, col%dynamic, col%ws%water, col%out, fz)
@@ -350,10 +351,9 @@ contains
       do k = 1_ik, nsl_s
          root(k) = exp(2.0_wp * site%soil_profile%soil_layer_z(k)) - exp(2.0_wp * site%soil_profile%soil_layer_z(k+1))
       end do
-      allocate(frozen%roots%root_share(nsl_s), frozen%roots%qloss_frozen(n), frozen%roots%root_heat(nsl_s))
+      allocate(frozen%roots%root_share(nsl_s), frozen%roots%root_heat(nsl_s))
       frozen%roots%root_share = root / sum(root)
       frozen%roots%uptake = frozen%plant%uptake_frozen(1) * sum(frozen%plant%nplant)
-      frozen%roots%qloss_frozen = 0.0_wp
       frozen%roots%root_heat = 0.0_wp
       frozen%hydrology%q_top  = 1.0e-6_wp
       frozen%hydrology%t_bot   = 292.0_wp

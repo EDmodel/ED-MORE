@@ -27,7 +27,8 @@ module ed_fast_integ_water
                                illinois_narrow
    use ed_soil_hydr_lib,   only : pond_water_to_head, soil_layer_curve_t, curve_kinks, on_curve_corner
    use ed_soil_water,      only : ground_evaporation_setup
-   use ed_linear_algebra, only : arrowhead_system_t, arrowhead_allocate, arrowhead_factor, arrowhead_solve, thomas_solve
+   use ed_linear_algebra, only : arrowhead_system_t, arrowhead_allocate, arrowhead_factor, arrowhead_solve, thomas_solve, &
+                                 arrowhead_swap, arrowhead_copy_factor
    use ed_soil_params, only : soil_profile_t, soil_params_t
    use ed_pft_params, only : hydraulics_table_t
    use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_WATER_EVAL_START, SC_WATER_EVAL_CLASS,       &
@@ -184,6 +185,7 @@ contains
       work_count(WORK_WATER_FORCED_NEWTON:WORK_WATER_CUT_LAYER) = 0_ik
       work_count(WORK_WATER_FORCED_HELD:WORK_WATER_HELD_OUT) = 0_ik
       call arrowhead_allocate(water%sys, water%nsoil, water%ncoh, COHORT_STORES)
+      call arrowhead_allocate(water%sys_start, water%nsoil, water%ncoh, COHORT_STORES)
       call water_scales(static, profile, hyd, drive%porous, scale_soil, scale_coh)
       call ground_evaporation_setup(profile, soil, drive%ground)
       water%start_ready = .false.
@@ -247,6 +249,8 @@ contains
          else if (iters == 0_ik) then
             err = 0.0_wp
          else
+            !--- One iteration: its only factorisation, the start's, is the last one too.
+            if (iters == 1_ik) call arrowhead_copy_factor(water%sys_start, water%sys)
             call water_substep_error(water%sys_start, water%sys, h, water%ev(water%i_start), water%ev(i_sol),   &
                                      scale_soil, scale_coh, rtol, atol, fast .or. cut, err, worst_at)
          end if
@@ -496,10 +500,15 @@ contains
          call detach_rows(water%sys, cut, h, scale_soil)
          call water_newton_factor(water%sys, h, water%ev(i_sol), ok)
          if (.not. ok) return
-         if (it == 1_ik) water%sys_start = water%sys   ! the start's factorisation, for the error filter
          !--- A trial's evaluation replaces the Jacobian sys held, so the start's is gone.
          water%start_ready = .false.
          call arrowhead_solve(water%sys, merge(0.0_wp, -res_soil, fast .or. cut), -res_coh, step_soil, step_coh)
+         !---~---
+         !   The start's matrix and factorisation are kept for the error filter: the two systems are
+         ! exchanged, and the iterates are evaluated into the other one, every entry an evaluation
+         ! sets written afresh (water_derivs).
+         !---~---
+         if (it == 1_ik) call arrowhead_swap(water%sys, water%sys_start)
          !--- An eliminated or detached node's own solve, not the linear step, gives its unknown.
          step_soil = merge(0.0_wp, step_soil, fast .or. cut)
          step_free = step_soil

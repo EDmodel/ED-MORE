@@ -3,8 +3,8 @@
 !   ed_numerics -- small numerical helpers every layer shares: clamps, a smooth step, the
 ! real cube root, the smooth minimum of two limits, a rounded max(x, 0), the step-size factor, the Newton
 ! solvers' step safeguards, the Illinois steps of a bracketed root, linear interpolation,
-! weighted means, an ordering and the canopy layers it gives, and the test that an
-! operator kept what it only moves. The linear solvers are in ed_linear_algebra.
+! weighted means, an ordering and the canopy layers it gives, the slots a permutation moves,
+! and the test that an operator kept what it only moves. The linear solvers are in ed_linear_algebra.
 !---~---
 module ed_numerics
    use ed_kinds,       only : wp, ik
@@ -17,7 +17,7 @@ module ed_numerics
    public :: sufficient_decrease, fraction_to_boundary
    public :: root_bracket_t, regula_falsi_point, illinois_narrow
    public :: logistic, clamp01, clamp, cbrt, linear_interpolate, weighted_mean, exp_minus_one
-   public :: ascending_order, equal_height_layers
+   public :: ascending_order, equal_height_layers, moved_window
    public :: conserved, pair_mean, within_roundoff
 
    !---~---
@@ -49,6 +49,26 @@ module ed_numerics
    end type root_bracket_t
 
 contains
+
+   !---~---
+   !   The slots a permutation moves: perm(k) = k for k = 1..m outside lo..hi, so a reorder that
+   ! places old slot perm(k) at slot k copies lo..hi only. lo > hi when perm(1:m) is the identity.
+   !---~---
+   pure subroutine moved_window(perm, m, lo, hi)
+      integer(ik), intent(in)  :: perm(:)
+      integer(ik), intent(in)  :: m
+      integer(ik), intent(out) :: lo, hi
+      lo = 1_ik
+      do while (lo <= m)
+         if (perm(lo) /= lo) exit
+         lo = lo + 1_ik
+      end do
+      hi = m
+      do while (hi > lo)
+         if (perm(hi) /= hi) exit
+         hi = hi - 1_ik
+      end do
+   end subroutine moved_window
 
    !---~---
    !   ord(k) is the index of the k-th smallest of x(1:n), the larger index first among

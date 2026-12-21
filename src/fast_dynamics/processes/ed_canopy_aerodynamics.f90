@@ -599,15 +599,15 @@ contains
    !---~---
    !   The canopy-air <-> atmosphere conductances at a given canopy-air temperature and
    ! humidity (docs/science/canopy_aerodynamics.md eq. (6)): the surface layer solved again
-   ! against that state, with the reference level in env and the canopy geometry in geom, so
-   ! the conductances follow the canopy air's own stability. Vapour and CO2 take the heat
+   ! against that state, with the reference level in env and the canopy's displacement height
+   ! and roughness length (flow_geom's), so the conductances follow the canopy air's own stability. Vapour and CO2 take the heat
    ! factor (z0q = z0h); all three are of the same dry air, whose density is the caller's.
    !---~---
-   pure subroutine canopy_air_conductances(cfg, env, geom, rho_dry, can_temp, can_shv, g_atm_heat,   &
+   pure subroutine canopy_air_conductances(cfg, env, displace, rough, rho_dry, can_temp, can_shv, g_atm_heat,   &
                                            g_atm_vapour, g_atm_co2, n_sweep, capped)
       type(aero_params_t), intent(in)  :: cfg        ! aerodynamic parameters
       type(aero_env_t),    intent(in)  :: env        ! the reference level (its canopy-air fields are not read)
-      type(aero_args_t),   intent(in)  :: geom       ! the canopy's geometry and flow
+      real(wp),            intent(in)  :: displace, rough   ! [m] the canopy's displacement height, roughness length
       real(wp),            intent(in)  :: rho_dry    ! [kg dry air/m3] the canopy air's dry-air density
       real(wp),            intent(in)  :: can_temp   ! [K]      canopy-air temperature
       real(wp),            intent(in)  :: can_shv    ! [kg/kg]  canopy-air specific humidity
@@ -615,7 +615,7 @@ contains
       integer(ik), optional, intent(out) :: n_sweep   ! the surface layer's sweeps (mo_surface_layer)
       logical,     optional, intent(out) :: capped    ! whether they reached their cap
       real(wp) :: ustar, heat_factor, zeta, rib, obu
-      call mo_surface_layer(cfg, env%u_ref, env%zref_wind, env%zref_scalar, geom%displace, geom%rough,        &
+      call mo_surface_layer(cfg, env%u_ref, env%zref_wind, env%zref_scalar, displace, rough,                  &
                             env%theta_atm, env%shv_atm, can_temp, can_shv, ustar, heat_factor, zeta, rib, obu,   &
                             n_sweep=n_sweep, capped=capped)
       call cas_atm_conductances(rho_dry, ustar, heat_factor, heat_factor, g_atm_heat, g_atm_vapour, g_atm_co2)

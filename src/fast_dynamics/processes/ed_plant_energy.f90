@@ -19,7 +19,7 @@ module ed_plant_energy
    implicit none
    private
 
-   public :: plant_energy_env_t, latent_pathway_t, dew_pathway_t
+   public :: plant_energy_env_t, latent_pathway_t, dew_pathway_t, reset_plant_energy_env
    public :: tissue_energy_balance, canopy_tissue_energy, commit_tissue_energy
    public :: sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff
    public :: tissue_hcap_per_dt
@@ -160,6 +160,57 @@ module ed_plant_energy
    end type latent_pathway_t
 
 contains
+
+   !---~---
+   !   The record for n cohorts as a step starts: each array kept when it already holds n, for the
+   ! step's coefficients to fill, and the transpiration not held until the water network holds it.
+   !---~---
+   pure subroutine reset_plant_energy_env(env, n)
+      type(plant_energy_env_t), intent(inout) :: env
+      integer(ik),              intent(in)    :: n
+      call ensure_length(env%h_coeff_leaf)
+      call ensure_length(env%g_transp_leaf)
+      call ensure_length(env%g_bl_leaf)
+      call ensure_length(env%g_st_leaf)
+      call ensure_length(env%abs_sw)
+      call ensure_length(env%abs_lw)
+      call ensure_length(env%h_coeff_w)
+      call ensure_length(env%abs_sw_wood)
+      call ensure_length(env%abs_lw_wood)
+      call ensure_length(env%leaf_hcap_per_dt)
+      call ensure_length(env%wood_hcap_per_dt)
+      call ensure_length(env%t_leaf0)
+      call ensure_length(env%t_wood0)
+      call ensure_length(env%leaf_surf_fliq0)
+      call ensure_length(env%wood_surf_fliq0)
+      call ensure_length(env%leaf_surf_u0)
+      call ensure_length(env%wood_surf_u0)
+      call ensure_length(env%leaf_melt_room)
+      call ensure_length(env%leaf_freeze_room)
+      call ensure_length(env%wood_melt_room)
+      call ensure_length(env%wood_freeze_room)
+      call ensure_length(env%qwflux_wl)
+      call ensure_length(env%q_wood_net)
+      call ensure_length(env%leaf_water_enth)
+      call ensure_length(env%wood_water_enth)
+      call ensure_length(env%transp_net)
+      call ensure_length(env%wood_dry_hcap)
+      call ensure_length(env%wood_wmass)
+      call ensure_length(env%leaf_dry_hcap)
+      call ensure_length(env%leaf_wmass)
+      call ensure_length(env%buried)
+      call ensure_length(env%leaf_humidity)
+      env%transp_held = .false.
+   contains
+      pure subroutine ensure_length(a)
+         real(wp), allocatable, intent(inout) :: a(:)
+         if (allocated(a)) then
+            if (size(a, kind=ik) == n) return
+            deallocate(a)
+         end if
+         allocate(a(n))
+      end subroutine ensure_length
+   end subroutine reset_plant_energy_env
 
    !---~---
    !   Leaf or wood energy balance (docs/science/vegetation_energy_dynamics.md eqs.

@@ -52,7 +52,7 @@
 module ed_diag_vars
    use ed_kinds,       only : wp, ik
    use ed_constants,   only : tiny_num
-   use ed_numerics,    only : pair_mean
+   use ed_numerics,    only : pair_mean, moved_window
    implicit none
    private
 
@@ -532,11 +532,13 @@ contains
    subroutine reorder_cohort_diag(d, perm, m)
       type(cohort_diag_block), intent(inout) :: d
       integer(ik),             intent(in)    :: perm(:), m
+      integer(ik) :: lo, hi
       if (.not. d%active) return
       d%n = max(m, 0_ik)
-      if (m <= 0_ik) return
-      d%v(:, 1:m) = d%v(:, perm(1:m))
-      d%w(1:m)    = d%w(perm(1:m))
+      call moved_window(perm, m, lo, hi)     ! only the slots it moves (reorder_cohort_block)
+      if (lo > hi) return
+      d%v(:, lo:hi) = d%v(:, perm(lo:hi))
+      d%w(lo:hi)    = d%w(perm(lo:hi))
    end subroutine reorder_cohort_diag
 
    subroutine copy_cohort_diag(d, dst, src)
@@ -663,11 +665,13 @@ contains
    subroutine reorder_patch_diag(d, perm, m)
       type(patch_diag_block), intent(inout) :: d
       integer(ik),            intent(in)    :: perm(:), m
+      integer(ik) :: lo, hi
       if (.not. d%active) return
       d%n = max(m, 0_ik)
-      if (m <= 0_ik) return
-      d%v(:, 1:m) = d%v(:, perm(1:m))
-      d%w(1:m)    = d%w(perm(1:m))
+      call moved_window(perm, m, lo, hi)
+      if (lo > hi) return
+      d%v(:, lo:hi) = d%v(:, perm(lo:hi))
+      d%w(lo:hi)    = d%w(perm(lo:hi))
    end subroutine reorder_patch_diag
 
    !---~---
