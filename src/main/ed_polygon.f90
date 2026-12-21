@@ -337,9 +337,14 @@ contains
                run%ledgers%face%worst, ' kg/m2   mean |resid| = ',                                   &
                run%ledgers%face%abs_sum / max(real(run%ledgers%face%n_check, wp), 1.0_wp),            &
                ' kg/m2   checks = ', run%ledgers%face%n_check
+         !---~---
+         !   A fast step whose water network took a sub-step unconverged goes on with it, and
+         ! [fast].debug_error does not stop it: the count and the forced sub-steps below say so.
+         !---~---
          if (run%ledgers%face%n_fail > 0_ik)                                                        &
             write(*,'(a,i0,a)') ' WARNING: ', run%ledgers%face%n_fail,                                &
-               ' soil-water solves did not converge (see [fast].debug_error to make this fatal)'
+               ' fast steps went on past a soil-water solve that did not converge (forced[water] below;' &
+               // ' [fast].debug_error does not stop on these)'
          !---~---
          !   Why: the water network's sub-steps taken although unconverged, those whose Newton had
          ! not converged (the rest failed the error filter), those of them over which it held still,
@@ -364,8 +369,11 @@ contains
                write(*,'(a,i0,a,i0)') ' surface stack: newton iterations = ', w(WORK_STACK_NEWTON),         &
                   '  gauss-seidel fallbacks = ', w(WORK_STACK_FALLBACK)
          end associate
-         !--- The whole-column checks: the energy and water budgets and the outflow's split into its parts.
-         associate (n_fail => run%ledgers%energy%n_fail + run%ledgers%water%n_fail + run%ledgers%outflow_fail)
+         !---~---
+         !   The whole-column checks: the energy and water budgets, and the splits of the enthalpy outflow
+         ! and inflow, the precipitation and NEE into their parts.
+         !---~---
+         associate (n_fail => run%ledgers%energy%n_fail + run%ledgers%water%n_fail + run%ledgers%split_fail)
             if (n_fail > 0_ik)                                                                       &
                write(*,'(a,i0,a)') ' WARNING: ', n_fail,                                               &
                   ' whole-column budget checks breached tolerance (see [fast].debug_error to make this fatal)'

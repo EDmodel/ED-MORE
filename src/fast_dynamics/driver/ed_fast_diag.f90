@@ -173,7 +173,7 @@ contains
                              static%z_top, forcing%sw_in_vis, forcing%sw_in_nir, forcing%sw_up_vis,     &
                              forcing%sw_up_nir, forcing%lw_up,                                          &
                              forcing%press, out%report%exports, leaf_resp, stem_resp, root_resp,        &
-                             forcing%rainfall + forcing%snowfall, forcing%apar)
+                             static%slow_co2_rate, forcing%apar)
          !---~---
          !   The ground's surface layers: the temperature of its top (the litter and the top soil
          ! node by their exposed shares), the litter's water, and the shares the water layer and
@@ -274,7 +274,7 @@ contains
                                   ustar, ggnet, rough, displace, cas_temp, cas_shv, cas_co2, gpp, nee, &
                                   npp, soil_temp_top, resid_energy, resid_water, wind_top, tair_top,  &
                                   z_top, sw_in_vis, sw_in_nir, sw_up_vis, sw_up_nir, lw_up,            &
-                                  press, exports, leaf_resp, stem_resp, root_resp, precip, apar)
+                                  press, exports, leaf_resp, stem_resp, root_resp, owed_co2, apar)
       real(wp), intent(out) :: row(N_PA_ROWS)
       real(wp), intent(in)  :: dt                        ! [s]        the sub-step
       real(wp), intent(in)  :: le_flux, h_flux           ! [W/m2]     CAS -> atmosphere
@@ -293,7 +293,7 @@ contains
       real(wp), intent(in)  :: press                     ! [Pa]      air pressure
       type(step_exports_t), intent(in) :: exports        ! the step's exports: water and Rh amounts over dt
       real(wp), intent(in)  :: leaf_resp, stem_resp, root_resp   ! [umol/m2/s] the cohorts' maintenance respiration
-      real(wp), intent(in)  :: precip                    ! [kg/m2/s] rain and snow at the canopy-air top
+      real(wp), intent(in)  :: owed_co2                  ! [umol/m2/s] the growth respiration the slow step owes, in NEE
       real(wp), intent(in)  :: apar                      ! [W/m2]    PAR the leaves absorbed
       row = 0.0_wp
       row(PA_LE)           = le_flux
@@ -322,16 +322,21 @@ contains
       row(PA_WIND_CAS_TOP) = wind_top
       row(PA_TAIR_CAS_TOP) = tair_top
       row(PA_Z_CAS_TOP)    = z_top
-      !--- nee drives the CAS CO2 box (positive to the atmosphere); Reco = NEE + GPP.
+      !---~---
+      !   nee drives the CAS CO2 box (positive to the atmosphere). The respirations are summed from
+      ! the parts build_frozen made NEE of (step_exports_t): Raut the cohorts' maintenance and the
+      ! growth respiration the slow step owes, Reco that and Rh. close_ledgers checks the same sum
+      ! against NEE + GPP.
+      !---~---
       row(PA_GPP)          = gpp
       row(PA_NEE)          = nee
       row(PA_NPP)          = npp
-      row(PA_RECO)         = nee + gpp
+      row(PA_RAUT)         = exports%leaf_resp_last + exports%stem_resp_last + exports%root_resp_last + owed_co2
       row(PA_LEAF_RESP)    = leaf_resp
       row(PA_STEM_RESP)    = stem_resp
       row(PA_ROOT_RESP)    = root_resp
       row(PA_RHET)           = exports%rh_matrix_step * kgcday_2_umols
-      row(PA_RAUT)           = row(PA_RECO) - row(PA_RHET)      ! maintenance and growth, as NEE booked them
+      row(PA_RECO)           = row(PA_RAUT) + row(PA_RHET)
       !--- ET's sources, as rates [kg/m2/s]: ET = transp + evap_canopy + evap_ground - dew - d(CAS vapour).
       row(PA_TRANSP)       = exports%transp_export / dt
       row(PA_VEG_SURFACE_EVAP)  = exports%veg_surface_evap_export / dt
@@ -344,7 +349,7 @@ contains
       row(PA_RUNOFF)       = (exports%runoff_surf_export + exports%drainage_export) / dt
       !--- The water budget's other terms [kg/m2/s] and three of its stores [kg/m2].
       row(PA_INTERCEPT)        = exports%intercept_export / dt
-      row(PA_THROUGHFALL)      = precip - exports%intercept_export / dt
+      row(PA_THROUGHFALL)      = exports%throughfall_export / dt
       row(PA_INFILTRATION)     = exports%infiltration_export / dt
       row(PA_ICE_MELT)         = exports%melt_export / dt
       row(PA_WATER_LAYER_EVAP) = exports%sublimation_export / dt

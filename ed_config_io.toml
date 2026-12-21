@@ -166,7 +166,7 @@
 # mean_frozen_growth_carbon_py = false                # D M Y     [polygon] growth a frozen stand does not build: wood and recruits (kgC/m2/yr)
 # mean_nee_py = "F D M Y"                             # F D M Y   [polygon] net ecosystem exchange (umol/m2/s)
 # mean_nee_pa = "F D M"                               # F D M     [patch] patch net ecosystem exchange (umol/m2/s)
-# mean_raut_py = "D M Y"                              # F D M Y   [polygon] autotrophic respiration (ecosystem less heterotrophic) (umol/m2/s)
+# mean_raut_py = "D M Y"                              # F D M Y   [polygon] autotrophic respiration (maintenance and growth) (umol/m2/s)
 # mean_eco_carbon_py = "D M Y"                        # D M Y     [polygon] ecosystem carbon: live vegetation + soil organic carbon (kgC/m2)
 # mean_reco_py = "F D M Y"                            # F D M Y   [polygon] ecosystem respiration (autotrophic + heterotrophic) (umol/m2/s)
 # mean_reco_pa = "F D M"                              # F D M     [patch] patch ecosystem respiration (autotrophic + heterotrophic) (umol/m2/s)
@@ -188,7 +188,7 @@
 # diel_npp_co = false                                 # D M       [cohort,diel] mean diel cycle of per-plant NPP (umol/plant/s)
 # diel_nee_py = false                                 # D M Y     [polygon,diel] mean diel cycle of net ecosystem exchange (umol/m2/s)
 # diel_nee_pa = false                                 # D M       [patch,diel] mean diel cycle of patch net ecosystem exchange (umol/m2/s)
-# diel_raut_py = false                                # D M Y     [polygon,diel] mean diel cycle of autotrophic respiration (ecosystem less heterotrophic) (umol/m2/s)
+# diel_raut_py = false                                # D M Y     [polygon,diel] mean diel cycle of autotrophic respiration (maintenance and growth) (umol/m2/s)
 # diel_reco_py = false                                # D M Y     [polygon,diel] mean diel cycle of ecosystem respiration (autotrophic + heterotrophic) (umol/m2/s)
 # diel_reco_pa = false                                # D M       [patch,diel] mean diel cycle of patch ecosystem respiration (autotrophic + heterotrophic) (umol/m2/s)
 
