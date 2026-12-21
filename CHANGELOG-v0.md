@@ -1074,7 +1074,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `ed_solar_geometry`, leaves the end of the calendar's file for its own among the laws
   (`src/share/functions/ed_solar_geometry.f90`): with gfortran the runs are bit for bit, and the ifx
   build, which no longer compiles it with the calendar routines it calls, moves them at round-off (BCI's
-  annual H and LE by less than 1 ppm; at Toolik the snowmelt's worst hour by 7 W/m2 in H and 11 in LE).
+  annual H and LE by less than 1 ppm; at Toolik the snowmelt's worst hour by 7 W/m2 in H and 11 in LE). (#139)
 - The heat through the soil column's bottom (`mean_heat_bottom_py`), the throughfall (`mean_throughfall_py`) and
   the ecosystem and autotrophic respiration (`mean_reco_py`, `mean_raut_py`) are summed from the fluxes that make
   them, not formed as a budget's remainder: the bottom face's heat as the soil heat booked it, the rain and snow
