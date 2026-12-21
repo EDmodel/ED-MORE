@@ -223,7 +223,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   chunk. Their variables and values are the same, and a site's files are up to 7 times smaller (less where
   its records are wide, and a file of a few dozen records or fewer can grow by up to 16 %); a script that
   reads one record at a time now decompresses the chunk that holds it, while reading a time series is
-  faster. A run that continues an existing file keeps that file's chunks.
+  faster. A run that continues an existing file keeps that file's chunks. (#141)
 
 ### Answer changes
 
@@ -1101,7 +1101,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   on 14 of 2,742 values. On 40 threads region 06 takes 18 % less wall time over January and February
   (its threads are busy 99 % of the compute phase, 80 % before) and 20 % less from January to
   September; BCI's year takes 21 % less (its output write fell from 6.7 to 1.0 s). Toolik on 8 threads
-  takes 20 % less; a 10-day BCI run on one thread is level.
+  takes 20 % less; a 10-day BCI run on one thread is level. (#141)
 - The heat through the soil column's bottom (`mean_heat_bottom_py`), the throughfall (`mean_throughfall_py`) and
   the ecosystem and autotrophic respiration (`mean_reco_py`, `mean_raut_py`) are summed from the fluxes that make
   them, not formed as a budget's remainder: the bottom face's heat as the soil heat booked it, the rain and snow
