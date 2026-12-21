@@ -30,13 +30,15 @@
 !      first to the last moved slot otherwise (a swap, a compaction that drops a slot).
 !  17. is_finite: ieee_is_finite's answer on NaN, both infinities, the largest and the smallest
 !      numbers and zero.
+!  18. newton_in_bracket: a rising cubic's root from either side of it, to its tolerance, inside its
+!      bracket; a slope that would leave the bracket gives its middle, geometric across decades.
 !---~---
 program test_numerics
    use ed_test_assert, only : check, check_true, test_report
    use ed_kinds,          only : wp, ik
    use ed_numerics,       only : quadratic_smaller_root, adaptive_step_update, ascending_order, conserved, &
                                  pair_mean, equal_height_layers, linear_interpolate, cbrt, exp_minus_one, supply_limit, &
-                                 moved_window, is_finite
+                                 moved_window, is_finite, newton_bracket_t, newton_in_bracket, bracket_middle
    use ed_linear_algebra,   only : thomas_solve
    use ed_calendar,       only : ed_time_t, is_leap_year, days_in_month, days_in_year, day_of_year,           &
                                  time_advance_days, time_advance_months, time_lt, time_eq, string_to_time,    &
@@ -66,6 +68,7 @@ program test_numerics
    call test_supply_limit()
    call test_window_sun_across_midnight()
    call test_is_finite()
+   call test_newton_in_bracket()
 
    call test_report('test_numerics')
 
@@ -140,6 +143,33 @@ contains
       x9 = quadratic_smaller_root(0.9_wp, 3.0_wp, 5.0_wp)     ! co-limited: strictly below min, positive
       call check_true('quad theta<1 below min', x9 < 3.0_wp .and. x9 > 0.0_wp, x9)
    end subroutine test_quadratic
+
+   !--- 18. Bracketed Newton on x^3 - 2 (rising), from below and above the root, and the bracket's middle.
+   subroutine test_newton_in_bracket()
+      type(newton_bracket_t) :: s
+      real(wp)    :: x, root
+      integer(ik) :: k, it
+      root = 2.0_wp ** (1.0_wp / 3.0_wp)
+      do k = 1_ik, 2_ik
+         s = newton_bracket_t(lo=0.0_wp, hi=2.0_wp, tol=1.0e-12_wp)
+         x = merge(0.5_wp, 2.0_wp, k == 1_ik)
+         do it = 1_ik, 50_ik
+            call newton_in_bracket(s, x, x**3 - 2.0_wp, 3.0_wp * x * x)
+            call check_true('bracketed Newton stays inside its bracket', x >= 0.0_wp .and. x <= 2.0_wp, x)
+            if (s%converged) exit
+         end do
+         call check_true('bracketed Newton converges', s%converged .and. s%steps < 12_ik, real(s%steps, wp))
+         call check('bracketed Newton finds the root', x, root, 1.0e-12_wp)
+      end do
+      !--- A zero slope at the bracket's floor sends the point to the bracket's middle.
+      s = newton_bracket_t(lo=0.0_wp, hi=2.0_wp, tol=1.0e-12_wp)
+      x = 0.0_wp
+      call newton_in_bracket(s, x, -2.0_wp, 0.0_wp)
+      call check('a flat start goes to the middle', x, 1.0_wp, 0.0_wp)
+      call check('middle across decades is geometric', bracket_middle(1.0e-6_wp, 1.0e-2_wp), 1.0e-4_wp, 1.0e-16_wp)
+      call check('middle across negative decades', bracket_middle(-1.0e2_wp, -1.0_wp), -10.0_wp, 1.0e-12_wp)
+      call check('middle of a bracket across zero', bracket_middle(-1.0_wp, 3.0_wp), 1.0_wp, 0.0_wp)
+   end subroutine test_newton_in_bracket
 
    !--- 3. Step-doubling factor clamps.
    subroutine test_step_update()

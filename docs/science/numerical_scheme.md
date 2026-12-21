@@ -260,8 +260,13 @@ R_q = \frac{m\,(q - q_0)}{\Delta t} - S_q(H, q) - g_q\,(q_{atm} - q) = 0
 with $m$ the canopy air's mass capacity, $`S_H`$ and $`S_q`$ the enthalpy and vapour the leaves, wood,
 ground and its surface layers hand it at that canopy air (`surface_derivs`), and $`g_H`$, $`g_q`$ its conductances to
 the atmosphere, re-solved at the stage's start (§2). The balance counts as solved when each residual,
-as the change of the canopy air over the stage it stands for ($`|R|\,\Delta t/m`$), is within 50 J/kg
-(about 0.05 K) and 10⁻⁶ kg/kg, plus 10⁻⁷ of the state. The Newton's Jacobian has two parts:
+as the change of the canopy air over the stage it stands for ($`|R|\,\Delta t/m`$), is within a tenth
+of the march's error tolerance for that state, $`0.1\,(a_g + r_g\,|y|)`$ of eq. (3): at the defaults
+about 60 J/kg (0.06 K), and from 6·10⁻⁷ kg/kg in cold, dry air to 4·10⁻⁶ in warm, moist air. The
+error the solve leaves is then a small part of what the step is allowed, the share implicit
+integrators commonly hold their Newton to, and a tighter march (`[fast].rtol`, `atol_scale`) solves
+it tighter; the box commit closes the budgets whatever the residual. The Newton's Jacobian has two
+parts:
 
 ```math
 J = \begin{pmatrix} m/\Delta t + g_H & 0 \\ 0 & m/\Delta t + g_q \end{pmatrix}
@@ -599,7 +604,7 @@ budgets of §5b close with it.
 | Moved | `ADJ_LITTER_SPILL` | a porous layer's water above saturation, or all of it in a layer with no matter, at the step's start (`spill_surface_layer_water`, from `ground_stage`) | the water layer above it | inside the ground's surface store | kg m⁻² |
 | Moved | `ADJ_POND_SPILL` | the pond above its capacity (the water network) | surface runoff | `runoff_surf_export` | kg m⁻² |
 | Moved | `ADJ_NODE_SNAP` | fast core nodes set to their curve at a sub-step's commit (`water_commit_substep`), counted once a sub-step | the slack to their neighbour | the network's own balance, then `soil_face_mass` | kg m⁻² |
-| Moved | `ADJ_LEAF_SNAP` | fast leaves set to their curve at a sub-step's commit (`water_commit_substep`) | the slack to their wood | plant water | kg m⁻² |
+| Moved | `ADJ_LEAF_SNAP` | leaves set to their curve at a sub-step's commit (`water_commit_substep`) | the slack to their wood | plant water | kg m⁻² |
 | Moved | `ADJ_THIN_SNOW` | a pack thinner than its minimum depth becomes a film at the temperature it lies on (`water_layer_stage`) | heat from the litter or the top soil layer | the ground's and the soil's energy | J m⁻² |
 | Moved | `ADJ_POND_DRAIN` | the pond's face cut to what the pond holds, when Newton left it drained a hair past empty (`drain_only_what_is_held`), counted once a sub-step | the node below takes that much less | the network's own balance | kg m⁻² |
 | Bound | `ADJ_FILM_SUPPLY` | leaf and wood surface-water evaporation held to the water held (`tissue_energy_balance`) | the flux is cut; nothing moves | none: the cut flux is the one booked | kg m⁻², b-weighted over the stages |

@@ -72,27 +72,31 @@ contains
    ! theta_sat, so an energy between the curve's there and the all-liquid one sits at t_3ple.
    ! The energy rises with the temperature, and a partly frozen layer is warmer than its
    ! all-liquid temperature and colder than its all-ice one and t_3ple, so Newton's iterates are
-   ! kept inside that bracket.
+   ! kept inside that bracket. Newton starts at the bracket's top, or at first_temp where that
+   ! lies inside it: a temperature near the root, such as the layer's at the step's start, from
+   ! which it takes an iteration or two where from the top it takes several.
    !---~---
-   elemental pure subroutine porous_layer_temp(energy, theta, dry_heat_capacity, curve, temp, fliq)
+   elemental pure subroutine porous_layer_temp(energy, theta, dry_heat_capacity, curve, temp, fliq, first_temp)
       real(wp),                 intent(in)  :: energy              ! [J/m3]   internal energy
       real(wp),                 intent(in)  :: theta               ! [m3/m3]  water content
       real(wp),                 intent(in)  :: dry_heat_capacity   ! [J/m3/K] heat capacity of the dry medium
       type(soil_layer_curve_t), intent(in)  :: curve               ! the layer's retention curve
       real(wp),                 intent(out) :: temp                ! [K]      temperature
       real(wp),                 intent(out) :: fliq                ! [-]      liquid fraction of the water
+      real(wp), optional,       intent(in)  :: first_temp          ! [K]      where Newton starts, inside the bracket
       real(wp) :: de
-      call porous_energy_state(energy, theta, dry_heat_capacity, curve, temp, fliq, de)
+      call porous_energy_state(energy, theta, dry_heat_capacity, curve, temp, fliq, de, first_temp)
    end subroutine porous_layer_temp
 
    !---~---
    !   porous_layer_temp, with the apparent heat capacity de [J/m3/K] at the temperature found
    ! (porous_energy_at_temp's), which a Newton on the energy reads.
    !---~---
-   elemental pure subroutine porous_energy_state(energy, theta, dry_heat_capacity, curve, temp, fliq, de)
+   elemental pure subroutine porous_energy_state(energy, theta, dry_heat_capacity, curve, temp, fliq, de, first_temp)
       real(wp),                 intent(in)  :: energy, theta, dry_heat_capacity   ! as porous_layer_temp's
       type(soil_layer_curve_t), intent(in)  :: curve
       real(wp),                 intent(out) :: temp, fliq, de      ! [K], [-], [J/m3/K]
+      real(wp), optional,       intent(in)  :: first_temp          ! [K] as porous_layer_temp's
       real(wp)    :: wmass, theta_liq, dtheta, lo, hi, e, step
       integer(ik) :: it
       wmass = theta * rho_h2o
@@ -113,6 +117,9 @@ contains
       lo = temp
       hi = min(t_3ple, energy / (dry_heat_capacity + wmass * cp_ice))
       temp = hi
+      if (present(first_temp)) then
+         if (first_temp > lo .and. first_temp < hi) temp = first_temp
+      end if
       do it = 1_ik, PHASE_TEMP_ITER_MAX
          call porous_energy_at_temp(temp, theta, dry_heat_capacity, curve, e, de, fliq)
          if (e > energy) then

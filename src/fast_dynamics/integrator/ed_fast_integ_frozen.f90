@@ -63,7 +63,8 @@ module ed_fast_integ_frozen
    use ed_biogeochem_params, only : N_SOIL_POOL
    use ed_canopy_aerodynamics, only : canopy_aerodynamics, cas_atm_conductances
    use ed_plant_energy,   only : plant_energy_env_t, reset_plant_energy_env, sensible_heat_coeff, leaf_transp_coeff, &
-                                 leaf_surface_evap_coeff, tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_EVAP
+                                 leaf_surface_evap_coeff, tissue_hcap_per_dt, set_tissue_lines, EFFAREA_HEAT,     &
+                                 EFFAREA_EVAP
    use ed_canopy_water,   only : canopy_water_out_t, alloc_canopy_water_out, canopy_interception,         &
                                  precip_stream_t, canopy_water_law_t, surface_water_below_floor,       &
                                  build_interception_structure
@@ -1054,8 +1055,9 @@ contains
    ! rates (docs/science/soil_plant_water.md §4-§5): ground evaporation, the soil's boundary
    ! flows, its faces and end-of-step water, and the free water's; the per-layer face closure;
    ! root uptake by layer and by cohort with the enthalpy it carries; sapflow and transpiration;
-   ! the hydraulic diagnostics; the plant water's advective enthalpy; and the porous layers as the
-   ! ground surface's stack reads them (porous_nodes), and that stack (build_surface_stack).
+   ! the hydraulic diagnostics; the plant water's advective enthalpy; each dry tissue's step response
+   ! (set_tissue_lines); and the porous layers as the ground surface's stack reads them
+   ! (porous_nodes), and that stack (build_surface_stack).
    !---~---
    subroutine record_water_flows(dt_fast, cfg, site, static, dynamic, water, out, frozen)
       real(wp),                   intent(in)    :: dt_fast
@@ -1087,7 +1089,7 @@ contains
          out%report%exports%runoff_surf_export = fl%spill
          out%report%exports%drainage_export    = fl%drain
          frozen%hydrology%runoff_enth    = fl%spill / dt_fast * internal_energy_liquid(frozen%stage%free_temp)
-         frozen%hydrology%t_bot          = dynamic%soil%temp(nsl)
+         frozen%hydrology%soil_temp0(1:nsl) = dynamic%soil%temp(1:nsl)
          frozen%hydrology%free_water1    = st%water_soil(POND)
          !--- The roots' uptake over the step summed once by layer and by cohort, for every use below.
          do k = 1_ik, nsl
@@ -1192,6 +1194,12 @@ contains
             frozen%tissue%leaf_water_enth(i) = (sapflow_gnd - transp_gnd) * u_liq_leaf
          end do
       end associate
+      !---~---
+      !   The transpiration now held, each dry tissue's step response is a line in the canopy-air
+      ! temperature, which every evaluation of the march reads (set_tissue_lines).
+      !---~---
+      call set_tissue_lines(frozen%tissue, frozen%veg_surface, static%n,                                            &
+                            cas_enthalpy_to_temp(dynamic%cas%can_enthalpy, dynamic%cas%can_mixr))
       call porous_nodes(cfg%ground_surface, dt_fast, water, frozen)
       !--- The ground surface is now whole for the step: its stack, which every evaluation of the march reads.
       call build_surface_stack(frozen%ground, frozen%stack)

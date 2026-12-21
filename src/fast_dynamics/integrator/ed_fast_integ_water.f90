@@ -10,7 +10,8 @@ module ed_fast_integ_water
    use ed_kinds, only : wp, ik
    use ed_constants,   only : tiny_num
    use ed_fast_integ_water_derivs, only : water_derivs, node_balance, wood_potentials, unknowns_from_water, &
-                                         core_node_relations, pond_slack_head, same_material
+                                         core_node_relations, pond_slack_head, same_material, core_derivs, &
+                                         cohort_derivs, cohort_into_core
    use ed_fast_integ_control, only : water_scales
    use ed_fast_integ_types,   only : fast_static_state_t, WORK_WATER_NSUB, WORK_WATER_NEWTON, &
                                      WORK_WATER_REJECT, WORK_WATER_NFAIL, WORK_WATER_FORCED_NEWTON, &
@@ -22,9 +23,9 @@ module ed_fast_integ_water
                                      WORK_WATER_BLOCK_SWEEP, WORK_WATER_HELD_OUT
    use ed_fast_integ_march,   only : tol_set_t, GRP_THETA
    use ed_fast_integ_water_types, only : water_drive_t, water_tend_t, water_state_t, water_flows_t, &
-                                        water_work_t, POND, WOOD, LEAF, COHORT_STORES, water_porous_t
+                                        water_work_t, POND, WOOD, LEAF, COHORT_STORES, water_porous_t, FACE_HEAD_UNSET
    use ed_numerics,     only : sufficient_decrease, fraction_to_boundary, root_bracket_t, regula_falsi_point,       &
-                               illinois_narrow, is_finite
+                               illinois_narrow, is_finite, newton_bracket_t, newton_in_bracket
    use ed_soil_hydr_lib,   only : pond_water_to_head, soil_layer_curve_t, curve_kinks, on_curve_corner
    use ed_soil_water,      only : ground_evaporation_setup
    use ed_linear_algebra, only : arrowhead_system_t, arrowhead_allocate, arrowhead_factor, arrowhead_solve, thomas_solve, &
@@ -37,14 +38,15 @@ module ed_fast_integ_water
                                        SC_WATER_REJECT_HELD_OUT, SC_WATER_REJECT_ERROR, SC_WATER_STEP_LIMITED, &
                                        SC_WATER_BACKTRACK, SC_BACKTRACK_POND, SC_BACKTRACK_POROUS,             &
                                        SC_BACKTRACK_SOIL, SC_BACKTRACK_WOOD, SC_BACKTRACK_LEAF,                &
-                                       SC_FACE_TWO_MATERIAL, adjustments_t, record_adjustment,                 &
+                                       SC_FACE_TWO_MATERIAL, SC_COHORT_SOLVE, SC_COHORT_NEWTON,                &
+                                       SC_COHORT_EVAL, SC_COHORT_UNSOLVED, adjustments_t, record_adjustment,   &
                                        adjustments_clear, ADJ_NODE_SNAP, ADJ_LEAF_SNAP, ADJ_POND_DRAIN,        &
                                        ADJ_TRANSP_SUPPLY
    implicit none
    private
 
    public :: water_step
-   public :: water_jacobian_error, substep_in_bounds, classify_fast_leaves, inert_groups, solve_node   ! used only by the tests
+   public :: water_jacobian_error, substep_in_bounds, inert_groups, solve_node, solve_cohort   ! used only by the tests
 
    !---~---
    !   The water network's Newton. The balance counts as solved when every store's imbalance
@@ -107,6 +109,20 @@ module ed_fast_integ_water
    real(wp),    parameter :: NODE_ROUNDOFF    = 8.0_wp
    real(wp),    parameter :: NODE_STEP_GROWTH = 4.0_wp
    integer(ik), parameter :: BLOCK_NEWTON_MAX = 50_ik
+   !---~---
+   !   The pond's own balance by Newton (solve_node): the most Newton steps it takes on a filling
+   ! pond, whose balance is smooth and convex in its head, before the bracket search takes over.
+   ! An empty pond's balance is a line in its head, solved in one step. A numerical choice.
+   !---~---
+   integer(ik), parameter :: POND_NEWTON_MAX  = 20_ik
+   !---~---
+   !   Each cohort's own balance (solve_cohort), solved inside every evaluation of the Newton's trial
+   ! steps as a core node's own balance is, to NODE_SOLVE_SHARE of the Newton tolerance: the most
+   ! Newton steps it takes on its two stores before it leaves what is left to the network's Newton.
+   ! From the network's step's prediction it takes one or two. A numerical choice: it moves no
+   ! converged answer.
+   !---~---
+   integer(ik), parameter :: COHORT_NEWTON_MAX = 20_ik
    !--- [-] The largest scaled imbalance the merit squares: far beyond any step the line search keeps.
    real(wp),    parameter :: MERIT_X_MAX      = 1.0e100_wp
    !---~---
@@ -171,7 +187,6 @@ contains
       logical     :: fast(water%nsoil), cut(water%nsoil)   ! the sub-step's eliminated and detached core nodes
       logical     :: held_out(water%nsoil)                 ! the core nodes held out for the rest of the step
       logical     :: was_fast(water%nsoil), was_cut(water%nsoil)   ! the classes of the last accepted sub-step
-      logical     :: fast_leaf(water%ncoh), was_fast_leaf(water%ncoh)   ! each cohort's leaves fast, now and then
       type(water_state_t) :: start_state                   ! a forced sub-step's start, to hold still at
       type(water_flows_t) :: start_flows
       type(adjustments_t) :: start_adjustments             ! the adjustments before a forced sub-step's commit
@@ -189,12 +204,12 @@ contains
       call water_scales(static, profile, hyd, drive%porous, scale_soil, scale_coh)
       call ground_evaporation_setup(profile, soil, drive%ground)
       water%start_ready = .false.
+      water%face_head = FACE_HEAD_UNSET   ! the faces' heads are found afresh each step, whatever the thread solved last
       forced = .false.
       reread = .false.
       held_out = .false.
       was_fast = .false.
       was_cut  = .false.
-      was_fast_leaf = .false.
       !---~---
       !   An empty pond starts at its slack (pond_slack_head): the head at which its face carries what
       ! reaches the ground, the top node as the step starts, or zero if the ground cannot take it all.
@@ -216,8 +231,8 @@ contains
          tau_soil = water%state%tau_soil
          tau_coh = water%state%tau_coh
          call water_newton_substep(static, profile, soil, hyd, drive, h, atol, scale_soil, scale_coh,           &
-                                   tau_soil, tau_coh, held_out, was_fast, was_cut, was_fast_leaf, water, converged,     &
-                                   iters, i_sol, fast, cut, fast_leaf, worst_at, n_unsolved, n_search, n_sweep, counts)
+                                   tau_soil, tau_coh, held_out, was_fast, was_cut, water, converged,                    &
+                                   iters, i_sol, fast, cut, worst_at, n_unsolved, n_search, n_sweep, counts)
          work_count(WORK_WATER_NEWTON) = work_count(WORK_WATER_NEWTON) + iters
          work_count(WORK_WATER_NODE_UNSOLVED) = work_count(WORK_WATER_NODE_UNSOLVED) + n_unsolved
          work_count(WORK_WATER_LINE_SEARCH) = work_count(WORK_WATER_LINE_SEARCH) + n_search
@@ -266,13 +281,12 @@ contains
          call count_classes(cut, WORK_WATER_CUT_POND, WORK_WATER_CUT_SLOT, WORK_WATER_CUT_LAYER)
          was_fast = fast
          was_cut  = cut .and. .not. held_out
-         was_fast_leaf = fast_leaf
          if (converged) then
             !--- A sub-step's balance that is not finite is never committed: the run stops.
             if (.not. finite_evaluation(water%ev(i_sol), tau_soil, tau_coh))                                  &
                error stop 'water_step: a sub-step of the soil-plant water network is not finite'
             call water_commit_substep(drive, h, tau_soil, tau_coh, water%ev(i_sol), water%state, water%flows,  &
-                                      fast, cut, fast_leaf, spilled, water%adjustments)
+                                      fast, cut, spilled, water%adjustments)
          else
             start_state = water%state
             start_flows = water%flows
@@ -280,7 +294,7 @@ contains
             kept = finite_evaluation(water%ev(i_sol), tau_soil, tau_coh)
             if (kept) then
                call water_commit_substep(drive, h, tau_soil, tau_coh, water%ev(i_sol), water%state, water%flows, &
-                                         fast, cut, fast_leaf, spilled, water%adjustments)
+                                         fast, cut, spilled, water%adjustments)
                kept = substep_in_bounds(water%state, water%ev(i_sol), scale_soil, scale_coh, rtol, atol)
             end if
             if (.not. kept) then
@@ -318,7 +332,7 @@ contains
       !--- The potentials an unconverged last sub-step left are its unknowns' as read again from its water.
       if (reread) then
          call water_derivs(static, profile, soil, hyd, drive, water%state%tau_soil, water%state%tau_coh,         &
-                           water%ev(water%i_start), water%sys, .false.)
+                           water%ev(water%i_start), water%sys, .false., face_head=water%face_head)
          call count_evaluation(counts, SC_WATER_EVAL_REREAD, profile, drive, water%nsoil)
       end if
       water%state%psi_soil = water%ev(water%i_start)%psi_soil
@@ -400,14 +414,18 @@ contains
    ! matrix gives the rest the Schur-eliminated step. At every iteration, a connected group of
    ! nodes the solve cannot see is detached (inert_groups), as is every node water_step holds out
    ! (held_out): its faces carry nothing and each member solves its own balance with its own
-   ! sources. A step that would carry a node across a kink of its curve stops there for the
-   ! iteration (chop_at_kinks). The line search takes no step that raises the merit: when every
-   ! trial would, Newton stops unconverged (n_search). The node balances left unsolved and the
-   ! blocks solved by sweeps are counted (n_unsolved, n_sweep).
+   ! sources. Every cohort is eliminated too: each trial step's evaluation solves each cohort's two
+   ! balances with the core held (solve_cohort), from the step's own prediction of its stores, so
+   ! Newton moves the core and its matrix is the Schur complement at the balanced cohorts (the
+   ! implicit-function theorem), the one arrowhead_factor folds. A step that would carry a node
+   ! across a kink of its curve stops there for the iteration (chop_at_kinks). The line search
+   ! takes no step that raises the merit: when every trial would, Newton stops unconverged
+   ! (n_search). The node balances left unsolved and the blocks solved by sweeps are counted
+   ! (n_unsolved, n_sweep).
    !---~---
    subroutine water_newton_substep(static, profile, soil, hyd, drive, h, atol, scale_soil, scale_coh,             &
-                                   tau_soil, tau_coh, held_out, was_fast, was_cut, was_fast_leaf, water, converged,     &
-                                   iters, i_sol, fast, cut, fast_leaf, worst_at, n_unsolved, n_search, n_sweep, counts)
+                                   tau_soil, tau_coh, held_out, was_fast, was_cut, water, converged,                    &
+                                   iters, i_sol, fast, cut, worst_at, n_unsolved, n_search, n_sweep, counts)
       type(fast_static_state_t), intent(in)    :: static
       type(soil_profile_t),      intent(in)    :: profile
       type(soil_params_t),       intent(in)    :: soil
@@ -417,13 +435,11 @@ contains
       real(wp),                  intent(inout) :: tau_soil(:), tau_coh(:,:)   ! start of sub-step in, solution out
       logical,                   intent(in)    :: held_out(:)   ! (nsoil) core nodes held out, detached whatever their links
       logical,                   intent(in)    :: was_fast(:), was_cut(:)   ! (nsoil) the last accepted sub-step's classes
-      logical,                   intent(in)    :: was_fast_leaf(:)          ! (ncoh) its cohorts' leaves' class
       type(water_work_t),        intent(inout) :: water
       logical,                   intent(out)   :: converged
       integer(ik),               intent(out)   :: iters
       integer(ik),               intent(out)   :: i_sol   ! which of water%ev holds the solution
       logical,                   intent(out)   :: fast(:), cut(:)   ! (nsoil) the eliminated and detached nodes
-      logical,                   intent(out)   :: fast_leaf(:)      ! (ncoh) the cohorts whose leaves are fast
       integer(ik),               intent(out)   :: worst_at     ! the store of the last worst imbalance (water_residual)
       integer(ik),               intent(out)   :: n_unsolved   ! node balances left unsolved
       integer(ik),               intent(out)   :: n_search     ! line searches that found no step lowering the merit
@@ -442,6 +458,10 @@ contains
       logical  :: ok, cut_new(water%nsoil), taken
       logical  :: chopped                  ! chop_at_kinks shortened the step
       real(wp) :: start_soil(water%nsoil)  ! the core nodes' unknowns before their own solves at the start
+      real(wp) :: lam_coh(water%ncoh)      ! the share of its Newton step each cohort's prediction may take
+      real(wp) :: tol_coh(COHORT_STORES, water%ncoh)   ! [kg/m2/s] each cohort store's own balance's tolerance
+      integer(ik) :: n_coh_steps, n_coh_evals, n_coh_unsolved   ! the cohorts' own solves' work at one evaluation
+      integer(ik) :: i
 
       converged = .false.
       iters = 0_ik
@@ -452,6 +472,7 @@ contains
       fast = .false.
       cut  = .false.
       tol  = NEWTON_TOL * atol / h
+      tol_coh = NODE_SOLVE_SHARE * tol * scale_coh
       !---~---
       !   The network at the start, evaluated unless it already is; the iterates are evaluated into
       ! the other slot, and the solution is the start until one is taken.
@@ -459,13 +480,13 @@ contains
       i_sol = water%i_start
       i_try = 3_ik - water%i_start
       if (.not. water%start_ready) then
-         call water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, water%ev(i_sol), water%sys, .true.)
+         call water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, water%ev(i_sol), water%sys, .true., &
+                           face_head=water%face_head)
          call count_evaluation(counts, SC_WATER_EVAL_START, profile, drive, water%nsoil)
          water%start_ready = .true.
       end if
       call classify_fast(drive, tau_soil, water%sys, water%ev(i_sol), h, tol, scale_soil, was_fast, fast, t_relax,   &
                          at_once)
-      call classify_fast_leaves(water%sys, water%ev(i_sol), h, atol, scale_coh, was_fast_leaf, fast_leaf)
       call inert_groups(water%ev(i_sol), h, tol, scale_soil, was_cut, held_out, cut)
       cut  = cut .or. held_out
       fast = fast .and. .not. cut
@@ -482,7 +503,7 @@ contains
          if (any(cut) .or. any(tau_soil /= start_soil)) then
             water%start_ready = .false.
             call water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, water%ev(i_sol), water%sys,     &
-                              .true., cut)
+                              .true., cut, water%face_head)
             call count_evaluation(counts, SC_WATER_EVAL_CLASS, profile, drive, water%nsoil)
          end if
       end if
@@ -497,7 +518,7 @@ contains
          if (any(cut_new .neqv. cut)) then
             cut  = cut_new
             fast = fast .and. .not. cut
-            call evaluate(tau_soil, tau_coh, i_sol)
+            call evaluate(tau_soil, tau_coh, i_sol, .false.)
             call count_evaluation(counts, SC_WATER_EVAL_CLASS, profile, drive, water%nsoil)
             call water_residual(water%state, h, water%ev(i_sol), atol, scale_soil, scale_coh, res_soil, res_coh,  &
                                 merit, worst, worst_at, cut)
@@ -526,14 +547,21 @@ contains
          step_free = step_soil
          call chop_at_kinks(profile, drive, tau_soil, step_soil)
          chopped = any(step_soil /= step_free)
-         lam_max = step_limit(profile, drive%porous, tau_soil, tau_coh, step_soil, step_coh)
+         lam_max = step_limit(profile, drive%porous, tau_soil, step_soil)
          if (lam_max < 1.0_wp) call tally(counts, SC_WATER_STEP_LIMITED)
+         !---~---
+         !   Each cohort's step is the step's prediction of its stores, its own solve's start: kept
+         ! inside its curves by its own bound, the core's step not shortened for it.
+         !---~---
+         do i = 1_ik, water%ncoh
+            lam_coh(i) = cohort_step_limit(tau_coh(:, i), step_coh(:, i))
+         end do
          lam = lam_max
          taken = .false.
          merit_best = huge(1.0_wp)
          lam_best = 0.0_wp
          do ib = 1_ik, BACKTRACK_MAX + BACKTRACK_DEEP
-            call trial(lam)
+            call trial(lam, .true.)
             if (ib == 1_ik) then
                call count_evaluation(counts, SC_WATER_EVAL_NEWTON, profile, drive, water%nsoil)
                worst_at_full = merge(worst_at_try, 0_ik, merit_try == merit_try)
@@ -579,12 +607,12 @@ contains
             if (.not. (merit_best < merit)) then
                n_search = n_search + 1_ik
                if (i_sol == i_try) then
-                  call trial(0.0_wp)   ! the iterate's evaluation back in its slot
+                  call trial(0.0_wp, .false.)   ! the iterate's evaluation back in its slot, as it was
                   call count_evaluation(counts, SC_WATER_EVAL_BACKTRACK, profile, drive, water%nsoil)
                end if
                return
             end if
-            call trial(lam_best)
+            call trial(lam_best, .true.)
             call count_evaluation(counts, SC_WATER_EVAL_BACKTRACK, profile, drive, water%nsoil)
          end if
          tau_soil = try_soil
@@ -631,12 +659,20 @@ contains
          end if
       end subroutine count_backtrack
 
-      !--- The network at lam of the Newton step: its residuals and their measures.
-      subroutine trial(share)
+      !---~---
+      !   The network at share of the Newton step: its residuals and their measures. Each cohort
+      ! starts from the step's prediction of its stores, at most its own bound's share (lam_coh),
+      ! and is balanced there unless balanced is false.
+      !---~---
+      subroutine trial(share, balanced)
          real(wp), intent(in) :: share
+         logical,  intent(in) :: balanced
+         integer(ik) :: j
          try_soil = tau_soil + share * step_soil
-         try_coh = tau_coh + share * step_coh
-         call evaluate(try_soil, try_coh, i_try)
+         do j = 1_ik, water%ncoh
+            try_coh(:, j) = tau_coh(:, j) + min(share, lam_coh(j)) * step_coh(:, j)
+         end do
+         call evaluate(try_soil, try_coh, i_try, balanced)
          call water_residual(water%state, h, water%ev(i_try), atol, scale_soil, scale_coh, res2_soil,             &
                              res2_coh, merit_try, worst_try, worst_at_try, cut)
       end subroutine trial
@@ -644,13 +680,41 @@ contains
       !---~---
       !   The network at an iterate: each detached node's unknown from its own balance (solve_node)
       ! and each block of eliminated nodes' from their balances together (solve_block), the others'
-      ! held, then every store's flows and the Jacobian, the detached nodes' faces cut.
+      ! held; then the core's flows, each cohort solved to its own balance at them (solve_cohort,
+      ! unless balanced is false: the iterate's cohorts as they are), its unknowns returned in tc,
+      ! and its uptake out of the core; every store's flows and the Jacobian, the detached nodes'
+      ! faces cut.
       !---~---
-      subroutine evaluate(ts, tc, i_ev)
+      subroutine evaluate(ts, tc, i_ev, balanced)
          real(wp),    intent(inout) :: ts(:), tc(:,:)
          integer(ik), intent(in)    :: i_ev
+         logical,     intent(in)    :: balanced
+         real(wp)    :: link(profile%n_active)
+         integer(ik) :: j, n_steps, n_evals
+         logical     :: solved
          call solve_own_balances(ts, tc)
-         call water_derivs(static, profile, soil, hyd, drive, ts, tc, water%ev(i_ev), water%sys, .true., cut)
+         if (.not. balanced) then
+            call water_derivs(static, profile, soil, hyd, drive, ts, tc, water%ev(i_ev), water%sys, .true., cut,   &
+                              water%face_head)
+            return
+         end if
+         call core_derivs(profile, soil, drive, ts, cut, water%ev(i_ev), water%sys, .true., water%face_head)
+         n_coh_steps    = 0_ik
+         n_coh_evals    = 0_ik
+         n_coh_unsolved = 0_ik
+         do j = 1_ik, water%ncoh
+            call solve_cohort(static, profile, hyd, drive, j, cut, water%state%water_coh(:, j), h, tol_coh(:, j),   &
+                              tc(:, j), water%ev(i_ev), water%sys, link, n_steps, n_evals, solved)
+            call cohort_into_core(static, profile, drive, j, cut, link, water%ev(i_ev), water%sys, .true.)
+            n_coh_steps = n_coh_steps + n_steps
+            n_coh_evals = n_coh_evals + n_evals
+            if (.not. solved) n_coh_unsolved = n_coh_unsolved + 1_ik
+         end do
+         !--- Counted once per evaluation, out of the cohorts' loop.
+         call tally(counts, SC_COHORT_SOLVE, water%ncoh)
+         call tally(counts, SC_COHORT_NEWTON, n_coh_steps)
+         call tally(counts, SC_COHORT_EVAL, n_coh_evals)
+         call tally(counts, SC_COHORT_UNSOLVED, n_coh_unsolved)
       end subroutine evaluate
 
       !---~---
@@ -672,7 +736,7 @@ contains
             do while (c <= water%nsoil)
                if (cut(c)) then
                   call solve_node(static, profile, soil, drive, c, ts, water%state%water_soil(c), h, node_tol(c),   &
-                                  cut, psi_wood, solved)
+                                  cut, psi_wood, solved, face_head=water%face_head)
                   call tally(counts, SC_WATER_NODE_SOLVE)
                   if (.not. solved) n_unsolved = n_unsolved + 1_ik
                   c = c + 1_ik
@@ -683,7 +747,7 @@ contains
                      c2 = c2 + 1_ik
                   end do
                   call solve_block(static, profile, soil, drive, c, c2, ts, water%state%water_soil, h, node_tol,    &
-                                   cut, psi_wood, solved, swept)
+                                   cut, psi_wood, solved, swept, water%face_head)
                   call tally(counts, SC_WATER_BLOCK_SOLVE)
                   if (.not. solved) n_unsolved = n_unsolved + 1_ik
                   if (swept) n_sweep = n_sweep + 1_ik
@@ -767,37 +831,6 @@ contains
          if (c < size(held, kind=ik)) f(c) = hysteresis(held(c) .or. held(c + 1_ik))
       end do
    end function face_hysteresis
-
-   !---~---
-   !   Each cohort's leaves at a sub-step's start, classified as a core node is (classify_fast): their
-   ! time to relax, their storage over the flow part of their Jacobian column (the sapflow's slope
-   ! and the transpiration's), fast below FAST_SHARE of the sub-step, with the same hysteresis.
-   ! Leaves relax at once that hold no water to store (leafless), that their outflow at the start
-   ! would empty within the sub-step, or that hold less than their cohort's absolute tolerance: the
-   ! cohort's balance is solved to a share of the water its whole plant holds (water_scales), so the
-   ! water such leaves take from their flows is not resolved and can leave their curve, even past
-   ! empty. A fast leaf takes its water from its curve at the commit, the sapflow closing its
-   ! balance and its wood absorbing the slack; a slower one keeps the water its flows give it, as
-   ! any store does. Leaves whose wood holds no water to store (a moss's) are their plant's only
-   ! store, with nothing to absorb their slack, so they are never fast.
-   !---~---
-   pure subroutine classify_fast_leaves(sys, ev, h, atol, scale_coh, was_fast, fast)
-      type(arrowhead_system_t), intent(in)  :: sys
-      type(water_tend_t),       intent(in)  :: ev
-      real(wp),                 intent(in)  :: h, atol
-      real(wp),                 intent(in)  :: scale_coh(:,:)   ! (2, ncoh) [kg/m2] each cohort's water scale
-      logical,                  intent(in)  :: was_fast(:)      ! (ncoh) the last accepted sub-step's
-      logical,                  intent(out) :: fast(:)          ! (ncoh)
-      real(wp)    :: big_l, t_relax
-      integer(ik) :: i
-      do i = 1_ik, sys%nb
-         big_l   = abs(sys%d(LEAF, LEAF, i)) + abs(sys%d(WOOD, LEAF, i))
-         t_relax = abs(ev%dwater_coh(LEAF, i)) / max(big_l, tiny_num)
-         if (ev%dwater_coh(LEAF, i) == 0.0_wp .or. -h * ev%inflow_coh(LEAF, i) > ev%water_coh(LEAF, i)        &
-             .or. ev%water_coh(LEAF, i) < atol * scale_coh(LEAF, i) * hysteresis(was_fast(i))) t_relax = 0.0_wp
-         fast(i) = t_relax < FAST_SHARE * h * hysteresis(was_fast(i)) .and. ev%dwater_coh(WOOD, i) /= 0.0_wp
-      end do
-   end subroutine classify_fast_leaves
 
    !---~---
    !   The blocks of eliminated nodes (docs/science/soil_plant_water.md §3, "Node classes"). In a
@@ -939,6 +972,13 @@ contains
    ! closed to round-off of the unknown with the residual within Newton's tolerance, the best the
    ! arithmetic gives; solved says whether it was, the unknown left at the best point found
    ! either way.
+   !   The pond's own balance is first solved by Newton (pond_newton). Below zero head an empty
+   ! pond holds no water and its face follows its line (kirchhoff_face), so its balance is a line
+   ! in its head: from a point there, Newton's step lands on its root where that lies below zero
+   ! as well, and the pond is solved without another evaluation. A filling pond's balance is
+   ! smooth, rising and convex, so Newton kept in a bracket (ed_numerics' newton_bracket_t)
+   ! converges from either side; the search above takes over if it has not in POND_NEWTON_MAX
+   ! steps or the balance stops rising.
    !   For a block topped by an empty pond (solve_block) the search runs on the node under the pond,
    ! c, with the stores around it solved inside every evaluation, c held: the pond (w0_pond,
    ! tol_pond), and the block's nodes below c down to c_last (w0_all, tol_all) as their own block.
@@ -948,7 +988,7 @@ contains
    ! when there is one, and is where every store is left.
    !---~---
    recursive subroutine solve_node(static, profile, soil, drive, c, ts, w0, h, tol, cut, psi_wood, solved,     &
-                                   w0_pond, tol_pond, c_last, w0_all, tol_all, swept)
+                                   w0_pond, tol_pond, c_last, w0_all, tol_all, swept, face_head)
       type(fast_static_state_t), intent(in)    :: static
       type(soil_profile_t),      intent(in)    :: profile
       type(soil_params_t),       intent(in)    :: soil
@@ -963,6 +1003,7 @@ contains
       integer(ik), optional,     intent(in)    :: c_last                  ! the block's last node
       real(wp),    optional,     intent(in)    :: w0_all(:), tol_all(:)   ! (nsoil) as solve_block's
       logical,     optional,     intent(out)   :: swept                   ! the nodes below were swept
+      real(wp),    optional,     intent(inout) :: face_head(:)            ! (nsoil) [m] (node_balance)
       type(root_bracket_t) :: br
       real(wp)    :: x, r, dr, x_new, dx, x_best, r_best, dr_best, r_last, width, p_best
       real(wp)    :: ts_best(size(ts))                                    ! every unknown at the best point
@@ -982,6 +1023,13 @@ contains
       dr_best = 0.0_wp
       call balance_at(x, r, dr)
       if (solved) return
+      if (c == POND) then
+         call pond_newton()
+         if (solved) return
+         x  = x_best
+         r  = r_best
+         dr = dr_best
+      end if
       !--- Step out towards the root until the residual changes sign.
       br%a = x
       br%fa = r
@@ -1069,6 +1117,28 @@ contains
       if (with_pond) ts(POND) = p_best
       if (with_rest) ts = ts_best
    contains
+      !--- The pond's balance by Newton from x, where it stands at r with slope dr: solved, or the search's to do.
+      subroutine pond_newton()
+         type(newton_bracket_t) :: s
+         integer(ik) :: k
+         s = newton_bracket_t()
+         do k = 1_ik, POND_NEWTON_MAX
+            if (.not. (dr > 0.0_wp)) return
+            if (x <= 0.0_wp .and. x - r / dr <= 0.0_wp) then
+               x = x - r / dr                           ! the line's root: the balance there is zero to round-off
+               ts(c)   = x
+               x_best  = x
+               r_best  = 0.0_wp
+               dr_best = dr
+               solved  = .true.
+               return
+            end if
+            call newton_in_bracket(s, x, r, dr)
+            call balance_at(x, r, dr)
+            if (solved) return
+         end do
+      end subroutine pond_newton
+
       !---~---
       !   The balance at xx, its slope, and the best point so far; solved once it is within tol and
       ! the inner solves within theirs. With the stores around c solved inside: the nodes below
@@ -1085,27 +1155,30 @@ contains
          if (with_rest) then
             if (c_last == c + 1_ik) then
                call solve_node(static, profile, soil, drive, c + 1_ik, ts, w0_all(c + 1_ik), h, tol_all(c + 1_ik), &
-                               cut, psi_wood, rest_ok)
+                               cut, psi_wood, rest_ok, face_head=face_head)
             else
                call solve_block(static, profile, soil, drive, c + 1_ik, c_last, ts, w0_all, h, tol_all, cut,       &
-                                psi_wood, rest_ok, rest_swept)
+                                psi_wood, rest_ok, rest_swept, face_head)
                if (rest_swept .and. present(swept)) swept = .true.
             end if
          end if
          if (with_pond) then
-            call solve_node(static, profile, soil, drive, POND, ts, w0_pond, h, tol_pond, cut, psi_wood, pond_ok)
+            call solve_node(static, profile, soil, drive, POND, ts, w0_pond, h, tol_pond, cut, psi_wood, pond_ok,  &
+                            face_head=face_head)
             call node_balance(static, profile, soil, drive, POND, ts, w0_pond, h, cut, psi_wood, rp, drp,       &
-                              drp_up, drp_down)
-            call node_balance(static, profile, soil, drive, c, ts, w0, h, cut, psi_wood, rr, drr, dr_up, dr_down)
+                              drp_up, drp_down, face_head)
+            call node_balance(static, profile, soil, drive, c, ts, w0, h, cut, psi_wood, rr, drr, dr_up, dr_down,  &
+                              face_head)
             pond_ok = abs(rp) <= tol_pond
             rr = rr + rp
             if (drp > 0.0_wp) drr = drr - dr_up * drp_down / drp
          else
-            call node_balance(static, profile, soil, drive, c, ts, w0, h, cut, psi_wood, rr, drr, dr_up, dr_down)
+            call node_balance(static, profile, soil, drive, c, ts, w0, h, cut, psi_wood, rr, drr, dr_up, dr_down,  &
+                              face_head)
          end if
          if (with_rest) then
             call node_balance(static, profile, soil, drive, c + 1_ik, ts, w0_all(c + 1_ik), h, cut, psi_wood, rb,   &
-                              drb, drb_up, drb_down)
+                              drb, drb_up, drb_down, face_head)
             if (drb > 0.0_wp) drr = drr - dr_down * drb_up / drb
          end if
          if (with_rest) then
@@ -1148,7 +1221,7 @@ contains
    ! that, leave each balance within its own.
    !---~---
    recursive subroutine solve_block(static, profile, soil, drive, c1, c2, ts, w0, h, tol, cut, psi_wood, solved, &
-                                    swept)
+                                    swept, face_head)
       type(fast_static_state_t), intent(in)    :: static
       type(soil_profile_t),      intent(in)    :: profile
       type(soil_params_t),       intent(in)    :: soil
@@ -1159,6 +1232,7 @@ contains
       logical,                   intent(in)    :: cut(:)
       real(wp),                  intent(in)    :: psi_wood(:)
       logical,                   intent(out)   :: solved, swept
+      real(wp),    optional,     intent(inout) :: face_head(:)   ! (nsoil) [m] (node_balance)
       real(wp)    :: r(c2 - c1 + 1_ik), lo(c2 - c1 + 1_ik), di(c2 - c1 + 1_ik), up(c2 - c1 + 1_ik)
       real(wp)    :: dx(c2 - c1 + 1_ik), x(c2 - c1 + 1_ik), merit, merit_try, lam
       integer(ik) :: n, it, ib, j, c
@@ -1166,19 +1240,21 @@ contains
       n = c2 - c1 + 1_ik
       swept = .false.
       if (n == 1_ik) then
-         call solve_node(static, profile, soil, drive, c1, ts, w0(c1), h, tol(c1), cut, psi_wood, solved)
+         call solve_node(static, profile, soil, drive, c1, ts, w0(c1), h, tol(c1), cut, psi_wood, solved,           &
+                         face_head=face_head)
          return
       end if
       !--- The pond and one node: the search on the node, the pond solved inside it.
       if (c1 == POND .and. n == 2_ik) then
          call solve_node(static, profile, soil, drive, c2, ts, w0(c2), h, 0.5_wp * tol(c2), cut, psi_wood, solved, &
-                         w0(c1), min(tol(c1), 0.5_wp * tol(c2)))
+                         w0(c1), min(tol(c1), 0.5_wp * tol(c2)), face_head=face_head)
          return
       end if
       !--- The pond and two or more nodes: the nodes below the one under the pond solved inside too.
       if (c1 == POND) then
          call solve_node(static, profile, soil, drive, c1 + 1_ik, ts, w0(c1 + 1_ik), h, 0.5_wp * tol(c1 + 1_ik), &
-                         cut, psi_wood, solved, w0(c1), min(tol(c1), 0.5_wp * tol(c1 + 1_ik)), c2, w0, tol, swept)
+                         cut, psi_wood, solved, w0(c1), min(tol(c1), 0.5_wp * tol(c1 + 1_ik)), c2, w0, tol, swept,  &
+                         face_head)
          return
       end if
       call block_balance(r, lo, di, up, merit, solved)
@@ -1217,7 +1293,8 @@ contains
             swept = .true.
             do j = 1_ik, 2_ik * n
                c = merge(c1 + j - 1_ik, c2 - (j - n) + 1_ik, j <= n)
-               call solve_node(static, profile, soil, drive, c, ts, w0(c), h, tol(c), cut, psi_wood, one)
+               call solve_node(static, profile, soil, drive, c, ts, w0(c), h, tol(c), cut, psi_wood, one,           &
+                               face_head=face_head)
             end do
             call block_balance(r, lo, di, up, merit, solved)
          end if
@@ -1234,7 +1311,7 @@ contains
          integer(ik) :: k
          do k = 1_ik, n
             call node_balance(static, profile, soil, drive, c1 + k - 1_ik, ts, w0(c1 + k - 1_ik), h, cut, psi_wood, &
-                              rr(k), b(k), a(k), cc(k))
+                              rr(k), b(k), a(k), cc(k), face_head)
          end do
          a(1)  = 0.0_wp
          cc(n) = 0.0_wp
@@ -1243,6 +1320,97 @@ contains
          if (.not. all(is_finite(rr))) merit_out = ieee_value(merit_out, ieee_quiet_nan)
       end subroutine block_balance
    end subroutine solve_block
+
+   !---~---
+   !   Cohort i's own two balances, its wood's and its leaves', solved with the core held at ev's
+   ! state (docs/science/soil_plant_water.md §3, "Cohorts"): Newton on the cohort's 2x2 block, its
+   ! flows' slopes (cohort_derivs) plus its stores' storage, each step kept inside its curves as
+   ! the network's own steps are (cohort_step_limit) and backtracked until the cohort's merit, the
+   ! sum of its squared imbalances each over its tol, falls by Armijo's test. It stops when both
+   ! balances are within their tol (solved), after COHORT_NEWTON_MAX steps, or when no step lowers
+   ! the merit or the block is singular; it then keeps the best point it reached, and the network's
+   ! Newton, which keeps the cohort's rows, takes up what is left. A leafless cohort's leaves and a
+   ! moss's wood hold no water: their balance is their flows' alone, solved as any other. On
+   ! return, tau is the cohort's unknowns, and ev's and sys's columns for it, and link, are at tau:
+   ! the network's matrix folds the cohort in there (arrowhead_factor), which is the Jacobian of
+   ! the core's balances with the cohort balanced. n_steps and n_evals count its Newton steps and
+   ! its evaluations, the first included.
+   !---~---
+   subroutine solve_cohort(static, profile, hyd, drive, i, cut, w0, h, tol, tau, ev, sys, link, n_steps, n_evals,  &
+                           solved)
+      type(fast_static_state_t), intent(in)    :: static
+      type(soil_profile_t),      intent(in)    :: profile
+      type(hydraulics_table_t),  intent(in)    :: hyd
+      type(water_drive_t),       intent(in)    :: drive
+      integer(ik),               intent(in)    :: i
+      logical,                   intent(in)    :: cut(:)      ! (nsoil) the core nodes detached from the solve
+      real(wp),                  intent(in)    :: w0(:)       ! (2) [kg/m2] its stores' water at the sub-step's start
+      real(wp),                  intent(in)    :: h           ! [s]
+      real(wp),                  intent(in)    :: tol(:)      ! (2) [kg/m2/s] each balance's tolerance
+      real(wp),                  intent(inout) :: tau(:)      ! (2) its unknowns: the start in, the solution out
+      type(water_tend_t),        intent(inout) :: ev
+      type(arrowhead_system_t),  intent(inout) :: sys
+      real(wp),                  intent(out)   :: link(:)     ! (nsl) cohort_derivs's
+      integer(ik),               intent(out)   :: n_steps, n_evals
+      logical,                   intent(out)   :: solved
+      real(wp)    :: r(COHORT_STORES), j11, j12, j21, j22, det, dx(COHORT_STORES), x(COHORT_STORES)
+      real(wp)    :: merit, merit_try, lam
+      integer(ik) :: it, ib
+      logical     :: taken
+      n_steps = 0_ik
+      n_evals = 0_ik
+      call cohort_balance(r, merit, solved)
+      do it = 1_ik, COHORT_NEWTON_MAX
+         if (solved .or. merit /= merit) return
+         !--- The block's Newton step, in closed form.
+         j11 = sys%d(WOOD, WOOD, i) + ev%dwater_coh(WOOD, i) / h
+         j12 = sys%d(WOOD, LEAF, i)
+         j21 = sys%d(LEAF, WOOD, i)
+         j22 = sys%d(LEAF, LEAF, i) + ev%dwater_coh(LEAF, i) / h
+         det = j11 * j22 - j12 * j21
+         if (det == 0.0_wp .or. .not. is_finite(det)) return
+         dx(WOOD) = -(j22 * r(WOOD) - j12 * r(LEAF)) / det
+         dx(LEAF) = -(j11 * r(LEAF) - j21 * r(WOOD)) / det
+         if (.not. all(is_finite(dx))) return
+         n_steps = n_steps + 1_ik
+         lam = cohort_step_limit(tau, dx)
+         x = tau
+         taken = .false.
+         do ib = 1_ik, BACKTRACK_MAX
+            tau = x + lam * dx
+            call cohort_balance(r, merit_try, solved)
+            if (merit_try == merit_try) then
+               if (sufficient_decrease(merit_try, merit, lam)) then
+                  taken = .true.
+                  exit
+               end if
+            end if
+            lam = 0.5_wp * lam
+         end do
+         if (.not. taken) then
+            !--- No step lowered the merit: back to the point it had, its flows and slopes with it.
+            tau = x
+            call cohort_balance(r, merit, solved)
+            return
+         end if
+         merit = merit_try
+      end do
+   contains
+      !--- The cohort at tau: its flows and slopes, its balances, their merit, and whether both are within tol.
+      subroutine cohort_balance(rr, merit_out, ok)
+         real(wp), intent(out) :: rr(:), merit_out
+         logical,  intent(out) :: ok
+         integer(ik) :: j
+         call cohort_derivs(static, profile, hyd, drive, i, tau, cut, ev, sys, .true., link)
+         n_evals = n_evals + 1_ik
+         do j = 1_ik, COHORT_STORES
+            rr(j) = store_residual(ev%water_coh(j, i), w0(j), h, ev%inflow_coh(j, i))
+         end do
+         merit_out = sum((rr / tol) ** 2)
+         ok = all(abs(rr) <= tol)
+         if (.not. all(is_finite(rr))) merit_out = ieee_value(merit_out, ieee_quiet_nan)
+      end subroutine cohort_balance
+   end subroutine solve_cohort
 
    !---~---
    !   A Newton step that would carry a node across a kink of its curve's storage (curve_kinks:
@@ -1347,29 +1515,39 @@ contains
    end subroutine water_residual
 
    !---~---
-   !   The largest share of a Newton step every store can take: no porous layer, soil layer or
-   ! tissue is driven more than STEP_MAX_SHARE of the way to empty, and none on the dry side
-   ! moves its saturation or relative water content by more than STEP_MAX_DRY. A wet porous or
-   ! soil layer's unknown is its potential, so only the first applies to it: it keeps a step that
-   ! would carry it past the branch point and below empty inside the curve. The pond's head is
-   ! not bounded.
+   !   The largest share of a Newton step every core node can take: no porous or soil layer is
+   ! driven more than STEP_MAX_SHARE of the way to empty, and none on the dry side moves its
+   ! saturation by more than STEP_MAX_DRY. A wet porous or soil layer's unknown is its potential,
+   ! so only the first applies to it: it keeps a step that would carry it past the branch point
+   ! and below empty inside the curve. The pond's head is not bounded. The cohorts' stores are
+   ! held to the same rules by their own bound (cohort_step_limit), not this one.
    !---~---
-   pure real(wp) function step_limit(profile, porous, tau_soil, tau_coh, step_soil, step_coh) result(lam)
+   pure real(wp) function step_limit(profile, porous, tau_soil, step_soil) result(lam)
       type(soil_profile_t),  intent(in) :: profile
       type(water_porous_t),  intent(in) :: porous
-      real(wp),              intent(in) :: tau_soil(:), tau_coh(:,:), step_soil(:), step_coh(:,:)
-      integer(ik) :: i, j, c
+      real(wp),              intent(in) :: tau_soil(:), step_soil(:)
+      integer(ik) :: c
       lam = 1.0_wp
       do c = 2_ik, 1_ik + porous%n + profile%n_active
          call node_step_limit(profile, porous, c, tau_soil(c), step_soil(c), lam)
       end do
-      do i = 1_ik, size(tau_coh, 2, kind=ik)
-         do j = 1_ik, COHORT_STORES
-            lam = min(lam, fraction_to_boundary(tau_coh(j, i), step_coh(j, i), STEP_MAX_SHARE))
-            call cap_dry_change(tau_coh(j, i), step_coh(j, i), lam)
-         end do
-      end do
    end function step_limit
+
+   !---~---
+   !   The largest share of a step d of one cohort's two unknowns tau (its tissues' relative water
+   ! contents) that keeps both inside their curves, as step_limit does a core node's: neither tissue
+   ! is driven more than STEP_MAX_SHARE of the way to empty, and neither on the dry side moves by
+   ! more than STEP_MAX_DRY.
+   !---~---
+   pure real(wp) function cohort_step_limit(tau, d) result(lam)
+      real(wp), intent(in) :: tau(:), d(:)   ! (2)
+      integer(ik) :: j
+      lam = 1.0_wp
+      do j = 1_ik, COHORT_STORES
+         lam = min(lam, fraction_to_boundary(tau(j), d(j), STEP_MAX_SHARE))
+         call cap_dry_change(tau(j), d(j), lam)
+      end do
+   end function cohort_step_limit
 
    !---~---
    !   step_limit's rule for core node c, a porous or soil layer (the pond's head is not bounded):
@@ -1475,22 +1653,21 @@ contains
    !---~---
    !   Accept a sub-step: advance each store's water by the flows themselves, spill the pond above
    ! its capacity, and add what each path moved to the step's amounts. A store whose own balance
-   ! was solved apart -- a block of eliminated core nodes, a cohort's fast leaves on their one path
-   ! (classify_fast_leaves) -- takes its water from its own curve, and the faces from the block to
-   ! its neighbour across its stronger link (the wood, for the leaves) carry the flows that close
+   ! was solved apart -- a block of eliminated core nodes, a cohort's leaves on their one path
+   ! (solve_cohort) -- takes its water from its own curve, and the faces from the block to its
+   ! neighbour across its stronger link (the wood, for the leaves) carry the flows that close
    ! each member's balance; the neighbour absorbs the block's slack (docs/science/soil_plant_water.md
-   ! §3, "Conservation"). A wood that holds no water to store (a moss's) is closed the same way
-   ! across its sapflow, its leaves absorbing the slack. Water only: the heat it carries is the
-   ! energy solves'.
+   ! §3, "Conservation"). Leaves whose wood holds no water to store (a moss's) are their plant's
+   ! only store: the wood is closed the same way across its sapflow instead, its leaves absorbing
+   ! the slack. Water only: the heat it carries is the energy solves'.
    !---~---
-   subroutine water_commit_substep(drive, h, tau_soil, tau_coh, ev, state, flows, fast, cut, fast_leaf, spilled, adj)
+   subroutine water_commit_substep(drive, h, tau_soil, tau_coh, ev, state, flows, fast, cut, spilled, adj)
       type(water_drive_t), intent(in)    :: drive
       real(wp),            intent(in)    :: h, tau_soil(:), tau_coh(:,:)
       type(water_tend_t),  intent(in)    :: ev
       type(water_state_t), intent(inout) :: state
       type(water_flows_t), intent(inout) :: flows
       logical,             intent(in)    :: fast(:), cut(:)   ! the eliminated and the detached core nodes
-      logical,             intent(in)    :: fast_leaf(:)      ! the cohorts whose leaves are fast
       logical,             intent(out)   :: spilled   ! the pond spilled, so its unknown moved
       type(adjustments_t), optional, intent(inout) :: adj   ! the adjustments made, recorded (reporting only)
       real(wp) :: spill, sap(size(tau_coh, 2))
@@ -1574,14 +1751,13 @@ contains
       end do
       if (fast(POND) .and. .not. snap(POND)) call drain_only_what_is_held()
       !---~---
-      !   The flow that closes each fast leaf's balance at its curve's water, or else an empty wood's
-      ! (its uptake less its curve's water gained); a slower leaf's is its sapflow's.
+      !   The flow that closes each cohort's leaves' balance at their curve's water, or, where its
+      ! wood holds no water to store, its wood's (its uptake less its curve's water gained).
       !---~---
       do i = 1_ik, size(tau_coh, 2, kind=ik)
-         sap(i) = ev%sapflow(i)
-         if (fast_leaf(i)) then
+         if (ev%dwater_coh(WOOD, i) /= 0.0_wp) then
             sap(i) = (ev%water_coh(LEAF, i) - state%water_coh(LEAF, i)) / h + ev%transp(i)
-         else if (ev%dwater_coh(WOOD, i) == 0.0_wp) then
+         else
             sap(i) = ev%inflow_coh(WOOD, i) + ev%sapflow(i) - (ev%water_coh(WOOD, i) - state%water_coh(WOOD, i)) / h
          end if
       end do
@@ -1596,10 +1772,10 @@ contains
          if (snap(c)) state%water_soil(c) = ev%water_soil(c)
       end do
       do i = 1_ik, size(tau_coh, 2, kind=ik)
-         if (fast_leaf(i)) then
+         if (ev%dwater_coh(WOOD, i) /= 0.0_wp) then
             state%water_coh(LEAF, i) = ev%water_coh(LEAF, i)
             state%water_coh(WOOD, i) = state%water_coh(WOOD, i) - h * (sap(i) - ev%sapflow(i))
-         else if (ev%dwater_coh(WOOD, i) == 0.0_wp) then
+         else
             state%water_coh(WOOD, i) = ev%water_coh(WOOD, i)
             state%water_coh(LEAF, i) = state%water_coh(LEAF, i) + h * (sap(i) - ev%sapflow(i))
          end if

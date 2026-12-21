@@ -1,8 +1,9 @@
 ! SPDX-License-Identifier: Apache-2.0
 !---~---
 !   ed_numerics -- small numerical helpers every layer shares: clamps, a smooth step, the
-! real cube root, the smooth minimum of two limits, a rounded max(x, 0), the step-size factor, the Newton
-! solvers' step safeguards, the Illinois steps of a bracketed root, linear interpolation,
+! real cube root, the smooth minimum of two limits, a rounded max(x, 0), the step-size
+! factor, the Newton solvers' step safeguards, the Illinois steps of a bracketed root and the steps of
+! a bracketed Newton (the record its solves share), linear interpolation,
 ! weighted means, an ordering and the canopy layers it gives, the slots a permutation moves,
 ! and the test that an operator kept what it only moves. The linear solvers are in ed_linear_algebra.
 !---~---
@@ -16,6 +17,7 @@ module ed_numerics
    public :: quadratic_smaller_root, adaptive_step_update, smooth_max0, smooth_step, supply_limit
    public :: sufficient_decrease, fraction_to_boundary
    public :: root_bracket_t, regula_falsi_point, illinois_narrow
+   public :: newton_bracket_t, newton_in_bracket, bracket_middle
    public :: logistic, clamp01, clamp, cbrt, linear_interpolate, weighted_mean, exp_minus_one
    public :: ascending_order, equal_height_layers, moved_window
    public :: conserved, pair_mean, within_roundoff, is_finite
@@ -47,6 +49,22 @@ module ed_numerics
       real(wp)    :: fb = 0.0_wp      ! the residual at b (likewise)
       integer(ik) :: kept = 0_ik      ! the end kept last time: -1 left, +1 right, 0 none
    end type root_bracket_t
+
+   !---~---
+   !   One scalar root solve by Newton kept inside a bracket, the record every such solve shares
+   ! (newton_in_bracket): the bracket [lo, hi] the root is known to lie in, whose ends need not
+   ! have been evaluated; tol, the step in the unknown below which the root counts as found, set
+   ! by what reads the root; and the residuals evaluated. The residual rises with the unknown (a
+   ! falling one is passed negated). The caller evaluates the residual and its slope at each
+   ! point, from its own first guess, and the record gives the next point.
+   !---~---
+   type :: newton_bracket_t
+      real(wp)    :: lo  = -huge(1.0_wp)   ! the bracket's ends
+      real(wp)    :: hi  =  huge(1.0_wp)
+      real(wp)    :: tol = 0.0_wp          ! [the unknown's unit] a step below which the root is found
+      integer(ik) :: steps = 0_ik          ! the residuals evaluated
+      logical     :: converged = .false.   ! the last step was within tol, or its residual zero
+   end type newton_bracket_t
 
 contains
 
@@ -282,6 +300,50 @@ contains
          br%kept = 1_ik
       end if
    end subroutine illinois_narrow
+
+   !---~---
+   !   newton_in_bracket -- the next point of a bracketed Newton solve (newton_bracket_t): the
+   ! bracket narrowed by the sign of the residual f at x, then x moved to Newton's point x - f/df
+   ! where that lies inside the bracket, else to the bracket's middle (bracket_middle). It has
+   ! converged once the move is within tol, or f is zero, where x stays.
+   !---~---
+   elemental pure subroutine newton_in_bracket(s, x, f, df)
+      type(newton_bracket_t), intent(inout) :: s
+      real(wp),               intent(inout) :: x       ! the point evaluated in; the next point out
+      real(wp),               intent(in)    :: f, df   ! the residual at x and its slope there
+      real(wp) :: xn
+      s%steps = s%steps + 1_ik
+      if (f == 0.0_wp) then
+         s%converged = .true.
+         return
+      end if
+      if (f < 0.0_wp) then
+         s%lo = max(s%lo, x)
+      else
+         s%hi = min(s%hi, x)
+      end if
+      xn = s%lo
+      if (df > 0.0_wp) xn = x - f / df
+      if (.not. (xn > s%lo .and. xn < s%hi)) xn = bracket_middle(s%lo, s%hi)
+      s%converged = abs(xn - x) <= s%tol
+      x = xn
+   end subroutine newton_in_bracket
+
+   !---~---
+   !   The middle of a bracket [lo, hi]: geometric where both ends lie on one side of zero and
+   ! four times apart or more, so a bracket that spans decades (a head, a saturation) is halved in
+   ! decades; else arithmetic.
+   !---~---
+   elemental pure real(wp) function bracket_middle(lo, hi) result(x)
+      real(wp), intent(in) :: lo, hi
+      if (lo > 0.0_wp .and. hi > 4.0_wp * lo) then
+         x = sqrt(lo * hi)
+      else if (hi < 0.0_wp .and. lo < 4.0_wp * hi) then
+         x = -sqrt(lo * hi)
+      else
+         x = 0.5_wp * (lo + hi)
+      end if
+   end function bracket_middle
 
    !---~---
    !   Armijo's test for a backtracking line search: true when the merit at a trial

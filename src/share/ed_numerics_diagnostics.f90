@@ -67,6 +67,8 @@ module ed_numerics_diagnostics
              SC_BACKTRACK_SOIL, SC_BACKTRACK_WOOD, SC_BACKTRACK_LEAF
    !--- The march, and the exact skips.
    public :: SC_MARCH_TRIAL, SC_MARCH_REJECT_ERROR, SC_MARCH_REJECT_NONFINITE, SC_RADIATION_SKIP
+   !--- The water network's cohorts, each balanced inside an evaluation.
+   public :: SC_COHORT_SOLVE, SC_COHORT_NEWTON, SC_COHORT_EVAL, SC_COHORT_UNSOLVED
 
    !--- The post-hoc adjustments.
    public :: adjustments_t, record_adjustment, count_adjustment, adjustments_merge, adjustments_clear,    &
@@ -251,7 +253,11 @@ module ed_numerics_diagnostics
    integer(ik), parameter :: SC_MARCH_REJECT_ERROR     = 51_ik   ! ... rejected: error above tolerance
    integer(ik), parameter :: SC_MARCH_REJECT_NONFINITE = 52_ik   ! ... rejected: error not a number
    integer(ik), parameter :: SC_RADIATION_SKIP         = 53_ik   ! radiation bands skipped: no light and no emission
-   integer(ik), parameter :: N_SC                      = 53_ik
+   integer(ik), parameter :: SC_COHORT_SOLVE           = 54_ik   ! cohorts balanced inside a water evaluation
+   integer(ik), parameter :: SC_COHORT_NEWTON          = 55_ik   ! ... their Newton steps
+   integer(ik), parameter :: SC_COHORT_EVAL            = 56_ik   ! ... their evaluations, the first and backtracks included
+   integer(ik), parameter :: SC_COHORT_UNSOLVED        = 57_ik   ! ... left unbalanced, for the network's Newton
+   integer(ik), parameter :: N_SC                      = 57_ik
 
    character(len=40), parameter :: SC_NAME(N_SC) = [character(len=40) ::                                  &
       'fast steps', 'cohort steps',                                                                          &
@@ -269,7 +275,8 @@ module ed_numerics_diagnostics
       'water rejections: Newton failed', '  node held out', '  error',                                       &
       'water steps shortened by a store bound', 'water steps backtracked', '  behind it: pond',              &
       '  behind it: porous layer', '  behind it: soil layer', '  behind it: wood', '  behind it: leaves',     &
-      'march sub-steps tried', '  rejected: error', '  rejected: not finite', 'radiation bands skipped (dark)']
+      'march sub-steps tried', '  rejected: error', '  rejected: not finite', 'radiation bands skipped (dark)',  &
+      'water cohort balances', '  Newton steps', '  evaluations', '  left unbalanced']
 
    type :: solver_counts_t
       integer(lk) :: n(N_SC) = 0_lk
@@ -293,7 +300,7 @@ module ed_numerics_diagnostics
    integer(ik), parameter :: ADJ_LITTER_SPILL   = 9_ik    ! porous-layer water above saturation, to the water layer
    integer(ik), parameter :: ADJ_POND_SPILL     = 10_ik   ! pond water above capacity, to runoff
    integer(ik), parameter :: ADJ_NODE_SNAP      = 11_ik   ! fast core nodes set to their curves, the slack to a neighbour
-   integer(ik), parameter :: ADJ_LEAF_SNAP      = 12_ik   ! fast leaves set to their curve, the slack to their wood
+   integer(ik), parameter :: ADJ_LEAF_SNAP      = 12_ik   ! leaves set to their curve, the slack to their wood
    integer(ik), parameter :: ADJ_THIN_SNOW      = 13_ik   ! a thin pack made a film at the temperature it lies on
    integer(ik), parameter :: ADJ_POND_DRAIN     = 14_ik   ! the pond's face cut to what the pond holds
    !--- Bound.
@@ -317,7 +324,7 @@ module ed_numerics_diagnostics
       'held latent fluxes', 'plant water re-integrated', 'soil water set to the network''s',               &
       'owed growth respiration', 'owed shed water', 'canopy-air condensation', 'canopy drip',              &
       'canopy snow unload', 'porous-layer spill', 'pond spill', 'fast node set to its curve',              &
-      'fast leaves set to their curve', 'thin water layer as a film', 'pond drain cut',                    &
+      'leaves set to their curve', 'thin water layer as a film', 'pond drain cut',                         &
       'surface-water supply limit', 'transpiration supply limit', 'aerodynamic floors and caps',           &
       'stomatal floors',                                                                                   &
       'negative water read as zero', 'surface-water round-off clamp', 'water network held still',          &

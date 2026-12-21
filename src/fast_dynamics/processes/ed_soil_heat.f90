@@ -109,7 +109,7 @@ contains
 
    !---~---
    !   Each layer's temperature, liquid fraction and ice-aware conductivity at its current
-   ! energy, for the step and the tendency alike.
+   ! energy, for the step and the tendency alike; each layer's inversion starts from col%temp.
    !---~---
    pure subroutine layer_thermal_state(col, forcing, profile, n, temp, fliq, kappa)
       type(soil_state_t), intent(in)  :: col
@@ -121,7 +121,7 @@ contains
       integer(ik) :: k
       do k = 1_ik, n
          call porous_layer_temp(col%energy(k), forcing%soil_water(k), profile%dry_heat_capacity(k),          &
-                              profile%layer_curve(k), temp(k), fliq(k))
+                              profile%layer_curve(k), temp(k), fliq(k), first_temp=col%temp(k))
          kappa(k) = layer_thermal_conductivity(forcing%soil_water(k), fliq(k), profile%theta_sat(k),           &
                                                profile%solid_conductivity(k), profile%dry_conductivity(k),       &
                                                profile%sat_conductivity_liq(k), profile%sat_conductivity_ice(k))
@@ -213,7 +213,11 @@ contains
    ! residual, and the temperatures diagnosed from them.
    !---~---
    subroutine soil_energy_step_implicit(col, forcing, profile, soil, dt, flux, n_eval, n_inversion)
-      type(soil_state_t),   intent(inout) :: col       ! the layers' energy, temperature, liquid fraction
+      !---~---
+      !   The layers' energy, temperature and liquid fraction; on entry, the temperatures are where
+      ! the layers' phase inversions start (porous_layer_temp): those at the step's start.
+      !---~---
+      type(soil_state_t),   intent(inout) :: col
       type(soil_heat_env_t),      intent(in)    :: forcing
       type(soil_profile_t),        intent(in)    :: profile
       type(soil_params_t),         intent(in)    :: soil
@@ -242,7 +246,7 @@ contains
       !---~---
       e_n(1:n) = col%energy(1:n)
       call porous_energy_state(e_n(1:n), forcing%soil_water(1:n), profile%dry_heat_capacity(1:n),                &
-                            profile%layer_curve(1:n), now%temp(1:n), fl_n(1:n), now%de(1:n))
+                            profile%layer_curve(1:n), now%temp(1:n), fl_n(1:n), now%de(1:n), first_temp=col%temp(1:n))
       do k = 1_ik, n
          kappa(k) = layer_thermal_conductivity(forcing%soil_water(k), fl_n(k), profile%theta_sat(k),           &
                                                profile%solid_conductivity(k), profile%dry_conductivity(k),       &
@@ -333,7 +337,7 @@ contains
 
       !--- Temperature and liquid fraction from the new energy.
       call porous_layer_temp(col%energy(1:n), forcing%soil_water(1:n), profile%dry_heat_capacity(1:n),        &
-                           profile%layer_curve(1:n), col%temp(1:n), col%fliq(1:n))
+                           profile%layer_curve(1:n), col%temp(1:n), col%fliq(1:n), first_temp=now%temp(1:n))
 
       !--- Diagnostics and the column's energy budget.
       flux%bottom_heat  = -now%hf(n)
@@ -362,7 +366,7 @@ contains
          integer(ik) :: k
          do k = 1_ik, n
             call porous_energy_state(e(k), forcing%soil_water(k), profile%dry_heat_capacity(k), profile%layer_curve(k),&
-                                  ev%temp(k), fliq, ev%de(k))
+                                  ev%temp(k), fliq, ev%de(k), first_temp=now%temp(k))
          end do
          call column_balance(e, ev)
       end subroutine eval_column

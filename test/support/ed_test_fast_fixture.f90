@@ -368,7 +368,7 @@ contains
       frozen%roots%uptake = frozen%plant%uptake_frozen(1) * sum(frozen%plant%nplant)
       frozen%roots%root_heat = 0.0_wp
       frozen%hydrology%q_top  = 1.0e-6_wp
-      frozen%hydrology%t_bot   = 292.0_wp
+      frozen%hydrology%soil_temp0 = 292.0_wp
       !---~---
       !   The tissues: leaf area 2.0, 1.5, ... from the top, 250, 200, ... W/m2 of shortwave, -30 of
       ! longwave; a series transpiration conductance of 4 mm/s per unit leaf area; no wood area.

@@ -34,7 +34,7 @@ G = \frac{\Phi(h_u + s) - \Phi(h_u)}{s}, \qquad s = r(h_l - h_u) \qquad(3)
 with $`h_u`$ and $`h_l`$ the heads [m] at the half-cell's upper and lower ends and $l$ its length. $G$ is the gravity term: the mean conductivity over the heads from $`h_u`$ up to $`h_u + s`$, where $s$ is the lower end's rise above the upper, rounded by the ramp $r$ of [soil_plant_water](soil_plant_water.md) eq. (1) over a tenth of $l$ (`half_gravity`, `GRAV_BLEND`, a numerical choice with no source). Where the lower end is drier, $`G = K(h_u)`$, which keeps the flow rising with the upper head as water enters a dry layer. Where it is wetter, $G$ is the span's mean, so a column at hydrostatic equilibrium carries nothing. Every face's flow rises with its upper node's head and falls with its lower node's, at every state. Against the exact steady flow between the two nodes' heads (Warrick 1991), the flow is exact at uniform head and at equilibrium. Where a wet half-cell drains into a drier one, $`K(h_u)`$ overstates the gravity part, by up to 10 % for a wet litter over a dry clay; that is the price of the monotone flow. A face joins its two nodes in one of three ways (`kirchhoff_face`):
 
 - **One material** (the same curve and the same ice on both sides): one path from node to node, eq. (3) over the distance between them.
-- **Two materials** (litter over soil, layers of different texture or ice): the face's head is where the two halves carry one flow, found by Newton inside a bracket that always holds it, in 4–6 iterations. The face takes the flow of the half that limits it, $`q = (b\,q_a - a\,q_b)/(b - a)`$, with $a$ and $b$ the two halves' slopes in the face's head; its slopes in the nodes' heads are the halves' in series. Where one half conducts $`10^{16}`$ times the other (a frozen litter over a thawed soil), the halves' own flows can differ by more than the whole flow even at a face head found to round-off, and their mean would let the face conduct more than its frozen half.
+- **Two materials** (litter over soil, layers of different texture or ice): the face's head is where the two halves carry one flow, found by Newton inside a bracket that always holds it: from the head the network's last evaluation found at that face, or else from the halves' conductances (4–6 iterations; each step starts afresh). It stops when the halves' flows agree to a millionth of their size. The face takes the flow of the half that limits it, $`q = (b\,q_a - a\,q_b)/(b - a)`$, with $a$ and $b$ the two halves' slopes in the face's head; its slopes in the nodes' heads are the halves' in series. Where one half conducts $`10^{16}`$ times the other (a frozen litter over a thawed soil), the halves' own flows can differ by more than the whole flow even at a face head found to round-off, and their mean would let the face conduct more than its frozen half.
 - **The pond's**, eq. (4).
 
 $\Phi$ is tabulated once per van Genuchten curve, the soil layers' once per site and the porous materials' at load (`build_kirchhoff_curve`). The table has 1024 cubic Hermite panels in $`\ln|h|`$ from $`10^{-6}`$ to $`10^{8}`$ m, a power-law tail beyond them and the wet-end line above; a read costs one logarithm and one exponential (`kirchhoff_state`). Campbell's $\Phi$ is closed form.
@@ -297,7 +297,11 @@ with $`C_{dry}`$ the solids' heat capacity per m³, $`\rho_w`$ the density of wa
 `porous_layer_temp` inverts it:
 - the all-liquid temperature when the curve holds all the water;
 - otherwise Newton, kept inside the bracket between the all-liquid temperature and the lower of the
-  all-ice temperature and $`T_f`$, with bisection when a step leaves it.
+  all-ice temperature and $`T_f`$, with bisection when a step leaves it. It starts from the layer's
+  temperature at the step's start where that lies inside the bracket (in the fast step's thermal
+  solve and its diagnoses), else from the bracket's top. A frozen layer changes little over a step,
+  so from there it takes one or two iterations where from the top it takes several; the root is the
+  same either way, to the iteration's tolerance of 10⁻¹⁰ K.
 
 The thermal step (§ The soil thermal column) and every diagnosis use this one inversion.
 

@@ -40,6 +40,11 @@
 !      humidity, and takes vapour up from air more humid than its sites, all of it where the
 !      sites hold none.
 !   8. DEW AND FROST on a dry leaf, the surface saturated over liquid water or over ice.
+!   9. A DRY TISSUE'S STEP RESPONSE (set_tissue_lines; "A dry tissue's step response is a
+!      line"): dry tissues transpiring the held rate give from their lines what their balance
+!      gives, to round-off, over a range of canopy-air temperatures, with and without heat stores
+!      and area, a leaf on either side of its dew edge; wetted tissue and tissue with surface ice
+!      to melt are not on lines.
 !---~---
 program test_plant_energy
    use ed_test_assert,    only : check, check_true, test_report
@@ -51,7 +56,7 @@ program test_plant_energy
    use ed_canopy_water,   only : canopy_water_out_t, alloc_canopy_water_out
    use ed_numerics,       only : supply_limit
    use ed_plant_energy,   only : tissue_energy_balance, latent_pathway_t, plant_energy_env_t, canopy_tissue_energy,  &
-                                 commit_tissue_energy, tissue_hcap_per_dt
+                                 commit_tissue_energy, tissue_hcap_per_dt, set_tissue_lines
    implicit none
 
    !--- The canopy air the canopy tests run under.
@@ -76,6 +81,7 @@ program test_plant_energy
    call test_leaf_frost()
    call test_commit_heavy_surface_water()
    call test_commit_melt()
+   call test_tissue_lines()
 
    call test_report('test_plant_energy')
 
@@ -1082,6 +1088,91 @@ contains
       env%leaf_surf_fliq0  = [1.0_wp]
       env%wood_surf_fliq0  = [1.0_wp]
    end subroutine dew_leaf
+
+   !---~---
+   !   9. Seven cohorts under transpiration held at the network's: (1) leaf and wood with heat
+   ! stores; (2) a leaf with no heat store; (3) a leaf with no area, on its wood; (4) a leaf and
+   ! wood with no area; (5) a wetted cohort; (6) a leaf cold enough under its longwave to pass its
+   ! dew edge as the canopy air cools; (7) wood with surface ice to melt. Their lines are taken
+   ! about 298 K, and the canopy evaluated from 290 to 306 K, the air's humidity fixed, with and
+   ! without them.
+   !---~---
+   subroutine test_tissue_lines()
+      integer(ik), parameter :: N = 7_ik
+      type(plant_energy_env_t) :: env, lined
+      type(canopy_water_out_t) :: veg_surface
+      real(wp), dimension(N) :: tl, tw, ll, lw, tr, fl, fw, tl_b, tw_b, ll_b, lw_b, tr_b, fl_b, fw_b
+      real(wp) :: t_cas, h, qw, transp, fe, rnet, h_b, qw_b, transp_b, fe_b, rnet_b
+      real(wp) :: worst_t, worst_f, worst_m
+      integer(ik) :: k
+      logical  :: past_edge
+      print '(a)', 'test_tissue_lines:'
+      call canopy_inputs(N, env, veg_surface)
+      env%abs_sw           = [300.0_wp, 120.0_wp, 80.0_wp, 0.0_wp, 200.0_wp, 0.0_wp, 150.0_wp]
+      env%abs_lw           = [-50.0_wp, -50.0_wp, -50.0_wp, 0.0_wp, -50.0_wp, -300.0_wp, -50.0_wp]
+      env%abs_sw_wood      = 40.0_wp
+      env%abs_lw_wood      = -10.0_wp
+      env%h_coeff_leaf     = [30.0_wp, 25.0_wp, 0.0_wp, 0.0_wp, 30.0_wp, 30.0_wp, 30.0_wp]
+      env%leaf_hcap_per_dt = [8.0_wp, 0.0_wp, 0.0_wp, 0.0_wp, 8.0_wp, 8.0_wp, 8.0_wp]
+      env%h_coeff_w        = [5.0_wp, 5.0_wp, 5.0_wp, 0.0_wp, 5.0_wp, 5.0_wp, 5.0_wp]
+      env%wood_hcap_per_dt = [200.0_wp, 200.0_wp, 200.0_wp, 0.0_wp, 200.0_wp, 200.0_wp, 200.0_wp]
+      env%t_leaf0          = [299.0_wp, 297.0_wp, 298.0_wp, 298.0_wp, 299.0_wp, 288.0_wp, 299.0_wp]
+      env%t_wood0          = 297.0_wp
+      env%qwflux_wl        = 1.0_wp
+      env%q_wood_net       = -0.5_wp
+      env%transp_held      = .true.
+      env%transp_net       = [2.0e-5_wp, 1.0e-5_wp, 0.0_wp, 0.0_wp, 2.0e-5_wp, -1.0e-6_wp, 2.0e-5_wp]
+      allocate(env%g_bl_leaf(N), source=0.02_wp)
+      allocate(env%g_st_leaf(N), source=0.005_wp)
+      env%leaf_surf_u0 = internal_energy_liquid(env%t_leaf0)
+      env%wood_surf_u0 = internal_energy_liquid(env%t_wood0)
+      allocate(env%leaf_melt_room(N), env%leaf_freeze_room(N), env%wood_melt_room(N), env%wood_freeze_room(N),      &
+               source=0.0_wp)
+      env%wood_melt_room(7) = 5.0_wp
+      allocate(env%leaf_surf_fliq0(N), env%wood_surf_fliq0(N), source=1.0_wp)
+      veg_surface%f_wet_c(5)     = 0.3_wp
+      veg_surface%g_surf_leaf(5) = 0.02_wp
+      veg_surface%g_surf_wood(5) = 0.01_wp
+      lined = env
+      allocate(lined%leaf_line(N), lined%wood_line(N))     ! reset_plant_energy_env sizes them in the model
+      call set_tissue_lines(lined, veg_surface, N, 298.0_wp)
+      call check_true('dry tissues are on their lines', all(lined%leaf_line([1, 2, 3, 4, 6])%on)                      &
+                      .and. all(lined%wood_line([1, 2, 3, 4, 6])%on))
+      call check_true('a wetted cohort and wood with ice to melt are not',                                          &
+                      .not. (lined%leaf_line(5)%on .or. lined%wood_line(5)%on .or. lined%wood_line(7)%on))
+      worst_t = 0.0_wp
+      worst_f = 0.0_wp
+      worst_m = 0.0_wp
+      past_edge = .false.
+      do k = -4_ik, 4_ik
+         t_cas = 298.0_wp + 2.0_wp * real(k, wp)
+         call at_canopy_air(env, veg_surface, t_cas, tl, tw, ll, lw, tr, fl, fw, h, qw, transp, fe, rnet)
+         call at_canopy_air(lined, veg_surface, t_cas, tl_b, tw_b, ll_b, lw_b, tr_b, fl_b, fw_b, h_b, qw_b, transp_b,   &
+                            fe_b, rnet_b)
+         worst_t = max(worst_t, maxval(abs(tl_b - tl)), maxval(abs(tw_b - tw)))
+         worst_f = max(worst_f, abs(h_b - h), abs(qw_b - qw), abs(rnet_b - rnet), maxval(abs(ll_b - ll)),            &
+                       maxval(abs(lw_b - lw)))
+         worst_m = max(worst_m, maxval(abs(tr_b - tr)), maxval(abs(fl_b - fl)), maxval(abs(fw_b - fw)),              &
+                       abs(transp_b - transp), abs(fe_b - fe))
+         past_edge = past_edge .or. fl(6) < 0.0_wp
+      end do
+      call check_true('the cold leaf passes its dew edge within the sweep', past_edge)
+      call check_true('the lines give the balance''s temperatures to round-off', worst_t < 1.0e-9_wp, worst_t)
+      call check_true('and its heat fluxes', worst_f < 1.0e-9_wp, worst_f)
+      call check_true('and its water fluxes', worst_m < 1.0e-15_wp, worst_m)
+   end subroutine test_tissue_lines
+
+   !--- canopy_tissue_energy at canopy-air temperature t_cas, the canopy air's humidity Q_CAS.
+   subroutine at_canopy_air(e, veg_surface, t_cas, tl, tw, ll, lw, tr, fl, fw, h, qw, transp, fe, rnet)
+      type(plant_energy_env_t), intent(in)  :: e
+      type(canopy_water_out_t), intent(in)  :: veg_surface
+      real(wp),                 intent(in)  :: t_cas
+      real(wp),                 intent(out) :: tl(:), tw(:), ll(:), lw(:), tr(:), fl(:), fw(:), h, qw, transp, fe, rnet
+      call canopy_tissue_energy(e, veg_surface, t_cas, Q_CAS, sat_specific_humidity(t_cas, P_AIR),                     &
+                                sat_specific_humidity_temp_deriv(t_cas, P_AIR), sat_specific_humidity(t_cas, P_AIR, 0.0_wp), &
+                                sat_specific_humidity_temp_deriv(t_cas, P_AIR, 0.0_wp), RHO_AIR, size(e%abs_sw, kind=ik), &
+                                tl, tw, ll, lw, tr, fl, fw, h, qw, transp, fe, rnet)
+   end subroutine at_canopy_air
 
    !---~---
    !   canopy_tissue_energy under the test canopy air. A test that gives no surface-water state has

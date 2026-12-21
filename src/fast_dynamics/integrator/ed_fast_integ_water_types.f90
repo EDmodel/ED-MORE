@@ -20,7 +20,7 @@ module ed_fast_integ_water_types
 
    public :: soil_hydrology_t, root_zone_t, plant_water_t, POND, WOOD, LEAF, COHORT_STORES, water_porous_t
    public :: water_drive_t, water_tend_t, water_state_t, water_flows_t, water_work_t, ensure_water_capacity
-   public :: ensure_plant_water, reset_water_drive, reset_soil_hydrology, reset_root_zone
+   public :: ensure_plant_water, reset_water_drive, reset_soil_hydrology, reset_root_zone, FACE_HEAD_UNSET
 
    !---~---
    !   The soil-plant water network's nodes (docs/science/soil_plant_water.md §1): the pond is
@@ -31,6 +31,8 @@ module ed_fast_integ_water_types
    integer(ik), parameter :: WOOD = 1_ik
    integer(ik), parameter :: LEAF = 2_ik
    integer(ik), parameter :: COHORT_STORES = 2_ik
+   !--- [m] A face's head not yet found (water_work_t's face_head): above every bracket, so never a guess.
+   real(wp),    parameter :: FACE_HEAD_UNSET = huge(1.0_wp)
 
    !---~---
    !   Soil water over this dt_fast, from the soil-plant water network's step (water_step, run by
@@ -44,7 +46,11 @@ module ed_fast_integ_water_types
       real(wp) :: drainage      = 0.0_wp          ! [kg/m2/s] bottom-face drainage
       real(wp) :: runoff_surf   = 0.0_wp          ! [kg/m2/s] surface runoff
       real(wp) :: runoff_enth   = 0.0_wp          ! [W/m2]    enthalpy leaving with surface runoff, at the free water's temperature
-      real(wp) :: t_bot         = 0.0_wp          ! [K]       bottom-layer soil temperature @ state^n
+      !---~---
+      !   [K] Each soil layer's temperature @ state^n: the drainage's leaving the bottom layer, and
+      ! where the march's phase inversions of each layer start (porous_energy_state).
+      !---~---
+      real(wp) :: soil_temp0(n_soil_layer_max) = 0.0_wp
       real(wp) :: free_water1   = 0.0_wp          ! [kg/m2]   the water layer's free water at the step's end
       real(wp) :: w_flux_frozen(n_soil_layer_max) = 0.0_wp  ! [m/s]   DOWNWARD interior face flux, k=1..nsl-1
       !--- The network's end-of-step soil moisture, which every scheme commits.
@@ -194,6 +200,11 @@ module ed_fast_integ_water_types
       integer(ik)              :: i_start = 1_ik
       logical                  :: start_ready = .false.
       !---~---
+      !   [m] Each two-material face's head at the latest evaluation that found it (kirchhoff_face),
+      ! the next one's first guess; FACE_HEAD_UNSET at a step's start, which no bracket holds.
+      !---~---
+      real(wp), allocatable    :: face_head(:)   ! (nsoil) face c joins node c to c + 1
+      !---~---
       !   The adjustments the step's sub-step commits made (ed_numerics_diagnostics): the slack the
       ! nodes and leaves set to their curves passed on, the pond's drain cut, and the transpiration
       ! the leaves' water cut. Cleared by water_step; reporting only.
@@ -308,6 +319,8 @@ contains
          if (allocated(fl%face)) deallocate(fl%face, fl%uptake, fl%sapflow, fl%transp)
          allocate(fl%face(ns), fl%uptake(nsl, ncoh), fl%sapflow(ncoh), fl%transp(ncoh))
       end associate
+      call ensure_length(water%face_head, ns)
+      water%face_head = FACE_HEAD_UNSET
       call tend_allocate(water%ev(1))
       call tend_allocate(water%ev(2))
    contains

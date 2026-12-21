@@ -67,7 +67,7 @@ program test_fast_integ_kernels
    use ed_fast_integ_stage,          only : backward_euler_stage, advance_plant_water, &
                                             newton_surface_solve, surface_source_slopes, surface_jacobian, &
                                             surface_residual_scaled, surface_residual_merit, &
-                                            SURFACE_NEWTON_MAX
+                                            surface_tolerances, SURFACE_NEWTON_MAX
    use ed_surface,             only : surface_env_t, ground_surface_exchange, store_exchange_t, build_surface_stack
    use ed_water_layer,         only : water_layer_commit
    use ed_fast_integ_rk45,   only : rk45_step, RK45_P_ORDER
@@ -297,7 +297,7 @@ contains
          eforc%w_flux(k)         = -frozen%hydrology%w_flux_frozen(k)
       end do
       eforc%water_heat_out(nsl) = eforc%water_heat_out(nsl)                                                      &
-                                  + frozen%hydrology%drainage * internal_energy_liquid(frozen%hydrology%t_bot)
+                                  + frozen%hydrology%drainage * internal_energy_liquid(frozen%hydrology%soil_temp0(nsl))
       call soil_energy_time_deriv(se, eforc, col%site%soil_profile, col%site%soil, dedt)
       call check('march_derivs: its soil-heat tendency is soil_energy_time_deriv on the network''s flows',        &
                  maxval(abs(f%dedt(1:nsl) - dedt(1:nsl))), 0.0_wp, 1.0e-9_wp)
@@ -614,19 +614,30 @@ contains
    !---~---
    !   The canopy-air Newton's merit weighs the two residuals each over its tolerance: a residual of
    ! one tolerance in either counts one, and a humidity residual ten tolerances off outweighs an
-   ! enthalpy one at the tolerance, which a merit in the residuals' own units does not.
+   ! enthalpy one at the tolerance, which a merit in the residuals' own units does not. The
+   ! tolerances are a share of the march's, so tightening the march tightens them in proportion.
    !---~---
    subroutine test_surface_merit()
       real(wp), parameter :: DT = 900.0_wp, CAP = 15.0_wp, H = 3.0e5_wp, Q = 0.015_wp
-      real(wp) :: one_h, one_q
+      type(tol_set_t) :: tols, tight
+      real(wp) :: one_h, one_q, tol_h, tol_q, tight_h, tight_q
       print '(a)', 'test_surface_merit:'
-      one_h = (50.0_wp + 1.0e-7_wp * H) * CAP / DT        ! [W/m2] an enthalpy residual of one tolerance
-      one_q = (1.0e-6_wp + 1.0e-7_wp * Q) * CAP / DT      ! [kg/m2/s] a humidity residual of one tolerance
-      call check('one tolerance of enthalpy counts one', surface_residual_merit(one_h, 0.0_wp, H, Q, DT, CAP), 1.0_wp, 1.0e-12_wp)
-      call check('one tolerance of humidity counts one', surface_residual_merit(0.0_wp, one_q, H, Q, DT, CAP), 1.0_wp, 1.0e-12_wp)
+      call surface_tolerances(tols, H, Q, tol_h, tol_q)
+      one_h = tol_h * CAP / DT        ! [W/m2] an enthalpy residual of one tolerance
+      one_q = tol_q * CAP / DT        ! [kg/m2/s] a humidity residual of one tolerance
+      call check('one tolerance of enthalpy counts one', surface_residual_merit(one_h, 0.0_wp, H, Q, DT, CAP, tols),  &
+                 1.0_wp, 1.0e-12_wp)
+      call check('one tolerance of humidity counts one', surface_residual_merit(0.0_wp, one_q, H, Q, DT, CAP, tols),  &
+                 1.0_wp, 1.0e-12_wp)
       call check_true('a humidity residual ten tolerances off outweighs an enthalpy one at the tolerance',            &
-                      surface_residual_merit(one_h, 0.0_wp, H, Q, DT, CAP) < surface_residual_merit(0.0_wp,         &
-                      10.0_wp * one_q, H, Q, DT, CAP), one_q)
+                      surface_residual_merit(one_h, 0.0_wp, H, Q, DT, CAP, tols) < surface_residual_merit(0.0_wp,   &
+                      10.0_wp * one_q, H, Q, DT, CAP, tols), one_q)
+      tight%rtol = 0.1_wp * tols%rtol
+      tight%atol = 0.1_wp * tols%atol
+      call surface_tolerances(tight, H, Q, tight_h, tight_q)
+      call check('a march ten times tighter holds the enthalpy ten times tighter', tight_h, 0.1_wp * tol_h,          &
+                 1.0e-12_wp * tol_h)
+      call check('and the humidity', tight_q, 0.1_wp * tol_q, 1.0e-12_wp * tol_q)
    end subroutine test_surface_merit
 
    !---~---
@@ -1171,6 +1182,7 @@ contains
       type(frozen_t)                :: frozen(NPROB)
       real(wp)                      :: t_ground(NPROB)
       type(surface_source_slopes_t) :: start_slopes(NPROB), slopes, at_ref
+      type(tol_set_t)               :: tols   ! the default march's, whose share the Newton is held to
       type(surface_state_t)         :: ys
       type(surface_tend_t)          :: f
       real(wp)    :: dt, h_ref, q_ref, h, q, worst_dev, j11, j12, j21, j22, dist
@@ -1198,7 +1210,7 @@ contains
             associate (fz => frozen(i), box => frozen(i)%cas%box)
                slopes = surface_source_slopes_t()
                call newton_surface_solve(y(i), fz%cas, fz, t_ground(i), N, dt, box%dry_air_mass,                &
-                                         box%atm_conductance_enthalpy, box%atm_conductance_vapor, slopes, f,         &
+                                         box%atm_conductance_enthalpy, box%atm_conductance_vapor, tols, slopes, f,   &
                                          h_ref, q_ref, steps, ok)
                own_ok = own_ok .and. ok
                !--- The Jacobian at this solution, through which another solution's distance from it is measured.
@@ -1214,13 +1226,13 @@ contains
                   if (j == i) cycle
                   slopes = start_slopes(j)
                   call newton_surface_solve(y(i), fz%cas, fz, t_ground(i), N, dt, box%dry_air_mass,             &
-                                            box%atm_conductance_enthalpy, box%atm_conductance_vapor, slopes, f,      &
-                                            h, q, steps, ok)
+                                            box%atm_conductance_enthalpy, box%atm_conductance_vapor, tols, slopes,   &
+                                            f, h, q, steps, ok)
                   stale_ok    = stale_ok .and. ok
                   worst_steps = max(worst_steps, steps)
                   dist = surface_residual_scaled(j11 * (h - h_ref) + j12 * (q - q_ref),                           &
                                                  j21 * (h - h_ref) + j22 * (q - q_ref), h_ref, q_ref, dt,         &
-                                                 box%dry_air_mass)
+                                                 box%dry_air_mass, tols)
                   worst_dev   = max(worst_dev, dist)
                end do
             end associate

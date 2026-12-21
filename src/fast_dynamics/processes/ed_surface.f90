@@ -999,7 +999,7 @@ contains
          return
       end if
       call porous_energy_state(e / node%depth, node%water / (rho_h2o * node%depth), cd / node%depth, node%curve,  &
-                               t, fl, de)
+                               t, fl, de, first_temp=node%temp)
       cap  = de * node%depth
       dtde = 1.0_wp / max(cap, tiny_num)
       if (t == t_3ple .and. fl < 1.0_wp) dtde = 0.0_wp

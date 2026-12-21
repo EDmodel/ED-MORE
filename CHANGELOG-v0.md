@@ -595,6 +595,55 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   storm hour 327 to 488); yearly means move by 0.2 W/m2 or less (LE -0.21, H +0.12), GPP by -0.13 %.
   Costs and the dependence on `dt_fast`: `vegetation_energy_dynamics.md`, "The longwave is held over
   the step". (#134)
+- The iterative solves stop where what reads them needs them to, and start nearer their answer. In the
+  soil-plant water network, the head of a face between two materials starts from the one the last
+  evaluation found at that face, and each step starts afresh. Its two halves' flows need agree only to
+  a millionth, not 1e-10, because the face's flow folds in one more Newton step, so its error is second
+  order in that mismatch. The pond's own balance is solved by Newton first: an empty pond's balance is a
+  line in its head, solved in one step, where the bracket search's smallest step overshot it. Results
+  move within the solvers' tolerances. At BCI (one year) the annual means of H, LE, net radiation, GPP,
+  NEE, ET, runoff, upwelling longwave, canopy-air temperature and LAI move by less than 1e-6 relative.
+  In region 06 over January and February, GPP, ET and runoff move by less than 3e-6. At Toolik, outside
+  the snowmelt days, whose state flips under round-off, they move by less than 3e-4 relative (H, whose
+  mean is near zero, by 3e-4 W/m2). The water network's thread time falls by 5 % at BCI, 15 % in region
+  06 and 28 % at Toolik, and the fast step's by 2 %, 4 % and 13 %. With a texture per soil layer (BCI,
+  seven layers), fast nodes' own balances were left unsolved 6.9 million times in a year and the water
+  network took 91 % of the fast step. With each face started from its last head it takes 46 %, the
+  unsolved balances fall to 28,000, and the year runs 4.3 times faster.
+  In the march, a dry tissue's step response is read off its line in the canopy-air temperature: with no
+  surface water and its transpiration held, a tissue's balance is linear in that temperature, so its lines
+  are taken once a step, and every evaluation of either integrator reads a cohort whose wood and leaf are
+  on them and whose leaf is below its dew edge there, which is the balance itself to round-off; any other
+  cohort is relaxed as before. Each implicit stage's canopy-air Newton is held to a tenth of the march's
+  error tolerance instead of 50 J/kg and 1e-6 kg/kg: at the defaults about 60 J/kg, and 4e-6 kg/kg in
+  warm, moist air and 6e-7 in cold, dry air; a tighter `rtol` or `atol_scale` now tightens it too. A
+  partly frozen layer's temperature is sought from its temperature at the step's start, in one or two
+  iterations where it took several. Over the three, at BCI the annual means move by less than 2.2e-5
+  relative (LE, ET and H; GPP 1.5e-6), in region 06 by less than 4e-6, and at Toolik outside the snowmelt
+  days by less than 3e-5, except H and NEE, whose means are near zero (H by 5e-4 W/m2, NEE by 2.3e-4
+  relative). The fast step's thread time falls by a further 7 % at BCI, 5 % in region 06 and 23 % at
+  Toolik. (#140)
+- The soil-plant water network balances each cohort on its own inside every trial of its Newton.
+  Newton moves the pond, the porous layers and the soil layers; at each trial step, each cohort's wood
+  and leaf balances, storage included, are solved together with the soil held, by a two-unknown Newton
+  that starts from the network step's linear prediction for the cohort. The network's matrix at the
+  balanced cohorts is the Jacobian of the soil's balances with the cohorts solved, so the answer is
+  still the whole network's implicit Euler balance, to the same tolerances, and every cohort store
+  stays in the error estimate. The woods' balances, behind most of the steps Newton's line search
+  shortened, no longer turn it back: its backtracks fall from 1.7 to 0.7 per fast step at BCI and from
+  17 to 3.7 at Toolik. The fast-leaf class is gone: every cohort's leaves take their curve's water at a
+  sub-step's commit, their wood absorbing the slack (the post-hoc adjustment "leaves set to their
+  curve", formerly "fast leaves set to their curve"), and the solver counts report the cohorts' own
+  solves. The batch that took every cohort's sapflow together is removed; each cohort's is its own.
+  Results move within the solvers' tolerances. At BCI (one year) the annual means of H, LE, net
+  radiation, GPP, NEE, ET, runoff, upwelling longwave, canopy-air temperature, soil water and LAI move
+  by less than 2e-7 relative, as they do with a texture per soil layer. In region 06 over January and
+  February, GPP moves by 2e-5 and ET and runoff by less than 4e-6. At Toolik, outside the snowmelt days,
+  NEE moves by 2e-4 relative, H (whose mean is near zero) by 2e-4 W/m2 and the others by less than
+  2e-5. The water network's thread time falls by 1 % at BCI, 17 % with a texture per BCI soil layer,
+  14 % in Palo Verde's inventory, 31 % in region 06 and 59 % at Toolik. Wall time falls by 3 % on
+  BCI's ten wet days on one thread, 8 % in region 06 over January and February and 6 % to September,
+  and 27 % at Toolik; over BCI's year on 40 threads it is unchanged. (#140)
 
 ### Added
 

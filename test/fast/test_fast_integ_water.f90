@@ -20,8 +20,9 @@
 !   8. LEAFLESS        : a cohort with no leaves: its leaf sits at the wood less the crown head.
 !   8a. REFILL BURST   : dwarf shrubs whose wood is 7 % short over saturated soil refill within
 !                        the step, through roots far quicker than any sub-step, forcing none.
-!   8b. FLUSHING LEAVES: leaves holding far less than their cohort's tolerance on its plant take
-!                        their water from their curve: they never pass empty, and water closes.
+!   8b. FLUSHING LEAVES: leaves holding far less than their cohort's tolerance on its plant: each
+!                        cohort's own solve balances them, they take their water from their curve,
+!                        never pass empty, and water closes.
 !   9. DRY-LAYER STORM : a thin top layer near residual, a stand refilling its wood, then a
 !                        storm: converges, no store leaves its range.
 !  10. SATURATED       : rain on a saturated column ponds, spills, and conserves.
@@ -128,7 +129,7 @@ program test_fast_integ_water
    use ed_fast_state, only : derive_cohort_terms
    use ed_fast_integ_water_derivs, only : set_water_state, water_derivs, node_balance, wood_potentials
    use ed_fast_integ_water, only : water_jacobian_error, substep_in_bounds, &
-                                            classify_fast_leaves, solve_node, inert_groups
+                                            solve_cohort, solve_node, inert_groups
    use ed_fast_integ_control, only : water_scales
    use ed_plant_hydr_lib, only : tissue_water_relations
    use ed_soil_hydr_lib, only : SOIL_RETENTION_VG, SOIL_RETENTION_CAMPBELL, soil_theta_to_head, &
@@ -519,18 +520,20 @@ contains
    ! fixture's), one in full leaf and one flushing, a milligram of leaf per plant: its leaves'
    ! water (about 3e-8 kg/m2) lies far below the cohort's absolute tolerance on its whole plant's
    ! water (about 6e-5), which the cohort's balance is solved to a share of. Both leaves relax
-   ! slower than the fast share of a 900 s sub-step; the full ones keep their flows' water, the
-   ! flushing ones take theirs from their curve (classify_fast_leaves). Over a day of
-   ! transpiration no sub-step is forced, the flushing leaves never pass empty and end on their
-   ! curve, and the water closes.
+   ! slower than the fast share of a 900 s sub-step. Each cohort's own solve (solve_cohort), from
+   ! the start with the core held, balances both of its stores to a share of that tolerance; the
+   ! leaves take their water from their curve at each commit. Over a day of transpiration no
+   ! sub-step is forced, the flushing leaves never pass empty and end on their curve, and the
+   ! water closes.
    !---~---
    subroutine test_flushing_leaves()
       type(stand_t) :: st
       type(water_tend_t) :: ev
       real(wp) :: theta(soil%n_active), wood_w(2), leaf_w(2), w0, crossed, w_min, psi, dpsi, w_curve, dw
       real(wp) :: scale_soil(soil%n_active + 1), scale_coh(2, 2), t_relax(2)
-      logical  :: fast(2)
-      integer(ik) :: step, nfail, i
+      real(wp) :: tau(2), tol(2), res(2), link(soil%n_active)
+      logical  :: cut(soil%n_active + 1), solved
+      integer(ik) :: step, nfail, i, n_steps, n_evals
       theta = 0.30_wp
       call make_stand(st, 2_ik, theta, 0.0_wp, 1.0_wp, 0.8_wp, 0.0_wp)
       st%static%height(2)    = st%static%height(1)
@@ -544,7 +547,7 @@ contains
       end associate
       call set_water_state(st%static, soil, hyd, theta, st%drive%ice, 0.0_wp, leaf_w, wood_w, st%water)
       st%drive%e_demand = 1.0e-9_wp * st%static%nplant(1:2) * st%static%bleaf(1:2) / st%static%bleaf(2)
-      !--- The classes at the start: both slower than the fast share (1 %) of the sub-step.
+      !--- At the start: both slower than the fast share (1 %) of the sub-step.
       ev = st%water%ev(1)
       call arrowhead_allocate(st%water%sys, st%water%nsoil, st%water%ncoh, 2_ik)
       call ground_evaporation_setup(soil, sopts, st%drive%ground)
@@ -557,9 +560,18 @@ contains
       end do
       call check_true('flushing leaves: both relax slower than the fast share of 900 s', minval(t_relax) > 9.0_wp, &
                       minval(t_relax))
-      call classify_fast_leaves(st%water%sys, ev, 900.0_wp, WATER_ATOL, scale_coh, [.false., .false.], fast)
-      call check_true('flushing leaves: the full leaves keep their flows'' water', .not. fast(1))
-      call check_true('flushing leaves: the flushing leaves take their curve''s', fast(2))
+      !--- Each cohort's own solve, from the start with the core held, to a thousandth of 1 % of its tolerance.
+      cut = .false.
+      do i = 1_ik, 2_ik
+         tau = st%water%state%tau_coh(:, i)
+         tol = 1.0e-5_wp * WATER_ATOL * scale_coh(:, i) / 900.0_wp
+         call solve_cohort(st%static, soil, hyd, st%drive, i, cut, st%water%state%water_coh(:, i), 900.0_wp, tol,  &
+                           tau, ev, st%water%sys, link, n_steps, n_evals, solved)
+         res = (ev%water_coh(:, i) - st%water%state%water_coh(:, i)) / 900.0_wp - ev%inflow_coh(:, i)
+         call check_true('flushing leaves: each cohort''s own solve balances it', solved .and. all(abs(res) <= tol), &
+                         maxval(abs(res) / tol))
+         print '(a,2i4)', '  info : flushing leaves: its own Newton steps and evaluations from the start ', n_steps, n_evals
+      end do
       w0 = total_water(st)
       crossed = 0.0_wp
       nfail = 0_ik
@@ -846,7 +858,7 @@ contains
       type(soil_profile_t) :: vg_soil
       real(wp), parameter  :: THETA_SAT = 0.44_wp, THETA_RES = 0.0_wp, PSI_SAT = -0.26_wp, B = 5.65_wp
       real(wp) :: bottoms(n_soil_layer_max), theta(soil%n_active), psi_curve(soil%n_active)
-      real(wp) :: w0, w1, dt, hour, worst, worst_psi, uptake
+      real(wp) :: w0, w1, dt, hour, worst, worst_theta, uptake
       integer(ik) :: step, nfail, nsl
       logical :: below_zero
       vg_soil = soil
@@ -858,7 +870,7 @@ contains
       call make_stand(st, 4_ik, theta, 0.0_wp, 0.95_wp, 0.9_wp, 0.0_wp)
       dt = 900.0_wp
       worst = 0.0_wp
-      worst_psi = 0.0_wp
+      worst_theta = 0.0_wp
       uptake = 0.0_wp
       nfail = 0_ik
       below_zero = .true.
@@ -875,20 +887,24 @@ contains
          uptake = uptake + sum(st%water%flows%uptake)
          !---~---
          !   Each layer's potential against the Campbell curve at the water it holds, which the
-         ! sub-step commits from its flows: the two agree to the Newton tolerance.
+         ! sub-step commits from its flows: the two agree to the Newton tolerance. Read as water
+         ! content (on the curve, d(psi)/psi = -b d(theta)/theta), a layer's own imbalance is within
+         ! 1 % of the absolute tolerance, and the slack of a neighbour solved apart, which it
+         ! absorbs, within as much again.
          !---~---
          associate (state => st%water%state)
             theta = state%water_soil(2:nsl+1) / (rho_h2o * soil%dz(1:nsl))
             psi_curve = grav_head * soil_theta_to_head(SOIL_RETENTION_CAMPBELL, theta, THETA_SAT, THETA_RES,  &
                                                         PSI_SAT, B)
-            worst_psi = max(worst_psi, maxval(abs(state%psi_soil(2:nsl+1) - psi_curve) / abs(psi_curve)))
+            worst_theta = max(worst_theta, maxval(abs(state%psi_soil(2:nsl+1) - psi_curve) / abs(psi_curve) * theta / B))
             below_zero = below_zero .and. all(state%psi_soil(2:nsl+1) < 0.0_wp)                              &
                                     .and. all(state%psi_soil(2:nsl+1) > -huge(1.0_wp))
          end associate
       end do
       soil = vg_soil
       call check_true('Campbell: every soil potential is finite and below zero', below_zero)
-      call check_true('Campbell: every soil potential is the Campbell curve''s', worst_psi < 1.0e-5_wp, worst_psi)
+      call check_true('Campbell: every soil potential is the Campbell curve''s', worst_theta < 2.0e-2_wp * WATER_ATOL,    &
+                      worst_theta)
       call check_true('Campbell: the stand takes up water from the soil', uptake > 0.0_wp, uptake)
       call check_true('Campbell: every step closes to round-off', worst < 1.0e-13_wp, worst)
       call check_int('Campbell: no sub-step forced through', nfail, 0_ik)
