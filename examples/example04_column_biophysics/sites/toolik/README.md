@@ -42,7 +42,7 @@ python plot_soil.py                            # soil.png: the soil column, day 
 
 The FLUXNET zip needs an AmeriFlux account. [`toolik_traits.py`](toolik_traits.py) prints the soil
 column's values in [`ed_config_eval.toml`](ed_config_eval.toml). The spin-up's 30.5 years and the six tower
-years take about 20 minutes on 4 threads with the dev build; the fit takes about 16 minutes on 40 workers.
+years take about 8 minutes on 4 threads with the production build; the fit takes about 16 minutes on 40 workers.
 
 ## The data
 
@@ -180,20 +180,20 @@ the closure gap shared by the Bowen ratio). December–February: the mean differ
 
 | | June–August tower | default | calibrated | December–February bias, default / calibrated |
 |---|---|---|---|---|
-| GPP [µmol m⁻² s⁻¹] | 2.43 | 4.23 | 2.66 | −0.05 / −0.05 |
-| NEE [µmol m⁻² s⁻¹] | −0.89 | −2.30 | −1.13 | +0.21 / +0.18 |
-| LE [W m⁻²] | 46.9 | 55.0 | 51.9 | +4.4 / +4.4 |
-| H [W m⁻²] | 35.0 | 45.1 | 47.0 | −16.9 / −16.9 |
-| net radiation [W m⁻²] | 98.6 | 110.1 | 109.6 | +0.1 / +0.1 |
+| GPP [µmol m⁻² s⁻¹] | 2.42 | 4.18 | 2.64 | −0.05 / −0.05 |
+| NEE [µmol m⁻² s⁻¹] | −0.89 | −2.27 | −1.12 | +0.22 / +0.19 |
+| LE [W m⁻²] | 46.9 | 53.9 | 51.0 | +4.1 / +4.1 |
+| H [W m⁻²] | 35.0 | 40.7 | 42.8 | −17.3 / −17.3 |
+| net radiation [W m⁻²] | 98.6 | 110.9 | 110.4 | +0.1 / +0.0 |
 
-- **The calibrated summer follows the tower's carbon,** GPP 10 % over it and NEE 0.24 µmol m⁻² s⁻¹ more
+- **The calibrated summer follows the tower's carbon,** GPP 9 % over it and NEE 0.23 µmol m⁻² s⁻¹ more
   negative; the default's GPP is 1.7 times the tower's. Of the calibrated vascular GPP the evergreens make
   58 %, the sedge 22 % and the deciduous shrubs 20 %, shares the one factor leaves as the leaf area sets them.
 - **The model gives the summer air too much heat and vapour.** Over the 4,257 June–August hours with every term
-  measured, the default's H + LE is 40 W m⁻² above the tower's: 30 of it is the tower's own energy gap
-  (its H + LE is 0.73 of its net radiation less its ground heat) and 13 the model's larger net radiation, less
-  the 4 W m⁻² more that it puts into the soil (section 4). Against the closure-corrected tower the calibrated LE
-  is 5 W m⁻² high and H 12.
+  measured, the default's H + LE is 33 W m⁻² above the tower's: the tower's own energy gap is 30 (its H + LE
+  is 0.73 of its net radiation less its ground heat) and the model's net radiation is 14 larger, less the 4 W m⁻²
+  more that it puts into the soil (section 4) and 7 that over these hours goes neither to the air nor into the
+  soil. Against the closure-corrected tower the calibrated LE is 4 W m⁻² high and H 8.
 - **The summer stand is too dark.** Its albedo is 0.13 against the tower's 0.22 over 2021–2024, so it absorbs
   15 W m⁻² more sunlight, part of which it radiates away. The moss reflects little (0.07 of the visible and 0.33
   of the near infrared, measured on Sphagnum from Imnavait Creek) and covers the ground between the plants;
@@ -203,8 +203,8 @@ the closure gap shared by the Bowen ratio). December–February: the mean differ
 
   | W m⁻², tower / default run | October–November | December–February | March–April |
   |---|---|---|---|
-  | LE | 3.0 / 9.7 | 1.9 / 5.1 | 1.9 / 10.3 |
-  | H | −13.4 / −18.9 | −16.4 / −32.8 | −7.2 / −21.0 |
+  | LE | 3.0 / 9.2 | 1.9 / 5.0 | 1.9 / 10.0 |
+  | H | −13.4 / −19.8 | −16.4 / −33.1 | −7.2 / −21.5 |
 
   The open-path towers at Imnavait Creek, 12 km east, measure an LE of 1.5–3.6 W m⁻² in the same seasons. The
   snow's surface temperature is right, within 0.7 °C of the tower's radiometer in each season, and so is the
@@ -224,14 +224,14 @@ default run's daily soil temperature against those sensors (FLUXNET's TS_F_MDS_1
 
 | °C | 2 cm, tower / ED-MORE | 26 cm | 56 cm |
 |---|---|---|---|
-| annual mean | −0.6 / −0.6 | −1.3 / −2.0 | −1.5 / −2.1 |
-| June–August | 7.7 / 9.0 | 1.7 / 2.2 | −0.2 / 0.5 |
-| December–February | −4.7 / −5.6 | −2.6 / −4.5 | −1.6 / −3.5 |
-| maximum | 19.6 / 17.1 | 5.5 / 6.3 | 1.1 / 3.4 |
+| annual mean | −0.6 / −0.6 | −1.3 / −1.9 | −1.5 / −2.0 |
+| June–August | 7.7 / 8.9 | 1.7 / 2.1 | −0.2 / 0.5 |
+| December–February | −4.7 / −5.4 | −2.6 / −4.3 | −1.6 / −3.4 |
+| maximum | 19.6 / 16.7 | 5.5 / 6.1 | 1.1 / 3.3 |
 
-- **The ground's year is right, its swing too large.** The annual means are within 0.7 °C at the three depths;
-  June–August is 0.5–1.3 °C too warm and December–February 0.9–1.9 °C too cold.
-- **The heat into the soil is a little high in summer:** 17.7 W m⁻² over June–August against the plates' 14.2. In
+- **The ground's year is right, its swing too large.** The annual means are within 0.6 °C at the three depths;
+  June–August is 0.4–1.2 °C too warm and December–February 0.7–1.8 °C too cold.
+- **The heat into the soil is a little high in summer:** 17.9 W m⁻² over June–August against the plates' 14.2. In
   December–February the soil loses 8.2 W m⁻², 1.9 times the plates' 4.3.
 - **The thaw goes too deep,** to 0.8 m in most years and 1.0 m in 2019 (the deepest layer above 0 °C), against CALM's 45 cm on the moist
   acidic tundra plots; NEON's 56 cm sensor peaks at 1.1 °C. The ice-rich permafrost holds it there: the layers
@@ -240,7 +240,7 @@ default run's daily soil temperature against those sensors (FLUXNET's TS_F_MDS_1
 - **The active layer stays wet.** In June–August the mat holds 0.74 m³ m⁻³ of water (its porosity is 0.89) and the
   peat 0.82 (0.88), and the mineral soil under them is at its porosity on about half the days: tundra over
   permafrost drains downslope above the frost table, which a single column cannot (Limitations).
-- **The snow comes and goes on time:** 0.28–0.44 m deep in April (0.74 in 2019) and gone by 14–25 May; the Toolik
+- **The snow comes and goes on time:** 0.29–0.45 m deep in April (0.75 in 2019) and gone by 15–25 May; the Toolik
   Field Station's sonic sensor peaks at 26–60 cm with the ground bare by 3–27 May, and the Imnavait SNOTEL, 6 km
   away, at 58–114 cm, bare by 19 May–19 June.
 

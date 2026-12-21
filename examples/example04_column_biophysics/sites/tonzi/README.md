@@ -108,23 +108,24 @@ Means over the tower's measured hours, 2011–2019, every hour of the day weight
 
 | | tower | default | calibrated |
 |---|---|---|---|
-| GPP [µmol m⁻² s⁻¹] | 2.85 | 3.58 | 2.39 |
-| LE [W m⁻²] | 31.9 | 38.6 | 26.7 |
-| H [W m⁻²] | 57.8 | 54.7 | 63.4 |
-| net radiation [W m⁻²] | 103.3 | 88.1 | 87.1 |
-| June–August LE / H bias [W m⁻²] | | −1.1 / 0.0 | −7.2 / +6.3 |
+| GPP [µmol m⁻² s⁻¹] | 2.85 | 3.65 | 2.40 |
+| LE [W m⁻²] | 31.9 | 37.8 | 26.5 |
+| H [W m⁻²] | 57.8 | 52.0 | 61.1 |
+| net radiation [W m⁻²] | 103.3 | 89.3 | 87.8 |
+| June–August LE / H bias [W m⁻²] | | +0.7 / −4.2 | −6.6 / +3.3 |
 
 The default run, month by month:
 - **The grass's season is right in timing, its spring too productive.** In December and January GPP and
-  LE are within 0.4 µmol m⁻² s⁻¹ and 5 W m⁻² of the tower's each month; in February and March GPP runs 1.1
-  µmol m⁻² s⁻¹ and LE 10–12 W m⁻² high. In April and May, with the oaks leafing out over the grass at its
-  peak, GPP runs 2.3–3.1 µmol m⁻² s⁻¹ and LE 14–30 W m⁻² high.
-- **The oaks' summer follows the tower:** from June to August GPP is within 0.8 µmol m⁻² s⁻¹ and LE within
-  5 W m⁻² each month, though the oaks close too little late in the day: at 17:00 and 18:00 LE is 1.3 and 2.0
-  times the tower's (Limitations). In September and October LE runs 6–9 W m⁻² high.
+  LE are within 0.4 µmol m⁻² s⁻¹ and 3 W m⁻² of the tower's each month; in February and March GPP runs
+  1.2–1.4 µmol m⁻² s⁻¹ and LE 7–8 W m⁻² high. In April and May, with the oaks leafing out over the grass at
+  its peak, GPP runs 3.1–3.2 µmol m⁻² s⁻¹ and LE 15–21 W m⁻² high.
+- **The oaks' summer follows the tower:** from June to August LE is within 5 W m⁻² each month, and GPP within
+  0.4 µmol m⁻² s⁻¹ in July and August (1.4 high in June), though the oaks close too little late in the day:
+  at 17:00 and 18:00 LE is 1.3 and 2.0 times the tower's (Limitations). In September and October LE runs
+  6–8 W m⁻² high.
 - **The litter holds the ground's heat near the plates':** at midday (10–15 h) in June–August the model
-  puts 37 W m⁻² into the ground, where Tonzi's plates measure 41 and Vaira's open grassland 53, and its H is
-  418 against the tower's 358 W m⁻². The model's net radiation is 29 W m⁻² below the tower's in summer, 15
+  puts 30 W m⁻² into the ground, where Tonzi's plates measure 41 and Vaira's open grassland 53, and its H is
+  408 against the tower's 358 W m⁻². The model's net radiation is 27 W m⁻² below the tower's in summer, 15
   of them the tower's radiometer reading above its own four components.
 
 ## 4. Leaf area
@@ -136,9 +137,9 @@ Each plant type's daily leaf area in the default run, the mean seasonal cycle ov
 and the understory's clips, each on its day of the year.
 
 - **The grass fills over the winter** after the first big rain and dies in June; its peak ranges from
-  1.25 in 2014 to 1.99 in 2012. In March–April the stand's LAI is 1.82 against MODIS's 1.65.
-- **The spring is about a week late:** the model peaks on 29 April, MODIS on 20 April, and the model's
-  stand fades two and a half weeks after MODIS's.
+  1.28 in 2014 to 1.99 in 2019. In March–April the stand's LAI is 1.82 against MODIS's 1.65.
+- **The spring is about a week late:** the model peaks on 28 April, MODIS on 20 April, and the model's
+  stand fades about three weeks after MODIS's.
 - **The summer is low against MODIS** by about 0.25: the oaks' 0.65 is the survey's LAI, and a 500 m
   pixel also holds standing dead grass and branches, which the retrieval does not tell from leaves. In
   December–January the filling grass is 0.08 above MODIS (0.70 against 0.62) and at the clips' 0.71.
@@ -153,13 +154,13 @@ clear days, 13.5 mm of rain on the 22nd and 31 mm on the 27th. Two patches: the 
 (8 % of the site, LAI 2.1) with its tallest oak (12 m) and the grass beneath it, and the largest in the
 open (60 %, LAI 2.5).
 
-- **The open's canopy air is the warmer.** At midday on the warm days it is 2.9 °C above the forcing's air
-  (1.0 under the oaks). Under the litter the soil 2.5 cm down reaches 21–23 °C in both.
-- **The light sets the assimilation:** 22 µmol m⁻² s⁻¹ at midday for the canopy oak's leaves, 13 for the
+- **The open's canopy air is the warmer.** At midday on the warm days it is 4.6 °C above the forcing's air
+  (1.3 under the oaks). Under the litter the soil 2.5 cm down reaches 20 °C in both.
+- **The light sets the assimilation:** 21 µmol m⁻² s⁻¹ at midday for the canopy oak's leaves, 12 for the
   open grass's and 10 for the shaded grass's.
-- **The leaves' water potential** falls each afternoon and recovers each night: −2.6 MPa for the oak, −1.6
-  for the open grass on the drier topsoil, −1.2 for the shaded grass.
-- **The storms wet the top 10 cm** from 0.09–0.16 to 0.26–0.32 m³ m⁻³; deeper down the soil dries through
+- **The leaves' water potential** falls each afternoon and recovers each night: −2.5 MPa for the oak, −1.1
+  for the grass, in the open as in the shade.
+- **The storms wet the top 10 cm** from 0.12–0.17 to 0.26–0.38 m³ m⁻³; deeper down the soil dries through
   the ten days, faster in the open.
 
 ## Limitations

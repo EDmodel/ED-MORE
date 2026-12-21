@@ -82,7 +82,7 @@ then from the repository root:
 ```bash
 E=examples/example03_demography
 python $E/prepare_census.py /path/to/bci_census   # tables in $E/data/, the 1985 stand, census_stand.csv
-python $E/fit_vital_rates.py                      # scikit-learn, scipy; ~2 min -> vital_rates.json
+python $E/fit_vital_rates.py                      # scikit-learn, scipy; ~3 min -> vital_rates.json
 PYTHONPATH=python python $E/run_demography.py --start census   # 1985 to 2100 -> output/census.nc
 PYTHONPATH=python python $E/run_demography.py --start bare     # 300 years   -> output/bare.nc
 python $E/plot_demography.py                      # demography.png
