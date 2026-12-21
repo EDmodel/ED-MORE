@@ -1000,8 +1000,8 @@ contains
                         DIM_SCALAR, AGG_TMEAN, GRP_ENERGY, DAY_MON_YR, FLD_P_DIAG0 + PA_HEAT_GAIN_SURFACE, flux=.true.)
       call add_variable(reg, 'mean_apar_py', 'PAR (VIS) the leaves absorbed', 'W/m2', DIM_SCALAR, AGG_TMEAN, GRP_RADIATION, &
                         DAY_MON_YR, FLD_P_DIAG0 + PA_APAR, flux=.true.)
-      !--- carbon: autotrophic respiration (Reco - Rhet) and the ecosystem's carbon
-      call add_variable(reg, 'mean_raut_py', 'autotrophic respiration (ecosystem less heterotrophic)', 'umol/m2/s',           &
+      !--- carbon: autotrophic respiration (the cohorts' maintenance and the growth) and the ecosystem's carbon
+      call add_variable(reg, 'mean_raut_py', 'autotrophic respiration (maintenance and growth)', 'umol/m2/s',                  &
                         DIM_SCALAR, AGG_TMEAN, GRP_CARBON, DAY_MON_YR, FLD_P_DIAG0 + PA_RAUT, flux=.true.)
       call add_variable(reg, 'mean_eco_carbon_py', 'ecosystem carbon: live vegetation + soil organic carbon', 'kgC/m2',      &
                         DIM_SCALAR, AGG_MEAN, GRP_CARBON, DAY_MON_YR, SRC_PY_ECO_CARBON)

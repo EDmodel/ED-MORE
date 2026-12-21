@@ -317,7 +317,8 @@ contains
       !---~---
       !   fast.debug_error: true stops the run on a budget that does not close (the
       ! integrators' budget checks and the soil heat's closure check), false reports the
-      ! breach and runs on (docs/science/numerical_scheme.md §6). Keep this reader: without
+      ! breach and runs on (docs/science/numerical_scheme.md §6). An unconverged soil-water
+      ! solve is not a breach: it is counted and reported either way. Keep this reader: without
       ! it no configured run can stop on a breach.
       !---~---
       cfg%debug_error = toml_logical(tm, 'fast.debug_error', cfg%debug_error)

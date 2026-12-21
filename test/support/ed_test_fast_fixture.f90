@@ -293,8 +293,9 @@ contains
 
    !---~---
    !   Did every step close all seven ledgers: the canopy air's energy, water and CO2, the soil's
-   ! energy and water, and the whole column's energy and water; and was the column's enthalpy
-   ! outflow all in its named parts? Those that did not are named.
+   ! energy and water, and the whole column's energy and water; and was each diagnostic summed
+   ! from its parts its remainder too: the column's enthalpy outflow and inflow, the
+   ! precipitation and NEE? Those that did not are named.
    !---~---
    logical function all_ledgers_closed(report) result(ok)
       type(step_report_t), intent(in) :: report
@@ -302,7 +303,8 @@ contains
          ok = l%cas_energy%n_fail == 0_ik .and. l%cas_water%n_fail == 0_ik .and. l%cas_co2%n_fail == 0_ik          &
               .and. l%soil_energy%n_fail == 0_ik .and. l%soil_water%n_fail == 0_ik                                &
               .and. l%whole_energy%n_fail == 0_ik .and. l%whole_water%n_fail == 0_ik                            &
-              .and. l%outflow_split%n_fail == 0_ik
+              .and. l%outflow_split%n_fail == 0_ik .and. l%inflow_split%n_fail == 0_ik                       &
+              .and. l%precip_split%n_fail == 0_ik .and. l%nee_split%n_fail == 0_ik
          if (l%cas_energy%n_fail > 0_ik)   print '(a,i0)', '     cas_energy fails: ', l%cas_energy%n_fail
          if (l%cas_water%n_fail > 0_ik)    print '(a,i0)', '     cas_water fails: ', l%cas_water%n_fail
          if (l%cas_co2%n_fail > 0_ik)      print '(a,i0)', '     cas_co2 fails: ', l%cas_co2%n_fail
@@ -311,6 +313,9 @@ contains
          if (l%whole_energy%n_fail > 0_ik) print '(a,i0)', '     whole_energy fails: ', l%whole_energy%n_fail
          if (l%whole_water%n_fail > 0_ik)  print '(a,i0)', '     whole_water fails: ', l%whole_water%n_fail
          if (l%outflow_split%n_fail > 0_ik) print '(a,i0)', '     outflow_split fails: ', l%outflow_split%n_fail
+         if (l%inflow_split%n_fail > 0_ik)  print '(a,i0)', '     inflow_split fails: ', l%inflow_split%n_fail
+         if (l%precip_split%n_fail > 0_ik)  print '(a,i0)', '     precip_split fails: ', l%precip_split%n_fail
+         if (l%nee_split%n_fail > 0_ik)     print '(a,i0)', '     nee_split fails: ', l%nee_split%n_fail
       end associate
    end function all_ledgers_closed
 
