@@ -597,7 +597,7 @@ budgets of §5b close with it.
 | Moved | `FIX_LITTER_SPILL` | a porous layer's water above saturation, or all of it in a layer with no matter, at the step's start (`spill_surface_layer_water`, from `ground_stage`) | the water layer above it | inside the ground's surface store | kg m⁻² |
 | Moved | `FIX_POND_SPILL` | the pond above its capacity (the water network) | surface runoff | `runoff_surf_export` | kg m⁻² |
 | Moved | `FIX_NODE_SNAP` | fast core nodes set to their curve at a sub-step's commit (`water_commit_substep`), counted once a sub-step | the slack to their neighbour | the network's own balance, then `soil_face_mass` | kg m⁻² |
-| Moved | `FIX_LEAF_SNAP` | fast leaves set to their curve at a sub-step's commit (`water_commit_substep`) | the slack to their wood | plant water | kg m⁻² |
+| Moved | `FIX_LEAF_SNAP` | leaves set to their curve at a sub-step's commit (`water_commit_substep`) | the slack to their wood | plant water | kg m⁻² |
 | Moved | `FIX_THIN_SNOW` | a pack thinner than its minimum depth becomes a film at the temperature it lies on (`water_layer_stage`) | heat from the litter or the top soil layer | the ground's and the soil's energy | J m⁻² |
 | Moved | `FIX_POND_DRAIN` | the pond's face cut to what the pond holds, when Newton left it drained a hair past empty (`drain_only_what_is_held`), counted once a sub-step | the node below takes that much less | the network's own balance | kg m⁻² |
 | Bound | `FIX_FILM_SUPPLY` | leaf and wood surface-water evaporation held to the water held (`tissue_energy_balance`) | the flux is cut; nothing moves | none: the cut flux is the one booked | kg m⁻², b-weighted over the stages |
