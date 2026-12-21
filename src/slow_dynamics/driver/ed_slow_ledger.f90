@@ -54,7 +54,7 @@ module ed_slow_ledger
    !---~---
    !   The closure level's one phase: every operator between two fast loops, booked at the marks
    ! that end the window (soil carbon, the slow step's last, and tissue water, the next fast
-   ! loop's first). Never marked at the stages level.
+   ! loop's first). Never marked at the phases level.
    !---~---
    integer(ik), parameter :: SLOW_PHASE_CLOSURE  = 11_ik
    integer(ik), parameter :: N_SLOW_PHASE        = 11_ik

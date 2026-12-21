@@ -47,7 +47,7 @@ module ed_config
 
    public :: ed_config_t, init_params_t
    public :: INIT_BARE, INIT_CENSUS, INIT_RESTART
-   public :: SLOW_LEDGER_STAGES, SLOW_LEDGER_CLOSURE
+   public :: SLOW_LEDGER_PHASES, SLOW_LEDGER_CLOSURE
    public :: derive_config, derive_parameters, growth_window_steps, site_config, site_configs
    public :: forcing_params_t, output_params_t
    public :: soil_carbon_params_t
@@ -61,7 +61,7 @@ module ed_config
    integer(ik), parameter :: INIT_RESTART = 2_ik    ! a state file (restart_file)
 
    !--- [run].slow_ledger_level: how finely the slow ledger closes (docs/science/conservation.md §5).
-   integer(ik), parameter :: SLOW_LEDGER_STAGES  = 1_ik   ! a residual per slow operator
+   integer(ik), parameter :: SLOW_LEDGER_PHASES  = 1_ik   ! a residual per slow operator
    integer(ik), parameter :: SLOW_LEDGER_CLOSURE = 2_ik   ! one residual per window between fast loops
 
    !--- [init]: how the run starts.
@@ -84,7 +84,7 @@ module ed_config
       integer(ik)       :: n_threads      = 1_ik          ! host threads
       logical           :: slow_on        = .true.        ! .false.: the slow tier is skipped
       logical           :: slow_ledger_on = .true.        ! the slow-step conservation ledger
-      integer(ik)       :: slow_ledger_level = SLOW_LEDGER_STAGES   ! SLOW_LEDGER_STAGES | SLOW_LEDGER_CLOSURE
+      integer(ik)       :: slow_ledger_level = SLOW_LEDGER_PHASES   ! SLOW_LEDGER_PHASES | SLOW_LEDGER_CLOSURE
       integer(ik)       :: state_check_every = 1_ik       ! [slow steps] the polygon state check's cadence
       logical           :: numerics_report = .false.      ! timers, solver counts, adjustments printed
       real(wp)          :: dt_years                       ! [yr] DERIVED dt_slow / yr_sec

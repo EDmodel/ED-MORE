@@ -218,7 +218,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   converted exactly as it is read; a state file this version writes is not read by an earlier one. The
   outputs `mean_cas_shv_*` and `mean_cas_vpd_*` keep their names and units. (#134)
 - `[run]` has three new keys, each defaulting to today's behaviour, so a config without them runs as before:
-  `numerics_report` (false), `slow_ledger_level` (`"stages"`, or `"closure"`) and `state_check_every` (1). (#135)
+  `numerics_report` (false), `slow_ledger_level` (`"phases"`, or `"closure"`) and `state_check_every` (1). (#135)
 
 ### Answer changes
 
