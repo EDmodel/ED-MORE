@@ -12,7 +12,7 @@
 !---~---
 module ed_canopy_aerodynamics
    use ed_kinds,              only : wp, ik
-   use ed_solve_counts,       only : solve_counts_t, tally, SC_MO_SOLVE, SC_MO_SWEEP, SC_MO_CAP
+   use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_MO_SOLVE, SC_MO_SWEEP, SC_MO_CAP
    use ed_constants,          only : grav, pi, tiny_num, von_karman, safe_exp, virtual_temp_factor, mmdry
    use ed_biophysics_params, only : aero_params_t
    use ed_numerics,           only : cbrt
@@ -196,7 +196,7 @@ contains
       real(wp),            intent(in)    :: leaf_width(:)     ! [m]  leaf width (boundary layer)
       real(wp),            intent(in)    :: branch_diam(:)    ! [m]  branch diameter (wood boundary layer)
       type(aero_out_t),    intent(inout) :: out               ! the patch's winds, conductances and boundary layers
-      type(solve_counts_t), optional, intent(inout) :: counts  ! the surface layer's solve and sweeps (ed_solve_counts)
+      type(solver_counts_t), optional, intent(inout) :: counts ! the surface layer's solve and sweeps (ed_numerics_diagnostics)
       real(wp)    :: stab, denom, stab_raw
       integer(ik) :: ico, held(2), n_sweep
       logical     :: capped

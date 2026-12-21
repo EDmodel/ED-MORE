@@ -12,10 +12,10 @@
 !   6. conserved: the tolerance scales with the terms' absolute sum, not the net total.
 !   7. pair_mean: the two-member weighted mean fusion blends with; weights of any size count.
 !   8. equal_height_layers: runs of exactly equal heights are one layer, either way up.
-!   9. The calendar (ed_time): leap years, day and month stepping, day of year, comparisons,
-!      the decimal year, parsing and formatting, and the one solar declination that solar_cosz
-!      and daylength both use.
-!  10. The sun on a slope (ed_time::slope_incidence_cosz; docs/science/forcing.md §8): level
+!   9. The calendar (ed_calendar): leap years, day and month stepping, day of year, comparisons,
+!      the decimal year, parsing and formatting; and the one solar declination
+!      (ed_solar_geometry) that solar_cosz and daylength both use.
+!  10. The sun on a slope (ed_solar_geometry::slope_incidence_cosz; docs/science/forcing.md §8): level
 !      ground sees cos z, an equator-facing slope at a winter noon sees cos(z - slope), a
 !      pole-facing one less, and an east-facing one more of the morning sun.
 !  11. linear_interpolate: states are linear between the bracketing records.
@@ -40,10 +40,10 @@ program test_numerics
                                  pair_mean, equal_height_layers, linear_interpolate, cbrt, exp_minus_one, supply_limit, &
                                  moved_window, is_finite, newton_bracket_t, newton_in_bracket, bracket_middle
    use ed_linear_algebra,   only : thomas_solve
-   use ed_time,           only : ed_time_t, is_leap_year, days_in_month, days_in_year, day_of_year,           &
+   use ed_calendar,       only : ed_time_t, is_leap_year, days_in_month, days_in_year, day_of_year,           &
                                  time_advance_days, time_advance_months, time_lt, time_eq, string_to_time,    &
-                                 time_to_string, time_to_stamp, time_to_decimal_year, solar_cosz, daylength,  &
-                                 solar_declination, solar_cosz_utc, seconds_into_day, slope_incidence_cosz, &
+                                 time_to_string, time_to_stamp, time_to_decimal_year, seconds_into_day
+   use ed_solar_geometry, only : solar_cosz, daylength, solar_declination, solar_cosz_utc, slope_incidence_cosz, &
                                  mean_solar_cosz
    use ed_budget_check,   only : budget_t, closure_ok, budget_imbalance, budget_accumulate,    &
                                  budget_check_stop, budget_check, budget_merge, budget_report, &

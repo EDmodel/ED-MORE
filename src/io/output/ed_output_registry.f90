@@ -21,16 +21,16 @@ module ed_output_registry
                                    DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE, XTYPE_DOUBLE, XTYPE_INT, ragged_dim
    use ed_state_reduce, only : W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB
    use ed_constants,         only : cm2_to_m2, kgc_2_umol, day_sec
-   use ed_work_counters,     only : WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB, WORK_WATER_NEWTON,            &
-                                    WORK_WATER_REJECT, WORK_WATER_NFAIL, WORK_RK45_RESCUE, WORK_CLAMP_STAGE,             &
-                                    WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR,                 &
-                                    WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED,              &
-                                    WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP, WORK_WATER_FORCED_NEWTON,                 &
-                                    WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT, WORK_AERO_USTAR_FLOOR,                  &
-                                    WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP,                &
-                                    WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0,                   &
-                                    WORK_LEAF_VPD_FLOOR, WORK_WATER_NEG_READ, WORK_LEAF_UNCONVERGED,                     &
-                                    WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
+   use ed_numerics_diagnostics, only : WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB, WORK_WATER_NEWTON,            &
+                                       WORK_WATER_REJECT, WORK_WATER_NFAIL, WORK_RK45_RESCUE, WORK_CLAMP_STAGE,             &
+                                       WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR,                 &
+                                       WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED,              &
+                                       WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP, WORK_WATER_FORCED_NEWTON,                 &
+                                       WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT, WORK_AERO_USTAR_FLOOR,                  &
+                                       WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP,                &
+                                       WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0,                   &
+                                       WORK_LEAF_VPD_FLOOR, WORK_WATER_NEG_READ, WORK_LEAF_UNCONVERGED,                     &
+                                       WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    use ed_output_extract,     only : src_class, SRCK_FAST, SRC_NONE, FLD_C_NPLANT, FLD_C_DIAMETER, FLD_C_HEIGHT,                 &
                                      FLD_C_BASAL_AREA, FLD_C_AGB, FLD_C_LEAF_AREA, FLD_C_GROWTH_AVG, FLD_C_PFT,   &
                                      FLD_C_OWNER_PATCH, FLD_C_GLOBAL_ID, FLD_C_LAI, FLD_C_WAI,                    &

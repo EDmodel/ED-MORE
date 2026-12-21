@@ -11,7 +11,7 @@ module ed_polygon_state_vars
    use ed_diag_vars,            only : polygon_diag_block, reset_diag_block,                            &
                                        reset_polygon_diag, reset_site_diag
    use ed_kinds,                only : wp, ik
-   use ed_work_counters,        only : N_WORK
+   use ed_numerics_diagnostics, only : N_WORK
    use ed_pft_params,           only : pft_table_t
    use ed_pft_derive,           only : derive_recruit_carbon
    use ed_cohort_state_vars,    only : cohort_block, cohort_deriv_block, alloc_cohort_block, free_cohort_block, reorder_cohort_block
@@ -96,7 +96,7 @@ module ed_polygon_state_vars
       !---~---
       type(polygon_diag_block) :: diag
       !---~---
-      !   The fast step's work counters (ed_work_counters, WORK_*), summed over the patches and
+      !   The fast step's work counters (ed_numerics_diagnostics, WORK_*), summed over the patches and
       ! sub-steps of the day's window and reset each window: the cost axis of a scheme comparison,
       ! exact and reproducible where wall-clock time is neither, and the integrator's health, how
       ! often a scheme left its own model to stay standing (docs/science/numerical_scheme.md §3).

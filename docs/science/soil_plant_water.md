@@ -191,7 +191,7 @@ The canopy's surface water exchanges water with the throughfall at its temperatu
 
 ## 6. Work counters
 
-The network counts its work and its failure paths per fast step (`WORK_WATER_*` in `ed_work_counters`). Seven of the counts are output variables, each a mean per fast step over the record's period ([diagnostics](diagnostics.md) §4, "The numerics counters").
+The network counts its work and its failure paths per fast step (`WORK_WATER_*` in `ed_numerics_diagnostics`). Seven of the counts are output variables, each a mean per fast step over the record's period ([diagnostics](diagnostics.md) §4, "The numerics counters").
 
 | Output | Counts |
 |---|---|

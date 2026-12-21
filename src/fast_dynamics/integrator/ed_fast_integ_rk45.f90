@@ -10,7 +10,7 @@
 !---~---
 module ed_fast_integ_rk45
    use ed_kinds,              only : wp, ik
-   use ed_solve_counts,       only : solve_counts_t
+   use ed_numerics_diagnostics, only : solver_counts_t
    use ed_therm_lib,          only : cas_enthalpy_to_temp, internal_energy_liquid
    use ed_fast_integ_derivs, only : march_derivs, canopy_air_bflux
    use ed_site_state_vars,  only : site_surface_t
@@ -101,7 +101,7 @@ contains
       type(boundary_flux_t), optional, intent(inout) :: bf   ! b-weighted boundary-flux amounts over dt (ledger)
       !--- Stage-clamp count (the report's WORK_CLAMP_STAGE), expected on an oversized trial.
       integer(ik), optional, intent(inout) :: clamp_stage_n
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the stages' solves (ed_solve_counts)
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the stages' solves (ed_numerics_diagnostics)
 
       type(march_tend_t)  :: k1, k2, k3, k4, k5, k6
       type(march_state_t) :: y_stage, y_4th

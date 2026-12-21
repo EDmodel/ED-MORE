@@ -16,7 +16,7 @@
 module ed_slow_dynamics
    use ed_kinds,                only : wp, ik
    use ed_config,               only : ed_config_t
-   use ed_time,                 only : ed_time_t, day_of_year
+   use ed_calendar,             only : ed_time_t, day_of_year
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
    use ed_patch_state_vars,     only : soil_carbon_state_t
    use ed_slow_ledger,          only : slow_ledger_t, slow_ledger_open, slow_ledger_heat_open,           &

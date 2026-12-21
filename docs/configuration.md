@@ -146,8 +146,8 @@ records its thread count ([`science/numerical_scheme.md`](science/numerical_sche
 
 Three `[run]` keys set how much checking and reporting a run does. Their defaults are what a run
 does without them, and none changes a result.
-- `[run].slow_ledger_level` (default `"stages"`) is how finely the slow ledger closes, when
-  `slow_ledger_on` is on: `"stages"` gives each slow operator its own residual; `"closure"` gives one
+- `[run].slow_ledger_level` (default `"phases"`) is how finely the slow ledger closes, when
+  `slow_ledger_on` is on: `"phases"` gives each slow operator its own residual; `"closure"` gives one
   residual for each window between two fast loops, taking the stores only where a window ends, so
   a long run passes over its stores fewer times and a leak is still found, though not the operator
   that made it ([`science/conservation.md`](science/conservation.md) §5).
@@ -155,9 +155,9 @@ does without them, and none changes a result.
   that many slow steps, and always at the run's last; a bad value is then found up to that many
   steps late ([`science/order_of_processes.md`](science/order_of_processes.md) §2).
 - `[run].numerics_report` (default false) prints at the end of the run where the wall time and the
-  numerical work went: phase timers at the run's, the polygon day's and the patch step's level, every
-  solve's iterations, retakes, rejections and skips, and the numerics register, each correction's
-  count and amount ([`science/numerical_scheme.md`](science/numerical_scheme.md) §5c, §6b).
+  numerical work went: timers at the run's, the polygon day's and the patch step's level, every
+  solve's iterations, retakes, rejections and skips, and the post-hoc adjustments, each one's count
+  and amount ([`science/numerical_scheme.md`](science/numerical_scheme.md) §5c, §6b).
 
 ### The soil layers
 

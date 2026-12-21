@@ -13,7 +13,7 @@
 module ed_test_archive
    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
    use ed_kinds,             only : wp, sp, ik
-   use ed_time,              only : ed_time_t, seconds_between
+   use ed_calendar,          only : ed_time_t, seconds_between
    use ed_met_era5land,      only : era5land_path, era5land_default_template, era5land_month_hours, &
                                     ERA_NVAR, ERA_VAR_NAME, ERA_VAR_UNITS, ERA_CHUNK, ERA_LWDOWN
    use ed_met_types,         only : met_grid_t

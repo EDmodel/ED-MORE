@@ -307,7 +307,7 @@ def par_hours(par, step_hours, par_min):
 
 
 def daylength(lat_deg, doy):
-    """Day length [h] at latitude `lat_deg` on day of year `doy` (ed_time::daylength)."""
+    """Day length [h] at latitude `lat_deg` on day of year `doy` (ed_solar_geometry::daylength)."""
     return _pheno_lib().ed_daylength(float(lat_deg), int(doy))
 
 

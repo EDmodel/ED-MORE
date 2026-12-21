@@ -14,7 +14,7 @@
 module ed_slow_ledger
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,                only : wp, ik, lk
-   use ed_phase_timers,         only : phase_times_t, timer_tick, timer_since, PH_LEDGER
+   use ed_timer,                only : timer_t, clock_now, add_time_since, TM_LEDGER
    use ed_config,               only : ed_config_t
    use ed_cohort_state_vars,    only : cohort_surface_water, cohort_carbon_supply
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
@@ -23,7 +23,7 @@ module ed_slow_ledger
    use ed_budget_check,         only : BUDGET_RTOL_FLUX
    use ed_soil_carbon,          only : soil_carbon_bad_pool, soil_carbon_out_t
    use ed_constants,            only : rho_dry_air_ref, umol_2_kgc, mmdry
-   use ed_time,                 only : ed_time_t, time_to_string
+   use ed_calendar,             only : ed_time_t, time_to_string
    use ed_biogeochem_params,    only : N_SOIL_POOL, SOIL_POOL_NAME
    implicit none
    private
@@ -54,7 +54,7 @@ module ed_slow_ledger
    !---~---
    !   The closure level's one phase: every operator between two fast loops, booked at the marks
    ! that end the window (soil carbon, the slow step's last, and tissue water, the next fast
-   ! loop's first). Never marked at the stages level.
+   ! loop's first). Never marked at the phases level.
    !---~---
    integer(ik), parameter :: SLOW_PHASE_CLOSURE  = 11_ik
    integer(ik), parameter :: N_SLOW_PHASE        = 11_ik
@@ -84,7 +84,7 @@ module ed_slow_ledger
       logical             :: active = .false.       ! off => every entry point is a no-op
       logical             :: closure_only = .false. ! one residual per window, not per operator (§5)
       logical             :: pending = .false.      ! the closure level's open window holds an operator
-      type(phase_times_t) :: times                  ! the passes over the stores (the numerics report)
+      type(timer_t)       :: times                  ! the passes over the stores (the numerics report)
       !--- Rolling state within the current step.
       type(slow_store_t)  :: at_mark                ! store when the current phase opened
       type(slow_store_t)  :: decl_in, decl_out      ! declared boundary terms for the current phase
@@ -144,9 +144,9 @@ contains
       if (.not. ledger%active) return
       !--- A window the closure level left open (a run without the fast loop) closes here.
       if (ledger%pending) call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_CLOSURE)
-      tick = timer_tick(ledger%times)
+      tick = clock_now(ledger%times)
       ledger%at_mark  = slow_site_store(poly, cfg)
-      call timer_since(ledger%times, PH_LEDGER, tick)
+      call add_time_since(ledger%times, TM_LEDGER, tick)
       ledger%decl_in  = slow_store_t()
       ledger%decl_out = slow_store_t()
       ledger%n_step   = ledger%n_step + 1_ik
@@ -168,9 +168,9 @@ contains
       integer(lk) :: tick
       if (.not. ledger%active) return
       if (ledger%pending) call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_CLOSURE)
-      tick = timer_tick(ledger%times)
+      tick = clock_now(ledger%times)
       ledger%at_mark  = slow_site_store(poly, cfg)
-      call timer_since(ledger%times, PH_LEDGER, tick)
+      call add_time_since(ledger%times, TM_LEDGER, tick)
       ledger%decl_in  = slow_store_t()
       ledger%decl_out = slow_store_t()
       if (.not. ledger%has_first) then
@@ -272,9 +272,9 @@ contains
          phase = SLOW_PHASE_CLOSURE
          ledger%pending = .false.
       end if
-      tick = timer_tick(ledger%times)
+      tick = clock_now(ledger%times)
       now = slow_site_store(poly, cfg)
-      call timer_since(ledger%times, PH_LEDGER, tick)
+      call add_time_since(ledger%times, TM_LEDGER, tick)
       r%carbon = (now%carbon - ledger%at_mark%carbon) - (ledger%decl_in%carbon - ledger%decl_out%carbon)
       r%water  = (now%water  - ledger%at_mark%water ) - (ledger%decl_in%water  - ledger%decl_out%water )
       r%energy = (now%energy - ledger%at_mark%energy) - (ledger%decl_in%energy - ledger%decl_out%energy)
