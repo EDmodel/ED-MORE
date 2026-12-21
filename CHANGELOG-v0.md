@@ -622,7 +622,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   relative (LE, ET and H; GPP 1.5e-6), in region 06 by less than 4e-6, and at Toolik outside the snowmelt
   days by less than 3e-5, except H and NEE, whose means are near zero (H by 5e-4 W/m2, NEE by 2.3e-4
   relative). The fast step's thread time falls by a further 7 % at BCI, 5 % in region 06 and 23 % at
-  Toolik.
+  Toolik. (#140)
 - The soil-plant water network balances each cohort on its own inside every trial of its Newton.
   Newton moves the pond, the porous layers and the soil layers; at each trial step, each cohort's wood
   and leaf balances, storage included, are solved together with the soil held, by a two-unknown Newton
@@ -643,7 +643,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   2e-5. The water network's thread time falls by 1 % at BCI, 17 % with a texture per BCI soil layer,
   14 % in Palo Verde's inventory, 31 % in region 06 and 59 % at Toolik. Wall time falls by 3 % on
   BCI's ten wet days on one thread, 8 % in region 06 over January and February and 6 % to September,
-  and 27 % at Toolik; over BCI's year on 40 threads it is unchanged.
+  and 27 % at Toolik; over BCI's year on 40 threads it is unchanged. (#140)
 
 ### Added
 
@@ -1030,7 +1030,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   the fast step copies. Bit for bit. BCI's year on 40 threads takes 21 % less CPU and 37 % less wall
   time (starting its polygon, mostly the census read, fell from 13 to 1.3 s; the daily slow step from
   3.0 to 2.2 s); example 06's region 06 over January and February 9 % less CPU and 8 % less wall time;
-  a 10-day BCI run on one thread 8–10 % less.
+  a 10-day BCI run on one thread 8–10 % less. (#137)
 - Work the fast step, the slow step and the output did twice is done once. The water network keeps
   its start's evaluation when no node's own solve moved a node, finds the woods' potentials only where a
   soil layer's own solve reads them, and reads each node's Kirchhoff state at its own head once per
@@ -1044,7 +1044,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   weights and their slots in the month's order found once per step, and the cohort and patch diagnostic
   blocks share one lifecycle. Bit for bit. BCI's year on 40 threads takes 7 % less CPU and 5 % less wall
   time; example 06's region 06 over January and February 7 % less CPU and 5 % less wall time; a 10-day
-  BCI run on one thread 9 % less.
+  BCI run on one thread 9 % less. (#138)
 - The fast step builds what a patch's day fixes once, when the patch is gathered (the day record,
   `build_day_structure`), instead of every step: the error control, the crowns' capture fractions and
   capacities, the canopy's layers, areas and each band's diffuse optics and layer coefficients for the
@@ -1074,7 +1074,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `ed_solar_geometry`, leaves the end of the calendar's file for its own among the laws
   (`src/share/functions/ed_solar_geometry.f90`): with gfortran the runs are bit for bit, and the ifx
   build, which no longer compiles it with the calendar routines it calls, moves them at round-off (BCI's
-  annual H and LE by less than 1 ppm; at Toolik the snowmelt's worst hour by 7 W/m2 in H and 11 in LE).
+  annual H and LE by less than 1 ppm; at Toolik the snowmelt's worst hour by 7 W/m2 in H and 11 in LE). (#139)
 - A run's threads share its polygons and their patches. Each patch's day is an OpenMP task, so a thread
   with no polygon left runs the patches of the polygons still stepping, and a site and a region run on
   one code path, with one parallel region per stretch of steps instead of two a day. Each thread keeps
