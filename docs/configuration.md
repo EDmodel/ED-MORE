@@ -119,12 +119,12 @@ Leaf phenology has no switch in the main file: it runs every day of every run, w
 
 ### Threads
 
-`[run].n_threads` (default 1) runs a site's patches, or a region's polygons, on that many OpenMP
-threads. Patches and polygons are independent within a step and the site's sums are folded in patch
-order, so the output is byte-identical at any thread count: the key changes wall-clock time only, and is
-bounded by the patch count and by how unevenly the patches cost: threads beyond the number of patches
-are idle (a site of three patches gains nothing from a fourth thread). A region of one polygon threads its
-patches. A build without OpenMP runs serially. ED-MORE does not read `OMP_NUM_THREADS`, so a run's config
+`[run].n_threads` (default 1) runs a region's polygons, and every polygon's patches, on that many
+OpenMP threads: a thread with no polygon left takes the patches of one still running. Patches and
+polygons are independent within a step and the site's sums are folded in patch order, so the output is
+byte-identical at any thread count: the key changes wall-clock time only, and is bounded by the patch
+count and by how unevenly the patches cost: threads beyond the number of patches are idle (a site of
+three patches gains nothing from a fourth thread). A build without OpenMP runs serially. ED-MORE does not read `OMP_NUM_THREADS`, so a run's config
 records its thread count ([`science/numerical_scheme.md`](science/numerical_scheme.md) §6a).
 
 ### Slow-step switches
@@ -141,6 +141,23 @@ records its thread count ([`science/numerical_scheme.md`](science/numerical_sche
   ([`science/order_of_processes.md`](science/order_of_processes.md) §4). It writes no state and changes
   no result. It sees a store jump across the slow step, which the fast loop's per-sub-step ledgers
   cannot.
+
+### Checks and reports
+
+Three `[run]` keys set how much checking and reporting a run does. Their defaults are what a run
+does without them, and none changes a result.
+- `[run].slow_ledger_level` (default `"phases"`) is how finely the slow ledger closes, when
+  `slow_ledger_on` is on: `"phases"` gives each slow operator its own residual; `"closure"` gives one
+  residual for each window between two fast loops, taking the stores only where a window ends, so
+  a long run passes over its stores fewer times and a leak is still found, though not the operator
+  that made it ([`science/conservation.md`](science/conservation.md) §5).
+- `[run].state_check_every` (default 1) checks each polygon's state for values that cannot be every
+  that many slow steps, and always at the run's last; a bad value is then found up to that many
+  steps late ([`science/order_of_processes.md`](science/order_of_processes.md) §2).
+- `[run].numerics_report` (default false) prints at the end of the run where the wall time and the
+  numerical work went: timers at the run's, the polygon day's and the patch step's level, every
+  solve's iterations, retakes, rejections and skips, and the post-hoc adjustments, each one's count
+  and amount ([`science/numerical_scheme.md`](science/numerical_scheme.md) §5c, §6b).
 
 ### The soil layers
 
@@ -282,7 +299,8 @@ cannot be opened, a census with no row for the site or a malformed column or row
 without a row for each of the run's polygons or with a PFT, site or soil-layer count unlike the run's. A
 state file records its layout in the attribute `state_format`. A file of a later format than this ED-MORE
 reads stops the run, naming it; a file with none, written before the format was recorded, is read with a
-message saying so, and the reader converts its layout (a snow pack held apart becomes the water layer).
+message saying so, and the reader converts its layout (a snow pack held apart becomes the water layer);
+a `state_format` 1 file's canopy air, held per kilogram of moist air, is converted to the dry-air form.
 A file that lacks a variable the reader needs stops the run at the first it lacks: start that run again
 from its census or bare ground. `[init].init_mode` is 0, 1 or 2: another value stops the run. A run that
 asks for a stand never starts from bare ground instead. `edmore` stops, and `edmore.model.Run` raises
@@ -425,6 +443,8 @@ reproduction parameters are per PFT but ship uniform.
 ([plant_carbon_allocation](science/plant_carbon_allocation.md) §2). `recruit_carbon_efficiency` of that
 carbon (seed set, germination and seedling survival together) becomes recruits at the PFT's
 `min_recruit_height` [m] (one value for every PFT, or one per PFT), a share that falls as exp(−`recruit_shade_decay` × patch LAI).
+Each recruit costs the whole plant at that height on the PFT's allometry: its leaves, wood, fine roots
+and storage ([demography](science/demography.md) eq. (6)).
 `include_pft = 0` keeps a PFT from recruiting.
 
 **Growth form.** `[pft].growth_form` is `"tree"`, `"grass"` or `"moss"`, one name for every PFT or one per PFT
@@ -623,8 +643,9 @@ cell_mask_min     = 0.5                              # ... and the value a cell 
   (`init_mode = 2`), never a census, and refuses `[[sites]]`: each cell is one site. It loads each
   month's forcing once, before the month, so a recycle window must start at 00:00 or 01:00 on the 1st of
   a month. The box needs −90 ≤ S < N ≤ 90, and `land_fraction_min` lies in [0, 1].
-- **Threads.** A region runs `[run].n_threads` polygons side by side, each with a single-threaded patch
-  loop; the results are the same at any thread count ([Threads](#threads)). A worker thread's stack is
+- **Threads.** A region runs `[run].n_threads` polygons side by side, and a thread with no polygon left
+  takes the patches of one still running; the results are the same at any thread count
+  ([Threads](#threads)). A worker thread's stack is
   `OMP_STACKSIZE`, 4 MB by default with ifx, not the process's, and a grown stand's automatic arrays
   overflow it after a few decades of regrowth: the run dies with a segmentation fault. Set
   `OMP_STACKSIZE=512M` (it reserves address space; only what a thread touches is used). A region with

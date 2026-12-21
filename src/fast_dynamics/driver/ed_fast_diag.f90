@@ -9,10 +9,10 @@
 module ed_fast_diag
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : stefan_boltzmann, n_soil_layer_max, kgcday_2_umols
-   use ed_therm_lib,            only : specific_humidity_to_vpd
-   use ed_time,                 only : ed_time_t, time_advance_seconds
+   use ed_therm_lib,            only : specific_humidity_to_vpd, mixing_ratio_to_specific_humidity
+   use ed_calendar,             only : ed_time_t, time_advance_seconds
    use ed_output_types,         only : output_buffers_t
-   use ed_state_reduce,         only : W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB, N_WEIGHT
+   use ed_state_reduce,         only : cohort_weights, N_WEIGHT
    use ed_diag_vars,            only : N_CO_FAST_ROWS, N_PA_ROWS, patch_diag_block, polygon_diag_block, PA_LE, PA_H, &
                                        PA_RNET, PA_SW_GROUND,                                                    &
                                        PA_LW_GROUND, PA_SW_IN_VIS, PA_SW_IN_NIR, PA_SW_UP_VIS, PA_SW_UP_NIR,     &
@@ -35,7 +35,7 @@ module ed_fast_diag
                                        PA_Z_CAS_TOP, PY_SW_IN, PY_PRECIP, PY_TAIR, PY_QAIR, PY_PSURF, PY_WIND,   &
                                        PY_LWDOWN, PY_PAR_BEAM, PY_PAR_DIFFUSE, PY_NIR_BEAM, PY_NIR_DIFFUSE,      &
                                        PY_SNOWFALL, PY_CO2, PY_COSZ, PY_RHO_AIR, PY_RAINF, N_PY_ROWS,            &
-                                       expand_cohort_diag, expand_patch_diag, site_diag_block, SI_SW_IN,         &
+                                       expand_diag_block, site_diag_block, SI_SW_IN,                            &
                                        SI_PAR_BEAM, SI_NIR_BEAM, SI_LWDOWN, SI_TAIR, SI_QAIR, SI_PSURF,          &
                                        SI_RHO_AIR, N_SI_ROWS
    use ed_met_types,            only : met_forcing_t
@@ -67,11 +67,11 @@ contains
       integer(ik) :: ip, is, isub, ks, nl, npatch, nc
       npatch = poly%patch%n
       if (poly%cohort%diag%active) then
-         call expand_cohort_diag(poly%cohort%diag, max(poly%cohort%n, 1_ik))
+         call expand_diag_block(poly%cohort%diag, max(poly%cohort%n, 1_ik))
          poly%cohort%diag%n = poly%cohort%n
       end if
       if (poly%patch%diag%active) then
-         call expand_patch_diag(poly%patch%diag, max(npatch, 1_ik))
+         call expand_diag_block(poly%patch%diag, max(npatch, 1_ik))
          poly%patch%diag%n = npatch
       end if
       if (.not. do_fast) return
@@ -103,18 +103,16 @@ contains
       nc = poly%cohort%n
       if (nc > 0_ik) then
          out_bufs%fast_cohort_id(1:nc)                = poly%cohort%global_id(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_NPLANT)     = poly%cohort%nplant(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_LEAF_AREA)  = poly%cohort%nplant(1:nc) * poly%cohort%leaf_area(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_BASAL_AREA) = poly%cohort%nplant(1:nc) * poly%cohort%basal_area(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_AGB)        = poly%cohort%nplant(1:nc) * poly%cohort%agb(1:nc)
+         call cohort_weights(poly, out_bufs%fast_cohort_w(1:nc, :))
       end if
       out_bufs%fast_site = 0.0_wp
       out_bufs%fast_soil_temp = 0.0_wp
       out_bufs%fast_soil_water = 0.0_wp
-      out_bufs%fast_cohort_gpp = 0.0_wp
-      out_bufs%fast_cohort_npp = 0.0_wp
-      out_bufs%fast_cohort_height = 0.0_wp
-      if (poly%cohort%diag%active) out_bufs%fast_cohort_diag = 0.0_wp
+      !--- The live cohorts' rows only: the output reads the staged cohorts, 1 .. fast_n_cohort.
+      out_bufs%fast_cohort_gpp(1:nc, 1:nsub) = 0.0_wp
+      out_bufs%fast_cohort_npp(1:nc, 1:nsub) = 0.0_wp
+      out_bufs%fast_cohort_height(1:nc, 1:nsub) = 0.0_wp
+      if (poly%cohort%diag%active) out_bufs%fast_cohort_diag(:, 1:nc, 1:nsub) = 0.0_wp
       !--- A FAST record is stamped by its sub-step's start, as the slower tiers stamp theirs.
       if (present(step_start)) then
          do isub = 1_ik, nsub
@@ -140,7 +138,7 @@ contains
       logical,                    intent(in)              :: do_fast
       type(output_buffers_t),     intent(inout), optional :: out_bufs   ! present when do_fast
       real(wp)    :: prow(N_PA_ROWS)                ! the patch block's row for this (patch, sub-step)
-      real(wp)    :: gpp_patch, npp_patch, rnet, rnet_ts, lw_up, leaf_resp, stem_resp, root_resp
+      real(wp)    :: gpp_patch, npp_patch, leaf_resp, stem_resp, root_resp
       integer(ik) :: ncoh, i0, i, j, kb, nl
       logical     :: do_cdiag, do_pdiag
       do_cdiag = poly%cohort%diag%active
@@ -151,33 +149,28 @@ contains
       if (do_pdiag .or. do_fast) then
          gpp_patch = sum(out%gpp_coh(1:ncoh) * static%nplant(1:ncoh))    ! [umol/m2/s]
          !---~---
-         !   The net radiation the ground, the leaves and the wood absorbed, as their balances
-         ! booked it over the step. The two-stream's, at the start-of-step temperatures, differs
-         ! by the change in their emission within the step, which leaves to the sky: the
-         ! upwelling longwave carries it, so the reported budget closes on the booked net
-         ! radiation (docs/science/vegetation_energy_dynamics.md, "The emission base").
+         !   The net radiation the ground, the leaves and the wood booked over the step is the
+         ! two-stream's, every emitter at its start-of-step temperature, so the upwelling longwave
+         ! reported is the two-stream's own and the reported budget closes on it
+         ! (docs/science/vegetation_energy_dynamics.md, "The longwave is held over the step").
          !---~---
-         rnet_ts   = forcing%abs_sw_ground + forcing%abs_lw_ground                                    &
-                     + sum(forcing%abs_sw(1:ncoh)) + sum(forcing%abs_lw(1:ncoh))                      &
-                     + sum(forcing%abs_sw_wood(1:ncoh)) + sum(forcing%abs_lw_wood(1:ncoh))
-         rnet      = out%rnet
-         lw_up     = forcing%lw_up + (rnet_ts - rnet)
          npp_patch = gpp_patch - sum((out%leaf_resp_coh(1:ncoh) + out%stem_resp_coh(1:ncoh)              &
                                       + out%root_resp_coh(1:ncoh)) * static%nplant(1:ncoh))
          leaf_resp = sum(out%leaf_resp_coh(1:ncoh) * static%nplant(1:ncoh))        ! [umol/m2/s]
          stem_resp = sum(out%stem_resp_coh(1:ncoh) * static%nplant(1:ncoh))
          root_resp = sum(out%root_resp_coh(1:ncoh) * static%nplant(1:ncoh))
-         call patch_diag_row(prow, dt_fast, out%le_flux, out%h_flux, rnet,                              &
+         call patch_diag_row(prow, dt_fast, out%le_flux, out%h_flux, out%rnet,                           &
                              forcing%abs_sw_ground, forcing%abs_lw_ground,                              &
                              out%aero%ustar, out%aero%ggnet, out%aero%rough, out%aero%displace,         &
-                             dynamic%cas%can_temp, dynamic%cas%can_shv, dynamic%cas%can_co2,            &
+                             dynamic%cas%can_temp, mixing_ratio_to_specific_humidity(dynamic%cas%can_mixr),               &
+                             dynamic%cas%can_co2,                                                       &
                              gpp_patch, out%report%exports%nee_last, npp_patch,                         &
                              dynamic%soil%temp(1), out%report%ledgers%whole_energy%resid,   &
                              out%report%ledgers%whole_water%resid, forcing%wind, forcing%air_temp,      &
                              static%z_top, forcing%sw_in_vis, forcing%sw_in_nir, forcing%sw_up_vis,     &
-                             forcing%sw_up_nir, lw_up,                                                  &
+                             forcing%sw_up_nir, forcing%lw_up,                                          &
                              forcing%press, out%report%exports, leaf_resp, stem_resp, root_resp,        &
-                             forcing%rainfall + forcing%snowfall, forcing%apar)
+                             static%slow_co2_rate, forcing%apar)
          !---~---
          !   The ground's surface layers: the temperature of its top (the litter and the top soil
          ! node by their exposed shares), the litter's water, and the shares the water layer and
@@ -202,7 +195,7 @@ contains
             out_bufs%fast_cohort_npp(i,isub)    = out%gpp_coh(j) - out%leaf_resp_coh(j) - out%stem_resp_coh(j)  &
                                                   - out%root_resp_coh(j)
             out_bufs%fast_cohort_height(i,isub) = static%height(j)
-            if (do_cdiag) out_bufs%fast_cohort_diag(i, :, isub) = out%cdiag(:, j)
+            if (do_cdiag) out_bufs%fast_cohort_diag(:, i, isub) = out%cdiag(:, j)
          end do
       end if
       !--- The dt-weighted accumulators (ed_diag_vars).
@@ -278,7 +271,7 @@ contains
                                   ustar, ggnet, rough, displace, cas_temp, cas_shv, cas_co2, gpp, nee, &
                                   npp, soil_temp_top, resid_energy, resid_water, wind_top, tair_top,  &
                                   z_top, sw_in_vis, sw_in_nir, sw_up_vis, sw_up_nir, lw_up,            &
-                                  press, exports, leaf_resp, stem_resp, root_resp, precip, apar)
+                                  press, exports, leaf_resp, stem_resp, root_resp, owed_co2, apar)
       real(wp), intent(out) :: row(N_PA_ROWS)
       real(wp), intent(in)  :: dt                        ! [s]        the sub-step
       real(wp), intent(in)  :: le_flux, h_flux           ! [W/m2]     CAS -> atmosphere
@@ -297,7 +290,7 @@ contains
       real(wp), intent(in)  :: press                     ! [Pa]      air pressure
       type(step_exports_t), intent(in) :: exports        ! the step's exports: water and Rh amounts over dt
       real(wp), intent(in)  :: leaf_resp, stem_resp, root_resp   ! [umol/m2/s] the cohorts' maintenance respiration
-      real(wp), intent(in)  :: precip                    ! [kg/m2/s] rain and snow at the canopy-air top
+      real(wp), intent(in)  :: owed_co2                  ! [umol/m2/s] the growth respiration the slow step owes, in NEE
       real(wp), intent(in)  :: apar                      ! [W/m2]    PAR the leaves absorbed
       row = 0.0_wp
       row(PA_LE)           = le_flux
@@ -326,16 +319,21 @@ contains
       row(PA_WIND_CAS_TOP) = wind_top
       row(PA_TAIR_CAS_TOP) = tair_top
       row(PA_Z_CAS_TOP)    = z_top
-      !--- nee drives the CAS CO2 box (positive to the atmosphere); Reco = NEE + GPP.
+      !---~---
+      !   nee drives the CAS CO2 box (positive to the atmosphere). The respirations are summed from
+      ! the parts build_frozen made NEE of (step_exports_t): Raut the cohorts' maintenance and the
+      ! growth respiration the slow step owes, Reco that and Rh. close_ledgers checks the same sum
+      ! against NEE + GPP.
+      !---~---
       row(PA_GPP)          = gpp
       row(PA_NEE)          = nee
       row(PA_NPP)          = npp
-      row(PA_RECO)         = nee + gpp
+      row(PA_RAUT)         = exports%leaf_resp_last + exports%stem_resp_last + exports%root_resp_last + owed_co2
       row(PA_LEAF_RESP)    = leaf_resp
       row(PA_STEM_RESP)    = stem_resp
       row(PA_ROOT_RESP)    = root_resp
       row(PA_RHET)           = exports%rh_matrix_step * kgcday_2_umols
-      row(PA_RAUT)           = row(PA_RECO) - row(PA_RHET)      ! maintenance and growth, as NEE booked them
+      row(PA_RECO)           = row(PA_RAUT) + row(PA_RHET)
       !--- ET's sources, as rates [kg/m2/s]: ET = transp + evap_canopy + evap_ground - dew - d(CAS vapour).
       row(PA_TRANSP)       = exports%transp_export / dt
       row(PA_VEG_SURFACE_EVAP)  = exports%veg_surface_evap_export / dt
@@ -348,7 +346,7 @@ contains
       row(PA_RUNOFF)       = (exports%runoff_surf_export + exports%drainage_export) / dt
       !--- The water budget's other terms [kg/m2/s] and three of its stores [kg/m2].
       row(PA_INTERCEPT)        = exports%intercept_export / dt
-      row(PA_THROUGHFALL)      = precip - exports%intercept_export / dt
+      row(PA_THROUGHFALL)      = exports%throughfall_export / dt
       row(PA_INFILTRATION)     = exports%infiltration_export / dt
       row(PA_ICE_MELT)         = exports%melt_export / dt
       row(PA_WATER_LAYER_EVAP) = exports%sublimation_export / dt
@@ -438,9 +436,9 @@ contains
       if (with_cdiag) then
          nc = size(b%fast_cohort_gpp, 1, kind=ik)
          if (allocated(b%fast_cohort_diag)) then
-            if (size(b%fast_cohort_diag, 1, kind=ik) < nc) deallocate(b%fast_cohort_diag)
+            if (size(b%fast_cohort_diag, 2, kind=ik) < nc) deallocate(b%fast_cohort_diag)
          end if
-         if (.not. allocated(b%fast_cohort_diag)) allocate(b%fast_cohort_diag(nc, N_CO_FAST_ROWS, nsub))
+         if (.not. allocated(b%fast_cohort_diag)) allocate(b%fast_cohort_diag(N_CO_FAST_ROWS, nc, nsub))
       end if
    end subroutine size_fast_staging
 

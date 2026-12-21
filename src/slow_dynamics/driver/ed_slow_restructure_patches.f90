@@ -26,11 +26,10 @@ contains
    !--- Sort by site, then oldest first; remap owner_patch and rebuild both maps.
    subroutine sort_patches(poly)
       type(polygon_t), intent(inout) :: poly
-      integer(ik), allocatable :: pperm(:), inv(:)
+      integer(ik) :: pperm(poly%patch%n), inv(poly%patch%n)
       integer(ik) :: np, i, j, key, k
       np = poly%patch%n
       if (np < 2_ik) return
-      allocate(pperm(np), inv(np))
       do i = 1_ik, np
          pperm(i) = i
       end do
@@ -186,8 +185,14 @@ contains
          end do
       end do
 
-      call patch_compact(poly, alive)
-      call sort_cohorts(poly)
+      !---~---
+      !   Regroup the block and sort the receptors' widened slices only where a patch fused: a pass
+      ! that fused none leaves every patch's cohorts as they came, tallest first.
+      !---~---
+      if (.not. all(alive)) then
+         call patch_compact(poly, alive)
+         call sort_cohorts(poly)
+      end if
    end subroutine patch_fuse_pass
 
    !---~---

@@ -113,6 +113,12 @@ that step's output tick. It is fill on the cohort axis, and it is left out of ev
 
 A 0 in its place would pull a canopy temperature towards 0 K.
 
+**A patch with no samples** is fill on the patch axis too, and the polygon's value is then the mean
+over the patches that have one. The order of a step never leaves such a patch at an output tick (the
+output reads before the reset, and each patch the restructuring makes is weighted by the next fast
+loop), so this is a guard. When two patches fuse, their sums and their weights blend by area, so a
+patch with no samples adds nothing to the fused patch's mean.
+
 **What a run does not simulate.** A run without the fast loop (`[fast].fast_biophysics_on = false`)
 reports every fast-loop variable as `_FillValue`: the fluxes, the canopy air, the ground, the
 forcing echo and the per-cohort fast diagnostics. The slow operators' own rates (disturbed area,
@@ -169,6 +175,12 @@ and `n_patch` give each polygon's live count per record, and the slots past it a
 record names its own cohorts and patches (`global_cohort_id`, `owner_patch`, `cohort_offset`,
 `cohort_count`, `global_patch_id`): a slot holds one cohort through a month (below) and one patch
 through a calendar year, and a reader follows either across months by its id.
+
+**A variable is stored in chunks of up to 512 records along time**, fewer where a record is wide, so
+that a chunk holds at most 131,072 values (1 MiB of doubles); along its other axes a chunk spans the
+whole record. Each chunk is compressed as one block, so a variable's time series compresses well and
+is read in a few chunks, while reading a single record decompresses the chunk that holds it. A run
+that continues a file keeps the file's own chunks.
 
 **The cohort order of a month's records.** ED-MORE's stand grows and dies every day: each slow step
 changes every cohort's size and plant number, then sorts the stand tallest first again, the order the
@@ -465,8 +477,9 @@ entries are formed there for a reason:
   nonlinear in temperature, so the VPD of the mean state is not the mean VPD (as for the skin
   temperature above).
 - **NEE** is the flux that drives the canopy air's CO₂ box, positive to the atmosphere, so the
-  reported flux and the CO₂ it changes cannot disagree. Ecosystem respiration is formed from it,
-  $`R_{eco} = \mathrm{NEE} + \mathrm{GPP}`$, not summed a second way.
+  reported flux and the CO₂ it changes cannot disagree. Ecosystem respiration (`mean_reco_py`) is
+  summed from the parts NEE is made of, the autotrophic and the heterotrophic respiration, and a check
+  (`nee_split`) holds it to $`\mathrm{NEE} + \mathrm{GPP}`$ every fast step.
 - **NPP** is GPP net of the maintenance respiration of leaves, stems and roots, on every tier. The
   slow allocator charges growth respiration once a day, and it is not in NPP.
 - **ET's sources** are the vapour the canopy air was credited over the sub-step, as its ledger
@@ -479,8 +492,8 @@ entries are formed there for a reason:
 - **Respiration** is split as the fast loop booked it. Leaf, stem and fine-root maintenance
   respiration (`mean_leaf_resp_py`, `mean_stem_resp_py`, `mean_root_resp_py`) are the cohorts'
   summed per ground area; heterotrophic respiration (`mean_rhet_py`) is the soil's over the sub-step;
-  and autotrophic respiration is formed as the rest of the ecosystem's,
-  $`R_{aut} = R_{eco} - R_{het}`$ (`mean_raut_py`), so the three always add up.
+  and autotrophic respiration (`mean_raut_py`) is the cohorts' maintenance respiration and the growth
+  respiration the slow step hands down, as NEE took them, so $`R_{eco} = R_{aut} + R_{het}`$.
 - **The budget residuals** (`mean_resid_energy_py`, `mean_resid_water_py`) are each sub-step's signed
   whole-column imbalance over the sub-step: a leak rate in W m⁻² or kg m⁻² s⁻¹, positive when a store
   appears from nowhere.
@@ -508,7 +521,8 @@ P + S - \mathrm{ET} - R - \Delta W = -\epsilon_W
 - $`\epsilon_W`$, the residual (`mean_resid_water_py`).
 
 The water's paths inside the column are written too, though they cancel in the budget: interception
-and throughfall (`mean_intercept_py`, `mean_throughfall_py`, which add up to the precipitation),
+and throughfall (`mean_intercept_py`, `mean_throughfall_py`; the throughfall is the rain and snow that
+pass the shortest cohort, and a check, `precip_split`, holds the two to the precipitation every fast step),
 infiltration (the pond's into the ground: into the litter where there is one, else
 into the top soil layer), the water layer's meltwater and vapour (`mean_infiltration_py`, `mean_ice_melt_py`,
 `mean_water_layer_evap_py`), and the stores themselves (`mean_veg_surface_water_py`, `mean_soil_water_total_py`,
@@ -530,13 +544,22 @@ R_n + G_b + P_e - H - \lambda E - O_e - \Delta E_{soil} - \Delta E_{canopy} - \D
 ```
 
 - $`R_n`$, the net all-wave radiation (`mean_rnet_py`); $`G_b`$, the heat into the soil column through
-  its bottom (`mean_heat_bottom_py`, 0 with an insulated bottom);
+  its bottom (`mean_heat_bottom_py`, 0 with an insulated bottom), summed from the bottom face's flux as
+  the soil heat solve booked it. A check (`inflow_split`) holds $`R_n + G_b`$ every fast step to the
+  column's enthalpy inflow other than the precipitation's, as the integrator booked it;
 - $`H`$ and $`\lambda E`$, the reported sensible and latent heat (`mean_h_py`, `mean_le_py`);
 - $`P_e`$, the enthalpy the precipitation carries in (`mean_precip_enth_py`): the rain the leaves
   and wood catch, the snowfall onto the pack and the rain and snow reaching the ground;
 - $`O_e`$, the enthalpy the outflows carry out (`mean_outflow_enth_py`): the surface runoff, the
   drainage through the column's bottom, and the exported vapour's
-  beyond $`\lambda E`$. Both are carried by water crossing the column's boundary, not by the air;
+  beyond $`\lambda E`$. Both are carried by water crossing the column's boundary, not by the air.
+  The vapour's part is the net vapour export at the vapour's enthalpy at the canopy air's temperature,
+  $`E_x\,c_{p,v}\,(T_{cas}-T_{sc,v})`$, less $`\lambda E`$: the liquid enthalpy of the evaporated
+  water in the model's datum (ice at 0 K holds no energy), about 40 % of $`\lambda E`$. Each part is
+  summed directly from the fluxes, and a budget (`outflow_split`) checks every fast step that $`H`$,
+  the exported vapour's enthalpy and the drainage's add up to the enthalpy the column exported
+  ([canopy_air_space_biophysics](canopy_air_space_biophysics.md) eq. (1a)). A step that fails this
+  check, or the inflow's, the precipitation's or NEE's above, counts among the run's budget failures;
 - $`\Delta E`$, the energy gains of the soil column, of the canopy air and the tissues, and of the
   ground's surface layers, the water layer with its pond and the litter (`mean_heat_gain_soil_py`, `mean_heat_gain_canopy_py`,
   `mean_heat_gain_surface_py`);
@@ -544,7 +567,15 @@ R_n + G_b + P_e - H - \lambda E - O_e - \Delta E_{soil} - \Delta E_{canopy} - \D
 
 $`H`$ is also split by its source: the leaves' and wood's (`mean_h_canopy_py`) and the ground's
 (`mean_h_ground_py`). Their sum is the sensible heat into the canopy air, which differs from $`H`$ by
-the canopy air's own warming and the enthalpy its condensate takes to the water layer.
+the canopy air's own warming, the heat the surfaces' vapour gives up or takes as it comes to the canopy
+air's temperature, and the enthalpy its condensate takes to the water layer.
+
+**$`R_n - H - \lambda E`$ is not the storage alone.** Because $`O_e`$ holds the liquid enthalpy of the
+evaporated water, $`R_n - H - \lambda E`$ over an hour or a day contains it, beside the heat stored
+in the soil, the canopy and the surface layers: about 40 W m⁻² at 3.5 mm d⁻¹ of evaporation. Over a
+year it is balanced by the enthalpy the precipitation brought in ($`P_e`$) less the runoff's and the
+drainage's, so the annual $`R_n - H - \lambda E`$ is small. A comparison with a tower's energy-balance
+residual should use $`R_n - H - \lambda E + P_e - O_e`$.
 
 The canopy air's gains above are valued at each step's own capacity, so both budgets close step by
 step without the next terms. The canopy air's content also changes between steps, when its capacity
@@ -599,6 +630,9 @@ Below the work itself (the sub-steps, rejections and Newton iterations at the to
 nonzero count is a step the model took off its own equations, though the budgets still close. The
 stage, soil-heat and stack counts are of the accepted sub-steps of the committed march, and the stage
 and soil-heat counts are of the ESDIRK2 march only.
+For the work of every trial, the rejected ones included, and for the amount each post-hoc adjustment
+moved or cut, the run's log has the numerics report (`[run].numerics_report`;
+[numerical_scheme](numerical_scheme.md) §5c, §6b), which writes nothing to these files.
 The surface water above a capacity drips to the ground at the next step's capture, with its own
 energy; `mean_veg_surface_drip_py` reports it. It is inside the throughfall, so the budgets above carry
 no term for it.

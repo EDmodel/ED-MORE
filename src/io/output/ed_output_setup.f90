@@ -357,6 +357,9 @@ contains
          end do
          allocate(bufs%pending(t)%slab(files%max_slab, max(cap, 1_ik)),                              &
                   bufs%pending(t)%slabvalid(files%max_slab, max(cap, 1_ik)))
+         !--- A column past its variable's axis is never written (normalize_slab): it reads as the fill.
+         bufs%pending(t)%slab      = MISSING_VALUE
+         bufs%pending(t)%slabvalid = .false.
       end do
       !---~---
       !   The fast loop stages its sub-steps for the F tier, for the snapshots the coarse tiers

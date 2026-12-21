@@ -15,7 +15,7 @@ module ed_config_check
    use ed_constants,            only : n_soil_layer_max, day_sec, breast_height, rho_ice, t_3ple, t_kelvin
    use ed_ground_surface_params, only : water_material_t, porous_material_t, LITTER_LAYER
    use ed_output_params,        only : STATE_DAYS, FC_DAY, FC_MONTH, TIER_MONTHLY, TIER_ANNUAL
-   use ed_time,                 only : time_lt, time_valid, time_to_string, whole_years_between
+   use ed_calendar,             only : time_lt, time_valid, time_to_string, whole_years_between
    use ed_toml,                 only : toml_table_t, toml_has, toml_has_section
    use ed_allometry_lib,        only : HEIGHT_CHAVE, GROWTH_GRASS, GROWTH_MOSS, is_stemless
    use ed_therm_lib,            only : TEMP_RESPONSE_PEAKED
@@ -326,6 +326,7 @@ contains
       !--- The calendar advances by whole days, so a slow step is one or more of them.
       if (mod(cfg%dt_slow, day_sec) /= 0.0_wp)         error stop TAG//'dt_slow must be a whole number of days'
       if (cfg%n_threads < 1_ik)                        error stop TAG//'n_threads < 1'
+      if (cfg%state_check_every < 1_ik)                error stop TAG//'state_check_every < 1'
    end subroutine check_run
 
    !---~---

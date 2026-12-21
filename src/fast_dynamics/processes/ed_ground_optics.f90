@@ -7,11 +7,13 @@
 !   * snow_albedos -- the pack's top layer's albedo in the visible and the near-infrared;
 !   * ground_optics_mix -- the surfaces' optics mixed by their exposed shares, the two-stream's
 !     lower boundary;
-!   * surface_shortwave -- the shortwave a surface absorbs at its own albedo.
+!   * surface_shortwave -- the shortwave a surface absorbs at its own albedo;
+!   * surface_net_radiation -- a surface's net all-wave radiation, its longwave at its own
+!     emissivity and temperature.
 !---~---
 module ed_ground_optics
    use ed_kinds,                 only : wp, ik
-   use ed_constants,             only : tiny_num
+   use ed_constants,             only : tiny_num, stefan_boltzmann
    use ed_patch_state_vars,      only : surface_layer_t, ground_store_present, water_layer_ice
    use ed_ground_surface_params, only : water_material_t, snow_tables_t, N_POROUS, WATER_LAYER, N_SURFACE, &
                                         BAND_VIS, BAND_NIR
@@ -20,7 +22,7 @@ module ed_ground_optics
    implicit none
    private
 
-   public :: ground_exposed_shares, ground_optics_mix, surface_shortwave, snow_albedos
+   public :: ground_exposed_shares, ground_optics_mix, surface_shortwave, surface_net_radiation, snow_albedos
 
 contains
 
@@ -131,5 +133,19 @@ contains
       real(wp), intent(in) :: albedo_vis, albedo_nir   ! [-] the surface's own
       sw = dn_vis * (1.0_wp - albedo_vis) + dn_nir * (1.0_wp - albedo_nir)
    end function surface_shortwave
+
+   !---~---
+   !   [W/m2] A ground surface's net all-wave radiation: the shortwave it absorbs, and the longwave
+   ! reaching the ground taken in and its own emission sent out at its emissivity and
+   ! temperature. The bare soil's at the step's start (the radiation) and each node's at its
+   ! temperature in the energy stack (ground_surface_exchange) are this rule.
+   !---~---
+   elemental real(wp) function surface_net_radiation(sw, emiss, lw_down, temp) result(rnet)
+      real(wp), intent(in) :: sw        ! [W/m2] the shortwave it absorbs (surface_shortwave)
+      real(wp), intent(in) :: emiss     ! [-]    its emissivity
+      real(wp), intent(in) :: lw_down   ! [W/m2] the longwave reaching the ground
+      real(wp), intent(in) :: temp      ! [K]    the temperature it emits at
+      rnet = sw + emiss * (lw_down - stefan_boltzmann * temp ** 4)
+   end function surface_net_radiation
 
 end module ed_ground_optics

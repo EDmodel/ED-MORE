@@ -17,9 +17,10 @@
 module ed_patch_state_vars
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : n_soil_layer_max, tiny_num, t_3ple, rho_h2o, cp_organic, c2b
-   use ed_therm_lib,          only : cas_molar_density, internal_energy_to_temp, cas_enthalpy_to_temp
-   use ed_numerics,           only : within_roundoff
+   use ed_constants,          only : n_soil_layer_max, tiny_num, t_3ple, rho_h2o, cp_organic, c2b, mmdry
+   use ed_therm_lib,          only : internal_energy_to_temp, cas_enthalpy_to_temp, cas_temp_to_enthalpy,          &
+                                     specific_humidity_to_mixing_ratio
+   use ed_numerics,           only : within_roundoff, moved_window
    use ed_soil_hydr_lib,      only : soil_layer_curve_t, build_soil_layer_curve, soil_head_to_theta
    use ed_ground_surface_lib, only : porous_layer_depth, porous_layer_capacity, porous_layer_temp,              &
                                      porous_layer_energy, porous_layer_matter, matrix_depth_update,           &
@@ -27,7 +28,7 @@ module ed_patch_state_vars
                                      refrozen_grain_radius
    use ed_ground_surface_params, only : ground_surface_layer_params_t, porous_material_t, N_POROUS, LITTER_LAYER, &
                                         WATER_LAYER, N_WATER_MAX, N_SURFACE_LAYER_MAX, MASS_FROM_METABOLIC_LITTER
-   use ed_diag_vars,          only : patch_diag_block, expand_patch_diag, reorder_patch_diag
+   use ed_diag_vars,          only : patch_diag_block, expand_diag_block, reorder_diag_block
    use ed_state_defaults,     only : UNSET_POSITIVE, CAN_CO2_UNSEEDED, CAN_DEPTH_UNSET
    use ed_state_coupling,     only : owed_t, owe, clear_owed, blend_owed
    use ed_soil_derive,        only : top_soil_psi
@@ -46,7 +47,7 @@ module ed_patch_state_vars
    public :: pack_total_depth
    public :: set_litter_layer_from_carbon, set_surface_layer_water, spill_surface_layer_water
    public :: decomp_xi_t, litter_input_t
-   public :: blend_cas, cas_set_depth, cas_capacities, cas_capacity_change
+   public :: set_cas_air, blend_cas, cas_set_depth, cas_dry_air_mass, cas_content, cas_capacity_change
    public :: blend_ground_surface, blend_soil, blend_soil_carbon
    public :: soil_water_store, soil_energy_store
    public :: blend_decomp_xi, blend_litter_input, blend_patch_stores, settle_patch_stores, add_shed_water
@@ -61,17 +62,18 @@ module ed_patch_state_vars
    integer(ik), parameter :: DIST_TREEFALL = 2_ik   ! treefall-gap (age-0) patch
 
    !---~---
-   !   The canopy air: three prognostic twins, the depth that sizes the box, and the capacities
-   ! the patch's last fast step held (docs/science/canopy_air_space_biophysics.md).
+   !   The canopy air: three prognostic twins, each per unit of dry air, the depth that sizes the
+   ! box, and the dry-air mass the patch's last fast step held
+   ! (docs/science/canopy_air_space_biophysics.md).
    !---~---
    type :: cas_state_t
-      real(wp) :: can_enthalpy = 0.0_wp                     ! [J/kg]     specific enthalpy (prognostic)
-      real(wp) :: can_shv      = 0.0_wp                     ! [kg/kg]    specific humidity (prognostic)
+      real(wp) :: can_enthalpy = 0.0_wp                     ! [J/kg dry air] enthalpy per kg of dry air (prognostic)
+      real(wp) :: can_mixr     = 0.0_wp                     ! [kg/kg dry air] vapour mixing ratio (prognostic)
       real(wp) :: can_co2      = CAN_CO2_UNSEEDED           ! [umol/mol] CO2 mixing ratio in dry air (prognostic)
       real(wp) :: can_temp     = UNSET_POSITIVE             ! [K]        diagnosed; unset until a start seeds it
       real(wp) :: can_depth    = CAN_DEPTH_UNSET            ! [m]        tallest cohort + freeboard, set by the slow step
-      real(wp) :: air_mass_capacity  = 0.0_wp               ! [kg/m2]    the last fast step's capacities, which the
-      real(wp) :: air_molar_capacity = 0.0_wp               ! [mol/m2]   next step's change is booked from; 0 = none yet
+      real(wp) :: dry_air_mass = 0.0_wp                     ! [kg dry air/m2] the last fast step's, which the next
+                                                            !            step's change is booked from; 0 = none yet
    end type cas_state_t
 
    !---~---
@@ -188,45 +190,47 @@ module ed_patch_state_vars
       !--- 0. BLOCK RECORD
       integer(ik) :: n   = 0_ik       ! patches in use
       integer(ik) :: cap = 0_ik       ! allocated capacity
+      !--- GENERATED patch fields: src/state/state_fields.toml, by scripts/lint/check_state_fields.py --write
       !--- 1. IDENTITY AND AREA
-      integer(ik), allocatable :: global_id(:)      ! persistent id, never reused
-      integer(ik), allocatable :: dist_type(:)      ! disturbance/land-use class
-      integer(ik), allocatable :: owner_site(:)     ! its site in the polygon's site block
-      real(wp),    allocatable :: area(:)           ! fraction of its site, sum = 1 (kept real64)
-      real(wp),    allocatable :: age(:)            ! [yr]
-      !--- 2. COHORT MAP: a CSR map into the cohort block (rebuild_cohort_map derives it)
+      integer(ik), allocatable :: global_id(:)   ! persistent id, never reused
+      integer(ik), allocatable :: dist_type(:)   ! disturbance/land-use class
+      integer(ik), allocatable :: owner_site(:)  ! its site in the polygon's site block; the first until placed in another
+      real(wp),    allocatable :: area(:)        ! fraction of its site, sum = 1 (kept real64)
+      real(wp),    allocatable :: age(:)         ! [yr]
+      !--- 2. COHORT MAP: a CSR map into the cohort block (rebuild_cohort_map derives it, so a reorder leaves it)
       integer(ik), allocatable :: cohort_offset(:)  ! first cohort of the patch (1-based)
       integer(ik), allocatable :: cohort_count(:)   ! cohorts in the patch
       !--- 3. RECRUIT BANK
       real(wp),    allocatable :: recruit_pool(:,:)  ! [plant/m2] (pft, patch) recruits waiting to reach min_recruit_size
       !--- 4. CANOPY AIR
-      type(cas_state_t),          allocatable :: cas(:)          ! canopy air
+      type(cas_state_t), allocatable :: cas(:)  ! canopy air
       !--- 5. GROUND SURFACE LAYERS
-      type(ground_surface_state_t), allocatable :: ground_surface(:)   ! the water layer and the litter
+      type(ground_surface_state_t), allocatable :: ground_surface(:)  ! the water layer and the litter
       !--- 6. SOIL WATER AND HEAT
-      type(soil_state_t),         allocatable :: soil(:)         ! soil water and heat
+      type(soil_state_t), allocatable :: soil(:)  ! soil water and heat
       !--- 7. SOIL CARBON
-      type(soil_carbon_state_t),  allocatable :: soil_carbon(:)  ! soil-carbon pools
+      type(soil_carbon_state_t), allocatable :: soil_carbon(:)  ! soil-carbon pools
       !--- 8. OWED RATES: made at the slow step, delivered by the next fast window, then cleared
-      type(owed_t), allocatable :: owed(:)   ! shed water and its enthalpy, growth respiration (ed_state_coupling)
+      type(owed_t), allocatable :: owed(:)  ! shed water and its enthalpy, growth respiration (ed_state_coupling)
       !--- 9. WITHIN-STEP ACCUMULATORS (reset each step, never restarted)
       !---~---
-      !   On the patch, not local to the slow driver, so a patch made or fused partway
-      ! through the step keeps its own sums.
+      !   On the patch, not local to the slow driver, so a patch made or fused partway through the
+      ! step keeps its own sums.
       !---~---
-      type(decomp_xi_t),          allocatable :: decomp_xi(:)  ! the day's decomposition scalars
-      type(litter_input_t),       allocatable :: litter_in(:)  ! [kgC/m2/day] this step's litter
+      type(decomp_xi_t),    allocatable :: decomp_xi(:)  ! the day's decomposition scalars
+      type(litter_input_t), allocatable :: litter_in(:)  ! [kgC/m2/day] this step's litter
       !--- 10. SOLVER MEMORY
       !---~---
-      !   Per patch, so a patch's first sub-step does not depend on which patch ran before
-      ! it, or on the thread schedule (docs/science/numerical_scheme.md §3).
+      !   Per patch, so a patch's first sub-step does not depend on which patch ran before it, or on
+      ! the thread schedule (docs/science/numerical_scheme.md §3).
       !---~---
-      real(wp),    allocatable :: adapt_dt_last(:)     ! [s] last accepted fast-loop sub-step
+      real(wp),    allocatable :: adapt_dt_last(:)  ! [s] last accepted fast-loop sub-step
       !---~---
-      !   The patch's wall time in the last fast window, which orders the next window's patch
-      ! loop costliest first. Scheduling only: no result reads it, and it is never restarted.
+      !   The patch's wall time in the last fast window, which orders the next window's patch loop
+      ! costliest first. Scheduling only: no result reads it, and it is never restarted.
       !---~---
-      real(wp),    allocatable :: fast_cost(:)         ! [s]
+      real(wp),    allocatable :: fast_cost(:)      ! [s]
+      !--- END GENERATED patch fields
       !--- 11. OUTPUT ACCUMULATORS (ed_diag_vars; never restarted)
       type(patch_diag_block) :: diag   ! the fast loop's rows, then the slow step's
    end type patch_block
@@ -245,107 +249,123 @@ contains
    !---~---
 
    !---~---
-   !   Mix two canopy airs on what each quantity is per. Enthalpy and humidity are per kg of
-   ! air, so they mix on the air's mass, area x depth (the site's air density cancels). CO2
-   ! is per mole of dry air, so it mixes on the dry air's moles, the mass's dry share
-   ! (1 - humidity). The depth is area-weighted, the merged volume over the merged ground,
-   ! and that is also the total mass weight.
+   !   Mix two canopy airs on what each quantity is per: enthalpy, vapour and CO2 are all per
+   ! unit of dry air, so they mix on the dry air's mass, area x depth (the site's dry-air density
+   ! cancels). The depth is area-weighted, the merged volume over the merged ground, and that is
+   ! also the total mass weight.
    !---~---
    pure function blend_cas(w1, a, w2, b) result(c)
       real(wp),          intent(in) :: w1, w2
       type(cas_state_t), intent(in) :: a, b
       type(cas_state_t)             :: c
-      real(wp) :: m1, m2, mt, n1, n2
+      real(wp) :: m1, m2, mt
       m1 = w1 * a%can_depth
       m2 = w2 * b%can_depth
       mt = m1 + m2
       c%can_depth = mt                                   ! = w1*d1 + w2*d2, the area-weighted depth
-      !--- The last step's capacities add by area; with either unset the blend stays unset.
-      if (a%air_mass_capacity > 0.0_wp .and. b%air_mass_capacity > 0.0_wp) then
-         c%air_mass_capacity  = w1 * a%air_mass_capacity  + w2 * b%air_mass_capacity
-         c%air_molar_capacity = w1 * a%air_molar_capacity + w2 * b%air_molar_capacity
-      end if
+      !--- The last step's dry-air mass adds by area; with either unset the blend stays unset.
+      if (a%dry_air_mass > 0.0_wp .and. b%dry_air_mass > 0.0_wp)                                    &
+         c%dry_air_mass = w1 * a%dry_air_mass + w2 * b%dry_air_mass
       if (mt > tiny_num) then        ! below it, a blend has no air mass to conserve
          c%can_enthalpy = (m1 * a%can_enthalpy + m2 * b%can_enthalpy) / mt
-         c%can_shv      = (m1 * a%can_shv      + m2 * b%can_shv     ) / mt
-         n1 = m1 * (1.0_wp - a%can_shv)
-         n2 = m2 * (1.0_wp - b%can_shv)
-         c%can_co2      = (n1 * a%can_co2      + n2 * b%can_co2     ) / (n1 + n2)
+         c%can_mixr     = (m1 * a%can_mixr     + m2 * b%can_mixr    ) / mt
+         c%can_co2      = (m1 * a%can_co2      + m2 * b%can_co2     ) / mt
       else
          !--- both boxes are empty: nothing to conserve, so area weights
          c%can_enthalpy = w1 * a%can_enthalpy + w2 * b%can_enthalpy
-         c%can_shv      = w1 * a%can_shv      + w2 * b%can_shv
+         c%can_mixr     = w1 * a%can_mixr     + w2 * b%can_mixr
          c%can_co2      = w1 * a%can_co2      + w2 * b%can_co2
       end if
    end function blend_cas
 
    !---~---
+   !   The canopy air filled with an air of the given temperature, specific humidity and CO2, held
+   ! per unit of dry air: its mixing ratio, and its enthalpy at that temperature and mixing ratio.
+   ! A start seeds the box this way from the air above it.
+   !---~---
+   elemental subroutine set_cas_air(cas, temp, shv, co2)
+      type(cas_state_t), intent(inout) :: cas
+      real(wp),          intent(in)    :: temp   ! [K]
+      real(wp),          intent(in)    :: shv    ! [kg/kg] specific humidity
+      real(wp),          intent(in)    :: co2    ! [umol/mol]
+      cas%can_temp     = temp
+      cas%can_mixr     = specific_humidity_to_mixing_ratio(shv)
+      cas%can_co2      = co2
+      cas%can_enthalpy = cas_temp_to_enthalpy(temp, cas%can_mixr)
+   end subroutine set_cas_air
+
+   !---~---
    !   Resize the canopy-air box when the canopy height changes. The box is open: a
    ! deeper canopy entrains air from above at the canopy-air state, so the intensive
    ! state stays and the content changes. The optional *_open outputs, which need
-   ! rho_air, report that exchange for a caller to book
+   ! rho_dry, report that exchange for a caller to book
    ! (docs/science/canopy_air_space_biophysics.md, the canopy air's three variables).
    !---~---
-   pure subroutine cas_set_depth(cas, depth_new, rho_air, de_open, dw_open, dc_open)
+   pure subroutine cas_set_depth(cas, depth_new, rho_dry, de_open, dw_open, dc_open)
       type(cas_state_t),  intent(inout) :: cas
       real(wp),           intent(in)    :: depth_new  ! [m] new CAS depth
-      real(wp), optional, intent(in)    :: rho_air    ! [kg/m3]
+      real(wp), optional, intent(in)    :: rho_dry    ! [kg dry air/m3] the dry air's density
       real(wp), optional, intent(out)   :: de_open    ! [J/m2]     energy    entrained (+) / detrained (-)
       real(wp), optional, intent(out)   :: dw_open    ! [kg/m2]    vapour    entrained (+) / detrained (-)
       real(wp), optional, intent(out)   :: dc_open    ! [umol/m2]  CO2       entrained (+) / detrained (-)
-      real(wp) :: dmass, dmol
+      real(wp) :: dmass, de, dw, dc
       dmass = 0.0_wp
-      dmol = 0.0_wp
-      if (present(rho_air)) then
-         dmass = rho_air * (depth_new - cas%can_depth)
-         dmol  = cas_molar_density(rho_air, cas%can_shv) * (depth_new - cas%can_depth)
-      end if
-      if (present(de_open)) de_open = dmass * cas%can_enthalpy
-      if (present(dw_open)) dw_open = dmass * cas%can_shv
-      if (present(dc_open)) dc_open = dmol  * cas%can_co2
+      if (present(rho_dry)) dmass = cas_dry_air_mass(rho_dry, depth_new - cas%can_depth)
+      call cas_content(cas, dmass, de, dw, dc)
+      if (present(de_open)) de_open = de
+      if (present(dw_open)) dw_open = dw
+      if (present(dc_open)) dc_open = dc
       cas%can_depth = depth_new
    end subroutine cas_set_depth
 
    !---~---
-   !   The canopy air's capacities for its three variables: its air mass [kg/m2] and its dry-air
-   ! moles [mol/m2], the depth times the density and the dry-air molar density at its humidity
+   !   The canopy air's dry-air mass [kg dry air/m2], the capacity of its three variables: the
+   ! dry air's density times the depth; over mmdry it is the dry air's moles, CO2's capacity
    ! (docs/science/canopy_air_space_biophysics.md eq. (1)). The fast step and the slow ledger
-   ! both take them from here.
+   ! both take it from here.
    !---~---
-   elemental subroutine cas_capacities(rho_air, shv, depth, molar_density, mass_capacity, molar_capacity)
-      real(wp), intent(in)  :: rho_air          ! [kg/m3]  air density
-      real(wp), intent(in)  :: shv              ! [kg/kg]  specific humidity
-      real(wp), intent(in)  :: depth            ! [m]      canopy-air depth
-      real(wp), intent(out) :: molar_density    ! [mol/m3] dry-air molar density
-      real(wp), intent(out) :: mass_capacity    ! [kg/m2]
-      real(wp), intent(out) :: molar_capacity   ! [mol/m2]
-      molar_density  = cas_molar_density(rho_air, shv)
-      mass_capacity  = rho_air * depth
-      molar_capacity = molar_density * depth
-   end subroutine cas_capacities
+   elemental real(wp) function cas_dry_air_mass(rho_dry, depth) result(dry_air_mass)
+      real(wp), intent(in) :: rho_dry   ! [kg dry air/m3] the dry air's density
+      real(wp), intent(in) :: depth     ! [m]             canopy-air depth
+      dry_air_mass = rho_dry * depth
+   end function cas_dry_air_mass
 
    !---~---
-   !   The canopy air's content change when its capacities move between fast steps: its density
-   ! follows its temperature, humidity and pressure, and the slow step resizes its depth. Each
-   ! step closes its own budgets at its own capacities, so the change between two steps is booked
-   ! here, as a budget term: this step's capacities less the last step's, times the content per
-   ! unit at this step's start (the open box takes in or gives up air at its own state). Zero until
-   ! a step has set the capacities (docs/science/canopy_air_space_biophysics.md eq. (3)).
+   !   What a dry-air mass holds at the canopy air's state: its energy and its vapour, per kg of
+   ! dry air, and its CO2, per mole of dry air (over mmdry). The air a depth change entrains and
+   ! the change between two steps' masses both take it from here.
    !---~---
-   elemental subroutine cas_capacity_change(cas, mass_capacity, molar_capacity, d_energy, d_water, d_co2)
+   elemental subroutine cas_content(cas, dry_air_mass, energy, water, co2)
       type(cas_state_t), intent(in)  :: cas
-      real(wp),          intent(in)  :: mass_capacity    ! [kg/m2]   this step's
-      real(wp),          intent(in)  :: molar_capacity   ! [mol/m2]  this step's
+      real(wp),          intent(in)  :: dry_air_mass   ! [kg dry air/m2] (< 0: air given up)
+      real(wp),          intent(out) :: energy         ! [J/m2]
+      real(wp),          intent(out) :: water          ! [kg/m2]
+      real(wp),          intent(out) :: co2            ! [umol/m2]
+      energy = dry_air_mass * cas%can_enthalpy
+      water  = dry_air_mass * cas%can_mixr
+      co2    = dry_air_mass / mmdry * cas%can_co2
+   end subroutine cas_content
+
+   !---~---
+   !   The canopy air's content change when its dry-air mass moves between fast steps: the dry
+   ! air's density follows the canopy air's temperature, humidity and pressure, and the slow step
+   ! resizes its depth. Each step closes its own budgets at its own mass, so the change between
+   ! two steps is booked here, as a budget term: this step's dry-air mass less the last step's,
+   ! times the content per unit of dry air at this step's start (the open box takes in or gives
+   ! up air at its own state). Zero until a step has set the mass
+   ! (docs/science/canopy_air_space_biophysics.md eq. (3)).
+   !---~---
+   elemental subroutine cas_capacity_change(cas, dry_air_mass, d_energy, d_water, d_co2)
+      type(cas_state_t), intent(in)  :: cas
+      real(wp),          intent(in)  :: dry_air_mass     ! [kg dry air/m2] this step's
       real(wp),          intent(out) :: d_energy         ! [J/m2]    + gained
       real(wp),          intent(out) :: d_water          ! [kg/m2]   + gained
       real(wp),          intent(out) :: d_co2            ! [umol/m2] + gained
       d_energy = 0.0_wp
       d_water  = 0.0_wp
       d_co2    = 0.0_wp
-      if (cas%air_mass_capacity <= 0.0_wp .or. cas%air_molar_capacity <= 0.0_wp) return
-      d_energy = (mass_capacity  - cas%air_mass_capacity)  * cas%can_enthalpy
-      d_water  = (mass_capacity  - cas%air_mass_capacity)  * cas%can_shv
-      d_co2    = (molar_capacity - cas%air_molar_capacity) * cas%can_co2
+      if (cas%dry_air_mass <= 0.0_wp) return
+      call cas_content(cas, dry_air_mass - cas%dry_air_mass, d_energy, d_water, d_co2)
    end subroutine cas_capacity_change
 
    !---~---
@@ -922,176 +942,195 @@ contains
       gs%depth(WATER_LAYER) = matrix_depth_update(receiver%depth, ice_before, water_layer_ice(receiver))
    end subroutine spill_surface_layer_water
 
-   !--- THE PATCH LOCKSTEP: the routines that list every patch field, in section order
+   !---~---
+   !   THE PATCH LOCKSTEP. The routines that list every patch field are written from
+   ! src/state/state_fields.toml, as the cohorts' are; the block routines after them build on them.
+   !---~---
 
+   !--- GENERATED patch lockstep: src/state/state_fields.toml, by scripts/lint/check_state_fields.py --write
+   !--- Allocate a block of `cap` patches, every slot at its unset value, a derived type's at its own defaults.
    subroutine alloc_patch_block(patch, cap, n_pft)
       type(patch_block), intent(inout) :: patch
       integer(ik),       intent(in)    :: cap, n_pft
       patch%cap = cap
       patch%n = 0_ik
       !--- 1. Identity and area
-      allocate(patch%global_id(cap), patch%dist_type(cap), patch%owner_site(cap), patch%area(cap),         &
+      allocate(patch%global_id(cap), patch%dist_type(cap), patch%owner_site(cap), patch%area(cap),               &
                patch%age(cap))
-      patch%global_id = 0_ik
-      patch%dist_type = DIST_PRIMARY
-      patch%owner_site = 1_ik                                    ! the first site, until placed in another
-      patch%area = 0.0_wp
-      patch%age = 0.0_wp
+      patch%global_id  = 0_ik
+      patch%dist_type  = DIST_PRIMARY
+      patch%owner_site = 1_ik
+      patch%area       = 0.0_wp
+      patch%age        = 0.0_wp
       !--- 2. Cohort map
       allocate(patch%cohort_offset(cap), patch%cohort_count(cap))
       patch%cohort_offset = 0_ik
-      patch%cohort_count = 0_ik
+      patch%cohort_count  = 0_ik
       !--- 3. Recruit bank
       allocate(patch%recruit_pool(n_pft, cap))
       patch%recruit_pool = 0.0_wp
       !--- 4. Canopy air
-      allocate(patch%cas(cap))                                   ! default-initialised by its type
+      allocate(patch%cas(cap))
       !--- 5. Ground surface layers
-      allocate(patch%ground_surface(cap))                        ! default-initialised by its type
+      allocate(patch%ground_surface(cap))
       !--- 6. Soil water and heat
-      allocate(patch%soil(cap))                                  ! default-initialised by its type
+      allocate(patch%soil(cap))
       !--- 7. Soil carbon
-      allocate(patch%soil_carbon(cap))                           ! default-initialised by its type
-      !--- 8. Daily slow-to-fast rates
-      allocate(patch%owed(cap))                                   ! empty by default
+      allocate(patch%soil_carbon(cap))
+      !--- 8. Owed rates
+      allocate(patch%owed(cap))
       !--- 9. Within-step accumulators
-      allocate(patch%decomp_xi(cap), patch%litter_in(cap))       ! default-initialised by its type
+      allocate(patch%decomp_xi(cap), patch%litter_in(cap))
       !--- 10. Solver memory
       allocate(patch%adapt_dt_last(cap), patch%fast_cost(cap))
       patch%adapt_dt_last = 0.0_wp
       patch%fast_cost     = 0.0_wp
    end subroutine alloc_patch_block
 
-   !---~---
-   !   Make room for at least `need` patches, growing 1.5x; a no-op when there is room
-   ! (as expand_cohort_block). A new patch field is listed here, in alloc_patch_block,
-   ! reorder_patch_block and free_patch_block.
-   !---~---
-   subroutine expand_patch_block(patch, need, n_pft)
-      type(patch_block), intent(inout) :: patch
-      integer(ik),       intent(in)    :: need, n_pft
-      type(patch_block)                :: tmp
-      integer(ik)                       :: newcap, m
-      if (need <= patch%cap) return
-      newcap = max(need, (patch%cap * 3_ik) / 2_ik + 1_ik)
-      !--- Grow the diagnostic block in place; the move_alloc list below leaves it alone.
-      call expand_patch_diag(patch%diag, newcap)
-      call alloc_patch_block(tmp, newcap, n_pft)
-      m = patch%n
-      tmp%n = m
-      !--- 1. Identity and area
-      tmp%global_id(1:m) = patch%global_id(1:m)
-      tmp%dist_type(1:m)  = patch%dist_type(1:m)
-      tmp%owner_site(1:m) = patch%owner_site(1:m)
-      tmp%area(1:m)       = patch%area(1:m)
-      tmp%age(1:m)       = patch%age(1:m)
-      !--- 2. Cohort map
-      tmp%cohort_offset(1:m) = patch%cohort_offset(1:m)
-      tmp%cohort_count(1:m)  = patch%cohort_count(1:m)
-      !--- 3. Recruit bank
-      tmp%recruit_pool(:,1:m) = patch%recruit_pool(:,1:m)
-      !--- 4. Canopy air
-      tmp%cas(1:m) = patch%cas(1:m)
-      !--- 5. Ground surface layers
-      tmp%ground_surface(1:m) = patch%ground_surface(1:m)
-      !--- 6. Soil water and heat
-      tmp%soil(1:m) = patch%soil(1:m)
-      !--- 7. Soil carbon
-      tmp%soil_carbon(1:m) = patch%soil_carbon(1:m)
-      !--- 8. Daily slow-to-fast rates
-      tmp%owed(1:m) = patch%owed(1:m)
-      !--- 9. Within-step accumulators
-      tmp%decomp_xi(1:m) = patch%decomp_xi(1:m)
-      tmp%litter_in(1:m) = patch%litter_in(1:m)
-      !--- 10. Solver memory
-      tmp%adapt_dt_last(1:m) = patch%adapt_dt_last(1:m)
-      tmp%fast_cost(1:m)     = patch%fast_cost(1:m)
-      patch%n = tmp%n
-      patch%cap = tmp%cap
-      !--- 1. Identity and area
-      call move_alloc(tmp%global_id, patch%global_id)
-      call move_alloc(tmp%dist_type, patch%dist_type)
-      call move_alloc(tmp%owner_site, patch%owner_site)
-      call move_alloc(tmp%area, patch%area)
-      call move_alloc(tmp%age, patch%age)
-      !--- 2. Cohort map
-      call move_alloc(tmp%cohort_offset, patch%cohort_offset)
-      call move_alloc(tmp%cohort_count, patch%cohort_count)
-      !--- 3. Recruit bank
-      call move_alloc(tmp%recruit_pool, patch%recruit_pool)
-      !--- 4. Canopy air
-      call move_alloc(tmp%cas, patch%cas)
-      !--- 5. Ground surface layers
-      call move_alloc(tmp%ground_surface, patch%ground_surface)
-      !--- 6. Soil water and heat
-      call move_alloc(tmp%soil, patch%soil)
-      !--- 7. Soil carbon
-      call move_alloc(tmp%soil_carbon, patch%soil_carbon)
-      !--- 8. Daily slow-to-fast rates
-      call move_alloc(tmp%owed, patch%owed)
-      !--- 9. Within-step accumulators
-      call move_alloc(tmp%decomp_xi, patch%decomp_xi)
-      call move_alloc(tmp%litter_in, patch%litter_in)
-      !--- 10. Solver memory
-      call move_alloc(tmp%adapt_dt_last, patch%adapt_dt_last)
-      call move_alloc(tmp%fast_cost, patch%fast_cost)
-   end subroutine expand_patch_block
-
-   !---~---
-   !   Put old patch perm(k) at position k, k = 1..m, in every per-patch array and the
-   ! diagnostics (as reorder_cohort_block). A vector subscript on the right is
-   ! evaluated first, so the permutation is safe in place.
-   !---~---
-   subroutine reorder_patch_block(patch, perm, m)
-      type(patch_block), intent(inout) :: patch
-      integer(ik),       intent(in)    :: perm(:)
-      integer(ik),       intent(in)    :: m
-      !--- 1. Identity and area
-      patch%global_id(1:m) = patch%global_id(perm(1:m))
-      patch%dist_type(1:m)  = patch%dist_type(perm(1:m))
-      patch%owner_site(1:m) = patch%owner_site(perm(1:m))
-      patch%area(1:m)       = patch%area(perm(1:m))
-      patch%age(1:m)       = patch%age(perm(1:m))
-      !---~---
-      !   2. Cohort map
-      ! (not permuted: rebuild_cohort_map derives the map from the cohorts afterwards)
-      !---~---
-      !--- 3. Recruit bank
-      patch%recruit_pool(:,1:m) = patch%recruit_pool(:,perm(1:m))
-      !--- 4. Canopy air
-      patch%cas(1:m) = patch%cas(perm(1:m))
-      !--- 5. Ground surface layers
-      patch%ground_surface(1:m) = patch%ground_surface(perm(1:m))
-      !--- 6. Soil water and heat
-      patch%soil(1:m) = patch%soil(perm(1:m))
-      !--- 7. Soil carbon
-      patch%soil_carbon(1:m) = patch%soil_carbon(perm(1:m))
-      !--- 8. Daily slow-to-fast rates
-      patch%owed(1:m) = patch%owed(perm(1:m))
-      !--- 9. Within-step accumulators
-      patch%decomp_xi(1:m) = patch%decomp_xi(perm(1:m))
-      patch%litter_in(1:m) = patch%litter_in(perm(1:m))
-      !--- 10. Solver memory
-      patch%adapt_dt_last(1:m) = patch%adapt_dt_last(perm(1:m))
-      patch%fast_cost(1:m)     = patch%fast_cost(perm(1:m))
-      !--- 11. Output accumulators
-      call reorder_patch_diag(patch%diag, perm, m)
-      patch%n = m
-   end subroutine reorder_patch_block
-
    !--- Free every per-patch array.
    subroutine free_patch_block(patch)
       type(patch_block), intent(inout) :: patch
       patch%n = 0_ik
       patch%cap = 0_ik
-      if (allocated(patch%area)) deallocate(patch%global_id, patch%dist_type, patch%owner_site, patch%area,    &
-                                            patch%age,                                                         &
-                                            patch%cohort_offset, patch%cohort_count, patch%recruit_pool,       &
-                                            patch%cas, patch%ground_surface, patch%soil,                       &
-                                            patch%soil_carbon, patch%owed,                                      &
-                                            patch%decomp_xi, patch%litter_in, patch%adapt_dt_last,      &
-                                            patch%fast_cost)
+      if (.not. allocated(patch%area)) return
+      deallocate(patch%global_id, patch%dist_type, patch%owner_site, patch%area, patch%age,                      &
+                 patch%cohort_offset, patch%cohort_count, patch%recruit_pool, patch%cas, patch%ground_surface,   &
+                 patch%soil, patch%soil_carbon, patch%owed, patch%decomp_xi, patch%litter_in,                    &
+                 patch%adapt_dt_last, patch%fast_cost)
    end subroutine free_patch_block
+
+   !--- Move every per-patch array from src into dst, with the counts; src's are left unallocated.
+   subroutine move_patch_block(src, dst)
+      type(patch_block), intent(inout) :: src, dst
+      dst%n = src%n
+      dst%cap = src%cap
+      !--- 1. Identity and area
+      call move_alloc(src%global_id, dst%global_id)
+      call move_alloc(src%dist_type, dst%dist_type)
+      call move_alloc(src%owner_site, dst%owner_site)
+      call move_alloc(src%area, dst%area)
+      call move_alloc(src%age, dst%age)
+      !--- 2. Cohort map
+      call move_alloc(src%cohort_offset, dst%cohort_offset)
+      call move_alloc(src%cohort_count, dst%cohort_count)
+      !--- 3. Recruit bank
+      call move_alloc(src%recruit_pool, dst%recruit_pool)
+      !--- 4. Canopy air
+      call move_alloc(src%cas, dst%cas)
+      !--- 5. Ground surface layers
+      call move_alloc(src%ground_surface, dst%ground_surface)
+      !--- 6. Soil water and heat
+      call move_alloc(src%soil, dst%soil)
+      !--- 7. Soil carbon
+      call move_alloc(src%soil_carbon, dst%soil_carbon)
+      !--- 8. Owed rates
+      call move_alloc(src%owed, dst%owed)
+      !--- 9. Within-step accumulators
+      call move_alloc(src%decomp_xi, dst%decomp_xi)
+      call move_alloc(src%litter_in, dst%litter_in)
+      !--- 10. Solver memory
+      call move_alloc(src%adapt_dt_last, dst%adapt_dt_last)
+      call move_alloc(src%fast_cost, dst%fast_cost)
+   end subroutine move_patch_block
+
+   !--- Copy slots 1:m of every per-patch field from src to dst (a block that grows).
+   subroutine copy_patch_prefix(dst, src, m)
+      type(patch_block), intent(inout) :: dst
+      type(patch_block), intent(in)    :: src
+      integer(ik),       intent(in)    :: m
+      !--- 1. Identity and area
+      dst%global_id(1:m)  = src%global_id(1:m)
+      dst%dist_type(1:m)  = src%dist_type(1:m)
+      dst%owner_site(1:m) = src%owner_site(1:m)
+      dst%area(1:m)       = src%area(1:m)
+      dst%age(1:m)        = src%age(1:m)
+      !--- 2. Cohort map
+      dst%cohort_offset(1:m) = src%cohort_offset(1:m)
+      dst%cohort_count(1:m)  = src%cohort_count(1:m)
+      !--- 3. Recruit bank
+      dst%recruit_pool(:, 1:m) = src%recruit_pool(:, 1:m)
+      !--- 4. Canopy air
+      dst%cas(1:m) = src%cas(1:m)
+      !--- 5. Ground surface layers
+      dst%ground_surface(1:m) = src%ground_surface(1:m)
+      !--- 6. Soil water and heat
+      dst%soil(1:m) = src%soil(1:m)
+      !--- 7. Soil carbon
+      dst%soil_carbon(1:m) = src%soil_carbon(1:m)
+      !--- 8. Owed rates
+      dst%owed(1:m) = src%owed(1:m)
+      !--- 9. Within-step accumulators
+      dst%decomp_xi(1:m) = src%decomp_xi(1:m)
+      dst%litter_in(1:m) = src%litter_in(1:m)
+      !--- 10. Solver memory
+      dst%adapt_dt_last(1:m) = src%adapt_dt_last(1:m)
+      dst%fast_cost(1:m)     = src%fast_cost(1:m)
+   end subroutine copy_patch_prefix
+
+   !---~---
+   !   Put old slot perm(k) at slot k, for k = lo..hi, in every per-patch field that moves with its
+   ! slot. A vector subscript on the right is evaluated first, so the permutation is safe in place.
+   !---~---
+   subroutine permute_patch_fields(patch, perm, lo, hi)
+      type(patch_block), intent(inout) :: patch
+      integer(ik),       intent(in)    :: perm(:), lo, hi
+      !--- 1. Identity and area
+      patch%global_id(lo:hi)  = patch%global_id(perm(lo:hi))
+      patch%dist_type(lo:hi)  = patch%dist_type(perm(lo:hi))
+      patch%owner_site(lo:hi) = patch%owner_site(perm(lo:hi))
+      patch%area(lo:hi)       = patch%area(perm(lo:hi))
+      patch%age(lo:hi)        = patch%age(perm(lo:hi))
+      !--- 3. Recruit bank
+      patch%recruit_pool(:, lo:hi) = patch%recruit_pool(:, perm(lo:hi))
+      !--- 4. Canopy air
+      patch%cas(lo:hi) = patch%cas(perm(lo:hi))
+      !--- 5. Ground surface layers
+      patch%ground_surface(lo:hi) = patch%ground_surface(perm(lo:hi))
+      !--- 6. Soil water and heat
+      patch%soil(lo:hi) = patch%soil(perm(lo:hi))
+      !--- 7. Soil carbon
+      patch%soil_carbon(lo:hi) = patch%soil_carbon(perm(lo:hi))
+      !--- 8. Owed rates
+      patch%owed(lo:hi) = patch%owed(perm(lo:hi))
+      !--- 9. Within-step accumulators
+      patch%decomp_xi(lo:hi) = patch%decomp_xi(perm(lo:hi))
+      patch%litter_in(lo:hi) = patch%litter_in(perm(lo:hi))
+      !--- 10. Solver memory
+      patch%adapt_dt_last(lo:hi) = patch%adapt_dt_last(perm(lo:hi))
+      patch%fast_cost(lo:hi)     = patch%fast_cost(perm(lo:hi))
+   end subroutine permute_patch_fields
+   !--- END GENERATED patch lockstep
+
+   !--- Make room for at least `need` patches, growing 1.5x; a no-op when there is room (as expand_cohort_block).
+   subroutine expand_patch_block(patch, need, n_pft)
+      type(patch_block), intent(inout) :: patch
+      integer(ik),       intent(in)    :: need, n_pft
+      type(patch_block)                :: tmp
+      integer(ik)                      :: newcap
+      if (need <= patch%cap) return
+      newcap = max(need, (patch%cap * 3_ik) / 2_ik + 1_ik)
+      call expand_diag_block(patch%diag, newcap)      ! in place; the move below leaves it alone
+      call alloc_patch_block(tmp, newcap, n_pft)
+      tmp%n = patch%n
+      call copy_patch_prefix(tmp, patch, patch%n)
+      call move_patch_block(tmp, patch)
+   end subroutine expand_patch_block
+
+   !---~---
+   !   Put old patch perm(k) at position k, k = 1..m, in every per-patch field and the
+   ! diagnostics, and make m the count (as reorder_cohort_block): only the slots the
+   ! permutation moves are copied.
+   !---~---
+   subroutine reorder_patch_block(patch, perm, m)
+      type(patch_block), intent(inout) :: patch
+      integer(ik),       intent(in)    :: perm(:)
+      integer(ik),       intent(in)    :: m
+      integer(ik) :: lo, hi
+      call moved_window(perm, m, lo, hi)
+      if (lo <= hi) call permute_patch_fields(patch, perm, lo, hi)
+      call reorder_diag_block(patch%diag, perm, m)
+      patch%n = m
+   end subroutine reorder_patch_block
 
    !--- THE PHYSICAL STATE A NEW COHORT IS BORN INTO
 
@@ -1121,7 +1160,7 @@ contains
       type(cas_state_t), intent(in) :: cas
       real(wp)    :: x(3)
       integer(ik) :: j
-      x = [cas%can_enthalpy, cas%can_shv, cas%can_co2]
+      x = [cas%can_enthalpy, cas%can_mixr, cas%can_co2]
       k = 0_ik
       do j = 1_ik, size(x, kind=ik)
          if (.not. ieee_is_finite(x(j))) then
@@ -1135,7 +1174,7 @@ contains
    pure function canopy_air_field_name(k) result(nm)
       integer(ik), intent(in) :: k
       character(len=12)       :: nm
-      character(len=12), parameter :: NAMES(3) = [character(len=12) :: 'can_enthalpy', 'can_shv', 'can_co2']
+      character(len=12), parameter :: NAMES(3) = [character(len=12) :: 'can_enthalpy', 'can_mixr', 'can_co2']
       nm = '(none)'
       if (k >= 1_ik .and. k <= size(NAMES, kind=ik)) nm = NAMES(k)
    end function canopy_air_field_name
@@ -1169,7 +1208,7 @@ contains
    !---~---
    !   After a patch's blends: what its blended amounts imply, read off them, so that the stored
    ! state is consistent before anything reads it.
-   !   1. The canopy air's temperature, from its enthalpy and humidity.
+   !   1. The canopy air's temperature, from its enthalpy and mixing ratio.
    !   2. Each soil layer's temperature and liquid fraction, from its energy and water.
    !   3. Each porous surface layer's depth, from its dry matter; each surface layer's
    !      temperature and liquid fraction, from its energy.
@@ -1182,7 +1221,7 @@ contains
       type(ground_surface_layer_params_t), intent(in)    :: params
       integer(ik) :: n
       !--- 1. The canopy air.
-      patch%cas(ip)%can_temp = cas_enthalpy_to_temp(patch%cas(ip)%can_enthalpy, patch%cas(ip)%can_shv)
+      patch%cas(ip)%can_temp = cas_enthalpy_to_temp(patch%cas(ip)%can_enthalpy, patch%cas(ip)%can_mixr)
       !--- 2. The soil.
       n = surf%soil_profile%n_active
       call porous_layer_temp(patch%soil(ip)%energy(1:n), patch%soil(ip)%theta(1:n),                          &

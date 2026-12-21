@@ -8,20 +8,22 @@
 ! _report; slow_ledger_heat_open/_close, an operator's thermal-mass exchange (§4);
 ! slow_site_store (§2); the declared amounts slow_fast_carbon_handover, slow_co2_handoff
 ! and litter_carbon_total (§3); check_plausible (§6). slow_ledger_soil_check keeps the
-! run's worst soil-carbon checks.
+! run's worst soil-carbon checks. At [run].slow_ledger_level = "closure" only the marks that end a
+! window between fast loops take the store, and the window's residual is booked as one (§5).
 !---~---
 module ed_slow_ledger
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-   use ed_kinds,                only : wp, ik
+   use ed_kinds,                only : wp, ik, lk
+   use ed_timer,                only : timer_t, clock_now, add_time_since, TM_LEDGER
    use ed_config,               only : ed_config_t
    use ed_cohort_state_vars,    only : cohort_surface_water, cohort_carbon_supply
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
-   use ed_patch_state_vars,     only : cas_capacities, soil_water_store, soil_energy_store, litter_input_t,       &
+   use ed_patch_state_vars,     only : cas_dry_air_mass, soil_water_store, soil_energy_store, litter_input_t,       &
                                        ground_store_t, surface_layer_totals
    use ed_budget_check,         only : BUDGET_RTOL_FLUX
    use ed_soil_carbon,          only : soil_carbon_bad_pool, soil_carbon_out_t
-   use ed_constants,            only : rho_air_ref, umol_2_kgc
-   use ed_time,                 only : ed_time_t, time_to_string
+   use ed_constants,            only : rho_dry_air_ref, umol_2_kgc, mmdry
+   use ed_calendar,             only : ed_time_t, time_to_string
    use ed_biogeochem_params,    only : N_SOIL_POOL, SOIL_POOL_NAME
    implicit none
    private
@@ -33,7 +35,7 @@ module ed_slow_ledger
    public :: slow_ledger_total_failures, slow_ledger_finite
    public :: SLOW_PHASE_ALLOCATE, SLOW_PHASE_GROW, SLOW_PHASE_GROWTH_WATER, SLOW_PHASE_RECRUIT,     &
              SLOW_PHASE_COHORT, SLOW_PHASE_DISTURB, SLOW_PHASE_PATCH, SLOW_PHASE_CANOPY,             &
-             SLOW_PHASE_SOILC, SLOW_PHASE_TISSUE_WATER
+             SLOW_PHASE_SOILC, SLOW_PHASE_TISSUE_WATER, SLOW_PHASE_CLOSURE
 
    !---~---
    !   The phases of a slow step (conservation.md §3), each marked at the end of the
@@ -49,7 +51,13 @@ module ed_slow_ledger
    integer(ik), parameter :: SLOW_PHASE_CANOPY   = 8_ik  ! refresh_canopy_depth (the open CAS control volume)
    integer(ik), parameter :: SLOW_PHASE_SOILC    = 9_ik  ! the CENTURY daily step
    integer(ik), parameter :: SLOW_PHASE_TISSUE_WATER = 10_ik  ! tissue water above capacity shed, before the fast loop
-   integer(ik), parameter :: N_SLOW_PHASE        = 10_ik
+   !---~---
+   !   The closure level's one phase: every operator between two fast loops, booked at the marks
+   ! that end the window (soil carbon, the slow step's last, and tissue water, the next fast
+   ! loop's first). Never marked at the phases level.
+   !---~---
+   integer(ik), parameter :: SLOW_PHASE_CLOSURE  = 11_ik
+   integer(ik), parameter :: N_SLOW_PHASE        = 11_ik
 
    !---~---
    !   The tolerance, eq. (2) of conservation.md §5: an absolute floor per mark, plus
@@ -74,6 +82,9 @@ module ed_slow_ledger
    !--- The run's accumulator, held in the polygon's run record (polygon_run_t).
    type :: slow_ledger_t
       logical             :: active = .false.       ! off => every entry point is a no-op
+      logical             :: closure_only = .false. ! one residual per window, not per operator (§5)
+      logical             :: pending = .false.      ! the closure level's open window holds an operator
+      type(timer_t)       :: times                  ! the passes over the stores (the numerics report)
       !--- Rolling state within the current step.
       type(slow_store_t)  :: at_mark                ! store when the current phase opened
       type(slow_store_t)  :: decl_in, decl_out      ! declared boundary terms for the current phase
@@ -127,10 +138,15 @@ contains
       type(polygon_t),     intent(in)    :: poly
       type(ed_config_t),   intent(in)    :: cfg
       type(ed_time_t),   intent(in), optional :: step_start
+      integer(lk) :: tick
       ledger%step_label = ''
       if (present(step_start)) ledger%step_label = time_to_string(step_start)
       if (.not. ledger%active) return
+      !--- A window the closure level left open (a run without the fast loop) closes here.
+      if (ledger%pending) call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_CLOSURE)
+      tick = clock_now(ledger%times)
       ledger%at_mark  = slow_site_store(poly, cfg)
+      call add_time_since(ledger%times, TM_LEDGER, tick)
       ledger%decl_in  = slow_store_t()
       ledger%decl_out = slow_store_t()
       ledger%n_step   = ledger%n_step + 1_ik
@@ -149,8 +165,12 @@ contains
       type(slow_ledger_t), intent(inout) :: ledger
       type(polygon_t),     intent(in)    :: poly
       type(ed_config_t),   intent(in)    :: cfg
+      integer(lk) :: tick
       if (.not. ledger%active) return
+      if (ledger%pending) call slow_ledger_mark(ledger, poly, cfg, SLOW_PHASE_CLOSURE)
+      tick = clock_now(ledger%times)
       ledger%at_mark  = slow_site_store(poly, cfg)
+      call add_time_since(ledger%times, TM_LEDGER, tick)
       ledger%decl_in  = slow_store_t()
       ledger%decl_out = slow_store_t()
       if (.not. ledger%has_first) then
@@ -229,17 +249,32 @@ contains
    !---~---
    !   Close the phase now open: add its residual (conservation.md eq. (1)) to the phase's
    ! sums and reopen at the new store. A mark with no operator since the last adds zero,
-   ! so a caller may mark around a conditional block.
+   ! so a caller may mark around a conditional block. At the closure level a mark inside a
+   ! window only notes that the window holds an operator; the marks that end it (soil carbon,
+   ! tissue water) book everything since the last as SLOW_PHASE_CLOSURE.
    !---~---
-   subroutine slow_ledger_mark(ledger, poly, cfg, phase)
+   subroutine slow_ledger_mark(ledger, poly, cfg, phase_in)
       type(slow_ledger_t), intent(inout) :: ledger
       type(polygon_t),     intent(in)    :: poly
       type(ed_config_t),   intent(in)    :: cfg
-      integer(ik),         intent(in)    :: phase
+      integer(ik),         intent(in)    :: phase_in
       type(slow_store_t) :: now, r
+      integer(ik) :: phase
+      integer(lk) :: tick
       if (.not. ledger%active) return
-      if (phase < 1_ik .or. phase > N_SLOW_PHASE) return
+      if (phase_in < 1_ik .or. phase_in > N_SLOW_PHASE) return
+      phase = phase_in
+      if (ledger%closure_only) then
+         if (phase /= SLOW_PHASE_SOILC .and. phase /= SLOW_PHASE_TISSUE_WATER .and. phase /= SLOW_PHASE_CLOSURE) then
+            ledger%pending = .true.
+            return
+         end if
+         phase = SLOW_PHASE_CLOSURE
+         ledger%pending = .false.
+      end if
+      tick = clock_now(ledger%times)
       now = slow_site_store(poly, cfg)
+      call add_time_since(ledger%times, TM_LEDGER, tick)
       r%carbon = (now%carbon - ledger%at_mark%carbon) - (ledger%decl_in%carbon - ledger%decl_out%carbon)
       r%water  = (now%water  - ledger%at_mark%water ) - (ledger%decl_in%water  - ledger%decl_out%water )
       r%energy = (now%energy - ledger%at_mark%energy) - (ledger%decl_in%energy - ledger%decl_out%energy)
@@ -306,7 +341,7 @@ contains
       type(polygon_t),     intent(in) :: poly
       type(ed_config_t),   intent(in) :: cfg
       type(slow_store_t)              :: store
-      real(wp)    :: a, dmol, cap_mass, cap_mol, e_soil, w_soil
+      real(wp)    :: a, dry_air_mass, e_soil, w_soil
       type(ground_store_t) :: surface   ! [kg/m2], [J/m2] the ground's surface layers
       integer(ik) :: ip, i, i0, i1, pf
 
@@ -331,14 +366,14 @@ contains
          store%energy = store%energy + a * surface%energy
 
          !---~---
-         !   Canopy air at the fast step's capacities; a depth change is the
+         !   Canopy air on its dry-air mass, as the fast step holds it; a depth change is the
          ! open-volume exchange refresh_canopy_depth declares.
          !---~---
          associate (cas => poly%patch%cas(ip))
-            call cas_capacities(rho_air_ref, cas%can_shv, cas%can_depth, dmol, cap_mass, cap_mol)
-            store%water  = store%water  + a * cap_mass * cas%can_shv
-            store%energy = store%energy + a * cap_mass * cas%can_enthalpy
-            store%carbon = store%carbon + a * cap_mol  * cas%can_co2 * umol_2_kgc
+            dry_air_mass = cas_dry_air_mass(rho_dry_air_ref, cas%can_depth)
+            store%water  = store%water  + a * dry_air_mass * cas%can_mixr
+            store%energy = store%energy + a * dry_air_mass * cas%can_enthalpy
+            store%carbon = store%carbon + a * dry_air_mass / mmdry * cas%can_co2 * umol_2_kgc
          end associate
 
          !--- The seven CENTURY pools; the lignin is part of the structural pools.
@@ -473,6 +508,8 @@ contains
          nm = 'soil carbon'
       case (SLOW_PHASE_TISSUE_WATER)
          nm = 'tissue water'
+      case (SLOW_PHASE_CLOSURE)
+         nm = 'window closure'
       case default
          nm = '?'
       end select

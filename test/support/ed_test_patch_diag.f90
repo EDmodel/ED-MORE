@@ -41,7 +41,7 @@ contains
       integer(ik),       intent(in) :: slot
       real(wp)    :: x(16)
       integer(ik) :: n, p
-      call patch_diag_value(poly%patch%diag, slot, x, n)
+      call patch_diag_value(poly%patch%diag, slot, x, n, 0.0_wp)
       a = 0.0_wp
       do p = 1_ik, n
          a = a + poly%patch%area(p) * x(p)

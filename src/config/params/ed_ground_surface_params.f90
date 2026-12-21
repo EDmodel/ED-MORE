@@ -141,11 +141,10 @@ module ed_ground_surface_params
       ! share, to grain_wet_liquid_max, cubed over 4 pi r^2; ice that freezes in a layer has
       ! refrozen_radius. Snow's albedo per band is asymptotic radiative transfer's (Kokhanovsky and
       ! Zege 2004) over the spectrum of snow_optics_file, for grains whose absorption enhancement
-      ! over one less their geometric asymmetry is grain_shape_ratio (Libois et al. 2013, 2014). A
-      ! file key left empty reads ED-MORE's own file in its data directory (load_snow_tables).
+      ! over one less their geometric asymmetry is grain_shape_ratio (Libois et al. 2013, 2014). The
+      ! two file keys are the tables' (snow_tables_t), so this record, which the fast step copies,
+      ! holds numbers only.
       !---~---
-      character(len=SNOW_PATH_LEN) :: grain_growth_file = ''
-      character(len=SNOW_PATH_LEN) :: snow_optics_file  = ''
       real(wp) :: grain_wet_growth_coef  = 4.22e-13_wp  ! [m3/s]
       real(wp) :: grain_wet_liquid_max   = 0.1_wp       ! [-] the liquid's mass share the wet law holds to
       real(wp) :: refrozen_radius        = 1.0e-3_wp    ! [m]
@@ -171,9 +170,12 @@ module ed_ground_surface_params
    ! Flanner and Zender (2006)'s fit of dry grain growth, its parameters tau [m], kappa [-] and
    ! rate0 [m/s] at each temperature [K], temperature gradient [K/m] and density [kg/m3] of its
    ! grid, from the radius growth_r0 [m]; and snow's albedo per band and beam at each optical size
-   ! (N_ALBEDO_Z), the spectrum's integral. The files they were read from, '' before.
+   ! (N_ALBEDO_Z), the spectrum's integral. The two keys, grain_growth_file and snow_optics_file, a
+   ! key left empty naming ED-MORE's own file in its data directory; the files the tables were
+   ! read from, '' before.
    !---~---
    type :: snow_tables_t
+      character(len=SNOW_PATH_LEN) :: grain_growth_file = '', snow_optics_file = ''
       character(len=SNOW_PATH_LEN) :: growth_path = '', optics_path = ''
       real(wp) :: growth_r0 = 0.0_wp
       real(wp), allocatable :: growth_temp(:), growth_grad(:), growth_density(:)
@@ -228,7 +230,7 @@ module ed_ground_surface_params
                            emissivity=0.96_wp)]
       !--- DERIVED: each porous material's Kirchhoff table, a van Genuchten one's (build_kirchhoff_curve).
       type(kirchhoff_curve_t) :: porous_kirchhoff(N_POROUS)
-      !--- DERIVED: the snow's tables, from its files (load_snow_tables).
+      !--- The snow's tables: the [ground_surface_layer.water] file keys, and DERIVED, the tables read from them.
       type(snow_tables_t) :: snow_tables
    end type ground_surface_layer_params_t
 

@@ -17,14 +17,15 @@ src/
 ├── share/         uses nothing outside itself; every layer may use it: kinds,
 │   │              constants, numerics (clamps, means, the conservation test),
 │   │              linear algebra (Thomas sweep, dense LU, arrowhead solve,
-│   │              matrix exponential), calendar time and the sun's
-│   │              position, budget checks, the floating-point mode
+│   │              matrix exponential), the calendar, budget checks, the
+│   │              floating-point mode
 │   └── functions/ stateless constitutive laws, one module per domain:
 │                  allometry, plant hydraulics, soil hydraulics,
 │                  thermodynamics (moist air and its lapse, with the
 │                  temperature response of enzyme rates), the ground's
 │                  surface layers, canopy optics, the wind through a
-│                  canopy, the radiation above the canopy
+│                  canopy, the sun's position, the radiation above the
+│                  canopy
 │
 │  ── CONFIGURATION ──────────────────── the run's inputs: ed_config
 ├── config/        ed_config_t (one field per key) and the routines that
@@ -39,7 +40,8 @@ src/
 │                  demography, trait dynamics, sites, region, maps)
 │
 │  ── STATE, one file per level of the hierarchy, each in sections ────────────
-├── state/         ed_cohort_state_vars: the flat cohort structure-of-arrays
+├── state/         state_fields.toml: every cohort and patch field, once;
+│                  ed_cohort_state_vars: the flat cohort structure-of-arrays
 │                  and its lockstep; ed_patch_state_vars: one patch's stores
 │                  (canopy air, snow, soil water and heat, soil carbon), their
 │                  blends, and the patch block with its CSR map;
@@ -197,8 +199,8 @@ polygon's output buffers.
 |---|---|
 | a soil, canopy or plant process | `fast_dynamics/processes/ed_<process>.f90` or `slow_dynamics/processes/ed_<process>.f90`, by the **cadence of its caller** |
 | a per-patch store the kernels and the patch block share | `state/ed_patch_state_vars.f90`: its type, its blend, and its section of `patch_block` |
-| a per-cohort field | `state/ed_cohort_state_vars.f90`: its section of `cohort_block` and of each lockstep list — and every creation site, the fusion policy, and, if it persists, the state file (`io/init/ed_init_restart.f90`: three adjacent lines in its cohort section) |
-| a per-patch field | `state/ed_patch_state_vars.f90`: its section of `patch_block` and of each patch list, and `blend_patch_stores` if it is a store (fusion and a new treefall gap both blend through it), else `fuse_patch_into` and the gap in `apply_patch_disturbance`; and, if it persists, the state file's patch section |
+| a per-cohort field | `state/state_fields.toml`: one entry in its `[[cohort]]` section (type, unset value, whether the state file keeps it), then `python3 scripts/lint/check_state_fields.py --write` writes it into `cohort_block`, each lockstep routine and the state file's cohort variables — and by hand every creation site and the fusion policy |
+| a per-patch field | `state/state_fields.toml`: one entry in its `[[patch]]` section, then the same `--write` writes it into `patch_block` and each patch list; by hand `blend_patch_stores` if it is a store (fusion and a new treefall gap both blend through it), else `fuse_patch_into` and the gap in `apply_patch_disturbance`; and, if it persists, the state file's patch section |
 | a stateless constitutive curve: a physical or biological law with parameters | `share/functions/` |
 | a model-independent tool every layer needs (numerics, calendar, checks) | `share/`, if it uses nothing outside `share/` |
 | a TOML block | a leaf in `config/params/`, so `ed_config` can carry it with no back-edge; its keys in `ed_config_main.toml`, its checks in `config/ed_config_check.f90` |
@@ -216,12 +218,14 @@ These are the things that break quietly if you do not know them.
 - **State is a flat, site-wide structure of arrays.** Every cohort of the whole site lives in one
   contiguous set of 1-D arrays, with patch membership as a CSR map. The dominant daily kernels are
   a single unit-stride sweep.
-- **One centralized lockstep reorder.** When you add a per-cohort field, add it to its section of
-  `cohort_block` and of each lockstep routine (allocate, free, grow, move, reorder, copy) in
-  `state/ed_cohort_state_vars.f90` — the one file that lists every cohort field, every list in
-  the same section order. A field that persists across a restart is defined, written and read in
-  the same section of the state file (`io/init/ed_init_restart.f90`). This is the structural
-  fix for ED2's "forgot to reallocate one array" class of bug. Patch fields work the same way in `state/ed_patch_state_vars.f90`, whose
+- **One field list, one centralized lockstep reorder.** Every per-cohort and per-patch field is
+  listed once, in `state/state_fields.toml`. `scripts/lint/check_state_fields.py --write` writes
+  the type's components and each lockstep routine (allocate, free, grow, move, reorder, copy)
+  from it into `state/ed_cohort_state_vars.f90` and `state/ed_patch_state_vars.f90`, and the
+  cohort variables the state file defines, writes and reads into `io/init/ed_init_restart.f90`,
+  as plain Fortran between `GENERATED` markers; the lint fails when the files and the table
+  differ. A reorder copies only the slots from the first to the last whose place changes, so a
+  day whose order holds copies nothing. This is the structural fix for ED2's "forgot to reallocate one array" class of bug.
   `reorder_patch_block` is what `sort_patches` and `patch_compact` call.
 - **Persistent identity.** Every cohort and patch is stamped with a monotonic `global_id` at
   creation and carries it, in lockstep, through every sort, fusion and compaction. Ids are never

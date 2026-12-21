@@ -42,7 +42,7 @@ program test_init
    use ed_soil_hydr_lib,        only : soil_liquid_capacity
    use ed_init,                 only : init_fast_state, init_polygon
    use ed_met_types,            only : met_forcing_t
-   use ed_time,                 only : ed_time_t
+   use ed_calendar,             only : ed_time_t
    use ed_allometry_lib,        only : GROWTH_GRASS, GROWTH_MOSS
    use ed_test_support,         only : banner, build_test_config, check, check_close
    use ed_snow_physics,         only : fresh_snow_density
@@ -363,7 +363,8 @@ contains
                     'a soil layer did not start at [init].soil_temp')
          call check(all(abs(poly%patch%soil(ip)%theta(1:nsl) - 0.25_wp) < 1.0e-12_wp),              &
                     'a soil layer did not start at [init].soil_theta')
-         call check(poly%patch%cas(ip)%can_temp == ref%air_temp .and. poly%patch%cas(ip)%can_shv == ref%air_shv, &
+         call check(poly%patch%cas(ip)%can_temp == ref%air_temp .and.                                    &
+                    poly%patch%cas(ip)%can_mixr == ref%air_shv / (1.0_wp - ref%air_shv),                    &
                     'a laid-out patch''s canopy air is not at the reference climate')
       end do
 

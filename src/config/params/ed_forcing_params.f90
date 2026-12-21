@@ -10,7 +10,7 @@ module ed_forcing_params
    use ed_kinds, only : wp, ik
    use ed_constants, only : t_3ple
    use ed_radiation_lib, only : SWPART_CLEARIDX, LW_CLEAR_BRUTSAERT
-   use ed_time,  only : ed_time_t
+   use ed_calendar, only : ed_time_t
    implicit none
    private
 

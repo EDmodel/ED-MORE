@@ -47,10 +47,11 @@ program test_sites
    use ed_init_restart,         only : restart_file_t, restart_file_open, restart_file_write, restart_file_close, &
                                        read_restart_file
    use ed_stepper,              only : advance_one_step, run_ledgers_t
+   use ed_fast_dynamics,        only : fast_threads_t
    use ed_state_reduce,        only : total_agb, total_nplant, total_area
    use ed_region,               only : ed_region_t, region_open, region_step, region_done, region_finalize, &
                                        region_free, RUN_OK
-   use ed_time,                 only : ed_time_t
+   use ed_calendar,             only : ed_time_t
    use ed_netcdf_c
    use ed_test_support,         only : banner, build_test_config, check, check_close, test_report
    use ed_test_run,             only : derive_config, main_refuses
@@ -387,9 +388,10 @@ contains
       type(polygon_t), intent(inout) :: poly
       integer(ik),     intent(in)    :: patch_threads
       type(run_ledgers_t) :: ledgers
+      type(fast_threads_t) :: threads   ! the fast loop's step data, kept over the days as a run keeps it
       integer(ik) :: day
       do day = 1_ik, N_DAY
-         call advance_one_step(poly, cfg, ledgers, patch_threads=patch_threads)
+         call advance_one_step(poly, cfg, ledgers, threads, patch_threads=patch_threads)
          call raise_restructure(poly%deferred, mod(day, 15_ik) == 0_ik, mod(day, 30_ik) == 0_ik, .true.)
       end do
    end subroutine run

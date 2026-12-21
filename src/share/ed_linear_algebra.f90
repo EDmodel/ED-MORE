@@ -19,6 +19,7 @@ module ed_linear_algebra
    public :: thomas_solve
    public :: lu_factor, lu_solve
    public :: arrowhead_system_t, arrowhead_allocate, arrowhead_factor, arrowhead_solve
+   public :: arrowhead_swap, arrowhead_copy_factor
    public :: matrix_exp
 
    !--- A block arrowhead system, filled by the caller, and its factorisation.
@@ -160,6 +161,38 @@ contains
       s%c = 0.0_wp
       s%d = 0.0_wp
    end subroutine arrowhead_allocate
+
+   !--- Exchange two systems, their storage moved, not copied.
+   pure subroutine arrowhead_swap(s, t)
+      type(arrowhead_system_t), intent(inout) :: s, t
+      type(arrowhead_system_t) :: held
+      call move_storage(s, held)
+      call move_storage(t, s)
+      call move_storage(held, t)
+   contains
+      pure subroutine move_storage(from, to)
+         type(arrowhead_system_t), intent(inout) :: from, to
+         to%nc = from%nc
+         to%nb = from%nb
+         to%mb = from%mb
+         call move_alloc(from%a, to%a)
+         call move_alloc(from%b, to%b)
+         call move_alloc(from%c, to%c)
+         call move_alloc(from%d, to%d)
+         call move_alloc(from%lu, to%lu)
+         call move_alloc(from%dinv, to%dinv)
+         call move_alloc(from%piv, to%piv)
+      end subroutine move_storage
+   end subroutine arrowhead_swap
+
+   !--- Give a system of the same shape another's factorisation (arrowhead_factor's), its blocks left as they are.
+   pure subroutine arrowhead_copy_factor(from, to)
+      type(arrowhead_system_t), intent(in)    :: from
+      type(arrowhead_system_t), intent(inout) :: to
+      to%lu   = from%lu
+      to%dinv = from%dinv
+      to%piv  = from%piv
+   end subroutine arrowhead_copy_factor
 
    !---~---
    !   Factor the system with add_core and add_block added to the diagonals: invert each

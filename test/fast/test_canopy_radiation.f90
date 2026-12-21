@@ -33,17 +33,22 @@
 !  14. CROWN SNOW           : no snow cover is no snow, bit for bit; crowns all snow are crowns of
 !                             the snow's optics, leaves and wood alike, in the shortwave only; half
 !                             covered, they reflect between the two.
+!  15. THE DAY'S STRUCTURE  : the canopy's structure built once (build_radiation_structure) and
+!                             passed gives the bits it gives built in the call, snowy crowns too;
+!                             and a beam band with no beam solved as a diffuse one gives the bits of
+!                             the full solve.
 ! The leaf-angle distribution and its moments are test_optics_lib's.
 !---~---
 program test_canopy_radiation
    use ed_test_assert, only : check, check_true, test_report
    use ed_kinds,            only : wp, ik
    use ed_constants,        only : stefan_boltzmann
-   use ed_canopy_radiation, only : rad_env_t, rad_out_t, alloc_rad_env, ground_optics_env_t
+   use ed_canopy_radiation, only : rad_env_t, rad_out_t, ensure_rad_env, ensure_ground_optics_env, ground_optics_env_t
    use ed_pft_params,   only : rad_pft_optics_t, RAD_VIS, RAD_NIR, RAD_LW, N_RAD_BAND_DEFAULT
    use ed_optics_lib,       only : gfun_direct
    use ed_pft_derive,       only : derive_rad_optics, moments_to_beta_params
-   use ed_canopy_radiation, only : canopy_radiation, ground_optics, layer_beam_sources
+   use ed_canopy_radiation, only : canopy_radiation, ground_optics, layer_beam_sources, rad_structure_t, &
+                                   build_radiation_structure
    use ed_numerics,         only : exp_minus_one
    implicit none
 
@@ -63,6 +68,7 @@ program test_canopy_radiation
    call test_beam_split()
    call test_thin_layers()
    call test_crown_snow()
+   call test_day_structure()
 
    call test_report('test_canopy_radiation')
 
@@ -127,7 +133,7 @@ contains
       type(rad_env_t), intent(out) :: f
       type(ground_optics_env_t) :: surf
       logical :: he(N_RAD_BAND_DEFAULT)
-      call alloc_rad_env(f, N_RAD_BAND_DEFAULT)
+      call ensure_rad_env(f, N_RAD_BAND_DEFAULT)
       f%cosz = cosz
       f%incid_beam(RAD_VIS) = 300.0_wp
       f%incid_diff(RAD_VIS) = 100.0_wp
@@ -135,8 +141,7 @@ contains
       f%incid_diff(RAD_NIR) =  80.0_wp
       f%incid_beam(RAD_LW)  = 0.0_wp
       f%incid_diff(RAD_LW)  = stefan_boltzmann * t_sky ** 4
-      surf%n_band = N_RAD_BAND_DEFAULT
-      allocate(surf%soil_albedo(N_RAD_BAND_DEFAULT))
+      call ensure_ground_optics_env(surf, N_RAD_BAND_DEFAULT)
       surf%soil_albedo = [0.15_wp, 0.30_wp, 0.0_wp]
       surf%soil_emiss  = 0.95_wp
       surf%soil_temp = t_soil
@@ -779,5 +784,46 @@ contains
       call check_true('crown snow: the longwave is untouched', all(full%abs_leaf(RAD_LW,:) == none%abs_leaf(RAD_LW,:)) &
                       .and. all(full%abs_wood(RAD_LW,:) == none%abs_wood(RAD_LW,:)))
    end subroutine test_crown_snow
+
+   !---~---
+   !   15. Three cohorts, two of them tied, of two PFTs: with the structure built for the day and
+   ! without, under a high sun and with crowns part covered in snow; then with no beam in the
+   ! shortwave bands, the skip on and off.
+   !---~---
+   subroutine test_day_structure()
+      type(rad_pft_optics_t) :: opt
+      type(rad_env_t)        :: f
+      type(rad_structure_t)  :: rs
+      type(rad_out_t)        :: own, kept, snow_own, snow_kept, skip, full
+      real(wp), parameter :: RHO(3) = [0.4_wp, 0.2_wp, 0.0_wp], TAU(3) = [0.4_wp, 0.2_wp, 0.0_wp]
+      real(wp), parameter :: SNOW(3) = [0.0_wp, 0.3_wp, 0.8_wp]
+      integer(ik), parameter :: PFT(3) = [1_ik, 2_ik, 1_ik]
+      real(wp),    parameter :: HGT(3) = [4.0_wp, 12.0_wp, 12.0_wp], LAI(3) = [0.8_wp, 2.0_wp, 1.2_wp]
+      real(wp),    parameter :: WAI(3) = [0.2_wp, 0.6_wp, 0.4_wp], TC(3) = [295.0_wp, 297.0_wp, 298.0_wp]
+      print '(a)', '[15] the day''s structure, and the skip of a band with no beam'
+      call build_optics(45.0_wp, opt, wood_deg=70.0_wp)
+      call build_forcing(0.7_wp, 290.0_wp, 298.0_wp, f)
+      call build_radiation_structure(opt, f%n_band, 3_ik, PFT, HGT, LAI, WAI, rs)
+      call canopy_radiation(opt, f, 3_ik, PFT, HGT, LAI, WAI, TC, TC, own)
+      call canopy_radiation(opt, f, 3_ik, PFT, HGT, LAI, WAI, TC, TC, kept, structure=rs)
+      call check_true('the day''s structure gives the bits built in the call', same_flux(own, kept))
+      call canopy_radiation(opt, f, 3_ik, PFT, HGT, LAI, WAI, TC, TC, snow_own, SNOW, RHO, TAU)
+      call canopy_radiation(opt, f, 3_ik, PFT, HGT, LAI, WAI, TC, TC, snow_kept, SNOW, RHO, TAU, structure=rs)
+      call check_true('... under snowy crowns too', same_flux(snow_own, snow_kept))
+      f%incid_beam(RAD_VIS) = 0.0_wp
+      f%incid_beam(RAD_NIR) = 0.0_wp
+      call canopy_radiation(opt, f, 3_ik, PFT, HGT, LAI, WAI, TC, TC, skip, exact_skips=.true.)
+      call canopy_radiation(opt, f, 3_ik, PFT, HGT, LAI, WAI, TC, TC, full, exact_skips=.false.)
+      call check_true('a beam band with no beam solved as a diffuse one: the full solve''s bits', &
+                      same_flux(skip, full))
+   end subroutine test_day_structure
+
+   !--- Two radiation outputs bit for bit.
+   logical function same_flux(a, b) result(same)
+      type(rad_out_t), intent(in) :: a, b
+      same = all(a%abs_leaf == b%abs_leaf) .and. all(a%abs_wood == b%abs_wood)                     &
+             .and. all(a%incid_top == b%incid_top) .and. all(a%albedo == b%albedo)                 &
+             .and. all(a%dn_ground == b%dn_ground) .and. all(a%up_ground == b%up_ground)
+   end function same_flux
 
 end program test_canopy_radiation

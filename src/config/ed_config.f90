@@ -18,7 +18,7 @@
 module ed_config
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : yr_day, yr_sec, n_soil_layer_max
-   use ed_time,                 only : ed_time_t
+   use ed_calendar,             only : ed_time_t
    use ed_config_inert,         only : INERT_NOTE_LEN
    use ed_pft_params,           only : pft_table_t, HYD_UNSET, leaf_photo_pft_t
    use ed_leaf_params,          only : leaf_physiology_params_t
@@ -31,7 +31,7 @@ module ed_config
    use ed_soil_params,          only : soil_params_t, soil_profile_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER, &
                                        ANNUAL_DAMPING_DEPTH
    use ed_soil_derive,          only : soil_layers, build_soil_profile, map_layer_texture
-   use ed_biophysics_params,    only : aero_params_t
+   use ed_biophysics_params,    only : aero_params_t, derive_aero
    use ed_ground_surface_params, only : ground_surface_layer_params_t
    use ed_biogeochem_params,    only : soil_carbon_params_t
    use ed_demography_params,    only : demography_params_t
@@ -47,6 +47,7 @@ module ed_config
 
    public :: ed_config_t, init_params_t
    public :: INIT_BARE, INIT_CENSUS, INIT_RESTART
+   public :: SLOW_LEDGER_PHASES, SLOW_LEDGER_CLOSURE
    public :: derive_config, derive_parameters, growth_window_steps, site_config, site_configs
    public :: forcing_params_t, output_params_t
    public :: soil_carbon_params_t
@@ -58,6 +59,10 @@ module ed_config
    integer(ik), parameter :: INIT_BARE    = 0_ik    ! near-bare ground
    integer(ik), parameter :: INIT_CENSUS  = 1_ik    ! a cohort census (census_file)
    integer(ik), parameter :: INIT_RESTART = 2_ik    ! a state file (restart_file)
+
+   !--- [run].slow_ledger_level: how finely the slow ledger closes (docs/science/conservation.md §5).
+   integer(ik), parameter :: SLOW_LEDGER_PHASES  = 1_ik   ! a residual per slow operator
+   integer(ik), parameter :: SLOW_LEDGER_CLOSURE = 2_ik   ! one residual per window between fast loops
 
    !--- [init]: how the run starts.
    type :: init_params_t
@@ -79,6 +84,9 @@ module ed_config
       integer(ik)       :: n_threads      = 1_ik          ! host threads
       logical           :: slow_on        = .true.        ! .false.: the slow tier is skipped
       logical           :: slow_ledger_on = .true.        ! the slow-step conservation ledger
+      integer(ik)       :: slow_ledger_level = SLOW_LEDGER_PHASES   ! SLOW_LEDGER_PHASES | SLOW_LEDGER_CLOSURE
+      integer(ik)       :: state_check_every = 1_ik       ! [slow steps] the polygon state check's cadence
+      logical           :: numerics_report = .false.      ! timers, solver counts, adjustments printed
       real(wp)          :: dt_years                       ! [yr] DERIVED dt_slow / yr_sec
 
       !--- [fast].
@@ -173,6 +181,7 @@ contains
                                   / real(d%n_height_layers, wp)
          end do
       end associate
+      call derive_aero(cfg%aero)
    end subroutine derive_config
 
    !---~---
@@ -193,7 +202,7 @@ contains
                                        cfg%ground_surface%porous_kirchhoff(k))
          end associate
       end do
-      call load_snow_tables(cfg%ground_surface%water, cfg%ground_surface%snow_tables)
+      call load_snow_tables(cfg%ground_surface%snow_tables)
       call derive_leaf_params(cfg%pft)
       associate (lp => cfg%leaf_physiology)
          call derive_pft_tables(cfg%pft, leaf_photo_shared(lp), lp%stomatal_model, lp%temp_response_form,   &

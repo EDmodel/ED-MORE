@@ -57,11 +57,12 @@ and Python one slow step at a time (`region_step`). Either way:
 1. Prefetch the forcing the steps need; the archive backend loads a month at a time, or moves in the
    month the last compute phase read ahead.
 2. The compute phase: take each polygon through the steps ([§2](#2-one-slow-step)), touching no file.
-   Several polygons run side by side on `[run].n_threads` threads, costliest first; one polygon gives
-   the threads to its patch loop instead ([§3](#3-the-fast-loop)). When several polygons run on the
-   archive and the run goes on past these steps, one thread first reads the month the next steps
-   need into a spare buffer, then joins them; the read changes nothing they read and ends before
-   they do ([forcing](forcing.md) §2).
+   The polygons run side by side on `[run].n_threads` threads, costliest first, and each polygon's
+   patches run as tasks of the same threads: a thread with no polygon left takes the patches of one
+   still running ([§3](#3-the-fast-loop)). When a run on more than one thread reads the archive and
+   goes on past these steps, one thread first reads the month the next steps need into a spare
+   buffer, then joins them; the read changes nothing they read and ends before they do
+   ([forcing](forcing.md) §2).
 3. After a month's last step, a failed step or the run's last step, the I/O phase
    ([§6](#6-output-and-io)).
 
@@ -112,7 +113,8 @@ partial windows are written.
 7. **Zero the step diagnostic blocks**, which the output has now read. If the step ends on a month
    boundary, mark the restructuring as owed (a month's, a year's at a year boundary), and only with
    `[run].slow_on`: with the stand frozen nothing is ever owed, so a state file records `none`.
-8. **Guards**, every step:
+8. **Guards**, every step by default; with `[run].state_check_every` = n, every n-th step and at the
+   run's last, so that a bad value is found up to n steps late:
    - the run's energy, water and soil-face ledgers are finite (with the fast loop on), and so are the
      slow ledger's sums;
    - each cohort's state is finite and in bounds: density, carbon, SLA, tissue water and surface water
@@ -141,9 +143,9 @@ partial windows are written.
 
 **Then, for each patch** (the patch loop):
 
-Patches are independent within a slow step, so in a one-polygon run the loop is threaded, costliest
-patch first ([numerical_scheme](numerical_scheme.md) §6a); a region threads its polygons instead, and
-each polygon's patches run on one thread. A patch first gathers its cohorts into its working state
+Patches are independent within a slow step, so each patch's day is a task, costliest patch first,
+that any of the run's threads may take, and the polygon waits for its patches' tasks before the fold
+([numerical_scheme](numerical_scheme.md) §6a). A patch first gathers its cohorts into its working state
 (`gather_patch`), with their canopy geometry and the canopy-air top, roughness and displacement that
 hold for the whole slow step. It also takes the slow dynamics' daily inputs, which stay fixed through
 the slow step: the soil-carbon pools, the tissue water the turnover shed, and the slow CO₂ rate.
@@ -298,7 +300,8 @@ Three consequences:
 - **The daily, monthly and annual tiers** fold once per slow step at the tick, and stage each closed
   period in a queue. No netCDF call is made inside a step.
 - **The I/O phase** runs after a month's last step and before the next one:
-  - it writes the queued records (`output_serialize`);
+  - it writes the queued records (`output_serialize`), each tier's in runs of records of one file,
+    one netCDF call per variable for a run, and syncs each coarse tier once (`[output].sync_every`);
   - at each `[output].state_interval`, with `[output].state_write`, it writes the state file: one
     file, a row per polygon. A month's steps are cut short at a state time, so a state file every N
     days falls inside a month.
@@ -363,7 +366,9 @@ A file holds every group, and the reader requires each variable: a file that lac
 naming it. The global attribute `state_format` numbers the file's layout, and a run stops on a file of
 a later format than the one it writes. A file without the attribute is read as the earlier layout: the
 reader says so and converts it (its snow pack and its pond join the water layer, and the few stores
-that layout lacks are started from what it holds). The one other adaptation is the growth window: a run
+that layout lacks are started from what it holds). A `state_format` 1 file holds the canopy air per
+kilogram of moist air; the reader converts it to the same air per kilogram of dry air
+([canopy_air_space_biophysics](canopy_air_space_biophysics.md), "The start"). The one other adaptation is the growth window: a run
 whose `[demography].growth_memory_days`
 ([allocation](plant_carbon_allocation.md)) is another length than its file's fills the ring buffer
 with the saved `growth_avg`.

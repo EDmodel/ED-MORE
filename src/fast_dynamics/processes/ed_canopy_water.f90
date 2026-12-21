@@ -3,8 +3,9 @@
 !   ed_canopy_water -- the canopy's surface water
 ! (docs/science/vegetation_energy_dynamics.md, "The canopy's surface water"), water of either
 ! phase: one cohort's capacity-limited store, shared by its leaves and wood, with one capture
-! law for rain and snow and the wind's unloading of its ice (intercept_cohort); the step's
-! capture, swept down the height-sorted cohorts (canopy_interception); the vapour exchange of each
+! law for rain and snow and the wind's unloading of its ice (intercept_cohort); the crowns as
+! the catch sees them, which change only when the patch is gathered (build_interception_structure);
+! the step's capture, swept down the height-sorted cohorts (canopy_interception); the vapour exchange of each
 ! tissue's surface water held to what it holds (supply_limit, in ed_plant_energy); the surface water
 ! checked non-negative at the step's end (check_surface_water); and a moss's cells'
 ! uptake of the water on its shoots (absorb_surface_water). Surface water is part of its
@@ -21,6 +22,7 @@ module ed_canopy_water
 
    public :: canopy_water_out_t, precip_stream_t, canopy_water_law_t
    public :: alloc_canopy_water_out, intercept_cohort, canopy_interception
+   public :: interception_structure_t, build_interception_structure, capture_fraction, unload_fraction
    public :: check_surface_water, surface_water_below_floor, absorb_surface_water
 
    integer(ik), parameter :: LEAF = 1_ik, WOOD = 2_ik   ! a cohort's two surfaces
@@ -50,6 +52,21 @@ module ed_canopy_water
       real(wp) :: cover_ice       ! [-] the same, ice
       real(wp) :: unload_length   ! [m] the run of wind that unloads the ice
    end type canopy_water_law_t
+
+   !---~---
+   !   The crowns as the step's catch sees them, per cohort tallest first: what changes only when
+   ! the patch is gathered, once a day (build_interception_structure). Each cohort's leaf and wood
+   ! area index, its capture fraction alpha_pi (1 - exp(-(k_leaf LAI + k_wood WAI)))
+   ! (capture_fraction) and its surfaces' capacities per unit area for liquid water and for ice,
+   ! its PFT's.
+   !---~---
+   type :: interception_structure_t
+      integer(ik)           :: n = 0_ik         ! [-] number of cohorts
+      real(wp), allocatable :: area(:,:)        ! (2, n) [m2/m2] leaf and wood area index
+      real(wp), allocatable :: f_pi(:)          ! (n) [-] the capture fraction
+      real(wp), allocatable :: max_liq(:,:)     ! (2, n) [kg/m2 of surface] capacity for liquid water
+      real(wp), allocatable :: max_ice(:,:)     ! (2, n) [kg/m2 of surface] capacity for ice
+   end type interception_structure_t
 
    !---~---
    !   The canopy's surface water over one step, per cohort and per m2 of ground, held fixed over
@@ -141,19 +158,19 @@ contains
    ! the wetted fraction sigma_w = (W/W_max)^p, its frozen share, and the energy the store takes
    ! from the water passing.
    !---~---
-   pure subroutine intercept_cohort(above, water, fliq, temp, area, k_int, max_liq, max_ice, law, wind, dt,    &
+   pure subroutine intercept_cohort(above, water, fliq, temp, area, f_pi, max_liq, max_ice, law, unload_frac, dt, &
                                     below, change, transfer, capture, capture_h, unload, cap, sigma,            &
-                                    frozen_cover, enth_in, drip_out)
+                                    frozen_cover, enth_in, drip_out, exact_skip)
       type(precip_stream_t),    intent(in)  :: above         ! the rain and snow reaching the cohort
       real(wp),                 intent(in)  :: water(2)      ! [kg/m2 ground] the leaves' and wood's surface water
       real(wp),                 intent(in)  :: fliq(2)       ! [-] its liquid share, its tissue's energy's
       real(wp),                 intent(in)  :: temp(2)       ! [K] its tissue's temperature
       real(wp),                 intent(in)  :: area(2)       ! [m2/m2] leaf and wood area index
-      real(wp),                 intent(in)  :: k_int(2)      ! [1/(m2/m2)] their PFT's extinction per unit area
+      real(wp),                 intent(in)  :: f_pi          ! [-] its capture fraction (capture_fraction)
       real(wp),                 intent(in)  :: max_liq(2)    ! [kg/m2 of surface] capacity for liquid water
       real(wp),                 intent(in)  :: max_ice(2)    ! [kg/m2 of surface] capacity for ice
       type(canopy_water_law_t), intent(in)  :: law
-      real(wp),                 intent(in)  :: wind          ! [m/s] the wind that unloads the ice
+      real(wp),                 intent(in)  :: unload_frac   ! [-] the ice's share the wind takes over the step (unload_fraction)
       real(wp),                 intent(in)  :: dt            ! [s]
       type(precip_stream_t),    intent(out) :: below         ! what reaches the cohort below
       real(wp),                 intent(out) :: change(2)     ! [kg/m2 ground/s] each surface's net change
@@ -166,11 +183,11 @@ contains
       real(wp),                 intent(out) :: frozen_cover  ! [-] its frozen share
       real(wp),                 intent(out) :: enth_in       ! [W/m2] the energy the store takes from the water passing
       real(wp), optional,       intent(out) :: drip_out(2)   ! [kg/m2 ground/s] each surface's drip, the water above its capacity
-      real(wp) :: f_pi, grab_rain, grab_snow, grab, w0, f_c, w_max, room, q_intr, q_snow, q_rain, w_new, over
-      real(wp) :: w_kept, w_end, unload_frac, drip(2), liq_out, ice_out, e_liq_out, e_ice_out, pass, p
+      logical,  optional,       intent(in)  :: exact_skip    ! take the dry cohort's skip (default); off only to test it
+      real(wp) :: grab_rain, grab_snow, grab, w0, f_c, w_max, room, q_intr, q_snow, q_rain, w_new, over
+      real(wp) :: w_kept, w_end, drip(2), liq_out, ice_out, e_liq_out, e_ice_out, pass, p
       integer(ik) :: k
 
-      f_pi      = law%alpha_pi * (1.0_wp - exp(-(k_int(LEAF) * area(LEAF) + k_int(WOOD) * area(WOOD))))
       grab_rain = f_pi * above%rain
       grab_snow = f_pi * above%snow
       grab      = grab_rain + grab_snow
@@ -186,6 +203,25 @@ contains
                          + grab_snow * dt) / (w0 + grab * dt)
       cap(:) = (f_c * max_liq(:) + (1.0_wp - f_c) * max_ice(:)) * area(:)
       w_max  = cap(LEAF) + cap(WOOD)
+      !---~---
+      !   A cohort that nothing reaches and that holds nothing, with room to hold some, keeps its
+      ! capacity and nothing else: what the lines below give it, every amount a zero, without
+      ! their work (a dry canopy between storms).
+      !---~---
+      if (above%rain == 0.0_wp .and. above%snow == 0.0_wp .and. water(LEAF) == 0.0_wp .and.                     &
+          water(WOOD) == 0.0_wp .and. w_max > tiny_num .and. law%cover_liq > 0.0_wp .and. skip_on()) then
+         capture_h    = above%rain_h
+         change(:)    = 0.0_wp
+         transfer     = 0.0_wp
+         capture(:)   = 0.0_wp
+         unload(:)    = 0.0_wp
+         sigma        = 0.0_wp
+         frozen_cover = 0.0_wp
+         enth_in      = 0.0_wp
+         if (present(drip_out)) drip_out = 0.0_wp
+         below = precip_stream_t(rain=0.0_wp, snow=0.0_wp, rain_h=above%rain_h, snow_h=above%snow_h)
+         return
+      end if
       !--- The catch, bounded by the room left, rain and snow alike, at their mix's energy.
       room = 0.0_wp
       if (w_max > tiny_num) room = max(0.0_wp, w_max - w0) / dt
@@ -203,7 +239,6 @@ contains
       w_new  = w0 + q_intr * dt
       over   = max(0.0_wp, w_new - w_max)
       w_kept = min(max(w_new, 0.0_wp), w_max)
-      unload_frac = 1.0_wp - exp(-wind * dt / law%unload_length)   ! the share of the ice the wind takes
       if (w_max > tiny_num) then
          transfer = (water(LEAF) - w0 * cap(LEAF) / w_max) / dt
          do k = LEAF, WOOD
@@ -249,6 +284,11 @@ contains
       below%snow = pass + ice_out
       below%snow_h = above%snow_h
       if (ice_out > 0.0_wp) below%snow_h = (pass * above%snow_h + e_ice_out) / below%snow
+   contains
+      pure logical function skip_on()
+         skip_on = .true.
+         if (present(exact_skip)) skip_on = exact_skip
+      end function skip_on
    end subroutine intercept_cohort
 
    !---~---
@@ -256,38 +296,37 @@ contains
    ! (docs/science/vegetation_energy_dynamics.md, "The canopy's surface water"): intercept_cohort
    ! down the cohorts, tallest first, what passes each one the next one's precipitation. Capture,
    ! drip and unloading only: the surface water's evaporation is the tissue energy balance's.
-   ! Returns, per cohort, each surface's net change as the rate whose Euler step over dt is the
-   ! store's update and the rest of canopy_water_out_t; and the rain and snow that reach the
-   ! ground, with their energy.
+   ! The crowns are the day's (build_interception_structure); the wind's share of the ice is the
+   ! step's, one for every cohort. Returns, per cohort, each surface's net change as the rate whose
+   ! Euler step over dt is the store's update and the rest of canopy_water_out_t; and the rain and
+   ! snow that reach the ground, with their energy.
    !---~---
    pure subroutine canopy_interception(n, top, leaf_water, wood_water, leaf_fliq, wood_fliq, leaf_temp,       &
-                                       wood_temp, lai, wai, leaf_k, wood_k, leaf_max, wood_max, leaf_ice_max,   &
-                                       wood_ice_max, law, wind, dt, out, through)
+                                       wood_temp, crowns, law, wind, dt, out, through, exact_skips)
       integer(ik),              intent(in)    :: n                               ! [-] number of cohorts, tallest first
       type(precip_stream_t),    intent(in)    :: top                             ! the rain and snow above the canopy
       real(wp),                 intent(in)    :: leaf_water(:), wood_water(:)    ! [kg/m2 ground] at the start
       real(wp),                 intent(in)    :: leaf_fliq(:), wood_fliq(:)      ! [-] their liquid shares
       real(wp),                 intent(in)    :: leaf_temp(:), wood_temp(:)      ! [K] their tissues'
-      real(wp),                 intent(in)    :: lai(:), wai(:)                  ! [m2/m2] leaf and wood area index
-      real(wp),                 intent(in)    :: leaf_k(:), wood_k(:)            ! [1/(m2/m2)] their PFTs' extinction
-      real(wp),                 intent(in)    :: leaf_max(:), wood_max(:)        ! [kg/m2 of surface] liquid capacities
-      real(wp),                 intent(in)    :: leaf_ice_max(:), wood_ice_max(:)   ! [kg/m2 of surface] frozen ones
+      type(interception_structure_t), intent(in) :: crowns                     ! the day's crowns
       type(canopy_water_law_t), intent(in)    :: law
       real(wp),                 intent(in)    :: wind                            ! [m/s] the wind that unloads the ice
       real(wp),                 intent(in)    :: dt                              ! [s]
       type(canopy_water_out_t), intent(inout) :: out                             ! allocated for n cohorts
       type(precip_stream_t),    intent(out)   :: through                         ! what reaches the ground
+      logical, optional,        intent(in)    :: exact_skips                     ! intercept_cohort's exact_skip
       type(precip_stream_t) :: above, below
-      real(wp)    :: change(2), capture(2), unload(2), cap(2), enth_in, drip(2)
+      real(wp)    :: change(2), capture(2), unload(2), cap(2), enth_in, drip(2), unload_frac
       integer(ik) :: i
       above       = top
       out%enth_in = 0.0_wp
+      unload_frac = unload_fraction(wind, dt, law%unload_length)
       do i = 1_ik, n
          call intercept_cohort(above, [leaf_water(i), wood_water(i)], [leaf_fliq(i), wood_fliq(i)],            &
-                               [leaf_temp(i), wood_temp(i)], [lai(i), wai(i)], [leaf_k(i), wood_k(i)],          &
-                               [leaf_max(i), wood_max(i)], [leaf_ice_max(i), wood_ice_max(i)], law, wind, dt,   &
+                               [leaf_temp(i), wood_temp(i)], crowns%area(:, i), crowns%f_pi(i),                 &
+                               crowns%max_liq(:, i), crowns%max_ice(:, i), law, unload_frac, dt,                &
                                below, change, out%transfer_lw(i), capture, out%capture_h(i), unload, cap,       &
-                               out%f_wet_c(i), out%frozen_cover(i), enth_in, drip)
+                               out%f_wet_c(i), out%frozen_cover(i), enth_in, drip, exact_skips)
          out%intercept_leaf(i) = change(LEAF)
          out%intercept_wood(i) = change(WOOD)
          out%capture_leaf(i)   = capture(LEAF)
@@ -306,6 +345,56 @@ contains
       through = above         ! whatever passes the shortest (last) cohort
    end subroutine canopy_interception
 
+   !---~---
+   !   build_interception_structure -- the day's crowns for the catch (interception_structure_t),
+   ! from each cohort's leaf and wood area index and its PFT's extinctions and capacities, tallest
+   ! first; its arrays kept when they already hold n cohorts.
+   !---~---
+   pure subroutine build_interception_structure(n, lai, wai, leaf_k, wood_k, leaf_max, wood_max, leaf_ice_max,   &
+                                                wood_ice_max, alpha_pi, crowns)
+      integer(ik),              intent(in)    :: n                                  ! [-] number of cohorts
+      real(wp),                 intent(in)    :: lai(:), wai(:)                     ! [m2/m2] leaf and wood area index
+      real(wp),                 intent(in)    :: leaf_k(:), wood_k(:)               ! [1/(m2/m2)] their PFTs' extinction
+      real(wp),                 intent(in)    :: leaf_max(:), wood_max(:)           ! [kg/m2 of surface] liquid capacities
+      real(wp),                 intent(in)    :: leaf_ice_max(:), wood_ice_max(:)   ! [kg/m2 of surface] frozen ones
+      real(wp),                 intent(in)    :: alpha_pi                           ! [-] the capture fraction's scale
+      type(interception_structure_t), intent(inout) :: crowns
+      integer(ik) :: i
+      call ensure_interception_structure(crowns, n)
+      crowns%n = n
+      do i = 1_ik, n
+         crowns%area(:, i)    = [lai(i), wai(i)]
+         crowns%f_pi(i)       = capture_fraction(alpha_pi, leaf_k(i), lai(i), wood_k(i), wai(i))
+         crowns%max_liq(:, i) = [leaf_max(i), wood_max(i)]
+         crowns%max_ice(:, i) = [leaf_ice_max(i), wood_ice_max(i)]
+      end do
+   end subroutine build_interception_structure
+
+   !--- The crowns' arrays for n cohorts, kept when they already hold n.
+   pure subroutine ensure_interception_structure(crowns, n)
+      type(interception_structure_t), intent(inout) :: crowns
+      integer(ik),                    intent(in)    :: n
+      if (allocated(crowns%f_pi)) then
+         if (size(crowns%f_pi, kind=ik) /= n) deallocate(crowns%area, crowns%f_pi, crowns%max_liq, crowns%max_ice)
+      end if
+      if (.not. allocated(crowns%f_pi)) allocate(crowns%area(2, n), crowns%f_pi(n), crowns%max_liq(2, n),          &
+                                                 crowns%max_ice(2, n))
+   end subroutine ensure_interception_structure
+
+   !--- [-] A crown's capture fraction, alpha_pi (1 - exp(-(k_leaf LAI + k_wood WAI))).
+   elemental real(wp) function capture_fraction(alpha_pi, leaf_k, lai, wood_k, wai) result(f_pi)
+      real(wp), intent(in) :: alpha_pi        ! [-] its scale
+      real(wp), intent(in) :: leaf_k, wood_k  ! [1/(m2/m2)] the PFT's extinction per unit leaf and wood area
+      real(wp), intent(in) :: lai, wai        ! [m2/m2] leaf and wood area index
+      f_pi = alpha_pi * (1.0_wp - exp(-(leaf_k * lai + wood_k * wai)))
+   end function capture_fraction
+
+   !--- [-] The share of a crown's ice the wind takes over a step of dt [s], at wind [m/s] over the run unload_length [m].
+   elemental real(wp) function unload_fraction(wind, dt, unload_length) result(frac)
+      real(wp), intent(in) :: wind, dt, unload_length
+      frac = 1.0_wp - exp(-wind * dt / unload_length)
+   end function unload_fraction
+
 
 
    !---~---
@@ -323,16 +412,20 @@ contains
    !---~---
    !   check_surface_water -- each cohort's leaf and wood surface water at the step's end. Its
    ! evaporation is held to what it holds (supply_limit), so it ends non-negative up to round-off,
-   ! which is set to zero (the one amount, below round-off, that this adds). A cohort below zero by
-   ! more than round-off is a broken balance, and the run stops with the cohort and its amounts.
+   ! which is set to zero (the one amount, below round-off, that this adds; clamped returns it for
+   ! the post-hoc adjustments). A cohort below zero by more than round-off is a broken balance, and
+   ! the run stops with the cohort and its amounts.
    !---~---
-   subroutine check_surface_water(leaf_water, wood_water, leaf_start, wood_start, leaf_caught, wood_caught, n)
+   subroutine check_surface_water(leaf_water, wood_water, leaf_start, wood_start, leaf_caught, wood_caught, n,      &
+                                  clamped)
       real(wp),    intent(inout) :: leaf_water(:), wood_water(:)     ! [kg/m2 ground] at the step's end
       real(wp),    intent(in)    :: leaf_start(:), wood_start(:)     ! [kg/m2 ground] at the step's start
       real(wp),    intent(in)    :: leaf_caught(:), wood_caught(:)   ! [kg/m2 ground] the step's net catch
       integer(ik), intent(in)    :: n                                ! [-] number of cohorts
+      real(wp), optional, intent(out) :: clamped                     ! [kg/m2 ground] the water the clamp added
       character(len=160) :: msg
       integer(ik) :: i
+      if (present(clamped)) clamped = 0.0_wp
       do i = 1_ik, n
          if (surface_water_below_floor(leaf_water(i), leaf_start(i), leaf_caught(i))) then
             write(msg, '(a,i0,a,3es12.4)') 'surface water: the leaf of cohort ', i,                          &
@@ -344,6 +437,7 @@ contains
                ' ended below zero (end, start, caught) [kg/m2]:', wood_water(i), wood_start(i), wood_caught(i)
             error stop trim(msg)
          end if
+         if (present(clamped)) clamped = clamped - min(leaf_water(i), 0.0_wp) - min(wood_water(i), 0.0_wp)
          leaf_water(i) = max(leaf_water(i), 0.0_wp)   ! clamp-ok: round-off below zero, checked above
          wood_water(i) = max(wood_water(i), 0.0_wp)   ! clamp-ok: round-off below zero, checked above
       end do

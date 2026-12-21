@@ -12,10 +12,10 @@
 !   6. conserved: the tolerance scales with the terms' absolute sum, not the net total.
 !   7. pair_mean: the two-member weighted mean fusion blends with; weights of any size count.
 !   8. equal_height_layers: runs of exactly equal heights are one layer, either way up.
-!   9. The calendar (ed_time): leap years, day and month stepping, day of year, comparisons,
-!      the decimal year, parsing and formatting, and the one solar declination that solar_cosz
-!      and daylength both use.
-!  10. The sun on a slope (ed_time::slope_incidence_cosz; docs/science/forcing.md §8): level
+!   9. The calendar (ed_calendar): leap years, day and month stepping, day of year, comparisons,
+!      the decimal year, parsing and formatting; and the one solar declination
+!      (ed_solar_geometry) that solar_cosz and daylength both use.
+!  10. The sun on a slope (ed_solar_geometry::slope_incidence_cosz; docs/science/forcing.md §8): level
 !      ground sees cos z, an equator-facing slope at a winter noon sees cos(z - slope), a
 !      pole-facing one less, and an east-facing one more of the morning sun.
 !  11. linear_interpolate: states are linear between the bracketing records.
@@ -24,21 +24,31 @@
 !      continuous where its series meets exp(x) - 1.
 !  14. supply_limit: a demand far below the supply passes whole, the flux never exceeds the demand
 !      or the supply, it goes to zero with the supply, and its slope is the flux's derivative.
+!  15. mean_solar_cosz across UTC midnight: each sub-sample on its own UTC date, so an hour across
+!      midnight is the mean of its halves and a window before its date's midnight is on the day before.
+!  16. moved_window: the slots a permutation moves -- none for the identity, the span from the
+!      first to the last moved slot otherwise (a swap, a compaction that drops a slot).
+!  17. is_finite: ieee_is_finite's answer on NaN, both infinities, the largest and the smallest
+!      numbers and zero.
+!  18. newton_in_bracket: a rising cubic's root from either side of it, to its tolerance, inside its
+!      bracket; a slope that would leave the bracket gives its middle, geometric across decades.
 !---~---
 program test_numerics
    use ed_test_assert, only : check, check_true, test_report
    use ed_kinds,          only : wp, ik
    use ed_numerics,       only : quadratic_smaller_root, adaptive_step_update, ascending_order, conserved, &
-                                 pair_mean, equal_height_layers, linear_interpolate, cbrt, exp_minus_one, supply_limit
+                                 pair_mean, equal_height_layers, linear_interpolate, cbrt, exp_minus_one, supply_limit, &
+                                 moved_window, is_finite, newton_bracket_t, newton_in_bracket, bracket_middle
    use ed_linear_algebra,   only : thomas_solve
-   use ed_time,           only : ed_time_t, is_leap_year, days_in_month, days_in_year, day_of_year,           &
+   use ed_calendar,       only : ed_time_t, is_leap_year, days_in_month, days_in_year, day_of_year,           &
                                  time_advance_days, time_advance_months, time_lt, time_eq, string_to_time,    &
-                                 time_to_string, time_to_stamp, time_to_decimal_year, solar_cosz, daylength,  &
-                                 solar_declination, solar_cosz_utc, seconds_into_day, slope_incidence_cosz
+                                 time_to_string, time_to_stamp, time_to_decimal_year, seconds_into_day
+   use ed_solar_geometry, only : solar_cosz, daylength, solar_declination, solar_cosz_utc, slope_incidence_cosz, &
+                                 mean_solar_cosz
    use ed_budget_check,   only : budget_t, closure_ok, budget_imbalance, budget_accumulate,    &
                                  budget_check_stop, budget_check, budget_merge, budget_report, &
                                  BUDGET_RTOL_FLUX, last_check_closed
-   use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
+   use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan, ieee_positive_inf, ieee_negative_inf, ieee_is_finite
    implicit none
 
    call test_thomas()
@@ -47,6 +57,7 @@ program test_numerics
    call test_step_update()
    call test_budget()
    call test_ascending_order()
+   call test_moved_window()
    call test_conserved()
    call test_pair_mean()
    call test_equal_height_layers()
@@ -55,6 +66,9 @@ program test_numerics
    call test_interpolation()
    call test_exp_minus_one()
    call test_supply_limit()
+   call test_window_sun_across_midnight()
+   call test_is_finite()
+   call test_newton_in_bracket()
 
    call test_report('test_numerics')
 
@@ -109,6 +123,18 @@ contains
       call check('cbrt inverts the cube', cbrt(0.37_wp ** 3), 0.37_wp, 1.0e-12_wp)
    end subroutine test_cbrt
 
+   !--- 17. The inline finite test answers as ieee_is_finite does.
+   subroutine test_is_finite()
+      real(wp) :: x(8)
+      integer(ik) :: k
+      x = [ieee_value(1.0_wp, ieee_quiet_nan), ieee_value(1.0_wp, ieee_positive_inf),                      &
+           ieee_value(1.0_wp, ieee_negative_inf), huge(1.0_wp), -huge(1.0_wp), tiny(1.0_wp), 0.0_wp, -1.5_wp]
+      do k = 1_ik, size(x, kind=ik)
+         call check_true('is_finite is ieee_is_finite', is_finite(x(k)) .eqv. ieee_is_finite(x(k)), x(k))
+      end do
+      call check_true('is_finite over an array with a NaN', .not. all(is_finite(x(1:2))))
+   end subroutine test_is_finite
+
    !--- 2. Smoothed-min quadratic.
    subroutine test_quadratic()
       real(wp) :: x1, x9
@@ -117,6 +143,33 @@ contains
       x9 = quadratic_smaller_root(0.9_wp, 3.0_wp, 5.0_wp)     ! co-limited: strictly below min, positive
       call check_true('quad theta<1 below min', x9 < 3.0_wp .and. x9 > 0.0_wp, x9)
    end subroutine test_quadratic
+
+   !--- 18. Bracketed Newton on x^3 - 2 (rising), from below and above the root, and the bracket's middle.
+   subroutine test_newton_in_bracket()
+      type(newton_bracket_t) :: s
+      real(wp)    :: x, root
+      integer(ik) :: k, it
+      root = 2.0_wp ** (1.0_wp / 3.0_wp)
+      do k = 1_ik, 2_ik
+         s = newton_bracket_t(lo=0.0_wp, hi=2.0_wp, tol=1.0e-12_wp)
+         x = merge(0.5_wp, 2.0_wp, k == 1_ik)
+         do it = 1_ik, 50_ik
+            call newton_in_bracket(s, x, x**3 - 2.0_wp, 3.0_wp * x * x)
+            call check_true('bracketed Newton stays inside its bracket', x >= 0.0_wp .and. x <= 2.0_wp, x)
+            if (s%converged) exit
+         end do
+         call check_true('bracketed Newton converges', s%converged .and. s%steps < 12_ik, real(s%steps, wp))
+         call check('bracketed Newton finds the root', x, root, 1.0e-12_wp)
+      end do
+      !--- A zero slope at the bracket's floor sends the point to the bracket's middle.
+      s = newton_bracket_t(lo=0.0_wp, hi=2.0_wp, tol=1.0e-12_wp)
+      x = 0.0_wp
+      call newton_in_bracket(s, x, -2.0_wp, 0.0_wp)
+      call check('a flat start goes to the middle', x, 1.0_wp, 0.0_wp)
+      call check('middle across decades is geometric', bracket_middle(1.0e-6_wp, 1.0e-2_wp), 1.0e-4_wp, 1.0e-16_wp)
+      call check('middle across negative decades', bracket_middle(-1.0e2_wp, -1.0_wp), -10.0_wp, 1.0e-12_wp)
+      call check('middle of a bracket across zero', bracket_middle(-1.0_wp, 3.0_wp), 1.0_wp, 0.0_wp)
+   end subroutine test_newton_in_bracket
 
    !--- 3. Step-doubling factor clamps.
    subroutine test_step_update()
@@ -214,6 +267,19 @@ contains
       call ascending_order(shuffled, 1_ik, ord1)
       call check_true('ascending_order: one cohort', ord1(1) == 1_ik, real(ord1(1), wp))
    end subroutine test_ascending_order
+
+   !--- 16. moved_window.
+   subroutine test_moved_window()
+      integer(ik) :: lo, hi
+      call moved_window([1_ik, 2_ik, 3_ik, 4_ik], 4_ik, lo, hi)
+      call check_true('moved_window: the identity moves nothing', lo > hi, real(lo - hi, wp))
+      call moved_window([1_ik, 3_ik, 2_ik, 4_ik], 4_ik, lo, hi)
+      call check_true('moved_window: a swap moves its two slots', lo == 2_ik .and. hi == 3_ik, real(lo, wp))
+      call moved_window([1_ik, 2_ik, 4_ik], 3_ik, lo, hi)
+      call check_true('moved_window: dropping slot 3 of 4 moves slot 3 only', lo == 3_ik .and. hi == 3_ik, real(hi, wp))
+      call moved_window([2_ik, 1_ik], 0_ik, lo, hi)
+      call check_true('moved_window: an empty block moves nothing', lo > hi, real(lo - hi, wp))
+   end subroutine test_moved_window
 
    !---~---
    !   8. Cohorts of exactly equal height share a layer, numbered from the first cohort, in
@@ -374,8 +440,7 @@ contains
 
       !---~---
       !   ONE declination behind both solar consumers. solar_cosz and daylength both read
-      ! solar_declination, Cooper's form (docs/science/forcing.md eq. (4)); two standard
-      ! approximations, Cooper and White (1997), differ by a 1.25-day phase offset. Each
+      ! solar_declination, Spencer's series (docs/science/forcing.md eq. (4)). Each
       ! consumer is INVERTED back to a declination rather than the formula re-implemented, so a
       ! divergence is caught even if the formula itself changes.
       !---~---
@@ -384,6 +449,12 @@ contains
          integer(ik) :: d, doy
          real(wp),    parameter :: PI_ = 3.14159265358979323846_wp
          integer(ik), parameter :: DOYS(4) = [ 46_ik, 105_ik, 196_ik, 288_ik ]
+         !--- Reference declinations [deg] (see below), and the tolerance on each [deg].
+         integer(ik),       parameter :: REF_DOY(4)  = [ 80_ik, 172_ik, 266_ik, 355_ik ]
+         character(len=18), parameter :: REF_NAME(4) = [ character(len=18) :: 'March equinox',               &
+                                                         'June solstice', 'September equinox', 'December solstice' ]
+         real(wp),          parameter :: REF_DECL(4) = [ 0.403_wp, 23.434_wp, -0.240_wp, -23.434_wp ]
+         real(wp),          parameter :: REF_TOL(4)  = [ 0.5_wp, 0.05_wp, 0.5_wp, 0.05_wp ]
          lat = 42.44_wp
          do d = 1_ik, size(DOYS, kind=ik)
             doy  = DOYS(d)
@@ -399,12 +470,18 @@ contains
             call check('daylength uses solar_declination', decl_from_dl, decl, 1.0e-12_wp)
          end do
          !---~---
-         !   The shared function is the Cooper form: zero declination at its ascending crossing
-         ! (doy 81), positive in NH summer, negative in NH winter.
+         !   The shared function is Spencer's (1971) series: on 1 January (day angle 0) it is the
+         ! sum of its cosine coefficients, -0.402449 rad. Against reference values, each UTC day's
+         ! mean declination over 2025-2028 (a leap cycle) from the Astronomical Almanac's
+         ! low-precision sun (about 0.01 deg): within 0.05 deg at the solstices, and within
+         ! 0.5 deg at the equinoxes, where the series runs about a day behind today's sun
+         ! (Cooper's one-term form missed the equinoxes by 0.8 deg).
          !---~---
-         call check('declination ~ 0 at doy 81', solar_declination(81_ik), 0.0_wp, 1.0e-3_wp)
-         call check_true('declination near +23.45 deg at the June solstice', solar_declination(172_ik) > 0.40_wp)
-         call check_true('declination near -23.45 deg at the December solstice', solar_declination(355_ik) < -0.40_wp)
+         call check('declination: Spencer on 1 January', solar_declination(1_ik), -0.402449_wp, 1.0e-12_wp)
+         do d = 1_ik, size(REF_DOY, kind=ik)
+            call check('declination [deg] against the almanac: ' // trim(REF_NAME(d)),                        &
+                       solar_declination(REF_DOY(d)) * 180.0_wp / PI_, REF_DECL(d), REF_TOL(d))
+         end do
       end block
       !---~---
       !   The day length's polar branches: a polar day at 80 N in June, a polar night in
@@ -514,4 +591,38 @@ contains
       call check('supply_limit: the slope is the limited flux''s difference quotient', dratio,                 &
                  (rp * (d + h) - rm * (d - h)) / (2.0_wp * h), 1.0e-6_wp)
    end subroutine test_supply_limit
+
+   !---~---
+   !   15. The window-mean sun across UTC midnight (mean_solar_cosz; docs/science/forcing.md §5),
+   ! at 150 E and 33.9 S, where UTC midnight is 10:00 solar time, over the March equinox, when the
+   ! declination moves 0.4 deg a day. An hour from 23:30 to 00:30 UTC is the mean of its halves,
+   ! each on its own date; a window that starts 30 min before its date's midnight (an end-stamped
+   ! record at 00:00) is the half-hour on the day before; and the window held on its first date
+   ! throughout, as before, would differ by far more than round-off.
+   !---~---
+   subroutine test_window_sun_across_midnight()
+      real(wp), parameter :: LAT = -33.9_wp, LON = 150.0_wp, DT_SUB = 180.0_wp
+      type(ed_time_t) :: day1, day2
+      real(wp)        :: whole, first_half, second_half, before_midnight, held
+      integer(ik)     :: i
+      print '(a)', 'test_window_sun_across_midnight:'
+      day1 = ed_time_t(year=2025_ik, month=3_ik, day=20_ik)
+      day2 = ed_time_t(year=2025_ik, month=3_ik, day=21_ik)
+      whole       = mean_solar_cosz(day1, 84600.0_wp, DT_SUB, 3600.0_wp, LAT, LON)
+      first_half  = mean_solar_cosz(day1, 84600.0_wp, DT_SUB, 1800.0_wp, LAT, LON)
+      second_half = mean_solar_cosz(day2,     0.0_wp, DT_SUB, 1800.0_wp, LAT, LON)
+      call check_true('the sun is well up at UTC midnight at 150 E', solar_cosz_utc(day2, 0.0_wp, LAT, LON) > 0.5_wp, &
+                      solar_cosz_utc(day2, 0.0_wp, LAT, LON))
+      call check('an hour across midnight is the mean of its halves, each on its date', whole,                &
+                 0.5_wp * (first_half + second_half), 1.0e-13_wp)
+      before_midnight = mean_solar_cosz(day2, -1800.0_wp, DT_SUB, 1800.0_wp, LAT, LON)
+      call check('a window before its date''s midnight is on the day before', before_midnight, first_half,   &
+                 1.0e-13_wp)
+      held = 0.0_wp
+      do i = 1_ik, 20_ik
+         held = held + solar_cosz_utc(day1, 84600.0_wp + (real(i, wp) - 0.5_wp) * DT_SUB, LAT, LON) / 20.0_wp
+      end do
+      call check_true('the window held on its first date differs by more than round-off', abs(held - whole) > 1.0e-4_wp, &
+                      abs(held - whole))
+   end subroutine test_window_sun_across_midnight
 end program test_numerics

@@ -22,7 +22,7 @@ module test_slow_dynamics_ledger_paths
    use ed_allometry_lib,        only : GROWTH_GRASS, GROWTH_MOSS
    use ed_constants,            only : n_soil_layer_max, rho_h2o
    use ed_test_support, only : banner, build_test_config, check, check_close
-   use ed_constants,          only : rho_air_ref, day_sec
+   use ed_constants,          only : rho_dry_air_ref, day_sec
    use ed_diag_vars,          only : alloc_cohort_diag, CO_FROZEN_GROWTH, CO_PHENO_TEMP, CO_PHENO_LIGHT
    implicit none
    private
@@ -32,7 +32,7 @@ module test_slow_dynamics_ledger_paths
    real(wp)    :: soil_bottoms(n_soil_layer_max)   ! [m] the column's layer bottoms, as the ledger builds them
    integer(ik) :: n_soil_layer
 
-   real(wp), parameter  :: RHO = rho_air_ref    ! the density the canopy-air store is valued at
+   real(wp), parameter  :: RHO = rho_dry_air_ref    ! the density the canopy-air store is valued at
    type(ed_config_t)    :: cfg
    type(polygon_t)      :: poly
    type(soil_profile_t) :: soil
@@ -63,7 +63,7 @@ contains
       poly%patch%soil(1)%energy(1:soil%n_active) = 5.0e7_wp
       poly%patch%ground_surface(1)%water(WATER_LAYER)  = 5.0_wp
       poly%patch%ground_surface(1)%energy(WATER_LAYER) = -1.0e6_wp
-      poly%patch%cas(1)%can_shv      = 0.008_wp
+      poly%patch%cas(1)%can_mixr      = 0.008_wp
       poly%patch%cas(1)%can_enthalpy = 2.9e5_wp
       poly%patch%cas(1)%can_co2      = 400.0_wp
       poly%patch%cas(1)%can_depth    = 20.0_wp
@@ -912,7 +912,7 @@ module test_slow_dynamics_seam
    use ed_test_soil_grid, only : geometric_layer_bottoms
    use ed_constants,     only : n_soil_layer_max, day_sec
    use ed_soil_hydr_lib,   only : SOIL_RETENTION_VG
-   use ed_fast_dynamics,         only : fast_dynamics
+   use ed_fast_dynamics,         only : fast_dynamics, fast_threads_t
    use ed_init,                  only : init_fast_state
    use ed_slow_dynamics, only : advance_slow_dynamics
    use ed_slow_ledger, only : slow_ledger_t
@@ -928,6 +928,7 @@ module test_slow_dynamics_seam
    integer(ik), parameter :: NSL = 10_ik
    type(ed_config_t)    :: cfg
    type(polygon_t)      :: poly
+   type(fast_threads_t) :: threads        ! the fast loop's step data, kept over the windows as a run keeps it
    type(soil_profile_t) :: test_profile   ! the site's soil column (use_test_column)
    real(wp) :: total0, total1
    type(slow_ledger_t) :: seam   ! an inactive ledger, which keeps the run's seam worsts
@@ -971,7 +972,7 @@ contains
       ! pool seeded above) THEN advance_slow_dynamics (vegetation turnover -> litter, then the
       ! daily soil_carbon_step consuming that litter + xi_int).
       !---~---
-      call fast_dynamics(poly, cfg, worst_energy=we, worst_water=ww, n_budget_fail=n_budget_fail)
+      call fast_dynamics(poly, cfg, threads, worst_energy=we, worst_water=ww, n_budget_fail=n_budget_fail)
       call check(n_budget_fail == 0_ik, 'fast loop whole-column budgets closed (n_fail == 0)')
 
       block
@@ -1023,7 +1024,7 @@ contains
          call init_fast_state(poly2, cfg)
          poly2%patch%soil_carbon(1)%carbon(IP_SLOW) = 500.0_wp
          totalA = poly2%patch%soil_carbon(1)%carbon(IP_SLOW)
-         call fast_dynamics(poly2, cfg)
+         call fast_dynamics(poly2, cfg, threads)
          call advance_slow_dynamics(poly2, cfg, no_ledger)
          totalB = sum(poly2%patch%soil_carbon(1)%carbon)
          call check_close(totalB, totalA, 1.0e-12_wp, 'soil_carbon_on=.false.: pool exactly untouched')
@@ -1085,7 +1086,7 @@ module test_slow_dynamics_diag
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_test_soil_grid, only : geometric_layer_bottoms
    use ed_soil_hydr_lib,         only : SOIL_RETENTION_VG
-   use ed_fast_dynamics,         only : fast_dynamics
+   use ed_fast_dynamics,         only : fast_dynamics, fast_threads_t
    use ed_init,                  only : init_fast_state
    use ed_slow_dynamics, only : advance_slow_dynamics, advance_boundary_dynamics, vegetation_dynamics
    use ed_test_support,          only : banner, build_test_config, check, check_close, check_true
@@ -1100,6 +1101,7 @@ module test_slow_dynamics_diag
    integer(ik), parameter :: NSL = 10_ik
    type(ed_config_t)    :: cfg
    type(polygon_t)      :: poly
+   type(fast_threads_t) :: threads        ! the fast loop's step data, kept over the windows as a run keeps it
    type(soil_profile_t) :: test_profile   ! the site's soil column (use_test_column)
    real(wp)             :: x(8), pool0, pool1, elapsed_yr, frac_expected
    integer(ik)          :: np
@@ -1140,7 +1142,7 @@ contains
       call alloc_patch_diag(poly%patch%diag, max(poly%patch%cap, 1_ik), .true.)
 
       !--- 1. THE FIXTURE MIRRORS THE DRIVER: one fast window weighs exactly one slow step.
-      call fast_dynamics(poly, cfg)
+      call fast_dynamics(poly, cfg, threads)
       call check_close(poly%patch%diag%w(1), cfg%dt_slow, 1.0e-9_wp,                                  &
                        'fast window accumulates exactly dt_slow of weight (the fixture mirrors the driver)')
       elapsed_yr = poly%patch%diag%w(1) / yr_sec
@@ -1156,17 +1158,17 @@ contains
 
       call check(poly%patch%litter_in(1)%leaf_c > 0.0_wp, 'the step actually shed leaf litter')
 
-      call patch_diag_value(poly%patch%diag, PA_LITTER_LEAF, x, np)
+      call patch_diag_value(poly%patch%diag, PA_LITTER_LEAF, x, np, 0.0_wp)
       call check(np >= 1_ik, 'the patch diagnostic block reports at least one slot')
       call check_close(x(1) * elapsed_yr, poly%patch%litter_in(1)%leaf_c, 1.0e-10_wp,                 &
                        'PA_LITTER_LEAF rate x elapsed == the leaf litter amount')
       write(*,'(a,es12.5,a)') '   (leaf litterfall: ', x(1), ' kgC/m2/yr)'
 
-      call patch_diag_value(poly%patch%diag, PA_LITTER_FINEROOT, x, np)
+      call patch_diag_value(poly%patch%diag, PA_LITTER_FINEROOT, x, np, 0.0_wp)
       call check_close(x(1) * elapsed_yr, poly%patch%litter_in(1)%fineroot_c, 1.0e-10_wp,             &
                        'PA_LITTER_FINEROOT rate x elapsed == the fine-root litter amount')
 
-      call patch_diag_value(poly%patch%diag, PA_LITTER_STRUCT, x, np)
+      call patch_diag_value(poly%patch%diag, PA_LITTER_STRUCT, x, np, 0.0_wp)
       call check_close(x(1) * elapsed_yr,                                                             &
                        poly%patch%litter_in(1)%struct_grnd + poly%patch%litter_in(1)%struct_soil,     &
                        1.0e-10_wp, 'PA_LITTER_STRUCT rate x elapsed == the structural litter amount')
@@ -1175,7 +1177,7 @@ contains
       !   3. RECRUITMENT: the same identity against the pool the SAME step credits. The pool is
       ! consumed only on a month boundary, and this step is not one, so its change IS the amount.
       !---~---
-      call patch_diag_value(poly%patch%diag, PA_RECRUIT_NPLANT, x, np)
+      call patch_diag_value(poly%patch%diag, PA_RECRUIT_NPLANT, x, np, 0.0_wp)
       call check(pool1 - pool0 > 0.0_wp, 'the step actually credited the recruit pool')
       call check_close(x(1) * elapsed_yr, pool1 - pool0, 1.0e-10_wp,                                  &
                        'PA_RECRUIT_NPLANT rate x elapsed == the recruit-pool credit')
@@ -1190,13 +1192,13 @@ contains
       block
          call reset_step_diagnostics(poly)                          ! the output has read step 1
          call advance_boundary_dynamics(poly, cfg, .true., .true., no_ledger)  ! new month AND new year
-         call fast_dynamics(poly, cfg)                              ! the next step's window
+         call fast_dynamics(poly, cfg, threads)                              ! the next step's window
          elapsed_yr = poly%patch%diag%w(1) / yr_sec
          call check_close(poly%patch%diag%w(1), cfg%dt_slow, 1.0e-9_wp,                               &
                           'the window after the boundary weighs exactly one slow step')
          frac_expected = 1.0_wp - exp(-cfg%demography%patch_disturbance_rate * 1.0_wp)   ! PATCH_DYNAMICS_INTERVAL
          call check(frac_expected > 0.0_wp, 'the test config actually disturbs')
-         call patch_diag_value(poly%patch%diag, PA_DISTURB_AREA, x, np)
+         call patch_diag_value(poly%patch%diag, PA_DISTURB_AREA, x, np, 0.0_wp)
          call check_close(x(1) * elapsed_yr, frac_expected, 1.0e-9_wp,                                &
                           'PA_DISTURB_AREA rate x elapsed == the area fraction disturbed')
          write(*,'(a,es12.5,a,es12.5,a)') '   (disturbance: reported ', x(1),                         &
@@ -1221,7 +1223,7 @@ contains
                           'slow-only: the slow step weighs the block by dt_slow')
          call check(poly%patch%diag%n == poly%patch%n, 'slow-only: the slow step sets the patch count')
          elapsed_yr = poly%patch%diag%w(1) / yr_sec
-         call patch_diag_value(poly%patch%diag, PA_RECRUIT_NPLANT, x, np)
+         call patch_diag_value(poly%patch%diag, PA_RECRUIT_NPLANT, x, np, 0.0_wp)
          call check(np >= 1_ik .and. pool1 - pool0 > 0.0_wp, 'slow-only: the recruit row has a slot')
          call check_close(x(1) * elapsed_yr, pool1 - pool0, 1.0e-10_wp,                               &
                           'slow-only: PA_RECRUIT_NPLANT rate x elapsed == the recruit-pool credit')
@@ -1319,7 +1321,8 @@ contains
          call check(slow_ledger_failures(led, AT_BOUNDARY(k)) == 0_ik,                                     &
                     'the boundary''s '//trim(BOUNDARY_NAME(k))//' phase closes on carbon, water and energy')
       end do
-      call check(led%decl_gross(SLOW_PHASE_RECRUIT)%carbon > 0.0_wp, 'a recruit''s carbon is declared')
+      call check(led%decl_gross(SLOW_PHASE_RECRUIT)%carbon == 0.0_wp .and. led%decl_gross(SLOW_PHASE_RECRUIT)%energy > 0.0_wp, &
+                 'a recruit''s carbon is its pool''s, and its tissues'' heat is declared')
       call check(led%decl_gross(SLOW_PHASE_COHORT)%carbon > 0.0_wp, 'the cull''s dead carbon is declared')
       call check(led%decl_gross(SLOW_PHASE_DISTURB)%carbon > 0.0_wp, 'the treefall''s dead carbon is declared')
 

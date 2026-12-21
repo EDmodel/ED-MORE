@@ -3,9 +3,11 @@
 
 A field added to cohort_block but missing from one of the allocate, free, grow, move, reorder or copy
 routines is silently left at its old slot, or at its old size, when cohorts are sorted, fused or grown.
-This reads src/state/ed_cohort_state_vars.f90, lists the allocatable components of the type, and names
-each one a routine does not mention. A field a routine leaves alone on purpose is in EXEMPT, with the
-reason.
+The routines are written from src/state/state_fields.toml (scripts/lint/check_state_fields.py), so a
+field in the table is in all of them; this check catches a field declared in the type outside the
+table. It reads src/state/ed_cohort_state_vars.f90, lists the allocatable components of the type, and
+names each one a routine does not mention. A field a routine leaves alone on purpose is in EXEMPT, with
+the reason.
 
 usage: check_cohort_lockstep.py <repository root>
 """
@@ -14,8 +16,8 @@ import sys
 from pathlib import Path
 
 SOURCE = "src/state/ed_cohort_state_vars.f90"
-ROUTINES = ["alloc_cohort_block", "free_cohort_block", "expand_cohort_block", "move_cohort_block",
-            "reorder_cohort_block", "copy_cohort"]
+ROUTINES = ["alloc_cohort_block", "free_cohort_block", "copy_cohort_prefix", "move_cohort_block",
+            "permute_cohort_fields", "copy_cohort_fields"]
 #  routine -> {field: why that routine does not name it}
 EXEMPT = {}
 

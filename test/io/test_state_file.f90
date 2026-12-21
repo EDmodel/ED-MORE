@@ -21,6 +21,10 @@
 !      off its dry matter's quotient over the bulk density reads back that depth, not the quotient
 !      (a build that optimises across files rounds the quotient differently from the run that wrote
 !      the file, so a reader that divided again would not continue that run exactly).
+!   8. a state_format 1 file, which holds the canopy air per kg of moist air (its specific
+!      humidity, its enthalpy per kg of moist air and the dry-air moles its last step held): it
+!      is read as the same air per kg of dry air, r = q/(1 - q) and h = H (1 + r), at the same
+!      temperature, with the dry-air mass of those moles.
 ! A store a restart drops comes back at its default: stomata reopened mid-drought, phenology
 ! reborn at flush 1 and shed 0, soil bone dry at 0 K. Section 1 catches it for every variable
 ! the file holds, and section 2 makes sure a new variable is stamped here before it counts.
@@ -29,10 +33,10 @@ program test_state_file
    use iso_c_binding,           only : c_int, c_size_t, c_double, c_char, c_null_char
    use iso_fortran_env,         only : int64
    use ed_kinds,                only : wp, ik
-   use ed_constants,            only : n_soil_layer_max
+   use ed_constants,            only : n_soil_layer_max, mmdry, cp_air
    use ed_biogeochem_params,    only : N_SOIL_POOL
    use ed_config,               only : ed_config_t, growth_window_steps
-   use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid
+   use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid, cas_enthalpy_to_temp, enthalpy_vapor
    use ed_ground_surface_params, only : LITTER_LAYER, WATER_LAYER, SURFACE_LAYER_KINDS
    use ed_patch_state_vars,     only : set_surface_layer_depth
    use ed_polygon_state_vars,   only : polygon_t, alloc_polygon
@@ -43,7 +47,7 @@ program test_state_file
    use ed_init_bare_ground,     only : init_bare_sites, add_cohort, finalize_init
    use ed_init_restart,         only : restart_file_t, restart_file_open, restart_file_write, restart_file_close, &
                                        read_restart_file, restart_file_slots
-   use ed_time,                 only : ed_time_t
+   use ed_calendar,             only : ed_time_t
    use ed_netcdf_c,             only : NC_NOERR, NC_NOWRITE, nc_open_f, nc_close, nc_inq_varid_f, nc_inq_dimlen,  &
                                        nc_get_vara_double, NC_DOUBLE, nc_def_dim_f, nc_def_var_f, nc_enddef,         &
                                        nc_put_vara_double, nc_inq_dimid, cstr, NC_GLOBAL
@@ -103,6 +107,7 @@ program test_state_file
    character(len=*), parameter :: FILE_O = './test_sf_o-S-20000101000000.nc'   ! a v0.4.1 file
    character(len=*), parameter :: FILE_K = './test_sf_k-S-20000101000000.nc'   ! other surface-layer slots
    character(len=*), parameter :: FILE_F = './test_sf_f-S-20000101000000.nc'   ! a newer state_format
+   character(len=*), parameter :: FILE_M = './test_sf_m-S-20000101000000.nc'   ! state_format 1: moist canopy air
 
    type(ed_config_t)   :: cfg
    type(polygon_t)     :: poly, back
@@ -120,6 +125,7 @@ program test_state_file
    call test_refusals()
    call test_older_file()
    call test_litter_depth_is_read()
+   call test_moist_air_file()
 
    call test_report('test_state_file')
 
@@ -235,7 +241,7 @@ contains
       call write_newer_format('test_sf_f', FILE_F)
       call read_restart_file(back, cfg, FILE_F, rt, found, polygon=1_ik, why=why)
       call check_true('a newer state_format: refused, naming it', .not. found .and.                      &
-                      index(why, 'is state_format 99, which this ED-MORE (state_format 1) does not read') > 0)
+                      index(why, 'is state_format 99, which this ED-MORE (state_format 2) does not read') > 0)
       call read_restart_file(back, cfg, FILE_A, rt, found, polygon=1_ik, why=why)
       call check_true('a file of this state_format is read', found)
       !--- A region's file in a site run, and a site's file (FILE_A, polygon 0) in a region.
@@ -284,6 +290,46 @@ contains
          end associate
       end do
    end subroutine test_older_file
+
+   !---~---
+   !   8. A's canopy-air variables renamed to state_format 1's and filled with what that format
+   ! held: each patch's canopy air at 290 + ip K and a specific humidity of 0.010 + 0.002 ip, its
+   ! enthalpy per kg of moist air, and 800 + 10 ip mol of dry air per m2.
+   !---~---
+   subroutine test_moist_air_file()
+      real(c_double)   :: moist(3, 3)   ! (patch; specific humidity, enthalpy per kg of moist air, dry-air moles)
+      real(wp)         :: mixr
+      integer(ik)      :: ip
+      character(len=2) :: tag
+      print '(a)', '-- 8. a state_format 1 state file, its canopy air per kg of moist air --'
+      do ip = 1_ik, 3_ik
+         moist(ip, 1) = 0.010_wp + 0.002_wp * real(ip, wp)
+         moist(ip, 2) = (1.0_wp - moist(ip, 1)) * cp_air * (290.0_wp + real(ip, wp))                              &
+                        + moist(ip, 1) * enthalpy_vapor(290.0_wp + real(ip, wp))
+         moist(ip, 3) = 800.0_wp + 10.0_wp * real(ip, wp)
+      end do
+      call write_moist_air_state('test_sf_m', FILE_M, moist)
+      call read_restart_file(back, cfg, FILE_M, rt, found, polygon=1_ik)
+      call check_true('state_format 1 file: it is read', found .and. back%patch%n == 3_ik)
+      do ip = 1_ik, 3_ik
+         write(tag, '(i0)') ip
+         mixr = moist(ip, 1) / (1.0_wp - moist(ip, 1))
+         associate (cas => back%patch%cas(ip))
+            call check_close('state_format 1 file, patch '//trim(tag)//': the mixing ratio is q / (1 - q)',       &
+                             cas%can_mixr, mixr, 0.0_wp)
+            call check_close('state_format 1 file, patch '//trim(tag)//': the enthalpy is H (1 + r)',             &
+                             cas%can_enthalpy, moist(ip, 2) * (1.0_wp + mixr), 1.0e-9_wp)
+            call check_close('state_format 1 file, patch '//trim(tag)//': the same vapour per kg of moist air',   &
+                             cas%can_mixr / (1.0_wp + cas%can_mixr), moist(ip, 1), 1.0e-17_wp)
+            call check_close('state_format 1 file, patch '//trim(tag)//': at the temperature the file''s air had', &
+                             cas_enthalpy_to_temp(cas%can_enthalpy, cas%can_mixr), 290.0_wp + real(ip, wp), 1.0e-10_wp)
+            call check_close('state_format 1 file, patch '//trim(tag)//': the dry-air mass of its dry-air moles', &
+                             cas%dry_air_mass, moist(ip, 3) * mmdry, 0.0_wp)
+            call check_close('state_format 1 file, patch '//trim(tag)//': its CO2 as written', cas%can_co2,       &
+                             poly%patch%cas(ip)%can_co2, 0.0_wp)
+         end associate
+      end do
+   end subroutine test_moist_air_file
 
    !--- 7. The litter layers' depths as the file holds them, one ulp off the quotient their matter gives.
    subroutine test_litter_depth_is_read()
@@ -364,6 +410,41 @@ contains
       end do
       call nc_ok(nc_close(ncid), 'close '//path)
    end subroutine write_older_state
+
+   !---~---
+   !   The fixture's state as a state_format 1 file held its canopy air, at path, written as
+   ! prefix: the three canopy-air variables under that format's names, holding moist (specific
+   ! humidity, enthalpy per kg of moist air and dry-air moles, by patch).
+   !---~---
+   subroutine write_moist_air_state(prefix, path, moist)
+      character(len=*), intent(in) :: prefix, path
+      real(c_double),   intent(in) :: moist(:,:)
+      character(len=*), parameter :: NEW_NAME(3) = [character(len=24) :: 'cas_can_mixr_pa', 'cas_can_dry_enthalpy_pa', &
+                                                    'cas_dry_air_mass_pa']
+      character(len=*), parameter :: OLD_NAME(3) = [character(len=26) :: 'cas_can_shv_pa', 'cas_can_enthalpy_pa',   &
+                                                    'cas_air_molar_capacity_pa']
+      integer(c_int)    :: ncid, varid
+      integer(c_size_t) :: n_patch
+      integer           :: k
+      n_patch = int(size(moist, 1), c_size_t)
+      call write_state(poly, prefix, .false., .false.)
+      call nc_ok(nc_open_f(path, NC_WRITE, ncid), 'open '//path)
+      call read_every_attribute(ncid)
+      call nc_ok(nc_redef(ncid), 'redef')
+      call put_global_text(ncid, 'state_format', '1')
+      call nc_ok(nc_enddef(ncid), 'enddef')
+      do k = 1, size(NEW_NAME)
+         call rename_var(ncid, trim(NEW_NAME(k)), trim(OLD_NAME(k)))
+      end do
+      call nc_ok(nc_close(ncid), 'close after the renames')
+      call nc_ok(nc_open_f(path, NC_WRITE, ncid), 'reopen '//path)
+      do k = 1, size(OLD_NAME)
+         call nc_ok(nc_inq_varid_f(ncid, trim(OLD_NAME(k)), varid), 'inq '//trim(OLD_NAME(k)))
+         call nc_ok(nc_put_vara_double(ncid, varid, [0_c_size_t, 0_c_size_t], [1_c_size_t, n_patch], moist(:, k)),   &
+                    'put '//trim(OLD_NAME(k)))
+      end do
+      call nc_ok(nc_close(ncid), 'close '//path)
+   end subroutine write_moist_air_state
 
    !--- The fixture's state at path, written as prefix, its state_format a later one's.
    subroutine write_newer_format(prefix, path)
@@ -503,11 +584,10 @@ contains
             pa%age(ip) = 37.0_wp + real(ip, wp)
             pa%recruit_pool(1:p%n_pft, ip) = [(1.0e-3_wp * real(k, wp) + x, k = 1_ik, p%n_pft)]
             pa%cas(ip)%can_enthalpy = 3.1e5_wp + 1.0e3_wp * x
-            pa%cas(ip)%can_shv      = 0.011_wp + 1.0e-3_wp * x
+            pa%cas(ip)%can_mixr     = 0.011_wp + 1.0e-3_wp * x
             pa%cas(ip)%can_co2      = 415.0_wp + x
             pa%cas(ip)%can_temp     = 291.0_wp + x
-            pa%cas(ip)%air_mass_capacity  = 24.0_wp + x
-            pa%cas(ip)%air_molar_capacity = 820.0_wp + 10.0_wp * x
+            pa%cas(ip)%dry_air_mass = 24.0_wp + x
             associate (gs => pa%ground_surface(ip))
                gs%dry_mass(LITTER_LAYER) = 1.3_wp + x
                gs%water(LITTER_LAYER)    = 0.8_wp + x

@@ -119,7 +119,7 @@ machine precision.
 
 | Store | Type | Prognostic variable(s) | Diagnosed |
 |---|---|---|---|
-| Canopy air space | `cas_state_t` | `can_enthalpy`, `can_shv`, `can_co2` (`can_depth` is set by the slow step) | `can_temp` |
+| Canopy air space | `cas_state_t` | `can_enthalpy`, `can_mixr`, `can_co2`, per unit of dry air (`can_depth` is set by the slow step) | `can_temp` |
 | Soil water and heat | `soil_state_t` | `theta(:)` [m³ m⁻³], `energy(:)` [J m⁻³] | `temp`, `fliq`; `psi_soil` |
 | The water layer (snow, ice and ponded water; its free water is the pond), slot `WATER_LAYER` | `ground_surface_state_t` | `water` [kg m⁻²], `energy` [J m⁻²], `depth` [m], its matrix's | `temp`, `fliq` |
 | The litter, its own node, slot `LITTER_LAYER` | `ground_surface_state_t` | `dry_mass`, `water` [kg m⁻²], `energy` [J m⁻²]; `depth` [m] derived from its matter and stored | `temp`, `fliq` |
@@ -206,7 +206,7 @@ both cold.
 | canopy interception, rain and snow | `ed_canopy_water`: `canopy_interception`, `intercept_cohort` |
 | soil thermal (implicit BE heat) | `ed_soil_heat`: `soil_energy_step_implicit` (tridiagonal solve: `thomas_solve`, `ed_linear_algebra`) |
 | leaf/wood energy | `ed_plant_energy`: `tissue_energy_balance` — one kernel for leaf and wood, the exact relaxation of the tissue's heat store (`store_hcap_per_dt`), whose zero-capacity limit is the steady balance; every cohort, `canopy_tissue_energy` |
-| the ground's surface stack (water layer and litter over the soil top) and the bare soil's fluxes | `ed_surface`: `ground_surface_exchange`, `surface_stack_balance`, `surface_node_balance`, `ground_surface_fluxes` |
+| the ground's surface stack (water layer and litter over the soil top) and the bare soil's fluxes | `ed_surface`: `build_surface_stack`, `surface_stack_exchange`, `ground_surface_exchange`, `surface_stack_balance`, `surface_node_balance`, `ground_surface_fluxes` |
 | soil heterotrophic Rh | `ed_respiration`: `heterotrophic_respiration`; per patch and sub-step, `ed_fast_integ_frozen`: `patch_heterotrophic_respiration` |
 | the ground's stage, the water layer's mass, cover and commit | `ed_fast_integ_frozen`: `ground_stage`; `ed_water_layer`: `water_layer_stage`, `water_layer_cover_of`, `water_layer_commit`, `commit_surface_layer_exchange` |
 | the step, the march + RK45→ESDIRK2 rescue | `ed_fast_integ_stepper`: `fast_step`, `adaptive_march` |

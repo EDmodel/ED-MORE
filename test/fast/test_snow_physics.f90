@@ -160,7 +160,7 @@ contains
       real(wp), parameter :: T_GRID = 263.15_wp    ! [K] a temperature of the fit's grid, as 0 K/m and 250 kg/m3 are
       real(wp) :: r3
       print '(a)', 'test_grain_growth:'
-      call load_snow_tables(p, tables)
+      call load_snow_tables(tables)
       once(1) = layer_of(ICE, THICK, T_GRID, 0.0_wp, R)
       twice   = once
       flat    = once
@@ -207,7 +207,7 @@ contains
       real(wp), parameter :: R = 100.0e-6_wp
       real(wp) :: fine(2), coarse(2), beam(2), low(2), high(2), summed(2)
       print '(a)', 'test_snow_albedo:'
-      call load_snow_tables(p, tables)
+      call load_snow_tables(tables)
       call check('the fit starts at 54.5 um', tables%growth_r0, 54.5e-6_wp, 1.0e-12_wp)
       call check_true('the table falls with the grains'' size',                                                 &
                       all(tables%albedo(2:, :, :) <= tables%albedo(:N_ALBEDO_Z - 1_ik, :, :)), tables%albedo(1, 1, 1))

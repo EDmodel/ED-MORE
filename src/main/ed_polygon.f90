@@ -15,15 +15,17 @@
 !---~---
 module ed_polygon
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-   use ed_kinds,                      only : wp, ik
-   use ed_config,                     only : ed_config_t
-   use ed_time,                       only : ed_time_t, calendar_step_t, time_to_string
+   use ed_kinds,                      only : wp, ik, lk
+   use ed_config,                     only : ed_config_t, SLOW_LEDGER_CLOSURE
+   use ed_calendar,                   only : ed_time_t, calendar_step_t, time_to_string, time_lt
+   use ed_timer,                      only : clock_now, add_time_since, TM_POLY_STEP, TM_OUTPUT_TICK, TM_STATE_CHECK
    use ed_budget_check,               only : budget_report
    use ed_cohort_state_vars,          only : cohort_bad_field, cohort_field_finite, cohort_field_name
    use ed_patch_state_vars,           only : canopy_air_bad_field, canopy_air_field_name
    use ed_polygon_state_vars,         only : polygon_t, reset_step_diagnostics
    use ed_state_coupling,             only : restructure_due, raise_restructure
    use ed_stepper,                    only : run_ledgers_t, advance_one_step
+   use ed_fast_dynamics,              only : fast_threads_t
    use ed_fast_integ_types,           only : WORK_WATER_NFAIL, WORK_WATER_FORCED_NEWTON, WORK_WATER_FORCED_FAST,   &
                                              WORK_WATER_FORCED_CUT, WORK_WATER_FORCED_COHORT,                      &
                                              WORK_WATER_NODE_UNSOLVED, WORK_STACK_NEWTON, WORK_STACK_FALLBACK,     &
@@ -61,7 +63,6 @@ module ed_polygon
    !---~---
    type :: polygon_run_t
       character(len=40)   :: label = ''                   ! how messages name it ('' for a site run)
-      integer(ik)         :: patch_threads = 1_ik         ! the patch loop's threads ([run].n_threads, or 1)
       type(met_cursor_t)  :: met_cur                      ! set only if forcing_on
       type(run_ledgers_t) :: ledgers                      ! its conservation ledgers over the run
       !---~---
@@ -74,26 +75,24 @@ module ed_polygon
       logical             :: sensor_warned = .false.      ! the outgrown-sensor warning has been printed (polygon_step)
       real(wp)            :: area_start = 0.0_wp          ! the patch areas' sum at the start
       integer(ik)         :: status = RUN_OK           ! the last step's status
+      integer(ik)         :: n_step = 0_ik                ! slow steps taken, for the state check's cadence
    end type polygon_run_t
 
 contains
 
    !---~---
    !   polygon_prepare -- the run record of a polygon whose start is complete
-   ! (init_polygon), on a freshly allocated record: its starting area, its patch threads,
-   ! its forcing cursor at the polygon's cell and location, and whether its slow ledger
-   ! books.
+   ! (init_polygon), on a freshly allocated record: its starting area, its forcing cursor at
+   ! the polygon's cell and location, and whether its slow ledger books.
    !---~---
-   subroutine polygon_prepare(cfg, met_src, cell, poly, run, patch_threads, verbose)
+   subroutine polygon_prepare(cfg, met_src, cell, poly, run, verbose)
       type(ed_config_t),   intent(in)    :: cfg
       type(met_source_t),  intent(in)    :: met_src
       integer(ik),         intent(in)    :: cell            ! the polygon's cell in the forcing source's list
       type(polygon_t),     intent(in)    :: poly
       type(polygon_run_t), intent(inout) :: run
-      integer(ik),         intent(in)    :: patch_threads   ! [run].n_threads for one polygon, 1 for a region's
       logical,             intent(in)    :: verbose
       run%area_start    = total_area(poly)
-      run%patch_threads = patch_threads
       if (cfg%fast_biophysics_on) then
          if (cfg%forcing%forcing_on) then
             call met_cursor_init(met_src, run%met_cur, cell, poly%latitude_deg, poly%longitude_deg,      &
@@ -102,6 +101,10 @@ contains
          if (verbose) write(*,'(a)') ' fast  : sub-daily biophysics ON'
       end if
       run%ledgers%slow%active = cfg%slow_on .and. cfg%slow_ledger_on
+      run%ledgers%slow%closure_only = cfg%slow_ledger_level == SLOW_LEDGER_CLOSURE
+      !--- The numerics report's clocks run only when it is asked for.
+      run%ledgers%times%on = cfg%numerics_report
+      run%ledgers%slow%times%on = cfg%numerics_report
    end subroutine polygon_prepare
 
    !---~---
@@ -109,20 +112,24 @@ contains
    ! in the order of processes), the output tick, the step's diagnostics zeroed and the
    ! restructuring a month boundary owes, and the state guard. The step's forcing is
    ! already loaded into `met_src`; closed output records are queued in the polygon's
-   ! buffers, `out_bufs`.
+   ! buffers, `out_bufs`. `threads` is the run's fast-loop records, one of each per thread,
+   ! kept over the run; the step's patches run as tasks of the calling team (ed_fast_dynamics).
    !---~---
-   subroutine polygon_step(cfg, met_src, out_files, out_bufs, poly, run, step, status)
+   subroutine polygon_step(cfg, met_src, out_files, out_bufs, poly, run, threads, step, status)
       type(ed_config_t),      intent(in)    :: cfg
       type(met_source_t),     intent(in)    :: met_src
       type(output_files_t),   intent(in)    :: out_files
       type(output_buffers_t), intent(inout) :: out_bufs   ! this polygon's share of out_files
       type(polygon_t),        intent(inout) :: poly
       type(polygon_run_t),    intent(inout) :: run
+      type(fast_threads_t),   intent(inout) :: threads
       type(calendar_step_t),  intent(in)    :: step
       integer(ik),            intent(out)   :: status
       integer(ik) :: n_cohort_max
+      integer(lk) :: tick0, tick   ! [clock ticks] the timers' laps (0 with the report off)
       logical     :: restructured
 
+      tick0 = clock_now(run%ledgers%times)
       !---~---
       !   The coupled step (ed_stepper): the restructuring the last step's boundary owes, the
       ! thermal acclimation, the fast loop, which stages its sub-steps in `out_bufs` when the
@@ -130,8 +137,8 @@ contains
       ! patches or cohorts, so the most a restructuring left are counted after it.
       !---~---
       restructured = restructure_due(poly%deferred)
-      call advance_one_step(poly, cfg, run%ledgers, met_src=met_src, met_cur=run%met_cur,               &
-                            step_start=step%start, out_bufs=out_bufs, patch_threads=run%patch_threads)
+      call advance_one_step(poly, cfg, run%ledgers, threads, met_src=met_src, met_cur=run%met_cur,      &
+                            step_start=step%start, out_bufs=out_bufs)
       call warn_outgrown_sensor(cfg, run, label_of(run), time_to_string(step%start))
       if (restructured) then
          if (poly%patch%n > run%most_patches) then
@@ -150,7 +157,9 @@ contains
       ! step and its state at its end -- into the slower tiers' windows that hold its start,
       ! closing each period its end has left and queueing it for the I/O phase.
       !---~---
+      tick = clock_now(run%ledgers%times)
       if (out_files%enabled) call output_tick(out_files, out_bufs, poly, step, cfg%dt_slow, cfg%dt_fast)
+      call add_time_since(run%ledgers%times, TM_OUTPUT_TICK, tick)
 
       !---~---
       !   The output has read the step: zero its diagnostics. A step that ends on a month
@@ -161,8 +170,18 @@ contains
       call reset_step_diagnostics(poly)
       call raise_restructure(poly%deferred, step%new_month, step%new_year, cfg%slow_on)
 
-      status = check_polygon_state(cfg, poly, run, step%end)
+      !---~---
+      !   The state guard, every [run].state_check_every steps (every step by default) and on
+      ! the run's last: a failure between checks is found that many steps late.
+      !---~---
+      run%n_step = run%n_step + 1_ik
+      status = RUN_OK
+      tick = clock_now(run%ledgers%times)
+      if (mod(run%n_step, cfg%state_check_every) == 0_ik .or. .not. time_lt(step%end, cfg%end_time))     &
+         status = check_polygon_state(cfg, poly, run, step%end)
+      call add_time_since(run%ledgers%times, TM_STATE_CHECK, tick)
       run%status = status
+      call add_time_since(run%ledgers%times, TM_POLY_STEP, tick0)
 
    end subroutine polygon_step
 
@@ -314,9 +333,14 @@ contains
                run%ledgers%face%worst, ' kg/m2   mean |resid| = ',                                   &
                run%ledgers%face%abs_sum / max(real(run%ledgers%face%n_check, wp), 1.0_wp),            &
                ' kg/m2   checks = ', run%ledgers%face%n_check
+         !---~---
+         !   A fast step whose water network took a sub-step unconverged goes on with it, and
+         ! [fast].debug_error does not stop it: the count and the forced sub-steps below say so.
+         !---~---
          if (run%ledgers%face%n_fail > 0_ik)                                                        &
             write(*,'(a,i0,a)') ' WARNING: ', run%ledgers%face%n_fail,                                &
-               ' soil-water solves did not converge (see [fast].debug_error to make this fatal)'
+               ' fast steps went on past a soil-water solve that did not converge (forced[water] below;' &
+               // ' [fast].debug_error does not stop on these)'
          !---~---
          !   Why: the water network's sub-steps taken although unconverged, those whose Newton had
          ! not converged (the rest failed the error filter), those of them over which it held still,
@@ -341,9 +365,15 @@ contains
                write(*,'(a,i0,a,i0)') ' surface stack: newton iterations = ', w(WORK_STACK_NEWTON),         &
                   '  gauss-seidel fallbacks = ', w(WORK_STACK_FALLBACK)
          end associate
-         if (run%ledgers%energy%n_fail + run%ledgers%water%n_fail > 0_ik)                          &
-            write(*,'(a,i0,a)') ' WARNING: ', run%ledgers%energy%n_fail + run%ledgers%water%n_fail,   &
-               ' whole-column budget checks breached tolerance (see [fast].debug_error to make this fatal)'
+         !---~---
+         !   The whole-column checks: the energy and water budgets, and the splits of the enthalpy outflow
+         ! and inflow, the precipitation and NEE into their parts.
+         !---~---
+         associate (n_fail => run%ledgers%energy%n_fail + run%ledgers%water%n_fail + run%ledgers%split_fail)
+            if (n_fail > 0_ik)                                                                       &
+               write(*,'(a,i0,a)') ' WARNING: ', n_fail,                                               &
+                  ' whole-column budget checks breached tolerance (see [fast].debug_error to make this fatal)'
+         end associate
       end if
       !---~---
       !   Fusion targets the tolerance ceilings overrode. Silent when every restructuring

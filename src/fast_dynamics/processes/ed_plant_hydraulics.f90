@@ -268,6 +268,10 @@ contains
       real(wp),            intent(out) :: s, ds_dpsi_w, ds_dpsi_l                 ! [kg/m2/s], [kg/m2/s/MPa], [kg/m2/s/MPa]
       real(wp) :: dpsi, keff, dk_dw, dk_dl, mid, drive
       dpsi = psi_w - psi_l
+      if (quadratic_vulnerability(psi_w, psi_l, kexp)) then
+         call sapflow_quadratic(k_cond, psi_w, psi_l, grav, psi50, s, ds_dpsi_w, ds_dpsi_l)
+         return
+      end if
       if (abs(dpsi) > KIRCHHOFF_EPS) then
          keff  = k_cond * kirchhoff_difference(psi_w, psi_l, psi50, kexp, table) / dpsi
          dk_dw = (k_cond * kirchhoff_slope(psi_w, psi50, kexp, table) - keff) / dpsi
@@ -286,26 +290,55 @@ contains
    end subroutine xylem_sapflow
 
    !---~---
+   !   Whether xylem_sapflow takes sapflow_quadratic: a vulnerability exponent of 2, both ends at
+   ! or below zero potential and further apart than KIRCHHOFF_EPS, the commonest case.
+   !---~---
+   elemental logical function quadratic_vulnerability(psi_w, psi_l, kexp) result(yes)
+      real(wp), intent(in) :: psi_w, psi_l, kexp   ! [MPa], [MPa], [-]
+      yes = abs(kexp - 2.0_wp) < KEXP_TOL .and. psi_w <= 0.0_wp .and. psi_l <= 0.0_wp            &
+            .and. abs(psi_w - psi_l) > KIRCHHOFF_EPS
+   end function quadratic_vulnerability
+
+   !---~---
+   !   xylem_sapflow's sapflow and slopes where quadratic_vulnerability holds: the Kirchhoff
+   ! difference one arctangent (kirchhoff_difference's) and the retained fractions 1/(1 + r^2)
+   ! (conductance_retained_fraction's), with no branch.
+   !---~---
+   elemental subroutine sapflow_quadratic(k_cond, psi_w, psi_l, grav, psi50, s, ds_dpsi_w, ds_dpsi_l)
+      real(wp), intent(in)  :: k_cond, psi_w, psi_l, grav, psi50   ! as xylem_sapflow's
+      real(wp), intent(out) :: s, ds_dpsi_w, ds_dpsi_l             ! as xylem_sapflow's
+      real(wp) :: dpsi, r_w, r_l, keff, dk_dw, dk_dl, drive
+      dpsi  = psi_w - psi_l
+      r_w   = psi_w / psi50
+      r_l   = psi_l / psi50
+      keff  = k_cond * (psi50 * atan((r_w - r_l) / (1.0_wp + r_w * r_l))) / dpsi
+      dk_dw = (k_cond * (1.0_wp / (1.0_wp + r_w * r_w)) - keff) / dpsi
+      dk_dl = (keff - k_cond * (1.0_wp / (1.0_wp + r_l * r_l))) / dpsi
+      keff  = keff + k_cond * XYLEM_RETAINED_MIN
+      drive = dpsi - grav
+      s         = keff * drive
+      ds_dpsi_w = dk_dw * drive + keff
+      ds_dpsi_l = dk_dl * drive - keff
+   end subroutine sapflow_quadratic
+
+   !---~---
    !   A cohort's root water uptake [kg/m2/s] from one soil layer: g_rhizo K_soil times
    ! the ramp of the driving force psi_soil + grav_head z_soil - psi_wood, so a root
    ! never loses water to drier soil (docs/science/plant_hydraulics.md eq. (15)).
-   ! Outside the corner the ramp repeats smooth_max0, inlined for speed.
+   ! The ramp is smooth_max0's, written without branches so a loop over layers computes
+   ! them together: with t the force's share of the corner's width, held to [0, 1], the
+   ! ramp is force t (2 - t) and its slope t (4 - 3t), which are zero below the corner,
+   ! smooth_max0's cubic inside it and the force itself (slope one) above it, exactly.
    !---~---
    elemental subroutine root_water_uptake(g_rhizo, k_soil, psi_soil, z_soil, psi_wood, u,             &
                                           du_dpsi_soil, du_dpsi_wood, du_dk)
       real(wp), intent(in)  :: g_rhizo, k_soil, psi_soil, z_soil, psi_wood   ! [kg/m3/MPa], [m/s], [MPa], [m] (< 0), [MPa]
       real(wp), intent(out) :: u, du_dpsi_soil, du_dpsi_wood, du_dk   ! [kg/m2/s], [kg/m2/s/MPa] (twice), [kg/m2/s per m/s]
-      real(wp) :: force, drive, dramp
-      force = psi_soil + grav_head * z_soil - psi_wood
-      if (force >= UPTAKE_RAMP_WIDTH) then
-         drive = force
-         dramp = 1.0_wp
-      else if (force <= 0.0_wp) then
-         drive = 0.0_wp
-         dramp = 0.0_wp
-      else
-         call smooth_max0(force, UPTAKE_RAMP_WIDTH, drive, dramp)
-      end if
+      real(wp) :: force, t, drive, dramp
+      force = max(psi_soil + grav_head * z_soil - psi_wood, 0.0_wp)
+      t     = min(force / UPTAKE_RAMP_WIDTH, 1.0_wp)
+      drive = force * t * (2.0_wp - t)
+      dramp = t * (4.0_wp - 3.0_wp * t)
       u            = g_rhizo * k_soil * drive
       du_dpsi_soil = g_rhizo * k_soil * dramp
       du_dpsi_wood = -du_dpsi_soil
@@ -313,45 +346,43 @@ contains
    end subroutine root_water_uptake
 
    !---~---
-   !   root_water_uptake for every layer of a cohort's profile, and nothing from a
-   ! layer without roots (g_rhizo <= 0). The wood's derivative is minus the soil's,
-   ! so it is not returned.
+   !   root_water_uptake for every layer of a cohort's profile, each layer's rhizosphere
+   ! times its roots' contact with it: a layer without roots or contact (their product
+   ! zero) gives zeros by the same formula, so the layers go through together. The wood's
+   ! derivative is minus the soil's, so it is not returned.
    !---~---
-   pure subroutine root_water_uptake_profile(nsl, g_rhizo, k_soil, psi_soil, z_soil, psi_wood, u,      &
+   pure subroutine root_water_uptake_profile(nsl, g_rhizo, contact, k_soil, psi_soil, z_soil, psi_wood, u, &
                                              du_dpsi_soil, du_dk)
       integer(ik), intent(in)  :: nsl   ! number of soil layers
       real(wp),    intent(in)  :: g_rhizo(nsl), k_soil(nsl), psi_soil(nsl), z_soil(nsl), psi_wood   ! as root_water_uptake's
+      real(wp),    intent(in)  :: contact(nsl)                                                    ! [-] root-soil contact
       real(wp),    intent(out) :: u(nsl), du_dpsi_soil(nsl), du_dk(nsl)                           ! as root_water_uptake's
       real(wp)    :: du_dpsi_wood
       integer(ik) :: k
       do k = 1_ik, nsl
-         if (g_rhizo(k) <= 0.0_wp) then
-            u(k) = 0.0_wp
-            du_dpsi_soil(k) = 0.0_wp
-            du_dk(k) = 0.0_wp
-            cycle
-         end if
-         call root_water_uptake(g_rhizo(k), k_soil(k), psi_soil(k), z_soil(k), psi_wood, u(k),          &
-                                du_dpsi_soil(k), du_dpsi_wood, du_dk(k))
+         call root_water_uptake(max(g_rhizo(k) * contact(k), 0.0_wp), k_soil(k), psi_soil(k), z_soil(k), psi_wood, &
+                                u(k), du_dpsi_soil(k), du_dpsi_wood, du_dk(k))
       end do
    end subroutine root_water_uptake_profile
 
    !---~---
-   !   A leaf's transpiration [kg/m2/s], limited by the water it holds: the stomata's
-   ! demand while its symplastic relative water content r is above r_close, the
-   ! content at the closing potential, and the demand times r/r_close below it, so
-   ! the leaf never empties (docs/science/soil_plant_water.md eq. (3)). Inside the
-   ! rounded corner the demand's share exceeds one, by up to 4/27 of
-   ! TRANSP_CLOSE_WIDTH/r_close.
+   !   A leaf's transpiration [kg/m2/s], limited by the water it holds: a loss
+   ! (e_demand > 0) is the stomata's demand while the symplastic relative water
+   ! content r is above r_close, the content at the closing potential, and the demand
+   ! times r/r_close below it, so the leaf never empties. An uptake (e_demand < 0)
+   ! does not draw on the leaf's water and passes whole, however dry the leaf
+   ! (docs/science/soil_plant_water.md eq. (3)). Inside the rounded corner a loss's
+   ! share exceeds one, by up to 4/27 of TRANSP_CLOSE_WIDTH/r_close.
    !---~---
    elemental subroutine supply_limited_transpiration(e_demand, r, r_close, e, de_dr)
       real(wp), intent(in)  :: e_demand, r, r_close   ! [kg/m2/s], [-], [-]
       real(wp), intent(out) :: e, de_dr               ! [kg/m2/s], [kg/m2/s] per unit r
-      real(wp) :: excess, dexcess, share
+      real(wp) :: excess, dexcess, share, loss
       call smooth_max0(r - r_close, TRANSP_CLOSE_WIDTH, excess, dexcess)
       share = (r - excess) / r_close
-      e     = e_demand * share
-      de_dr = e_demand * (1.0_wp - dexcess) / r_close
+      loss  = max(e_demand, 0.0_wp)                   ! [kg/m2/s] the part the leaf's water limits
+      e     = loss * share + min(e_demand, 0.0_wp)
+      de_dr = loss * (1.0_wp - dexcess) / r_close
    end subroutine supply_limited_transpiration
 
 end module ed_plant_hydraulics

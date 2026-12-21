@@ -24,7 +24,7 @@ program test_plant_phenology
    use ed_test_assert, only : check_close, check_true, test_report
    use ed_kinds,             only : wp, ik
    use ed_constants,         only : yr_day
-   use ed_time,              only : daylength
+   use ed_solar_geometry,    only : daylength
    use ed_plant_phenology,   only : pheno_env_t, pheno_state_t, pheno_out_t,               &
                                     phenology_kernel, leaf_turnover_step, turnover_gate
    use ed_pft_params, only : phenology_traits_t, CUE_NONE, CUE_TEMP, CUE_LIGHT, CUE_WATER, CUE_ALL

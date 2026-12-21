@@ -31,6 +31,8 @@ program test_canopy_water
    use ed_kinds,          only : wp, ik
    use ed_canopy_water,   only : intercept_cohort, absorb_surface_water, precip_stream_t, canopy_water_law_t,    &
                                  canopy_water_out_t, alloc_canopy_water_out, canopy_interception,              &
+                                 interception_structure_t, build_interception_structure, capture_fraction,     &
+                                 unload_fraction,                                                              &
                                  check_surface_water, surface_water_below_floor
    use ed_constants,      only : t_3ple
    use ed_therm_lib,      only : internal_energy_liquid, internal_energy_ice
@@ -166,6 +168,7 @@ contains
       type(canopy_water_law_t), parameter :: LAW = canopy_water_law_t(alpha_pi=1.0_wp, cover_liq=2.0_wp / 3.0_wp,   &
                                                                        cover_ice=0.15_wp, unload_length=1.56e5_wp)
       type(canopy_water_out_t) :: out
+      type(interception_structure_t) :: crowns
       type(precip_stream_t)    :: top, through, mid, end_of
       real(wp) :: leaf_w(N), wood_w(N), leaf_fliq(N), wood_fliq(N), leaf_t(N), wood_t(N)
       real(wp) :: lai(N), wai(N), kl(N), kw(N), ml(N), mw(N), mil(N), miw(N)
@@ -201,20 +204,23 @@ contains
             wood_w(1) = 0.05_wp
          end if
          call alloc_canopy_water_out(out, N)
-         call canopy_interception(N, top, leaf_w, wood_w, leaf_fliq, wood_fliq, leaf_t, wood_t, lai, wai, kl, kw, ml, mw, &
-                                  mil, miw, LAW, WIND, DT, out, through)
+         call build_interception_structure(N, lai, wai, kl, kw, ml, mw, mil, miw, LAW%alpha_pi, crowns)
+         call canopy_interception(N, top, leaf_w, wood_w, leaf_fliq, wood_fliq, leaf_t, wood_t, crowns, LAW, WIND, DT, &
+                                  out, through)
          !--- Cohort by cohort, the second on what the first lets pass.
          call intercept_cohort(top, [leaf_w(1), wood_w(1)], [1.0_wp, 1.0_wp], [leaf_t(1), wood_t(1)], [lai(1), wai(1)],  &
-                               [kl(1), kw(1)], [ml(1), mw(1)], [mil(1), miw(1)], LAW, WIND, DT, mid, change, transfer,    &
-                               capture, capture_h, unload, cap, sigma, fcov, ein)
+                               capture_fraction(LAW%alpha_pi, kl(1), lai(1), kw(1), wai(1)), [ml(1), mw(1)],               &
+                               [mil(1), miw(1)], LAW, unload_fraction(WIND, DT, LAW%unload_length), DT, mid, change,     &
+                               transfer, capture, capture_h, unload, cap, sigma, fcov, ein)
          call check(tag//'the first cohort leaf change is intercept_cohort''s', out%intercept_leaf(1), change(1), 0.0_wp)
          call check(tag//'the first cohort wood change is intercept_cohort''s', out%intercept_wood(1), change(2), 0.0_wp)
          call check(tag//'the first cohort catch is intercept_cohort''s', out%capture_leaf(1) + out%capture_wood(1),     &
                     sum(capture), 0.0_wp)
          ein_sum = ein
          call intercept_cohort(mid, [leaf_w(2), wood_w(2)], [1.0_wp, 1.0_wp], [leaf_t(2), wood_t(2)], [lai(2), wai(2)],   &
-                               [kl(2), kw(2)], [ml(2), mw(2)], [mil(2), miw(2)], LAW, WIND, DT, end_of, change, transfer, &
-                               capture, capture_h, unload, cap, sigma, fcov, ein)
+                               capture_fraction(LAW%alpha_pi, kl(2), lai(2), kw(2), wai(2)), [ml(2), mw(2)],               &
+                               [mil(2), miw(2)], LAW, unload_fraction(WIND, DT, LAW%unload_length), DT, end_of, change,  &
+                               transfer, capture, capture_h, unload, cap, sigma, fcov, ein)
          ein_sum = ein_sum + ein
          call check(tag//'the second cohort leaf change is intercept_cohort''s on the first''s throughfall and drip',    &
                     out%intercept_leaf(2), change(1), 0.0_wp)
@@ -258,16 +264,18 @@ contains
    !---~---
    subroutine test_evaporation_limit()
       type(canopy_water_out_t) :: veg
+      type(interception_structure_t) :: crowns
       type(precip_stream_t)    :: through
       type(canopy_water_law_t) :: law
       print '(a)', 'test_evaporation_limit:'
       call alloc_canopy_water_out(veg, 2_ik)
       law = canopy_water_law_t(alpha_pi=1.0_wp, cover_liq=1.0_wp, cover_ice=1.0_wp, unload_length=1.0e6_wp)
+      call build_interception_structure(2_ik, [1.0_wp, 1.0_wp], [0.0_wp, 0.0_wp], [0.5_wp, 0.5_wp], [0.5_wp, 0.5_wp],  &
+                                        [0.2_wp, 0.2_wp], [0.2_wp, 0.2_wp], [0.2_wp, 0.2_wp], [0.2_wp, 0.2_wp],         &
+                                        law%alpha_pi, crowns)
       call canopy_interception(2_ik, precip_stream_t(rain=0.0_wp, snow=0.0_wp, rain_h=0.0_wp, snow_h=0.0_wp),         &
                                [0.01_wp, 0.2_wp], [0.0_wp, 0.0_wp], [1.0_wp, 1.0_wp], [1.0_wp, 1.0_wp],              &
-                               [280.0_wp, 280.0_wp], [280.0_wp, 280.0_wp], [1.0_wp, 1.0_wp], [0.0_wp, 0.0_wp],        &
-                               [0.5_wp, 0.5_wp], [0.5_wp, 0.5_wp], [0.2_wp, 0.2_wp], [0.2_wp, 0.2_wp],               &
-                               [0.2_wp, 0.2_wp], [0.2_wp, 0.2_wp], law, 0.0_wp, 100.0_wp, veg, through)
+                               [280.0_wp, 280.0_wp], [280.0_wp, 280.0_wp], crowns, law, 0.0_wp, 100.0_wp, veg, through)
       call check('the supply is the water the leaf holds, over the step', veg%supply_leaf(1), 0.01_wp / 100.0_wp, 1.0e-14_wp)
       call check('a full leaf supplies all it holds', veg%supply_leaf(2), 0.2_wp / 100.0_wp, 1.0e-14_wp)
       call check('a surface with no water supplies none', veg%supply_wood(1), 0.0_wp, 0.0_wp)
@@ -313,14 +321,15 @@ contains
       real(wp),              intent(out) :: change(2), transfer, capture(2), capture_h, unload(2), cap(2), sigma
       real(wp),              intent(out) :: frozen_cover, enth_in
       real(wp), optional,    intent(in)  :: k_int(2)
+      type(canopy_water_law_t), parameter :: LAW = canopy_water_law_t(alpha_pi=1.0_wp, cover_liq=2.0_wp / 3.0_wp,   &
+                                                                       cover_ice=0.15_wp, unload_length=1.56e5_wp)
       real(wp) :: k(2)
       k = 0.5_wp
       if (present(k_int)) k = k_int
-      call intercept_cohort(above, w, fliq, [temp, temp], [2.0_wp, 0.5_wp], k, [0.1_wp, 0.1_wp], [6.0_wp, 6.0_wp],   &
-                            canopy_water_law_t(alpha_pi=1.0_wp, cover_liq=2.0_wp / 3.0_wp, cover_ice=0.15_wp,      &
-                                               unload_length=1.56e5_wp),                                           &
-                            wind, dt, below, change, transfer, capture, capture_h, unload, cap, sigma, frozen_cover, &
-                            enth_in)
+      call intercept_cohort(above, w, fliq, [temp, temp], [2.0_wp, 0.5_wp],                                       &
+                            capture_fraction(LAW%alpha_pi, k(1), 2.0_wp, k(2), 0.5_wp), [0.1_wp, 0.1_wp],          &
+                            [6.0_wp, 6.0_wp], LAW, unload_fraction(wind, dt, LAW%unload_length), dt, below, change, &
+                            transfer, capture, capture_h, unload, cap, sigma, frozen_cover, enth_in)
    end subroutine one_cohort
 
    !---~---

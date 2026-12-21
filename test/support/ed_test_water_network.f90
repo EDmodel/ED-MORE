@@ -24,6 +24,7 @@ module ed_test_water_network
    use ed_soil_derive, only : build_profile_hydraulics
    use ed_test_soil_grid, only : geometric_layer_bottoms
    use ed_soil_water, only : ground_evap_env_t, slot_evaporation_setup, porous_cover_path
+   use ed_ground_surface_params, only : LITTER_LAYER, N_POROUS
    implicit none
 
    !---~---
@@ -161,6 +162,7 @@ contains
          end do
       end associate
       allocate(st%drive%e_demand(n))
+      allocate(st%drive%porous_kirchhoff(N_POROUS))   ! Campbell layers: their curves need no table
       st%drive%e_demand = e_total * lai_share
       st%drive%rain = 0.0_wp
       st%drive%pond_capacity = 5.0_wp          ! [kg/m2] the shipped [ground_surface_layer.water].pond_capacity
@@ -184,6 +186,7 @@ contains
       real(wp) :: liq
       if (d_lit > 0.0_wp) then
          o%n = o%n + 1_ik
+         o%slot(o%n) = LITTER_LAYER
          call build_soil_layer_curve(SOIL_RETENTION_CAMPBELL, 0.98_wp, 0.01_wp, -0.0103_wp, 2.3_wp, 1.83e-3_wp,        &
                                      d_lit, o%curve(o%n))
          o%depth(o%n) = d_lit

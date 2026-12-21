@@ -8,7 +8,7 @@
 module ed_test_support
    use ed_kinds,        only : wp, ik
    use ed_constants,    only : day_sec
-   use ed_time,         only : ed_time_t
+   use ed_calendar,     only : ed_time_t
    use ed_pft_params,   only : pft_table_t, PATH_C3, PATH_C4
    use ed_config,       only : ed_config_t, derive_parameters, INIT_BARE, alloc_pft_table
    use ed_fast_params,  only : INTEG_ESDIRK2

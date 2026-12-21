@@ -483,7 +483,9 @@ so both ends close in. It needs far fewer residual evaluations than bisection an
 bracket is narrower than the tolerance `CI_TOL_PPM` (10⁻³ µmol mol⁻¹):
 
 - **Night / closed branch** — if the best-case net rate $A(C_a) \le 0$, stomata sit at $g_0$ and
-  the solve returns immediately.
+  the solve returns immediately. A leaf no PAR reaches goes there before the rates are evaluated: its
+  electron transport is zero, so at $C_a$ its gross rate is zero (for a C3 leaf where $C_a$ is above
+  $\Gamma^*$, so that Rubisco's rate is not negative) and $A(C_a) = -R_d$.
 - **The bracket's top** — $`C_{i,open}`$ is $C_i$ with the stomata fully open, where $`C_i = C_s`$:
   $C_a$ without a boundary layer, and with one the root of $`C_i = C_a - 1.4\,A(C_i)/g_b`$, found by
   the same root finder (`GS_OPEN`). Katul's residual, eq. (8), is $`-1.6\,D\lambda A < 0`$ there, so it
@@ -538,7 +540,7 @@ selectors are in `[leaf_physiology]`.
 | $K_c,K_o,\Gamma^*$ | `[leaf_physiology]` `kc25`, `ko25`, `gstar25`, `ea_kc`, `ea_ko`, `ea_gstar` | Rubisco kinetics at 25 °C [Pa] and their activation energies |
 | none | `[leaf_physiology]` `ea_vcmax`, `ea_jmax`, `ea_rd`, `hd_*`, `ds_*` | activation, deactivation and entropy terms of the temperature responses |
 | $O$ | `[leaf_physiology]` `o2_mol_frac` | atmospheric O₂ mole fraction (0.209) |
-| $\alpha_{leaf}$, $\phi_{PSII}$ | `[leaf_physiology]` `leaf_absorptance`, `phi_psii` | leaf PAR absorptance (0.85); electrons per photon in low light, times 2 (0.74) |
+| $\alpha_{leaf}$, $\phi_{PSII}$ | `[leaf_physiology]` `leaf_absorptance`, `phi_psii` | leaf PAR absorptance (0.85), which the kernel applies to incident PAR: in the canopy the radiation divides the leaves' absorbed PAR by the same value ([canopy_radiation_transfer](canopy_radiation_transfer.md), "PAR passed to photosynthesis"), so it does not change the canopy's photosynthesis and must not be calibrated; electrons per photon in low light, times 2 (0.74) |
 | none | `[leaf_physiology]` `vpd_min` | least VPD the Medlyn and Katul models use (0.05 kPa) |
 | none | `[leaf_physiology]` `thermal_acclimation`, `acclim_*` | thermal acclimation (§2) |
 
@@ -556,6 +558,7 @@ selectors are in `[leaf_physiology]`.
 | the two water-stress controls, eqs. (9)–(10) | `capacity_stress_factor` ($`\beta_{ns}`$), `stomatal_stress_factor` ($`\beta_s`$); `ed_pft_derive`: `pft_wstress_psi_open`, `pft_wstress_psi_close`, `pft_stomata_psi_onset` |
 | coupled solve | `solve_leaf_gas_exchange`; over n leaves, `leaf_gas_exchange_batch` |
 | a leaf's table entry with the cohort's capacities | `leaf_params_at_capacity` |
+| what a leaf's parameters fix of its solve (the peaked form's reference deactivations, the stomatal control on the predawn potential), and the patch's leaves once per day | `leaf_day_of`, `build_leaf_structure` (`leaf_structure_t`) |
 | a cohort's incident PAR per unit of its own leaf area | `cohort_leaf_par` |
 | the leaf-surface deficit, eq. (5a) | `leaf_surface_deficit`; `explicit_gs_at_surface` |
 | residuals, eqs. (1), (8) | `ci_residual`, then `residual_explicit_gs` or `residual_optimality` |

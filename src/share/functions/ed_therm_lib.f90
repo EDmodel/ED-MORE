@@ -5,6 +5,8 @@
 ! -> temperature inverter with phase change (docs/science/soil_biophysics.md); moist
 ! air: saturation vapour pressure and humidity, VPD, the dry air's pressure, density and the gas
 ! constant (docs/science/ground_surface_layers.md eq. (19), docs/science/forcing.md eq. (11)); the
+! canopy air per unit of dry air: mixing ratio, enthalpy and density
+! (docs/science/canopy_air_space_biophysics.md, the three variables); the
 ! rain/snow split; the air at another height (docs/science/forcing.md §8); plant
 ! tissue heat capacity and energy (docs/science/vegetation_energy_dynamics.md eqs.
 ! (8)-(10)); soil heat: the thermal properties of a texture and the soil's conductivity
@@ -15,7 +17,7 @@
 !---~---
 module ed_therm_lib
    use ed_kinds,       only : wp, ik
-   use ed_constants,   only : mmdry, tiny_num, cp_air, cp_vap, cp_liq, cp_ice, latent_heat_fusion,  &
+   use ed_constants,   only : tiny_num, cp_air, cp_vap, cp_liq, cp_ice, latent_heat_fusion,  &
                               latent_heat_vap_3ple,                                               &
                               t_3ple, tsupercool_liq, tsupercool_vap, r_dry, r_wv, es_3ple,        &
                               rho_h2o, k_water, k_ice, c2b, r_gas, t_ref_photo, safe_exp,      &
@@ -32,8 +34,12 @@ module ed_therm_lib
    public :: sat_vapor_pressure, sat_specific_humidity, sat_vapor_pressure_temp_deriv, kelvin_humidity
    public :: sat_specific_humidity_temp_deriv, air_vpd, specific_humidity_to_vpd, vpd_to_vapor_pressure
    public :: vapor_pressure_to_specific_humidity, specific_humidity_to_vapor_pressure, rh_to_specific_humidity
-   public :: dry_air_pressure, moist_gas_constant
-   public :: air_density, cas_temp_to_enthalpy, cas_enthalpy_to_temp, cas_heat_capacity, cas_molar_density
+   public :: dry_air_pressure, moist_gas_constant, moist_air_heat_capacity
+   public :: air_density
+   !--- The canopy air, per unit of dry air.
+   public :: specific_humidity_to_mixing_ratio, mixing_ratio_to_specific_humidity
+   public :: mixing_ratio_to_vapor_pressure, sat_mixing_ratio, dry_air_density
+   public :: cas_temp_to_enthalpy, cas_enthalpy_to_temp, cas_heat_capacity
    !--- The air at another height.
    public :: lapse_air_temperature, lapse_pressure, lapse_specific_humidity, dry_adiabat_temperature
    public :: dry_adiabat_pressure
@@ -42,8 +48,11 @@ module ed_therm_lib
    public :: tissue_surface_energy, tissue_surface_state, surface_water_energy, water_specific_energy
    !--- Soil heat.
    public :: soil_texture_to_thermal, soil_thermal_conductivity, soil_volumetric_heat_capacity
+   public :: soil_saturated_conductivities, layer_thermal_conductivity
    !--- Temperature response of enzyme rates.
    public :: arrhenius_scale, peaked_arrhenius_scale, temp_response, low_temperature_limit
+   public :: peaked_deactivation, temp_response_at
+   public :: sat_specific_humidity_and_slope
    public :: kattge_knorr_entropy, kattge_knorr_jv_ratio
    public :: TEMP_RESPONSE_ARRHENIUS, TEMP_RESPONSE_PEAKED
 
@@ -208,7 +217,7 @@ contains
       real(wp)             :: t_wet            ! [K]
       real(wp) :: lo, hi, cp_moist
       integer(ik) :: it
-      cp_moist = cas_heat_capacity(shv)
+      cp_moist = moist_air_heat_capacity(shv)
       t_wet = t_k
       if (sat_specific_humidity(t_k, p_pa) <= shv) return           ! saturated (or held to it): no cooling
       lo = t_k - WET_BULB_SPAN_K
@@ -349,6 +358,30 @@ contains
    end function sat_specific_humidity_temp_deriv
 
    !---~---
+   !   Saturation specific humidity and its temperature derivative together, as
+   ! sat_specific_humidity and sat_specific_humidity_temp_deriv give them, from one evaluation
+   ! of each phase's saturation vapour pressure (sat_phase) instead of three.
+   !---~---
+   elemental subroutine sat_specific_humidity_and_slope(t_k, p_pa, qs, dqsdt, fliq)
+      real(wp), intent(in)           :: t_k, p_pa   ! [K], [Pa]
+      real(wp), intent(out)          :: qs          ! [kg/kg]
+      real(wp), intent(out)          :: dqsdt       ! [kg/kg/K]
+      real(wp), intent(in), optional :: fliq        ! liquid fraction of the surface (absent = 1, all liquid)
+      real(wp) :: esat, desat, e_ice, d_ice, fl
+      call sat_phase(t_k, 1.0_wp, esat, desat)
+      if (present(fliq)) then
+         fl = min(1.0_wp, max(0.0_wp, fliq))
+         if (fl < 1.0_wp) then
+            call sat_phase(t_k, 0.0_wp, e_ice, d_ice)
+            esat  = fl * esat  + (1.0_wp - fl) * e_ice
+            desat = fl * desat + (1.0_wp - fl) * d_ice
+         end if
+      end if
+      qs    = vapor_pressure_to_specific_humidity(esat, p_pa)
+      dqsdt = h2o_dry_ratio * p_pa / max((p_pa - (1.0_wp - h2o_dry_ratio) * esat) ** 2, tiny_num) * desat
+   end subroutine sat_specific_humidity_and_slope
+
+   !---~---
    !   The humidity of the air in equilibrium with liquid water held at potential psi (Kelvin's
    ! law), as a share of its saturation over free water: exp(g psi / (R_v T)), psi as a head in
    ! metres of water. It is 1 at psi = 0 and falls with the potential: at -2 MPa and 25 C, 0.9856.
@@ -423,45 +456,100 @@ contains
    end function moist_gas_constant
 
    !---~---
-   !   Canopy-air specific enthalpy [J/kg] from temperature and specific humidity: dry
-   ! air from 0 K, vapour in the common datum
-   ! (docs/science/canopy_air_space_biophysics.md, the three variables).
+   !   The specific heat of moist air [J/kg/K] per kg of moist air, (1 - q) c_p,dry + q c_p,vap:
+   ! with the moist-air density, the c_p of a sensible flux between a surface and the air
+   ! (rho c_p is the same product as the dry-air density times cas_heat_capacity), and the wet
+   ! bulb's (docs/science/forcing.md eq. (12a)).
    !---~---
-   elemental function cas_temp_to_enthalpy(t_k, shv) result(enth)
-      real(wp), intent(in) :: t_k, shv
+   elemental function moist_air_heat_capacity(shv) result(cp_moist)
+      real(wp), intent(in) :: shv      ! [kg/kg] specific humidity
+      real(wp)             :: cp_moist
+      cp_moist = (1.0_wp - shv) * cp_air + shv * cp_vap
+   end function moist_air_heat_capacity
+
+   !---~---
+   !   The canopy air, per unit of dry air (docs/science/canopy_air_space_biophysics.md, the
+   ! three variables). Dry air is what the canopy air conserves: no surface emits any and none
+   ! crosses its top on net, so its humidity is the mixing ratio r [kg vapour / kg dry air] and
+   ! its enthalpy is per kg of dry air. The surfaces read specific humidity q, converted here.
+   !---~---
+
+   !--- Mixing ratio [kg vapour / kg dry air] from specific humidity [kg vapour / kg moist air], r = q / (1 - q).
+   elemental real(wp) function specific_humidity_to_mixing_ratio(shv) result(mixr)
+      real(wp), intent(in) :: shv
+      mixr = shv / (1.0_wp - shv)
+   end function specific_humidity_to_mixing_ratio
+
+   !--- Its inverse: specific humidity [kg/kg moist air] from mixing ratio, q = r / (1 + r).
+   elemental real(wp) function mixing_ratio_to_specific_humidity(mixr) result(shv)
+      real(wp), intent(in) :: mixr
+      shv = mixr / (1.0_wp + mixr)
+   end function mixing_ratio_to_specific_humidity
+
+   !---~---
+   !   The vapour pressure [Pa] of air at pressure p_pa holding mixing ratio r,
+   ! e = r p / (eps + r), eps = h2o_dry_ratio: specific_humidity_to_vapor_pressure at q = r / (1 + r).
+   !---~---
+   elemental real(wp) function mixing_ratio_to_vapor_pressure(mixr, p_pa) result(e_vap)
+      real(wp), intent(in) :: mixr, p_pa
+      e_vap = mixr * p_pa / max(h2o_dry_ratio + mixr, tiny_num)
+   end function mixing_ratio_to_vapor_pressure
+
+   !---~---
+   !   Saturation mixing ratio [kg vapour / kg dry air]: the saturation specific humidity as a
+   ! mixing ratio, r = eps e_sat / (p - e_sat), the conversion the canopy air's condensation
+   ! applies to the saturation the tissues saw (surface_derivs).
+   !---~---
+   elemental function sat_mixing_ratio(t_k, p_pa, fliq) result(rs)
+      real(wp), intent(in)           :: t_k, p_pa
+      real(wp), intent(in), optional :: fliq
+      real(wp)                       :: rs
+      rs = specific_humidity_to_mixing_ratio(sat_specific_humidity(t_k, p_pa, fliq))
+   end function sat_mixing_ratio
+
+   !---~---
+   !   The density of the dry air in moist air [kg dry air/m3], (p - e) / (R_d T): the moist-air
+   ! density (air_density) times 1 - q. With the depth it is the canopy air's dry-air mass, and
+   ! with the friction velocity its exchange with the atmosphere
+   ! (docs/science/canopy_air_space_biophysics.md eq. (1), docs/science/canopy_aerodynamics.md
+   ! eq. (6)).
+   !---~---
+   elemental function dry_air_density(t_k, p_pa, mixr) result(rho_dry)
+      real(wp), intent(in) :: t_k, p_pa, mixr
+      real(wp)             :: rho_dry
+      rho_dry = dry_air_pressure(p_pa, mixing_ratio_to_vapor_pressure(mixr, p_pa)) / (r_dry * t_k)
+   end function dry_air_density
+
+   !---~---
+   !   Canopy-air enthalpy per kg of dry air [J/kg dry air] from temperature and mixing ratio,
+   ! h = c_p,dry T + r c_p,vap (T - T_scv): dry air from 0 K, vapour in the common datum
+   ! (docs/science/canopy_air_space_biophysics.md, the three variables). It is 1 + r times the
+   ! enthalpy per kg of moist air, so the datum is the moist air's.
+   !---~---
+   elemental function cas_temp_to_enthalpy(t_k, mixr) result(enth)
+      real(wp), intent(in) :: t_k, mixr
       real(wp)             :: enth
-      enth = (1.0_wp - shv) * cp_air * t_k + shv * cp_vap * (t_k - tsupercool_vap)
+      enth = cp_air * t_k + mixr * cp_vap * (t_k - tsupercool_vap)
    end function cas_temp_to_enthalpy
 
-   !--- The inverse: canopy-air temperature [K] from specific enthalpy and humidity.
-   elemental function cas_enthalpy_to_temp(enth, shv) result(t_k)
-      real(wp), intent(in) :: enth, shv
+   !--- The inverse: canopy-air temperature [K] from its enthalpy per kg of dry air and mixing ratio.
+   elemental function cas_enthalpy_to_temp(enth, mixr) result(t_k)
+      real(wp), intent(in) :: enth, mixr
       real(wp)             :: t_k
-      t_k = (enth + shv * cp_vap * tsupercool_vap) / cas_heat_capacity(shv)
+      t_k = (enth + mixr * cp_vap * tsupercool_vap) / cas_heat_capacity(mixr)
    end function cas_enthalpy_to_temp
 
    !---~---
-   !   The canopy air's specific heat [J/kg/K], the slope of cas_temp_to_enthalpy in
-   ! temperature at fixed humidity, (1 - q) c_p,dry + q c_p,vap: the c_p of every sensible
-   ! flux into or out of the canopy air (docs/science/canopy_air_space_biophysics.md, the
-   ! three variables).
+   !   The canopy air's heat capacity per kg of dry air [J/kg dry air/K], the slope of
+   ! cas_temp_to_enthalpy in temperature at fixed mixing ratio, c_p,dry + r c_p,vap: at the
+   ! atmosphere's mixing ratio, the c_p of the sensible heat the canopy air exchanges with it
+   ! (docs/science/canopy_air_space_biophysics.md eq. (1a)).
    !---~---
-   elemental function cas_heat_capacity(shv) result(cp_cas)
-      real(wp), intent(in) :: shv      ! [kg/kg] specific humidity
+   elemental function cas_heat_capacity(mixr) result(cp_cas)
+      real(wp), intent(in) :: mixr     ! [kg/kg dry air] mixing ratio
       real(wp)             :: cp_cas
-      cp_cas = (1.0_wp - shv) * cp_air + shv * cp_vap
+      cp_cas = cp_air + mixr * cp_vap
    end function cas_heat_capacity
-
-   !---~---
-   !   Molar density of dry air in moist air [mol/m3], rho (1 - q)/mmdry: the canopy
-   ! air's CO2 capacity per metre of depth and the scale of its exchange with the
-   ! atmosphere (docs/science/canopy_air_space_biophysics.md, the CO2 variable).
-   !---~---
-   elemental function cas_molar_density(rho, shv) result(dmol)
-      real(wp), intent(in) :: rho, shv
-      real(wp)             :: dmol
-      dmol = rho * (1.0_wp - shv) / mmdry
-   end function cas_molar_density
 
    !---~---
    !   The air at another height (docs/science/forcing.md §8): the temperature, pressure
@@ -672,16 +760,47 @@ contains
    !---~---
    elemental function soil_thermal_conductivity(theta, fliq, theta_sat, k_solid, k_dry) result(kappa)
       real(wp), intent(in) :: theta, fliq, theta_sat, k_solid, k_dry
+      real(wp)             :: kappa, k_sat_liq, k_sat_ice
+      call soil_saturated_conductivities(theta_sat, k_solid, k_sat_liq, k_sat_ice)
+      kappa = layer_thermal_conductivity(theta, fliq, theta_sat, k_solid, k_dry, k_sat_liq, k_sat_ice)
+   end function soil_thermal_conductivity
+
+   !---~---
+   !   A layer's saturated conductivity [W/m/K] all liquid and all ice: the geometric mean of its
+   ! solids and its pores' water in that phase, a property of the layer (soil_profile_t's).
+   !---~---
+   elemental subroutine soil_saturated_conductivities(theta_sat, k_solid, k_sat_liq, k_sat_ice)
+      real(wp), intent(in)  :: theta_sat, k_solid        ! [m3/m3], [W/m/K]
+      real(wp), intent(out) :: k_sat_liq, k_sat_ice      ! [W/m/K]
+      k_sat_liq = k_solid ** (1.0_wp - theta_sat) * k_water ** theta_sat
+      k_sat_ice = k_solid ** (1.0_wp - theta_sat) * k_ice ** theta_sat
+   end subroutine soil_saturated_conductivities
+
+   !---~---
+   !   soil_thermal_conductivity with the layer's saturated conductivities given
+   ! (soil_saturated_conductivities): a layer all liquid or all ice reads its own; one partly
+   ! frozen forms the geometric mean of its solids, liquid and ice.
+   !---~---
+   elemental function layer_thermal_conductivity(theta, fliq, theta_sat, k_solid, k_dry, k_sat_liq, k_sat_ice)   &
+                      result(kappa)
+      real(wp), intent(in) :: theta, fliq, theta_sat, k_solid, k_dry   ! [m3/m3], [-], [m3/m3], [W/m/K], [W/m/K]
+      real(wp), intent(in) :: k_sat_liq, k_sat_ice                     ! [W/m/K]
       real(wp)             :: kappa, s_r, k_e, kappa_sat
       s_r = min(max(theta / max(theta_sat, tiny_num), SR_FLOOR), 1.0_wp)      ! relative saturation
       !--- Kersten number: Johansen's log form unfrozen, Farouki's linear frozen.
       k_e = fliq * (log10(s_r) + 1.0_wp) + (1.0_wp - fliq) * s_r
       k_e = min(max(k_e, 0.0_wp), 1.0_wp)
       !--- Saturated conductivity: the geometric mean of solids, liquid and ice.
-      kappa_sat = k_solid ** (1.0_wp - theta_sat)                                            &
-                  * k_water ** (theta_sat * fliq) * k_ice ** (theta_sat * (1.0_wp - fliq))
+      if (fliq >= 1.0_wp) then
+         kappa_sat = k_sat_liq
+      else if (fliq <= 0.0_wp) then
+         kappa_sat = k_sat_ice
+      else
+         kappa_sat = k_solid ** (1.0_wp - theta_sat)                                         &
+                     * k_water ** (theta_sat * fliq) * k_ice ** (theta_sat * (1.0_wp - fliq))
+      end if
       kappa = k_e * kappa_sat + (1.0_wp - k_e) * k_dry
-   end function soil_thermal_conductivity
+   end function layer_thermal_conductivity
 
    !--- Soil volumetric heat capacity [J/m3/K]: the solids plus the water and ice.
    elemental function soil_volumetric_heat_capacity(theta, fliq, dry_cvol) result(c_eff)
@@ -719,10 +838,23 @@ contains
       real(wp), intent(in) :: ds        ! [J/mol/K] entropy term
       real(wp), intent(in) :: t_leaf    ! [K] tissue temperature
       real(wp)             :: k, fh_ref, fh_leaf
-      fh_ref  = 1.0_wp + safe_exp((ds * t_ref_photo - hd) / (r_gas * t_ref_photo))
-      fh_leaf = 1.0_wp + safe_exp((ds * t_leaf      - hd) / (r_gas * t_leaf))
+      fh_ref  = peaked_deactivation(hd, ds, t_ref_photo)
+      fh_leaf = peaked_deactivation(hd, ds, t_leaf)
       k = arrhenius_scale(k25, ea, t_leaf) * fh_ref / fh_leaf
    end function peaked_arrhenius_scale
+
+   !---~---
+   !   The peaked form's deactivation at temperature t_k, 1 + exp((ds T - hd)/(R T)): at the
+   ! reference temperature, a constant of the rate's parameters, which a caller that solves many
+   ! steps with them computes once (temp_response_at).
+   !---~---
+   elemental pure function peaked_deactivation(hd, ds, t_k) result(fh)
+      real(wp), intent(in) :: hd        ! [J/mol]   deactivation energy
+      real(wp), intent(in) :: ds        ! [J/mol/K] entropy term
+      real(wp), intent(in) :: t_k       ! [K]
+      real(wp)             :: fh        ! [-]
+      fh = 1.0_wp + safe_exp((ds * t_k - hd) / (r_gas * t_k))
+   end function peaked_deactivation
 
    !---~---
    !   Kattge & Knorr (2007) acclimation of the peaked form's entropy term, dS = a - b
@@ -743,6 +875,22 @@ contains
       real(wp)             :: jv
       jv = max(0.1_wp, a_coef - b_coef * (t_growth - t_kelvin))   ! clamp-ok: positive far outside the 11-35 C fit
    end function kattge_knorr_jv_ratio
+
+   !---~---
+   !   temp_response with the peaked form's deactivation at the reference temperature given,
+   ! fh_ref = peaked_deactivation(hd, ds, t_ref_photo); the Arrhenius form ignores hd, ds and fh_ref.
+   !---~---
+   elemental pure function temp_response_at(form, k25, ea, hd, ds, fh_ref, t_leaf) result(k)
+      integer(ik), intent(in) :: form   ! TEMP_RESPONSE_ARRHENIUS | TEMP_RESPONSE_PEAKED
+      real(wp),    intent(in) :: k25, ea, hd, ds, fh_ref, t_leaf
+      real(wp)                :: k
+      select case (form)
+      case (TEMP_RESPONSE_PEAKED)
+         k = arrhenius_scale(k25, ea, t_leaf) * fh_ref / peaked_deactivation(hd, ds, t_leaf)
+      case default
+         k = arrhenius_scale(k25, ea, t_leaf)
+      end select
+   end function temp_response_at
 
    !--- The configured form; the Arrhenius form ignores hd and ds.
    elemental pure function temp_response(form, k25, ea, hd, ds, t_leaf) result(k)

@@ -1,13 +1,14 @@
 ! SPDX-License-Identifier: Apache-2.0
 !---~---
 !   ed_numerics -- small numerical helpers every layer shares: clamps, a smooth step, the
-! real cube root, the smooth minimum of two limits, a rounded max(x, 0), the step-size factor, the Newton
-! solvers' step safeguards, the Illinois steps of a bracketed root, linear interpolation,
-! weighted means, an ordering and the canopy layers it gives, and the test that an
-! operator kept what it only moves. The linear solvers are in ed_linear_algebra.
+! real cube root, the smooth minimum of two limits, a rounded max(x, 0), the step-size
+! factor, the Newton solvers' step safeguards, the Illinois steps of a bracketed root and the steps of
+! a bracketed Newton (the record its solves share), linear interpolation,
+! weighted means, an ordering and the canopy layers it gives, the slots a permutation moves,
+! and the test that an operator kept what it only moves. The linear solvers are in ed_linear_algebra.
 !---~---
 module ed_numerics
-   use ed_kinds,       only : wp, ik
+   use ed_kinds,       only : wp, ik, lk
    use ed_constants,   only : safe_exp, lnexp_max
    use, intrinsic :: ieee_arithmetic, only : ieee_is_nan
    implicit none
@@ -16,9 +17,10 @@ module ed_numerics
    public :: quadratic_smaller_root, adaptive_step_update, smooth_max0, smooth_step, supply_limit
    public :: sufficient_decrease, fraction_to_boundary
    public :: root_bracket_t, regula_falsi_point, illinois_narrow
+   public :: newton_bracket_t, newton_in_bracket, bracket_middle
    public :: logistic, clamp01, clamp, cbrt, linear_interpolate, weighted_mean, exp_minus_one
-   public :: ascending_order, equal_height_layers
-   public :: conserved, pair_mean, within_roundoff
+   public :: ascending_order, equal_height_layers, moved_window
+   public :: conserved, pair_mean, within_roundoff, is_finite
 
    !---~---
    !   A line-search step is accepted when the merit falls by at least this share of
@@ -48,7 +50,43 @@ module ed_numerics
       integer(ik) :: kept = 0_ik      ! the end kept last time: -1 left, +1 right, 0 none
    end type root_bracket_t
 
+   !---~---
+   !   One scalar root solve by Newton kept inside a bracket, the record every such solve shares
+   ! (newton_in_bracket): the bracket [lo, hi] the root is known to lie in, whose ends need not
+   ! have been evaluated; tol, the step in the unknown below which the root counts as found, set
+   ! by what reads the root; and the residuals evaluated. The residual rises with the unknown (a
+   ! falling one is passed negated). The caller evaluates the residual and its slope at each
+   ! point, from its own first guess, and the record gives the next point.
+   !---~---
+   type :: newton_bracket_t
+      real(wp)    :: lo  = -huge(1.0_wp)   ! the bracket's ends
+      real(wp)    :: hi  =  huge(1.0_wp)
+      real(wp)    :: tol = 0.0_wp          ! [the unknown's unit] a step below which the root is found
+      integer(ik) :: steps = 0_ik          ! the residuals evaluated
+      logical     :: converged = .false.   ! the last step was within tol, or its residual zero
+   end type newton_bracket_t
+
 contains
+
+   !---~---
+   !   The slots a permutation moves: perm(k) = k for k = 1..m outside lo..hi, so a reorder that
+   ! places old slot perm(k) at slot k copies lo..hi only. lo > hi when perm(1:m) is the identity.
+   !---~---
+   pure subroutine moved_window(perm, m, lo, hi)
+      integer(ik), intent(in)  :: perm(:)
+      integer(ik), intent(in)  :: m
+      integer(ik), intent(out) :: lo, hi
+      lo = 1_ik
+      do while (lo <= m)
+         if (perm(lo) /= lo) exit
+         lo = lo + 1_ik
+      end do
+      hi = m
+      do while (hi > lo)
+         if (perm(hi) /= hi) exit
+         hi = hi - 1_ik
+      end do
+   end subroutine moved_window
 
    !---~---
    !   ord(k) is the index of the k-th smallest of x(1:n), the larger index first among
@@ -186,7 +224,7 @@ contains
       real(wp), intent(in)  :: supply   ! [flux] the most the store can give over the step, as a rate
       real(wp), intent(out) :: ratio    ! [-] the share of the demand that passes
       real(wp), intent(out) :: dratio   ! [-] d (limited flux) / d demand
-      real(wp) :: x
+      real(wp) :: x, em
       if (demand <= 0.0_wp) then
          ratio  = 1.0_wp
          dratio = 1.0_wp
@@ -196,13 +234,21 @@ contains
       else
          x      = demand / supply
          if (x > lnexp_max) then
-            ratio = 1.0_wp / x          ! exp(-x) is below round-off of one
+            ratio  = 1.0_wp / x         ! exp(-x) is below round-off of one
+            dratio = safe_exp(-x)
          else if (x < 1.0e-4_wp) then
-            ratio = 1.0_wp - 0.5_wp * x * (1.0_wp - x / 3.0_wp)   ! the series; the quotient below is 0/0 at x = 0
+            ratio  = 1.0_wp - 0.5_wp * x * (1.0_wp - x / 3.0_wp)   ! the series; the quotient below is 0/0 at x = 0
+            dratio = exp(-x)
+         else if (x < 0.1_wp) then
+            !--- exp_minus_one's series, where exp(-x) - 1 would cancel; exp(-x) is one plus it.
+            em     = exp_minus_one(-x)
+            ratio  = -em / x
+            dratio = 1.0_wp + em
          else
-            ratio = -exp_minus_one(-x) / x
+            !--- One exponential for both: exp(-x) - 1 is what exp_minus_one takes here.
+            dratio = exp(-x)
+            ratio  = -(dratio - 1.0_wp) / x
          end if
-         dratio = safe_exp(-x)
       end if
    end subroutine supply_limit
 
@@ -211,6 +257,18 @@ contains
       real(wp), intent(in) :: x, scale
       ok = abs(x) <= ROUNDOFF_EPSILONS * epsilon(1.0_wp) * abs(scale) + tiny(1.0_wp)
    end function within_roundoff
+
+   !---~---
+   !   Whether x is a finite number: ieee_is_finite's answer, read off x's exponent bits (all ones
+   ! for a NaN and an infinity in IEEE double precision, the working precision) so the compiler
+   ! tests a loop's numbers inline where ieee_is_finite is a library call for each one. No
+   ! floating-point comparison is made, so a NaN raises no exception that a Debug build traps.
+   !---~---
+   elemental logical function is_finite(x) result(ok)
+      real(wp), intent(in) :: x
+      integer(lk), parameter :: EXPONENT_BITS = int(z'7FF0000000000000', lk)
+      ok = iand(transfer(x, 0_lk), EXPONENT_BITS) /= EXPONENT_BITS
+   end function is_finite
 
    !---~---
    !   Regula falsi's point on a bracket: where the line through its two ends crosses
@@ -242,6 +300,50 @@ contains
          br%kept = 1_ik
       end if
    end subroutine illinois_narrow
+
+   !---~---
+   !   newton_in_bracket -- the next point of a bracketed Newton solve (newton_bracket_t): the
+   ! bracket narrowed by the sign of the residual f at x, then x moved to Newton's point x - f/df
+   ! where that lies inside the bracket, else to the bracket's middle (bracket_middle). It has
+   ! converged once the move is within tol, or f is zero, where x stays.
+   !---~---
+   elemental pure subroutine newton_in_bracket(s, x, f, df)
+      type(newton_bracket_t), intent(inout) :: s
+      real(wp),               intent(inout) :: x       ! the point evaluated in; the next point out
+      real(wp),               intent(in)    :: f, df   ! the residual at x and its slope there
+      real(wp) :: xn
+      s%steps = s%steps + 1_ik
+      if (f == 0.0_wp) then
+         s%converged = .true.
+         return
+      end if
+      if (f < 0.0_wp) then
+         s%lo = max(s%lo, x)
+      else
+         s%hi = min(s%hi, x)
+      end if
+      xn = s%lo
+      if (df > 0.0_wp) xn = x - f / df
+      if (.not. (xn > s%lo .and. xn < s%hi)) xn = bracket_middle(s%lo, s%hi)
+      s%converged = abs(xn - x) <= s%tol
+      x = xn
+   end subroutine newton_in_bracket
+
+   !---~---
+   !   The middle of a bracket [lo, hi]: geometric where both ends lie on one side of zero and
+   ! four times apart or more, so a bracket that spans decades (a head, a saturation) is halved in
+   ! decades; else arithmetic.
+   !---~---
+   elemental pure real(wp) function bracket_middle(lo, hi) result(x)
+      real(wp), intent(in) :: lo, hi
+      if (lo > 0.0_wp .and. hi > 4.0_wp * lo) then
+         x = sqrt(lo * hi)
+      else if (hi < 0.0_wp .and. lo < 4.0_wp * hi) then
+         x = -sqrt(lo * hi)
+      else
+         x = 0.5_wp * (lo + hi)
+      end if
+   end function bracket_middle
 
    !---~---
    !   Armijo's test for a backtracking line search: true when the merit at a trial
@@ -293,13 +395,16 @@ contains
    elemental pure function exp_minus_one(x) result(y)
       real(wp), intent(in) :: x
       real(wp)             :: y
+      !--- 1/n! for n = 2..10, the series' coefficients, so it takes multiplications only.
+      real(wp), parameter :: INV_FACTORIAL(2:10) = 1.0_wp / [2.0_wp, 6.0_wp, 24.0_wp, 120.0_wp, 720.0_wp,   &
+                                                             5040.0_wp, 40320.0_wp, 362880.0_wp, 3628800.0_wp]
       integer(ik)          :: n
       if (abs(x) < 0.1_wp) then
-         y = 1.0_wp
-         do n = 10_ik, 2_ik, -1_ik
-            y = 1.0_wp + x * y / real(n, wp)
+         y = INV_FACTORIAL(10)
+         do n = 9_ik, 2_ik, -1_ik
+            y = INV_FACTORIAL(n) + x * y
          end do
-         y = x * y
+         y = x * (1.0_wp + x * y)
       else
          y = exp(x) - 1.0_wp
       end if

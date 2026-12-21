@@ -9,6 +9,9 @@
 !   1b. A GRASS: no wood at any size, its height its PFT's hgt_max, its leaf area following
 !      that height alone, and the carbon->geometry kernel giving no wood geometry. A moss is
 !      stemless as a grass is, and sized as one.
+!   1c. THE FOUR POOLS: size_to_carbon_pools gives the four carbon targets, and a recruit's carbon
+!      is their sum at its height, the whole plant: a tree's more than its wood, a grass's its
+!      leaves, fine roots and storage at its PFT's height.
 !   2. THE SHIPPED DEFAULTS: ed_config_pft.toml's [allometry] block equals the library's
 !      initializers, and those are Chave et al. (2014) eq. 4 in carbon and ED2's BAAD leaf fit
 !      over C2B. The initializers exist for the Python library, which reaches the allometry
@@ -24,6 +27,7 @@ program test_allometry_lib
    use ed_allometry_lib,   only : diameter_to_height, height_to_diameter, diameter_to_agb, agb_to_diameter, diameter_to_leaf_area, &
                                   allometry_t, size_to_leaf_carbon, size_to_wood_carbon, wood_to_diameter,      &
                                   diameter_to_wai, sapwood_fraction, carbon_to_structure,                       &
+                                  storage_carbon_target, size_to_carbon_pools, recruit_endowment,               &
                                   HEIGHT_CHAVE, HEIGHT_POWER, GROWTH_TREE, GROWTH_GRASS, GROWTH_MOSS, is_stemless
    use ed_test_assert,     only : banner, check, check_close
    implicit none
@@ -37,6 +41,7 @@ program test_allometry_lib
 
    call test_allometry_laws()
    call test_grass_allometry()
+   call test_carbon_pools()
    call test_shipped_defaults()
    write(*,'(a)') 'test_allometry_lib: ALL PASSED'
 
@@ -227,6 +232,43 @@ contains
       call check(diameter_to_leaf_area(moss, 0.0_wp, HGRASS) == diameter_to_leaf_area(grass, 0.0_wp, HGRASS),  &
                  'a moss''s leaf area follows its height as a grass''s does')
    end subroutine test_grass_allometry
+
+   !--- 1c. The four pools on the allometry, and a recruit's carbon.
+   subroutine test_carbon_pools()
+      real(wp), parameter :: RHO = 0.60_wp, SLA = 13.0_wp, ROOT_RATIO = 1.2_wp, CUSHION = 0.4_wp
+      real(wp), parameter :: H_RECRUIT = 2.0_wp     ! [m] a tree recruit's height
+      real(wp), parameter :: HGRASS    = 0.3_wp     ! [m] the grass PFT's height
+      type(allometry_t) :: tree, grass
+      real(wp) :: diameter, h, leaf_c, wood_c, root_c, storage_c, endow
+
+      call banner('the four pools on the allometry, and a recruit''s carbon')
+      !--- The pools are the separate laws at the diameter's height.
+      tree     = allometry_t()
+      diameter = 3.0_wp
+      h        = diameter_to_height(tree, diameter)
+      call size_to_carbon_pools(tree, diameter, SLA, RHO, ROOT_RATIO, CUSHION, leaf_c, wood_c, root_c, storage_c)
+      call check_close(leaf_c, size_to_leaf_carbon(tree, diameter, h, SLA), RTOL, 'the leaf pool is the leaf target')
+      call check_close(wood_c, size_to_wood_carbon(tree, diameter, h, RHO), RTOL, 'the wood pool is the wood target')
+      call check_close(root_c, ROOT_RATIO * leaf_c, RTOL, 'the fine roots are root_to_leaf_ratio of the leaves')
+      call check_close(storage_c, storage_carbon_target(CUSHION, leaf_c, root_c), RTOL, 'the storage is its target')
+      !---~---
+      !   A tree recruit's carbon is the whole plant at its height, the four pools summed: more
+      ! than its aboveground biomass, which is only the wood's aboveground share.
+      !---~---
+      diameter = height_to_diameter(tree, H_RECRUIT)
+      call size_to_carbon_pools(tree, diameter, SLA, RHO, ROOT_RATIO, CUSHION, leaf_c, wood_c, root_c, storage_c)
+      endow = recruit_endowment(tree, H_RECRUIT, SLA, RHO, ROOT_RATIO, CUSHION)
+      call check_close(endow, leaf_c + root_c + wood_c + storage_c, RTOL,                                       &
+                       'a tree recruit''s carbon is its four pools at its height')
+      call check(endow > diameter_to_agb(tree, diameter, H_RECRUIT, RHO) / tree%aboveground_frac,                &
+                 'and more than its wood, above and below ground')
+      !--- A grass recruit's is its leaves, fine roots and storage at its PFT's height, whatever height is asked.
+      grass = allometry_t(growth_form = GROWTH_GRASS, hgt_max = HGRASS)
+      leaf_c = size_to_leaf_carbon(grass, 0.0_wp, HGRASS, SLA)
+      call check_close(recruit_endowment(grass, H_RECRUIT, SLA, RHO, ROOT_RATIO, CUSHION),                      &
+                       leaf_c + ROOT_RATIO * leaf_c + storage_carbon_target(CUSHION, leaf_c, ROOT_RATIO * leaf_c), RTOL, &
+                       'a grass recruit''s carbon is its leaves, fine roots and storage at its hgt_max')
+   end subroutine test_carbon_pools
 
    !--- 2. The shipped [allometry] block and the initializers behind it.
    subroutine test_shipped_defaults()

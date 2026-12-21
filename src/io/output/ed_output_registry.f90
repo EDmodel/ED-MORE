@@ -21,6 +21,16 @@ module ed_output_registry
                                    DIM_SIZE, DIM_SOIL_PATCH, DIM_SITE, XTYPE_DOUBLE, XTYPE_INT, ragged_dim
    use ed_state_reduce, only : W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB
    use ed_constants,         only : cm2_to_m2, kgc_2_umol, day_sec
+   use ed_numerics_diagnostics, only : WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB, WORK_WATER_NEWTON,            &
+                                       WORK_WATER_REJECT, WORK_WATER_NFAIL, WORK_RK45_RESCUE, WORK_CLAMP_STAGE,             &
+                                       WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR,                 &
+                                       WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED,              &
+                                       WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP, WORK_WATER_FORCED_NEWTON,                 &
+                                       WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT, WORK_AERO_USTAR_FLOOR,                  &
+                                       WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP,                &
+                                       WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0,                   &
+                                       WORK_LEAF_VPD_FLOOR, WORK_WATER_NEG_READ, WORK_LEAF_UNCONVERGED,                     &
+                                       WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    use ed_output_extract,     only : src_class, SRCK_FAST, SRC_NONE, FLD_C_NPLANT, FLD_C_DIAMETER, FLD_C_HEIGHT,                 &
                                      FLD_C_BASAL_AREA, FLD_C_AGB, FLD_C_LEAF_AREA, FLD_C_GROWTH_AVG, FLD_C_PFT,   &
                                      FLD_C_OWNER_PATCH, FLD_C_GLOBAL_ID, FLD_C_LAI, FLD_C_WAI,                    &
@@ -39,21 +49,7 @@ module ed_output_registry
                                      FLD_P_DECOMP_XI_GRND, FLD_P_DECOMP_XI_SOIL,                                  &
                                      FLD_L_SOIL_WATER, FLD_L_SOIL_PSI, FLD_L_SOIL_WETNESS, FLD_L_SOIL_FLIQ,       &
                                      SRC_PY_N_COHORT, SRC_PY_N_PATCH, SRC_PY_CANOPY_HEIGHT, SRC_PY_ECO_CARBON,     &
-                                     SRC_PY_WORK_STEPS, SRC_PY_WORK_REJ, SRC_PY_WORK_WATER_NSUB,                   &
-                                     SRC_PY_WORK_WATER_NEWTON, SRC_PY_WORK_WATER_NFAIL, SRC_PY_WORK_WATER_REJECT,  &
-                                     SRC_PY_WORK_RK45_RESCUE, SRC_PY_WORK_CLAMP_STAGE, SRC_F_SOIL_TEMP,            &
-                                     SRC_PY_WORK_STAGE_UNCONVERGED, SRC_PY_WORK_STAGE_SINGULAR,                    &
-                                     SRC_PY_WORK_MARCH_FLOOR_ERROR, SRC_PY_WORK_MARCH_NONFINITE,                   &
-                                     SRC_PY_WORK_MARCH_TRIAL_CAP, SRC_PY_WORK_SOIL_HEAT_UNCONVERGED,               &
-                                     SRC_PY_WORK_STACK_FALLBACK, SRC_PY_WORK_STACK_SWEEP_CAP,                      &
-                                     SRC_PY_WORK_WATER_FORCED_NEWTON, SRC_PY_WORK_WATER_FORCED_HELD,               &
-                                     SRC_PY_WORK_WATER_HELD_OUT,                                                   &
-                                     SRC_PY_WORK_AERO_USTAR_FLOOR, SRC_PY_WORK_AERO_ZETA_HELD, &
-                                     SRC_PY_WORK_AERO_WIND_FLOOR, SRC_PY_WORK_AERO_GROUND_STAB_CAP, &
-                                     SRC_PY_WORK_AERO_COHORT_WIND_FLOOR, SRC_PY_WORK_AERO_GBH_FLOOR, &
-                                     SRC_PY_WORK_LEAF_AT_G0, SRC_PY_WORK_LEAF_VPD_FLOOR,  &
-                                     SRC_PY_WORK_WATER_NEG_READ, SRC_PY_WORK_LEAF_UNCONVERGED,  &
-                                     SRC_PY_WORK_TISSUE_OVERFULL, SRC_PY_WORK_AERO_REF_HEIGHT_FLOOR,  &
+                                     SRC_PY_WORK0, SRC_F_SOIL_TEMP,                                                &
                                      SRC_F_SOIL_WATER, SRC_F_SOIL_LAYER, SRC_F_PY0, SRC_F_PA0, SRC_F_COH_GPP,      &
                                      SRC_F_COH_HEIGHT, SRC_F_COH_NPP, SRC_F_CO0, FLD_C_DIAG0, FLD_P_DIAG0,         &
                                      FLD_PY_DIAG0, FLD_SI_DIAG0, FLD_SI_GROWTH_TEMP
@@ -573,95 +569,96 @@ contains
       type(output_registry_t), intent(inout) :: reg
       real(wp),                intent(in)    :: dt_fast   ! [s] a count per second times this: per fast step
       call add_variable(reg, 'mean_work_integ_steps_py', 'accepted integrator sub-steps per fast step, over the patches', '1',  &
-                        DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_STEPS, scale=dt_fast)
+                        DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_INTEG_STEPS, scale=dt_fast)
       call add_variable(reg, 'mean_work_integ_rej_py', 'rejected integrator steps per fast step, over the patches', '1',        &
-                        DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_REJ, scale=dt_fast)
+                        DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_INTEG_REJECT, scale=dt_fast)
       call add_variable(reg, 'mean_work_water_nsub_py', 'soil-plant water network sub-steps per fast step', '1', DIM_SCALAR,    &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_NSUB, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_WATER_NSUB, scale=dt_fast)
       call add_variable(reg, 'mean_work_water_newton_py', 'soil-plant water network Newton iterations per fast step', '1',      &
-                        DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_NEWTON, scale=dt_fast)
+                        DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_WATER_NEWTON, scale=dt_fast)
       call add_variable(reg, 'mean_work_water_reject_py', &
                         'soil-plant water network sub-steps rejected and retried shorter, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_REJECT, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_WATER_REJECT, scale=dt_fast)
       call add_variable(reg, 'mean_work_water_nfail_py', &
                         'soil-plant water network sub-steps taken although unconverged, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_NFAIL, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_WATER_NFAIL, scale=dt_fast)
       call add_variable(reg, 'mean_work_rk45_rescue_py', 'RK45 steps rescued to the implicit path, per fast step', '1',         &
-                        DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_RK45_RESCUE, scale=dt_fast)
+                        DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_RK45_RESCUE, scale=dt_fast)
       call add_variable(reg, 'mean_work_clamp_stage_py', 'stage-input clamp activations per fast step', '1', DIM_SCALAR,        &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_CLAMP_STAGE, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_CLAMP_STAGE, scale=dt_fast)
       call add_variable(reg, 'mean_work_stage_unconverged_py', &
                         'canopy-air stage Newton solves left unconverged, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_STAGE_UNCONVERGED, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_STAGE_UNCONVERGED, scale=dt_fast)
       call add_variable(reg, 'mean_work_stage_singular_py', &
                         'stages that took the singular-Jacobian damped-diagonal step, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_STAGE_SINGULAR, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_STAGE_SINGULAR, scale=dt_fast)
       call add_variable(reg, 'mean_work_march_floor_error_py', &
                         'sub-steps accepted at the floor length with an error above tolerance, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_MARCH_FLOOR_ERROR, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_MARCH_FLOOR_ERROR, scale=dt_fast)
       call add_variable(reg, 'mean_work_march_nonfinite_py', &
                         'non-finite sub-steps committed at the floor length, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_MARCH_NONFINITE, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_MARCH_NONFINITE, scale=dt_fast)
       call add_variable(reg, 'mean_work_march_trial_cap_py', &
                         'marches that stopped at the trial cap before the step end, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_MARCH_TRIAL_CAP, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_MARCH_TRIAL_CAP, scale=dt_fast)
       call add_variable(reg, 'mean_work_soil_heat_fail_py', &
                         'soil-heat Newton solves left unconverged, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_SOIL_HEAT_UNCONVERGED, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_SOIL_HEAT_UNCONVERGED, scale=dt_fast)
       call add_variable(reg, 'mean_work_stack_fallback_py', &
                         'ground surface stack solves that fell back to Gauss-Seidel sweeps, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_STACK_FALLBACK, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_STACK_FALLBACK, scale=dt_fast)
       call add_variable(reg, 'mean_work_stack_sweep_cap_py', &
                         'ground surface stack sweeps that reached their cap, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_STACK_SWEEP_CAP, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_STACK_SWEEP_CAP, scale=dt_fast)
       call add_variable(reg, 'mean_work_water_forced_newton_py', &
                         'water network sub-steps forced through with an unconverged Newton, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_FORCED_NEWTON, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_WATER_FORCED_NEWTON, scale=dt_fast)
       call add_variable(reg, 'mean_work_water_forced_held_py', &
                         'water network forced sub-steps over which the network held still, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_FORCED_HELD, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_WATER_FORCED_HELD, scale=dt_fast)
       call add_variable(reg, 'mean_work_water_held_out_py', &
                         'water network core nodes held out of the solve, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_HELD_OUT, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_WATER_HELD_OUT, scale=dt_fast)
       call add_variable(reg, 'mean_work_aero_ustar_floor_py', &
                         'surface-layer solves whose friction velocity sat at its floor (ustmin), per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_USTAR_FLOOR, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_AERO_USTAR_FLOOR, scale=dt_fast)
       call add_variable(reg, 'mean_work_aero_zeta_held_py', &
                         'surface-layer solves in which a sweep held the stability at a bound, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_ZETA_HELD, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_AERO_ZETA_HELD, scale=dt_fast)
       call add_variable(reg, 'mean_work_aero_wind_floor_py', &
                         'surface-layer solves whose reference wind was raised to its floor (ubmin), per fast step', &
                         '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_WIND_FLOOR, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_AERO_WIND_FLOOR, scale=dt_fast)
       call add_variable(reg, 'mean_work_aero_stab_cap_py', &
                         'solves whose stability between the ground and the canopy air sat at its cap, per fast step', &
                         '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_GROUND_STAB_CAP, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_AERO_GROUND_STAB_CAP, scale=dt_fast)
       call add_variable(reg, 'mean_work_aero_coh_wind_floor_py', &
                         'cohorts whose in-canopy wind was raised to its floor (ugbmin), per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_COHORT_WIND_FLOOR, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_AERO_COHORT_WIND_FLOOR, scale=dt_fast)
       call add_variable(reg, 'mean_work_aero_gbh_floor_py', &
                         'leaf and wood boundary-layer conductances at their floor (gbhmos_min), per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_GBH_FLOOR, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_AERO_GBH_FLOOR, scale=dt_fast)
       call add_variable(reg, 'mean_work_leaf_at_g0_py', &
                         'leaf solves whose stomata sat at the cuticular conductance g0, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_LEAF_AT_G0, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_LEAF_AT_G0, scale=dt_fast)
       call add_variable(reg, 'mean_work_leaf_vpd_floor_py', &
                         'leaf solves whose vapour deficit was raised to its floor (vpd_min), per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_LEAF_VPD_FLOOR, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_LEAF_VPD_FLOOR, scale=dt_fast)
       call add_variable(reg, 'mean_work_water_neg_read_py', &
                         'cohorts whose tissue or surface water read negative where the step reads it, per fast step', &
                         '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_WATER_NEG_READ, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_WATER_NEG_READ, scale=dt_fast)
       call add_variable(reg, 'mean_work_leaf_unconverged_py', &
                         'leaf solves whose Ci solve ended without meeting its tolerance, per fast step', '1', DIM_SCALAR, &
-                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_LEAF_UNCONVERGED, scale=dt_fast)
+                        AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_LEAF_UNCONVERGED, scale=dt_fast)
       call add_variable(reg, 'mean_work_tissue_overfull_py', &
                         'cohorts whose leaf or wood store ended the step above its saturated water, per fast step', '1', &
-                        DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_TISSUE_OVERFULL, scale=dt_fast)
+                        DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_TISSUE_OVERFULL, scale=dt_fast)
       call add_variable(reg, 'mean_work_aero_ref_floor_py', &
                         'fast steps whose sensor height above the zero plane was raised to its floor, per fast step', &
-                        '1', DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK_AERO_REF_HEIGHT_FLOOR, scale=dt_fast)
+                        '1', DIM_SCALAR, AGG_RATE, GRP_NUMERICS, DAY_MON_YR, SRC_PY_WORK0 + WORK_AERO_REF_HEIGHT_FLOOR, &
+                        scale=dt_fast)
    end subroutine register_numerics
 
 
@@ -1000,8 +997,8 @@ contains
                         DIM_SCALAR, AGG_TMEAN, GRP_ENERGY, DAY_MON_YR, FLD_P_DIAG0 + PA_HEAT_GAIN_SURFACE, flux=.true.)
       call add_variable(reg, 'mean_apar_py', 'PAR (VIS) the leaves absorbed', 'W/m2', DIM_SCALAR, AGG_TMEAN, GRP_RADIATION, &
                         DAY_MON_YR, FLD_P_DIAG0 + PA_APAR, flux=.true.)
-      !--- carbon: autotrophic respiration (Reco - Rhet) and the ecosystem's carbon
-      call add_variable(reg, 'mean_raut_py', 'autotrophic respiration (ecosystem less heterotrophic)', 'umol/m2/s',           &
+      !--- carbon: autotrophic respiration (the cohorts' maintenance and the growth) and the ecosystem's carbon
+      call add_variable(reg, 'mean_raut_py', 'autotrophic respiration (maintenance and growth)', 'umol/m2/s',                  &
                         DIM_SCALAR, AGG_TMEAN, GRP_CARBON, DAY_MON_YR, FLD_P_DIAG0 + PA_RAUT, flux=.true.)
       call add_variable(reg, 'mean_eco_carbon_py', 'ecosystem carbon: live vegetation + soil organic carbon', 'kgC/m2',      &
                         DIM_SCALAR, AGG_MEAN, GRP_CARBON, DAY_MON_YR, SRC_PY_ECO_CARBON)

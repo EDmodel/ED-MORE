@@ -16,7 +16,7 @@ a file and always recomputed. CO₂ is prescribed on its own, not read from the 
 The `ed_met` library links the config leaf and the netCDF C bindings (`ed_netcdf_c`) and nothing
 else: no state, no demography, no kernels. A prescribed driver sits low in the dependency graph
 because everything consumes it and it consumes nothing. The laws it applies (the sun, the shortwave
-partition, the humidity and lapse conversions) are in the shared libraries `ed_time`,
+partition, the humidity and lapse conversions) are in the shared libraries `ed_solar_geometry`,
 `ed_radiation_lib` and `ed_therm_lib`; `ed_met` only reads, brackets and calls them.
 
 ## 1. The forcing file
@@ -216,16 +216,16 @@ month the step reads plus the one record before it: 00:00 on the 1st, which live
 month's file, or the window's last record at the recycle wrap. On moving into a new month that record
 comes from the outgoing buffer, so each archive month is read once per pass through it.
 
-**A region reads the next month ahead.** While a region's polygons step through a month, one thread
-reads the month the next steps need, the recycle wrap included, into a second buffer
+**A run on several threads reads the next month ahead.** While the polygons step through a month, one
+thread reads the month the next steps need, the recycle wrap included, into a second buffer
 (`met_read_ahead`), then joins the polygons. It reads only what `met_open` fixed (the files, the cells
 and the month axis) and changes nothing the polygons read. The next `met_prefetch` takes the record
 before the month from the outgoing buffer, as above, then moves the month in instead of reading it, so
 the polygons wait for a month only when it takes longer to read than they take to step through the
 one before. The read ends before the polygons' loop does, and the output is written after it, so the
 netCDF library is never called from two threads at once. A month that fails its checks is read again
-by the prefetch, which stops the run with the reason. A one-polygon run gives every thread to its
-patch loop and reads each month at its prefetch. Reading ahead holds one more month in memory, about
+by the prefetch, which stops the run with the reason. A run on one thread reads each month at its
+prefetch. Reading ahead holds one more month in memory, about
 24 kB per cell, and changes no result.
 
 ## 3. Temporal interpolation, and why wind is different
@@ -254,7 +254,7 @@ which keeps its direction.
 
 ## 4. Solar geometry: apparent solar time
 
-`ed_time%solar_cosz` expects **local apparent solar seconds** — it reads its time argument as a fraction
+`ed_solar_geometry%solar_cosz` expects **local apparent solar seconds** — it reads its time argument as a fraction
 of day with noon at 0.5. Every forcing file is stamped in UTC, so feeding clock seconds straight in would
 put solar noon at 00:00 UTC everywhere. One transform fixes it:
 
@@ -273,22 +273,27 @@ then the standard expression in declination $\delta$ and hour angle $h$, floored
 
 ```math
 \cos z = \sin\phi\sin\delta + \cos\phi\cos\delta\cos h, \quad
-\delta = 23.45^\circ\sin\!\frac{2\pi(284+\mathrm{doy})}{365}, \quad
-h = 2\pi\!\left(\frac{t_{solar}}{86400}-\tfrac12\right) \qquad(4)
+h = 2\pi\!\left(\frac{t_{solar}}{86400}-\tfrac12\right),
 ```
 
-`met_instant` recomputes $`\cos z`$ every sub-step from the **model** clock; it is never read from a file
-and never interpolated.
+```math
+\delta = 0.006918 - 0.399912\cos b + 0.070257\sin b - 0.006758\cos 2b + 0.000907\sin 2b
+         - 0.002697\cos 3b + 0.001480\sin 3b\ \mathrm{rad} \qquad(4)
+```
 
-That declination is `solar_declination(doy)` (Cooper 1969), and it is the **only** one in the model:
-`daylength` (the phenology's light cue counts hours of PAR) reads the same function. The other common
-form, White's (1997) $`-23.44^\circ\cos\frac{2\pi(\mathrm{doy}+9)}{365}`$, is the same function
-offset by 1.25 days ($`-\cos x = \sin(x-\pi/2)`$ puts White's ascending zero crossing at doy 82.25
-against Cooper's 81), and Cooper's is the closer to the true vernal equinox near doy 79–80. The two
-give Ithaca daylengths that differ by at most 3.7 minutes (near the equinoxes, about 0 at the
-solstices). Cooper's form is a pure sinusoid in the day of year, with no correction for the
-eccentricity of the orbit. The daylength is $`(24/\pi)\arccos(-\tan\phi\tan\delta)`$ hours, 0 in the
-polar night and 24 in the polar day.
+with $b$ the day angle of eq. (3). `met_instant` recomputes $`\cos z`$ every sub-step from the **model**
+clock; it is never read from a file and never interpolated.
+
+That declination is `solar_declination(doy)`, Spencer's (1971) Fourier series, the source of the
+equation of time (3), and it is the **only** one in the model: `daylength` (the phenology's light cue
+counts hours of PAR) reads the same function. Both series take the day of year of the UTC date, one
+value for the whole day (each sample of a window mean its own, §5), and divide by 365 in leap years too. Against the Astronomical
+Almanac's low-precision sun (about 0.01°), each UTC day's mean declination over 2025–2028, the series
+is within 0.49° (rms 0.34°): 0.02° at the solstices, and about a day behind the sun at the
+equinoxes. Cooper's (1969) one-term form, $`23.45^\circ\sin\frac{2\pi(284+\mathrm{doy})}{365}`$, a
+pure sinusoid with no term for the orbit's eccentricity, misses by up to 0.93° (rms 0.51°). The
+daylength is $`(24/\pi)\arccos(-\tan\phi\tan\delta)`$ hours, 0 in the polar night and 24 in the polar
+day.
 
 ## 5. Shortwave disaggregation: conserving the interval mean
 
@@ -317,6 +322,9 @@ midpoint rule over the **full** window, night sub-samples contributing exactly z
 ```
 
 Averaging over the whole window rather than its daylit part is what makes a sunrise or sunset window close.
+Each sub-sample takes the declination and the equation of time of its own UTC date, so a window that
+crosses UTC midnight changes day where the clock does; it matters where the sun is up at midnight UTC,
+from East Asia and Australia across the Pacific to Alaska.
 The guard is on the aggregate: $`\langle\cos z\rangle_{win}\le 10^{-3}`$ (a fully-night window, where
 $`F_{avg}`$ is zero anyway) returns a factor of 0, and each stream is separately zeroed when
 $`\cos z(t)\le 10^{-3}`$; there is no per-step secant to blow up.
@@ -334,7 +342,8 @@ Reanalysis ships total downwelling shortwave; the canopy two-stream needs beam a
 and the near-infrared. The split happens **at ingest**, once per record, so `met_record_t` always holds four
 streams. With `sw_partition = "passthrough"` the file already carries the four streams and nothing is
 split. The split uses the mean of $`\max(\cos z, 0)`$ over the interval the record averages (the
-$`\langle\cos z\rangle_{win}`$ of §5), so the clearness index is a ratio of interval means, and a
+$`\langle\cos z\rangle_{win}`$ of §5), anchored on the interval's start and its date, so the interval
+before a record stamped 00:00 lies on the day before; the clearness index is a ratio of interval means, and a
 sunrise or sunset interval whose midpoint is dark still splits its light. Both schemes conserve energy
 exactly: the four streams sum to the total.
 
@@ -349,7 +358,7 @@ f = \left(\frac{r_0}{r}\right)^2 = 1 + 0.033\cos\frac{2\pi n}{365}
 (Duffie & Beckman 2013, §1.4): +3.3 % in early January, −3.3 % in early July, 1 on average over the year. $`n`$ is
 the UTC day of year of the record (of the instant, for the longwave synthesis and the slope), the day the
 declination of eq. (4) takes. Without $`f`$ the clearness index would be biased by up to 3 % with the season,
-a few hundredths in the diffuse fraction. `earth_sun_distance_factor` (`ed_time`) computes $`f`$ from the day of year and the caller passes it to the
+a few hundredths in the diffuse fraction. `earth_sun_distance_factor` (`ed_solar_geometry`) computes $`f`$ from the day of year and the caller passes it to the
 laws below: the clearness index, the Weiss–Norman bands $`S_{vis}`$ and $`S_{nir}`$, and the slope's solar constant. With `sw_partition = "passthrough"` the four streams are the file's own, and $`f`$ only enters
 the longwave synthesis's $`k_t`$.
 
@@ -995,17 +1004,17 @@ each option requires are in the reference config `ed_config_main.toml` and in
 | Concept | Routine / file |
 |---|---|
 | interpolation, wind energy form | `ed_numerics`: `linear_interpolate`; `ed_met`: `interpolate_wind_energy` |
-| apparent solar time, zenith | `ed_time`: `solar_cosz_utc` over `solar_cosz`, with `utc_to_solar_seconds` and the private `equation_of_time`; the window mean `mean_solar_cosz`; `solar_declination`, `daylength` |
+| apparent solar time, zenith | `ed_solar_geometry`: `solar_cosz_utc` over `solar_cosz`, with `utc_to_solar_seconds` and the private `equation_of_time`; the window mean `mean_solar_cosz`; `solar_declination`, `daylength` |
 | SW disaggregation | `ed_met`: `cosz_reconstruct_factor`, `disaggregate_sw` |
-| Earth–Sun distance factor, §6 | `ed_time`: `earth_sun_distance_factor`, called by `ed_met` and `ed_fast_forcing` with the day of year |
+| Earth–Sun distance factor, §6 | `ed_solar_geometry`: `earth_sun_distance_factor`, called by `ed_met` and `ed_fast_forcing` with the day of year |
 | SW partition | `ed_radiation_lib`: `partition_shortwave`, `erbs_diffuse_fraction`, `logistic_diffuse_fraction`, `weiss_norman_partition` |
 | humidity, precip phase | `ed_therm_lib`: `sat_specific_humidity` (at the dewpoint), `rh_to_specific_humidity`, `vapor_pressure_to_specific_humidity`, `specific_humidity_to_vapor_pressure`, `precip_phase`, `wet_bulb_temperature`; `ed_met`: `record_specific_humidity` (each form, held to saturation) and the pressure it uses, `tq_height_pressure` |
 | longwave synthesis | `ed_radiation_lib`: `clearness_index`, `clear_sky_emissivity`, `synthesize_lwdown`; `ed_met`: `remember_clearness` (the night's $`k_t`$) |
 | the grid and its cells | `ed_met_grid`: `select_site_cell`, `select_box_cells`, `keep_cells`, `same_grid`, `great_circle_distance`, `nearest_grid_index`; the archive's grid, `ed_met_era5land`: `era5land_grid` |
 | terrain lapse (§8, Step 1) | the laws: `ed_therm_lib`: `lapse_air_temperature`, `lapse_pressure`, `moist_gas_constant`, `lapse_specific_humidity`; `ed_radiation_lib`: `lapse_longwave`; applied by `terrain_lapse` (`ed_met`) in `read_record` and `met_at_site` |
-| each site (§8) | `ed_met`: `met_at_site`, with `slope_incidence_cosz` (`ed_time`) and `slope_beam_factor` (`ed_radiation_lib`) |
+| each site (§8) | `ed_met`: `met_at_site`, with `slope_incidence_cosz` (`ed_solar_geometry`) and `slope_beam_factor` (`ed_radiation_lib`) |
 | canopy-air top (§8, Step 2) | `ed_met`: `cas_top_wind_factor`, `met_to_cas_top`; `ed_therm_lib`: `dry_adiabat_temperature`, `dry_adiabat_pressure`, `moist_gas_constant`; the patch's roughness and displacement from `canopy_flow_geometry` (`ed_canopy_aerodynamics`); called per patch by `patch_forcing` (`ed_fast_forcing`) |
-| the reference heights (§8) | `ed_met`: `declared_offset`, `forcing_reference`, `reference_floor_binds`; the site's mean displacement `site_mean_displacement` (`ed_fast_forcing`) |
+| the reference heights (§8) | `ed_met`: `declared_offset`, `forcing_reference`, `reference_floor_binds`, gathered once per patch day by `forcing_heights`; the site's mean displacement `site_mean_displacement` (`ed_fast_forcing`) |
 | the reader | `ed_met`: `met_open`, `met_cursor_init`, `met_prefetch`, `met_read_ahead`, `met_advance`, `met_instant`, `met_close`; the one ingest `read_record`, `assert_finite` |
 | the two file sources | `ed_met_default`: `default_file_open`, `default_file_record`, `read_series`, `detect_humidity`; `ed_met_era5land`: `era5land_open`, `era5land_prefetch`, `era5land_read_ahead`, `era5land_record`, `open_archive`, `month_of_step`, `load_axis_month`, `locate_record`, `keep_window_head` |
 | the archive's files | `ed_met_era5land`: `era5land_path`, `era5land_month_hours`, `era5land_load_month` (with `open_month_variable`, `read_month_hours` and the longwave's `centre_longwave`) |
@@ -1026,8 +1035,8 @@ each option requires are in the reference config `ed_config_main.toml` and in
 - Ambaum (2020), *Q. J. R. Meteorol. Soc.* 146:4252, doi:10.1002/qj.3899: saturation vapour pressure.
 - Brutsaert (1975), *Water Resour. Res.* 11:742: clear-sky emissivity.
 - Idso & Jackson (1969), *J. Geophys. Res.* 74:5397: temperature-only clear-sky emissivity.
-- Spencer (1971), *Search* 2:172: Fourier series for the equation of time.
-- Cooper (1969), *Solar Energy* 12:333: the declination formula of eq. (4).
+- Spencer (1971), *Search* 2:172: Fourier series for the equation of time (3) and the declination (4).
+- Cooper (1969), *Solar Energy* 12:333: the one-term declination formula §4 compares.
 - Duffie & Beckman (2013), *Solar Engineering of Thermal Processes*, 4th ed., Wiley, §1.4,
   doi:10.1002/9781118671603: the Earth–Sun distance factor of §6.
 - Jin et al. (1999): precipitation phase partitioning; ED2 `ed_met_driver.f90`.

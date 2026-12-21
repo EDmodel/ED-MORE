@@ -158,7 +158,7 @@ with $r$ zero below zero and the identity above a width of 10⁻² MPa, joined s
 
 ## 5. The solver
 
-The leaves and wood of every cohort are solved with the soil layers and the pond as one network, by implicit Euler with Newton and adaptive sub-steps, in each tissue's symplastic relative water content $R$: [soil_plant_water](soil_plant_water.md). Each cohort's transpiration is its stomata's demand, limited by the water its leaves hold below the closing potential (§4 there). Water is advanced by the flows themselves, so the plant and soil water budgets close to round-off.
+The leaves and wood of every cohort are solved with the soil layers and the pond as one network, by implicit Euler with Newton and adaptive sub-steps, in each tissue's symplastic relative water content $R$: [soil_plant_water](soil_plant_water.md). Newton moves the soil and the pond; at each of its trial steps each cohort's two balances are solved on their own, the soil held (§3 there, "Cohorts"), so the answer is the whole network's. Each cohort's transpiration is its stomata's demand, limited by the water its leaves hold below the closing potential (§4 there). Water is advanced by the flows themselves, so the plant and soil water budgets close to round-off.
 
 ## Parameters
 

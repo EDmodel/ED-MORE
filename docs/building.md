@@ -186,8 +186,8 @@ or "stack smashing detected" in the runtime's traceback rather than with the err
 
 ## Parallel builds
 
-**Host threading** is compiled in by default; a run asks for it. A site run threads its patches, a
-region run its polygons (`docs/configuration.md`, "Regional runs"):
+**Host threading** is compiled in by default; a run asks for it. A run threads its polygons and every
+polygon's patches (`docs/configuration.md`, "Regional runs"):
 
 ```bash
 FC=ifx cmake --preset dev

@@ -3,21 +3,25 @@
 !   ed_plant_energy -- a cohort's leaf and wood energy
 ! (docs/science/vegetation_energy_dynamics.md): one tissue's balance relaxed exactly over
 ! the step (tissue_energy_balance), with its linearization coefficients and latent
-! pathways; every cohort's wood and leaf at one canopy-air state (canopy_tissue_energy);
+! pathways; each dry tissue's step response as a line in the canopy-air temperature
+! (set_tissue_lines); every cohort's wood and leaf at one canopy-air state (canopy_tissue_energy);
 ! and each tissue's end-of-step energy and temperature (commit_tissue_energy). The wetted
 ! fraction its surface-water pathway takes is the canopy surface water's (ed_canopy_water).
 !---~---
 module ed_plant_energy
    use ed_kinds,              only : wp, ik
-   use ed_constants,          only : tiny_num, stefan_boltzmann, latent_heat_vap_3ple, cp_liq, t_3ple
+   use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_TISSUE_SWEEP, SC_TISSUE_COHORT, SC_TISSUE_LINE, &
+                                       SC_TISSUE_WET, SC_TISSUE_PLATEAU, SC_TISSUE_DEW, SC_TISSUE_UNHELD,           &
+                                       SC_FILM_PASS, SC_DEW_PASS
+   use ed_constants,          only : tiny_num, latent_heat_vap_3ple, cp_liq, cp_vap, t_3ple, lnexp_max
    use ed_therm_lib,          only : enthalpy_vapor, tissue_surface_state, internal_energy_ice
    use ed_canopy_water,       only : canopy_water_out_t
    use ed_numerics,           only : supply_limit
    implicit none
    private
 
-   public :: plant_energy_env_t, latent_pathway_t, dew_pathway_t
-   public :: tissue_energy_balance, canopy_tissue_energy, commit_tissue_energy
+   public :: plant_energy_env_t, latent_pathway_t, dew_pathway_t, tissue_line_t, reset_plant_energy_env
+   public :: tissue_energy_balance, set_tissue_lines, canopy_tissue_energy, commit_tissue_energy
    public :: sensible_heat_coeff, leaf_transp_coeff, leaf_surface_evap_coeff
    public :: tissue_hcap_per_dt
    public :: EFFAREA_HEAT, EFFAREA_EVAP
@@ -33,6 +37,19 @@ module ed_plant_energy
    real(wp), parameter :: EFFAREA_EVAP   = 1.0_wp   ! [-] surface-water evaporation
 
    !---~---
+   !   A tissue's step response where it is a line in the canopy-air temperature T
+   ! (set_tissue_lines): its end-of-step temperature, end_ref + end_slope (T - t_ref), and its mean
+   ! offset from the canopy air over the step, mean_ref + mean_slope (T - t_ref), t_ref being the
+   ! temperature the lines are taken about (plant_energy_env_t). on says the tissue is on its line
+   ! over the step.
+   !---~---
+   type :: tissue_line_t
+      logical  :: on = .false.
+      real(wp) :: end_ref  = 0.0_wp, end_slope  = 0.0_wp   ! [K], [-]
+      real(wp) :: mean_ref = 0.0_wp, mean_slope = 0.0_wp   ! [K], [-]
+   end type tissue_line_t
+
+   !---~---
    !   Each cohort's leaf and wood energy-balance inputs, held fixed over the step, all per m2
    ! of ground: the coefficients, the radiation, the heat capacities and the start-of-step
    ! temperatures. A tissue relaxes exactly from t_leaf0 or t_wood0 at its heat capacity over
@@ -46,11 +63,9 @@ module ed_plant_energy
       ! stomatal sides and the stomata. A column that does not allocate them has no dew on its dry leaf (dew_pathway_t).
       real(wp), allocatable :: g_bl_leaf(:), g_st_leaf(:)   ! [m/s]
       real(wp), allocatable :: abs_sw(:)      ! [W/m2]    the leaves' absorbed shortwave
-      real(wp), allocatable :: abs_lw(:)      ! [W/m2]    the leaves' net longwave at the emission base
-      real(wp), allocatable :: lai(:)         ! [m2/m2]   cohort leaf area index
+      real(wp), allocatable :: abs_lw(:)      ! [W/m2]    the leaves' net longwave, the two-stream's for the step
       real(wp), allocatable :: h_coeff_w(:)   ! [W/m2/K]  wood sensible-heat coefficient (pi*wai*wood_gbh*rho*cp)
       real(wp), allocatable :: abs_sw_wood(:), abs_lw_wood(:) ! [W/m2] the wood's absorbed SW and net LW
-      real(wp), allocatable :: wai(:)         ! [m2/m2]   cohort wood area index
       real(wp), allocatable :: leaf_hcap_per_dt(:), wood_hcap_per_dt(:)   ! [W/m2/K] cap/dt (tissue_hcap_per_dt)
       real(wp), allocatable :: t_leaf0(:), t_wood0(:) ! [K]      start-of-step tissue temperatures
       !---~---
@@ -83,12 +98,6 @@ module ed_plant_energy
       logical :: transp_held = .false.                ! hold transpiration at transp_net
       real(wp), allocatable :: transp_net(:)          ! [kg/m2 ground/s]
       !---~---
-      !   Per-cohort longwave emissivities, the ones the radiation solver used, so each
-      ! tissue's emission slope 4*eps*sigma*T^3 matches the longwave it was given.
-      !---~---
-      real(wp), allocatable :: leaf_emiss(:)  ! [-]       leaf LW emissivity
-      real(wp), allocatable :: wood_emiss(:)  ! [-]       wood LW emissivity
-      !---~---
       !   The heat-capacity inputs behind leaf_hcap_per_dt and wood_hcap_per_dt = (dry hcap +
       ! water mass*cp_liq)/dt (docs/science/vegetation_energy_dynamics.md eq. (8)). The water
       ! is the tissue's own: the surface water it holds joins at the commit.
@@ -110,6 +119,14 @@ module ed_plant_energy
       ! evaporates at saturation.
       !---~---
       real(wp), allocatable :: leaf_humidity(:)   ! [-]
+      !---~---
+      !   Each cohort's leaf and wood step response as a line in the canopy-air temperature, about
+      ! t_ref, where it is one (set_tissue_lines, once the step's transpiration is held; sized by
+      ! reset_plant_energy_env); lines_set says they are set for this step.
+      !---~---
+      logical  :: lines_set = .false.
+      real(wp) :: t_ref = 0.0_wp                  ! [K]
+      type(tissue_line_t), allocatable :: leaf_line(:), wood_line(:)
    end type plant_energy_env_t
 
    !---~---
@@ -167,6 +184,68 @@ module ed_plant_energy
 contains
 
    !---~---
+   !   The record for n cohorts as a step starts: each array kept when it already holds n, for the
+   ! step's coefficients to fill, and the transpiration not held until the water network holds it.
+   !---~---
+   pure subroutine reset_plant_energy_env(env, n)
+      type(plant_energy_env_t), intent(inout) :: env
+      integer(ik),              intent(in)    :: n
+      call ensure_length(env%h_coeff_leaf)
+      call ensure_length(env%g_transp_leaf)
+      call ensure_length(env%g_bl_leaf)
+      call ensure_length(env%g_st_leaf)
+      call ensure_length(env%abs_sw)
+      call ensure_length(env%abs_lw)
+      call ensure_length(env%h_coeff_w)
+      call ensure_length(env%abs_sw_wood)
+      call ensure_length(env%abs_lw_wood)
+      call ensure_length(env%leaf_hcap_per_dt)
+      call ensure_length(env%wood_hcap_per_dt)
+      call ensure_length(env%t_leaf0)
+      call ensure_length(env%t_wood0)
+      call ensure_length(env%leaf_surf_fliq0)
+      call ensure_length(env%wood_surf_fliq0)
+      call ensure_length(env%leaf_surf_u0)
+      call ensure_length(env%wood_surf_u0)
+      call ensure_length(env%leaf_melt_room)
+      call ensure_length(env%leaf_freeze_room)
+      call ensure_length(env%wood_melt_room)
+      call ensure_length(env%wood_freeze_room)
+      call ensure_length(env%qwflux_wl)
+      call ensure_length(env%q_wood_net)
+      call ensure_length(env%leaf_water_enth)
+      call ensure_length(env%wood_water_enth)
+      call ensure_length(env%transp_net)
+      call ensure_length(env%wood_dry_hcap)
+      call ensure_length(env%wood_wmass)
+      call ensure_length(env%leaf_dry_hcap)
+      call ensure_length(env%leaf_wmass)
+      call ensure_length(env%buried)
+      call ensure_length(env%leaf_humidity)
+      call ensure_lines(env%leaf_line)
+      call ensure_lines(env%wood_line)
+      env%transp_held = .false.
+      env%lines_set   = .false.
+   contains
+      pure subroutine ensure_length(a)
+         real(wp), allocatable, intent(inout) :: a(:)
+         if (allocated(a)) then
+            if (size(a, kind=ik) == n) return
+            deallocate(a)
+         end if
+         allocate(a(n))
+      end subroutine ensure_length
+      pure subroutine ensure_lines(a)
+         type(tissue_line_t), allocatable, intent(inout) :: a(:)
+         if (allocated(a)) then
+            if (size(a, kind=ik) == n) return
+            deallocate(a)
+         end if
+         allocate(a(n))
+      end subroutine ensure_lines
+   end subroutine reset_plant_energy_env
+
+   !---~---
    !   Leaf or wood energy balance (docs/science/vegetation_energy_dynamics.md eqs.
    ! (1)-(7)): fluxes linearized about the canopy-air temperature, the tissue relaxed
    ! exactly over the step from t_store0 at heat capacity store_hcap_per_dt = cap/dt; with
@@ -175,19 +254,19 @@ contains
    ! wetted share f_wet evaporating the surface water (wet). A tissue with no area takes t_parent:
    ! its wood's temperature for a leaf, the canopy air's for wood.
    !---~---
-   elemental pure subroutine tissue_energy_balance(abs_sw, abs_lw, q_extra, h_coeff, lw_slope, dry, wet, f_wet, &
+   elemental pure subroutine tissue_energy_balance(abs_sw, abs_lw, q_extra, h_coeff, dry, wet, f_wet,          &
                                                    t_cas, t_parent, store_hcap_per_dt, t_store0, melt_room,  &
                                                    freeze_room, dt_temp, t_store, transp, surface_evap, dh,  &
-                                                   drnet, latent, dew)
+                                                   latent, dew, film_cut, n_dew_retake, n_film_retake, plateau,  &
+                                                   dew_edge)
       real(wp), intent(in)  :: abs_sw     ! [W/m2]   absorbed shortwave
-      real(wp), intent(in)  :: abs_lw     ! [W/m2]   net longwave with the tissue at t_cas, the linearization base
+      real(wp), intent(in)  :: abs_lw     ! [W/m2]   net longwave, the two-stream's at the start-of-step temperatures
       !---~---
       !   The sapflow's advected enthalpy, Q_adv of eq. (1): it shifts the balance like abs_sw
-      ! but stays out of drnet, being an internal soil-to-plant transfer (eq. (6)).
+      ! but is no radiation, being an internal soil-to-plant transfer (eq. (6)).
       !---~---
       real(wp), intent(in)  :: q_extra    ! [W/m2]
       real(wp), intent(in)  :: h_coeff    ! [W/m2/K] sensible-heat coefficient (sensible_heat_coeff)
-      real(wp), intent(in)  :: lw_slope   ! [W/m2/K] longwave emission slope (lw_emission_slope)
       type(latent_pathway_t), intent(in) :: dry   ! the stomatal pathway (transpiration)
       type(latent_pathway_t), intent(in) :: wet   ! the surface water's pathway, through the boundary layer only
       real(wp), intent(in)  :: f_wet      ! [-]      wetted fraction
@@ -206,15 +285,23 @@ contains
       real(wp), intent(out) :: transp     ! [kg/m2/s] transpiration over the step (0 for wood)
       real(wp), intent(out) :: surface_evap  ! [kg/m2/s] surface-water evaporation over the step (dew if negative)
       real(wp), intent(out) :: dh         ! [W/m2]   sensible heat into the canopy air over the step
-      real(wp), intent(out) :: drnet      ! [W/m2]   net radiation the tissue absorbs over the step
       real(wp), intent(out) :: latent     ! [W/m2]   the heat its store gains beyond its temperature: what melted its surface water
                                           !          (froze it if < 0), and what a held latent flux left in it
       type(dew_pathway_t), intent(in), optional :: dew   ! the dry share's pathway where its surface is saturated
+      !---~---
+      !   What the balance did, for the numerics report (ed_numerics_diagnostics): the surface
+      ! water's evaporation its supply cut [kg/m2/s], the relaxations retaken on the dew
+      ! curve and the held pathway, whether the tissue reached its surface water's plateau, and
+      ! whether the leaf's dry share went past its dew edge.
+      !---~---
+      real(wp),    intent(out), optional :: film_cut
+      integer(ik), intent(out), optional :: n_dew_retake, n_film_retake
+      logical,     intent(out), optional :: plateau, dew_edge
       real(wp) :: les_dry, ler_dry, les_wet, ler_wet, denom
       real(wp) :: numer, dt_avg, demand, ratio, dratio
       real(wp) :: les_free, ler_free, curve, dcurve, m_stom, m_surf
       logical  :: on_plateau, dew_on, dew_taken
-      integer(ik) :: pass
+      integer(ik) :: pass, dew_retakes, film_retakes
       les_wet = f_wet * wet%slope
       ler_wet = f_wet * wet%ref
       les_dry = (1.0_wp - f_wet) * dry%slope
@@ -224,13 +311,17 @@ contains
       dew_on = .false.
       if (present(dew)) dew_on = dew%on .and. f_wet < 1.0_wp
       dew_taken = .false.
+      dew_retakes  = 0_ik
+      film_retakes = 0_ik
+      if (present(film_cut)) film_cut = 0.0_wp
+      if (present(dew_edge)) dew_edge = .false.
 
       !---~---
       !   Coupling conductance (denom, without the tissue's own inertia) and forcing (numer) of
       ! eq. (1). Both scale with the tissue's area, so splitting a cohort changes no
       ! temperature.
       !---~---
-      denom   = h_coeff + les_dry + les_wet + lw_slope
+      denom   = h_coeff + les_dry + les_wet
       numer   = abs_sw + abs_lw + q_extra - (ler_dry + ler_wet)
       call relax_tissue(numer, denom, store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room, freeze_room,  &
                         dt_temp, dt_avg, latent, on_plateau)
@@ -249,10 +340,11 @@ contains
             les_dry = dcurve
             ler_dry = curve - dcurve * dt_avg
             dew_taken = .true.
-            denom   = h_coeff + les_dry + les_wet + lw_slope
+            denom   = h_coeff + les_dry + les_wet
             numer   = abs_sw + abs_lw + q_extra - (ler_dry + ler_wet)
             call relax_tissue(numer, denom, store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room, freeze_room,  &
                               dt_temp, dt_avg, latent, on_plateau)
+            dew_retakes = dew_retakes + 1_ik
          end do
       end if
       !---~---
@@ -280,13 +372,20 @@ contains
                 <= HELD_TOL * (1.0_wp + abs(dt_avg)) * max(denom, tiny_num) .or. pass == HELD_PASSES) exit
             les_wet = f_wet * dratio * wet%free_slope
             ler_wet = surface_evap * wet%h_vap - les_wet * dt_avg
-            denom   = h_coeff + les_dry + les_wet + lw_slope
+            denom   = h_coeff + les_dry + les_wet
             numer   = abs_sw + abs_lw + q_extra - (ler_dry + ler_wet)
             call relax_tissue(numer, denom, store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room, freeze_room, &
                               dt_temp, dt_avg, latent, on_plateau)
+            film_retakes = film_retakes + 1_ik
          end do
+         if (present(plateau)) plateau = latent /= 0.0_wp
          latent = latent + (ler_wet + les_wet * dt_avg) - surface_evap * wet%h_vap
+         if (present(film_cut)) film_cut = demand - surface_evap
+      else
+         if (present(plateau)) plateau = latent /= 0.0_wp
       end if
+      if (present(n_dew_retake))  n_dew_retake  = dew_retakes
+      if (present(n_film_retake)) n_film_retake = film_retakes
       t_store   = t_cas + dt_temp
       if (on_plateau) t_store = t_3ple     ! the step ends on the plateau, exactly
       transp    = (ler_free + les_free * dt_avg) / dry%h_vap
@@ -300,13 +399,13 @@ contains
          !---~---
          call dew_curve(dew, dry, f_wet, dt_avg, curve, dcurve, m_stom, m_surf)
          if (dew_taken .or. m_surf /= 0.0_wp) then
+            if (present(dew_edge)) dew_edge = .true.
             transp = (1.0_wp - f_wet) * m_stom
             surface_evap = surface_evap + (1.0_wp - f_wet) * m_surf
             latent = latent + (ler_dry + les_dry * dt_avg) - curve
          end if
       end if
       dh        = h_coeff * dt_avg
-      drnet     = abs_sw + abs_lw - lw_slope * dt_avg
    end subroutine tissue_energy_balance
 
    !---~---
@@ -456,24 +555,9 @@ contains
       real(wp), intent(in)  :: a              ! [K] the start offset from the canopy-air temperature
       real(wp), intent(in)  :: frac           ! [-] the piece's share of the step
       real(wp), intent(out) :: a_end, a_mean  ! [K]
-      real(wp) :: x, w_avg, w_flux, imbalance
+      real(wp) :: w_avg, w_flux, imbalance
       if (hcap_per_dt > tiny_num) then
-         x = denom / hcap_per_dt * frac
-         !---~---
-         !   Both weights without cancellation: their series at small x (Fortran has no expm1;
-         ! a big cohort lives there), the 1/x tails at large x, where exp(-x) is
-         ! negligible.
-         !---~---
-         if (x < 1.0e-4_wp) then
-            w_avg  = 1.0_wp - 0.5_wp*x*(1.0_wp - x/3.0_wp*(1.0_wp - 0.25_wp*x))
-            w_flux = 0.5_wp*(1.0_wp - x/3.0_wp*(1.0_wp - 0.25_wp*x*(1.0_wp - 0.2_wp*x)))
-         else if (x > 500.0_wp) then
-            w_avg  = 1.0_wp / x
-            w_flux = (1.0_wp - w_avg) / x
-         else
-            w_avg  = (1.0_wp - exp(-x)) / x
-            w_flux = (1.0_wp - w_avg) / x
-         end if
+         call relax_weights(denom / hcap_per_dt * frac, w_avg, w_flux)
          imbalance = numer - denom * a
          a_end  = a + w_avg  * imbalance / hcap_per_dt * frac   ! endpoint: the end-of-step state
          a_mean = a + w_flux * imbalance / hcap_per_dt * frac   ! mean: every reported flux
@@ -482,6 +566,141 @@ contains
          a_mean = a_end
       end if
    end subroutine relax_segment
+
+   !---~---
+   !   relax_segment's two weights at x = denom/hcap_per_dt over the segment: w_avg = (1 - exp(-x))/x
+   ! and w_flux = (1 - w_avg)/x, both without cancellation: their series at small x (Fortran has no
+   ! expm1; a big cohort lives there), the 1/x tails at large x, where exp(-x) is negligible.
+   !---~---
+   elemental pure subroutine relax_weights(x, w_avg, w_flux)
+      real(wp), intent(in)  :: x               ! [-]
+      real(wp), intent(out) :: w_avg, w_flux   ! [-]
+      if (x < 1.0e-4_wp) then
+         w_avg  = 1.0_wp - 0.5_wp*x*(1.0_wp - x/3.0_wp*(1.0_wp - 0.25_wp*x))
+         w_flux = 0.5_wp*(1.0_wp - x/3.0_wp*(1.0_wp - 0.25_wp*x*(1.0_wp - 0.2_wp*x)))
+      else if (x > lnexp_max) then   ! exp(-x) is below round-off of one
+         w_avg  = 1.0_wp / x
+         w_flux = (1.0_wp - w_avg) / x
+      else
+         w_avg  = (1.0_wp - exp(-x)) / x
+         w_flux = (1.0_wp - w_avg) / x
+      end if
+   end subroutine relax_weights
+
+   !---~---
+   !   set_tissue_lines -- each tissue's step response as a line in the canopy-air temperature T,
+   ! where it is one (docs/science/vegetation_energy_dynamics.md, "A dry tissue's step response is a
+   ! line"), once the step's transpiration is held: wood with no wetted share and no surface water
+   ! to melt or freeze, and a leaf the same. Its balance is then tissue_energy_balance's single
+   ! relaxation, whose coupling and heat capacity are fixed over the step and whose forcing is
+   ! linear in T, the held transpiration paying enthalpy_vapor(T); so the relaxation's endpoint and
+   ! mean are lines in T, taken here at t_ref by relax_segment itself, with their slopes. A leaf is
+   ! on its line where it is below its dew edge too, which depends on the canopy air's humidity
+   ! and is checked at each state (line_cohort). A tissue with no area takes its parent's
+   ! temperature: wood the canopy air's, a leaf its wood's, on a line only where its wood is.
+   !---~---
+   pure subroutine set_tissue_lines(env, veg_surface, n, t_ref)
+      type(plant_energy_env_t), intent(inout) :: env
+      type(canopy_water_out_t), intent(in)    :: veg_surface
+      integer(ik),              intent(in)    :: n
+      real(wp),                 intent(in)    :: t_ref   ! [K] the canopy-air temperature the lines are taken about
+      real(wp)    :: q_leaf, q_wood, exposed
+      integer(ik) :: i
+      logical     :: dry
+      env%t_ref = t_ref
+      do i = 1_ik, n
+         call tissue_water_heat(env, veg_surface, i, q_leaf, q_wood)
+         exposed = 1.0_wp - env%buried(i)
+         dry = veg_surface%f_wet_c(i) == 0.0_wp
+         associate (wl => env%wood_line(i), ll => env%leaf_line(i))
+            wl = tissue_line_t(on=dry .and. env%wood_melt_room(i) == 0.0_wp .and. env%wood_freeze_room(i) == 0.0_wp)
+            if (wl%on) then
+               if (env%wood_hcap_per_dt(i) <= tiny_num .and. env%h_coeff_w(i) <= tiny_num) then
+                  wl%end_ref   = t_ref                          ! no area: the canopy air's temperature
+                  wl%end_slope = 1.0_wp
+               else
+                  call relax_line(env%abs_sw_wood(i) + env%abs_lw_wood(i) + exposed * q_wood, 0.0_wp,               &
+                                  env%h_coeff_w(i), env%wood_hcap_per_dt(i), env%t_wood0(i), t_ref, wl)
+               end if
+            end if
+            ll = tissue_line_t(on=env%transp_held .and. dry .and. env%leaf_melt_room(i) == 0.0_wp                &
+                                  .and. env%leaf_freeze_room(i) == 0.0_wp)
+            if (ll%on) then
+               if (env%leaf_hcap_per_dt(i) <= tiny_num .and. env%h_coeff_leaf(i) <= tiny_num) then
+                  !--- No area: its wood's end temperature, its mean offset that less the canopy air's.
+                  ll = tissue_line_t(on=wl%on, end_ref=wl%end_ref, end_slope=wl%end_slope,                      &
+                                     mean_ref=wl%end_ref - t_ref, mean_slope=wl%end_slope - 1.0_wp)
+               else
+                  call relax_line(env%abs_sw(i) + env%abs_lw(i) + exposed * q_leaf                                &
+                                  - enthalpy_vapor(t_ref) * env%transp_net(i), -cp_vap * env%transp_net(i),       &
+                                  env%h_coeff_leaf(i), env%leaf_hcap_per_dt(i), env%t_leaf0(i), t_ref, ll)
+               end if
+            end if
+         end associate
+      end do
+      env%lines_set = .true.
+   contains
+      !---~---
+      !   One tissue's lines: relax_segment over the whole step from t0, at canopy-air temperature
+      ! t_ref, of the forcing numer there, which rises by dnumer per kelvin of canopy air, at the
+      ! coupling denom and the heat capacity hcap. With a = t0 - T the start offset, the endpoint's
+      ! offset a + w_avg (numer - denom a)/hcap and the mean's, w_flux in place of w_avg, rise by
+      ! -1 + w (dnumer + denom)/hcap per kelvin of T; with no heat capacity both are numer/denom.
+      !---~---
+      pure subroutine relax_line(numer, dnumer, denom, hcap, t0, t_ref, line)
+         real(wp),            intent(in)    :: numer, dnumer, denom, hcap, t0, t_ref
+         type(tissue_line_t), intent(inout) :: line
+         real(wp) :: a_end, a_mean, w_avg, w_flux
+         call relax_segment(numer, denom, hcap, t0 - t_ref, 1.0_wp, a_end, a_mean)
+         line%end_ref  = t_ref + a_end
+         line%mean_ref = a_mean
+         if (hcap > tiny_num) then
+            call relax_weights(denom / hcap, w_avg, w_flux)
+            line%end_slope  = w_avg * (dnumer + denom) / hcap
+            line%mean_slope = -1.0_wp + w_flux * (dnumer + denom) / hcap
+         else
+            line%end_slope  = 1.0_wp + dnumer / denom
+            line%mean_slope = dnumer / denom
+         end if
+      end subroutine relax_line
+   end subroutine set_tissue_lines
+
+   !---~---
+   !   A cohort's wood and leaf at one canopy-air state from their lines (set_tissue_lines), where
+   ! both are on them and the leaf is below its dew edge at this state: the stomata's held flux mu
+   ! no more than the boundary layer could carry off a saturated surface, ma (dew_curve's
+   ! u = mu - ma <= 0), so that tissue_energy_balance's dry share is the stomatal line exactly. on
+   ! says the cohort is taken here; then its end-of-step temperatures [K] and its mean offsets from
+   ! the canopy air [K].
+   !---~---
+   pure subroutine line_cohort(env, i, t_cas, q_cas, qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, rho, on,          &
+                               leaf_temp, wood_temp, dtl, dtw)
+      type(plant_energy_env_t), intent(in)  :: env
+      integer(ik),              intent(in)  :: i
+      real(wp),                 intent(in)  :: t_cas, q_cas, qsat_cas, dqsat_dt   ! as canopy_tissue_energy's
+      real(wp),                 intent(in)  :: qsat_ice, dqsat_ice_dt, rho
+      logical,                  intent(out) :: on
+      real(wp),                 intent(out) :: leaf_temp, wood_temp, dtl, dtw
+      real(wp) :: q_def_s, slope_s   ! [kg/kg], [kg/kg/K] the leaf surface's saturation deficit and its slope
+      leaf_temp = 0.0_wp
+      wood_temp = 0.0_wp
+      dtw = 0.0_wp
+      dtl = 0.0_wp
+      on = env%wood_line(i)%on .and. env%leaf_line(i)%on
+      if (.not. on) return
+      dtl = env%leaf_line(i)%mean_ref + env%leaf_line(i)%mean_slope * (t_cas - env%t_ref)
+      if (allocated(env%g_bl_leaf)) then
+         if (env%g_bl_leaf(i) > tiny_num) then
+            call frozen_share_saturation(env%leaf_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
+                                         qsat_cas - q_cas, q_def_s, slope_s)
+            on = env%transp_net(i) <= rho * env%g_bl_leaf(i) * (q_def_s + slope_s * dtl)
+         end if
+      end if
+      if (.not. on) return
+      dtw       = env%wood_line(i)%mean_ref + env%wood_line(i)%mean_slope * (t_cas - env%t_ref)
+      wood_temp = env%wood_line(i)%end_ref + env%wood_line(i)%end_slope * (t_cas - env%t_ref)
+      leaf_temp = env%leaf_line(i)%end_ref + env%leaf_line(i)%end_slope * (t_cas - env%t_ref)
+   end subroutine line_cohort
 
    !---~---
    !   canopy_tissue_energy -- every cohort's wood and leaf balance at one canopy-air state,
@@ -501,7 +720,7 @@ contains
    pure subroutine canopy_tissue_energy(env, veg_surface, t_cas, q_cas, qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt,  &
                                         rho, n, leaf_temp, wood_temp, leaf_latent, wood_latent, transp,              &
                                         leaf_surface_evap, wood_surface_evap, h_canopy, qw_canopy, transp_canopy,    &
-                                        veg_surface_evap, rnet_canopy)
+                                        veg_surface_evap, rnet_canopy, film_cut, counts, leaf_only)
       type(plant_energy_env_t), intent(in)    :: env    ! the cohorts' energy-balance inputs
       type(canopy_water_out_t), intent(in)    :: veg_surface   ! the surface water's wetted fractions, conductances, capture
       real(wp),                 intent(in)    :: t_cas      ! [K]       canopy-air temperature
@@ -520,12 +739,34 @@ contains
       real(wp),                 intent(out)   :: transp_canopy      ! [kg/m2/s]  transpiration into it
       real(wp),                 intent(out)   :: veg_surface_evap   ! [kg/m2/s]  surface-water evaporation into it
       real(wp),                 intent(out)   :: rnet_canopy        ! [W/m2]     net radiation the canopy absorbs
+      !---~---
+      !   For the reports: the surface water's evaporation its supply cut [kg/m2/s], and the
+      ! sweep's cohort evaluations by regime (ed_numerics_diagnostics).
+      !---~---
+      real(wp),             optional, intent(out)   :: film_cut
+      type(solver_counts_t), optional, intent(inout) :: counts
+      !---~---
+      !   The leaves alone: each wood keeps its start-of-step temperature and exchanges nothing.
+      ! For a caller that reads only the leaves' results (the start-of-step transpiration demand):
+      ! a leaf's balance reads its wood's only where the leaf has no area, and then transpires
+      ! nothing.
+      !---~---
+      logical,               optional, intent(in)    :: leaf_only
       type(latent_pathway_t) :: leaf_dry, leaf_wet, wood_dry, wood_wet
       type(dew_pathway_t)    :: leaf_dew
-      real(wp)    :: q_def, h_evap, lw_slope, lw_slope_w, q_leaf, q_wood, exposed, q_def_s, slope_s
-      real(wp)    :: dtl, transp_i, dh, drnet, dtw, transp_w, dh_w, drnet_w
-      integer(ik) :: i
+      real(wp)    :: q_def, h_evap, q_leaf, q_wood, exposed, q_def_s, slope_s
+      real(wp)    :: dtl, transp_i, dh, dtw, transp_w, dh_w
+      real(wp)    :: cut_w, cut_l             ! [kg/m2/s] the wood's and the leaf's surface water cut to its supply
+      integer(ik) :: i, dew_w, dew_l, film_w, film_l   ! the relaxations each balance retook
+      logical     :: plateau_w, plateau_l, edge_w, edge_l, wet, with_wood
+      logical     :: lines, on_line   ! the step's lines are set, and this cohort takes them here
+      real(wp)    :: line_leaf_temp, line_wood_temp   ! [K] its temperatures there
+      with_wood = .true.
+      if (present(leaf_only)) with_wood = .not. leaf_only
+      lines = env%lines_set .and. with_wood
       q_def  = qsat_cas - q_cas
+      if (present(film_cut)) film_cut = 0.0_wp
+      call tally(counts, SC_TISSUE_SWEEP)
       h_evap = enthalpy_vapor(t_cas)
       h_canopy         = 0.0_wp
       qw_canopy        = 0.0_wp
@@ -533,88 +774,134 @@ contains
       rnet_canopy      = 0.0_wp
       veg_surface_evap = 0.0_wp
       do i = 1_ik, n
-         if (env%transp_held) then
-            !---~---
-            !   Transpiration held at the network's: a fixed latent term on the leaf's dry
-            ! share, so the transpiration it reports is the water the leaves lost
-            ! (soil_plant_water.md §4).
-            !---~---
-            leaf_dry = latent_pathway_t(slope=0.0_wp, ref=h_evap * env%transp_net(i)                    &
-                                                          / max(1.0_wp - veg_surface%f_wet_c(i), tiny_num), h_vap=h_evap)
+         !---~---
+         !   A cohort whose wood and leaf are on their lines at this canopy-air state (line_cohort)
+         ! takes them, which is the balance below exactly; any other, the balance.
+         !---~---
+         on_line = .false.
+         if (lines) call line_cohort(env, i, t_cas, q_cas, qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, rho, on_line,     &
+                                     line_leaf_temp, line_wood_temp, dtl, dtw)
+         if (on_line) then
+            leaf_temp(i)         = line_leaf_temp
+            wood_temp(i)         = line_wood_temp
+            transp_i             = env%transp_net(i)
+            leaf_latent(i)       = 0.0_wp
+            wood_latent(i)       = 0.0_wp
+            leaf_surface_evap(i) = 0.0_wp
+            wood_surface_evap(i) = 0.0_wp
+            dh   = env%h_coeff_leaf(i) * dtl
+            dh_w = env%h_coeff_w(i) * dtw
+            call tally(counts, SC_TISSUE_COHORT)
+            call tally(counts, SC_TISSUE_LINE)
          else
-            leaf_dry = latent_pathway(h_evap, rho, env%g_transp_leaf(i), env%leaf_humidity(i) * dqsat_dt,     &
-                                      env%leaf_humidity(i) * qsat_cas - q_cas)
-         end if
-         !---~---
-         !   Each tissue's surface water at the tissue's start-of-step temperature and phase: it
-         ! evaporates (sublimes, as ice) at the vapour's enthalpy less the energy its tissue holds
-         ! for it, and what it catches brings the precipitation's enthalpy less that
-         ! (tissue_water_heat). Water one tissue's surface passes to the other within the cohort
-         ! leaves the giver at its own energy, charging it nothing, and reaches the receiver at the
-         ! giver's: a falling leaf's surface water, passed to its wood, cannot charge the vanishing
-         ! leaf for the rain's valuation.
-         !---~---
-         call tissue_water_heat(env, veg_surface, i, q_leaf, q_wood)
-         exposed = 1.0_wp - env%buried(i)
-         call frozen_share_saturation(env%leaf_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
-                                      q_def, q_def_s, slope_s)
-         leaf_wet = latent_pathway(h_evap - env%leaf_surf_u0(i), rho, veg_surface%g_surf_leaf(i), slope_s, q_def_s)
-         leaf_dew = dew_pathway_t()
-         if (allocated(env%g_bl_leaf)) then
-            if (env%g_bl_leaf(i) > tiny_num) then
-               leaf_dew%on        = .true.
-               leaf_dew%h_surf    = h_evap - env%leaf_surf_u0(i)
-               leaf_dew%air_ref   = rho * env%g_bl_leaf(i) * q_def_s
-               leaf_dew%air_slope = rho * env%g_bl_leaf(i) * slope_s
-               leaf_dew%width     = DEW_EDGE_WIDTH * rho * env%g_bl_leaf(i) * qsat_cas
-               if (env%transp_held) then
-                  leaf_dew%stom_ref = leaf_dry%ref / h_evap   ! the network's stomatal flux, held
-               else
-                  leaf_dew%stom_ref   = rho * env%g_st_leaf(i) * (env%leaf_humidity(i) * qsat_cas - q_cas - q_def_s)
-                  leaf_dew%stom_slope = rho * env%g_st_leaf(i) * (env%leaf_humidity(i) * dqsat_dt - slope_s)
+            if (env%transp_held) then
+               !---~---
+               !   Transpiration held at the network's: a fixed latent term on the leaf's dry
+               ! share, so the transpiration it reports is the water the leaves lost
+               ! (soil_plant_water.md §4).
+               !---~---
+               leaf_dry = latent_pathway_t(slope=0.0_wp, ref=h_evap * env%transp_net(i)                    &
+                                                             / max(1.0_wp - veg_surface%f_wet_c(i), tiny_num), h_vap=h_evap)
+            else
+               leaf_dry = latent_pathway(h_evap, rho, env%g_transp_leaf(i), env%leaf_humidity(i) * dqsat_dt,     &
+                                         env%leaf_humidity(i) * qsat_cas - q_cas)
+            end if
+            !---~---
+            !   Each tissue's surface water at the tissue's start-of-step temperature and phase: it
+            ! evaporates (sublimes, as ice) at the vapour's enthalpy less the energy its tissue holds
+            ! for it, and what it catches brings the precipitation's enthalpy less that
+            ! (tissue_water_heat). Water one tissue's surface passes to the other within the cohort
+            ! leaves the giver at its own energy, charging it nothing, and reaches the receiver at the
+            ! giver's: a falling leaf's surface water, passed to its wood, cannot charge the vanishing
+            ! leaf for the rain's valuation.
+            !---~---
+            call tissue_water_heat(env, veg_surface, i, q_leaf, q_wood)
+            exposed = 1.0_wp - env%buried(i)
+            call frozen_share_saturation(env%leaf_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
+                                         q_def, q_def_s, slope_s)
+            leaf_wet = latent_pathway(h_evap - env%leaf_surf_u0(i), rho, veg_surface%g_surf_leaf(i), slope_s, q_def_s)
+            leaf_dew = dew_pathway_t()
+            if (allocated(env%g_bl_leaf)) then
+               if (env%g_bl_leaf(i) > tiny_num) then
+                  leaf_dew%on        = .true.
+                  leaf_dew%h_surf    = h_evap - env%leaf_surf_u0(i)
+                  leaf_dew%air_ref   = rho * env%g_bl_leaf(i) * q_def_s
+                  leaf_dew%air_slope = rho * env%g_bl_leaf(i) * slope_s
+                  leaf_dew%width     = DEW_EDGE_WIDTH * rho * env%g_bl_leaf(i) * qsat_cas
+                  if (env%transp_held) then
+                     leaf_dew%stom_ref = leaf_dry%ref / h_evap   ! the network's stomatal flux, held
+                  else
+                     leaf_dew%stom_ref   = rho * env%g_st_leaf(i) * (env%leaf_humidity(i) * qsat_cas - q_cas - q_def_s)
+                     leaf_dew%stom_slope = rho * env%g_st_leaf(i) * (env%leaf_humidity(i) * dqsat_dt - slope_s)
+                  end if
                end if
             end if
+            call limit_film_pathway(leaf_wet, veg_surface%f_wet_c(i), veg_surface%supply_leaf(i))
+            if (with_wood) then
+               wood_dry = latent_pathway_t(h_vap=h_evap)                ! wood does not transpire
+               call frozen_share_saturation(env%wood_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,  &
+                                            q_def, q_def_s, slope_s)
+               wood_wet = latent_pathway(h_evap - env%wood_surf_u0(i), rho, veg_surface%g_surf_wood(i), slope_s, q_def_s)
+               call limit_film_pathway(wood_wet, veg_surface%f_wet_c(i), veg_surface%supply_wood(i))
+               !---~---
+               !   Each tissue's net longwave is the two-stream's for the whole step, every emitter at
+               ! its start-of-step temperature (vegetation_energy_dynamics.md, "The longwave is held
+               ! over the step"). Wood: q_wood_net enters as q_extra, as qwflux_wl does for the leaf.
+               !---~---
+               call tissue_energy_balance(env%abs_sw_wood(i), env%abs_lw_wood(i), exposed * q_wood,               &
+                                          env%h_coeff_w(i), wood_dry, wood_wet, veg_surface%f_wet_c(i), t_cas, t_cas, &
+                                          env%wood_hcap_per_dt(i), env%t_wood0(i), env%wood_melt_room(i),          &
+                                          env%wood_freeze_room(i), dtw, wood_temp(i), transp_w, wood_surface_evap(i), &
+                                          dh_w, wood_latent(i), film_cut=cut_w, n_dew_retake=dew_w,                 &
+                                          n_film_retake=film_w, plateau=plateau_w, dew_edge=edge_w)
+            else
+               wood_temp(i)         = env%t_wood0(i)
+               wood_latent(i)       = 0.0_wp
+               wood_surface_evap(i) = 0.0_wp
+               dh_w      = 0.0_wp
+               cut_w     = 0.0_wp
+               dew_w     = 0_ik
+               film_w    = 0_ik
+               plateau_w = .false.
+               edge_w    = .false.
+            end if
+            call tissue_energy_balance(env%abs_sw(i), env%abs_lw(i), exposed * q_leaf,                            &
+                                       env%h_coeff_leaf(i), leaf_dry, leaf_wet, veg_surface%f_wet_c(i), t_cas,     &
+                                       wood_temp(i),                                                                &
+                                       env%leaf_hcap_per_dt(i), env%t_leaf0(i), env%leaf_melt_room(i),             &
+                                       env%leaf_freeze_room(i), dtl, leaf_temp(i), transp_i, leaf_surface_evap(i), &
+                                       dh, leaf_latent(i), leaf_dew, film_cut=cut_l, n_dew_retake=dew_l,            &
+                                       n_film_retake=film_l, plateau=plateau_l, dew_edge=edge_l)
+            if (present(film_cut)) film_cut = film_cut + cut_w + cut_l
+            !---~---
+            !   The cohort's evaluation by regime: a wetted share, a tissue on its surface water's
+            ! plateau, the leaf past its dew edge, transpiration by the leaf's own law rather than the
+            ! network's held rate; on the line when none of these; and the relaxations retaken.
+            !---~---
+            if (present(counts)) then
+               wet = veg_surface%f_wet_c(i) > 0.0_wp
+               call tally(counts, SC_TISSUE_COHORT)
+               if (wet) call tally(counts, SC_TISSUE_WET)
+               if (plateau_w .or. plateau_l) call tally(counts, SC_TISSUE_PLATEAU)
+               if (edge_l) call tally(counts, SC_TISSUE_DEW)
+               if (.not. env%transp_held) call tally(counts, SC_TISSUE_UNHELD)
+               if (.not. (wet .or. plateau_w .or. plateau_l .or. edge_l) .and. env%transp_held)                    &
+                  call tally(counts, SC_TISSUE_LINE)
+               call tally(counts, SC_DEW_PASS, dew_w + dew_l)
+               call tally(counts, SC_FILM_PASS, film_w + film_l)
+            end if
          end if
-         call limit_film_pathway(leaf_wet, veg_surface%f_wet_c(i), veg_surface%supply_leaf(i))
-         wood_dry = latent_pathway_t(h_vap=h_evap)                ! wood does not transpire
-         call frozen_share_saturation(env%wood_surf_fliq0(i), qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt, q_cas,     &
-                                      q_def, q_def_s, slope_s)
-         wood_wet = latent_pathway(h_evap - env%wood_surf_u0(i), rho, veg_surface%g_surf_wood(i), slope_s, q_def_s)
-         call limit_film_pathway(wood_wet, veg_surface%f_wet_c(i), veg_surface%supply_wood(i))
-         !---~---
-         !   Each tissue's longwave about the emission the two-stream's abs_lw is net of, its own
-         ! start-of-step temperature t0: the slope at t0, and the net longwave
-         ! abs_lw - slope*(T - t0), passed to the balance (linearized about t_cas) as
-         ! abs_lw + slope*(t0 - t_cas) (vegetation_energy_dynamics.md, "The emission base").
-         !---~---
-         lw_slope   = lw_emission_slope(env%leaf_emiss(i), env%t_leaf0(i), env%lai(i))
-         lw_slope_w = lw_emission_slope(env%wood_emiss(i), env%t_wood0(i), env%wai(i))
-         !--- Wood: q_wood_net enters as q_extra, as qwflux_wl does for the leaf.
-         call tissue_energy_balance(env%abs_sw_wood(i), env%abs_lw_wood(i) + lw_slope_w * (env%t_wood0(i) - t_cas), &
-                                    exposed * q_wood,                                                            &
-                                    env%h_coeff_w(i),                                                            &
-                                    lw_slope_w, wood_dry, wood_wet, veg_surface%f_wet_c(i), t_cas, t_cas,              &
-                                    env%wood_hcap_per_dt(i), env%t_wood0(i), env%wood_melt_room(i),             &
-                                    env%wood_freeze_room(i), dtw, wood_temp(i), transp_w, wood_surface_evap(i), &
-                                    dh_w, drnet_w, wood_latent(i))
-         call tissue_energy_balance(env%abs_sw(i), env%abs_lw(i) + lw_slope * (env%t_leaf0(i) - t_cas),            &
-                                    exposed * q_leaf,                                                            &
-                                    env%h_coeff_leaf(i),                                                         &
-                                    lw_slope, leaf_dry, leaf_wet, veg_surface%f_wet_c(i), t_cas, wood_temp(i),          &
-                                    env%leaf_hcap_per_dt(i), env%t_leaf0(i), env%leaf_melt_room(i),             &
-                                    env%leaf_freeze_room(i), dtl, leaf_temp(i), transp_i, leaf_surface_evap(i), &
-                                    dh, drnet, leaf_latent(i), leaf_dew)
          transp(i) = transp_i
          h_canopy         = h_canopy         + dh
          qw_canopy        = qw_canopy        + (transp_i + leaf_surface_evap(i)) * h_evap   ! what the leaf paid
          transp_canopy    = transp_canopy    + transp_i
          veg_surface_evap = veg_surface_evap + leaf_surface_evap(i)
-         rnet_canopy      = rnet_canopy      + drnet
+         rnet_canopy      = rnet_canopy      + env%abs_sw(i) + env%abs_lw(i)
          !--- The wood's sensible heat, surface-water evaporation and net longwave join the leaf's.
          h_canopy         = h_canopy         + dh_w
          qw_canopy        = qw_canopy        + wood_surface_evap(i) * h_evap   ! what the wood paid
          veg_surface_evap = veg_surface_evap + wood_surface_evap(i)
-         rnet_canopy      = rnet_canopy      + drnet_w
+         rnet_canopy      = rnet_canopy      + env%abs_sw_wood(i) + env%abs_lw_wood(i)
       end do
    end subroutine canopy_tissue_energy
 
@@ -797,13 +1084,6 @@ contains
       real(wp) :: g_ev                                         ! [m/s]
       g_ev = effarea_evap * area_index * gbw
    end function leaf_surface_evap_coeff
-
-   !--- The longwave emission slope 4*eps*sigma*te^3*area_index, linearized about te (eq. (1)).
-   pure function lw_emission_slope(emiss, te, area_index) result(lw_slope)
-      real(wp), intent(in) :: emiss, te, area_index   ! [-], [K], [m2/m2] (LAI or WAI)
-      real(wp) :: lw_slope                             ! [W/m2/K]
-      lw_slope = 4.0_wp * emiss * stefan_boltzmann * te**3 * area_index
-   end function lw_emission_slope
 
    !---~---
    !   A latent pathway through conductance g (eq. (2)): h_vap*rho*g times the saturation

@@ -10,29 +10,34 @@
 !---~---
 module ed_fast_integ_types
    use ed_kinds, only : wp, ik
+   use ed_numerics_diagnostics
    use ed_constants, only : n_soil_layer_max
    use ed_ground_surface_params, only : N_POROUS, N_SURFACE
    use ed_pft_params, only : leaf_photo_table_t
    use ed_patch_state_vars,   only : cas_state_t, soil_state_t, soil_carbon_state_t,      &
-                                     ground_surface_state_t, ground_store_t
-   use ed_therm_lib, only : cas_temp_to_enthalpy
+                                     ground_surface_state_t, ground_store_t, set_cas_air
    use ed_biogeochem_params,   only : N_SOIL_POOL
    use ed_budget_check, only : budget_t
+   use ed_timer, only : timer_t
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_plant_energy,   only : plant_energy_env_t
-   use ed_canopy_water,   only : canopy_water_out_t
-   use ed_surface, only : surface_env_t
+   use ed_canopy_water,   only : canopy_water_out_t, interception_structure_t
+   use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t, rad_structure_t
+   use ed_leaf_gas_exchange, only : leaf_structure_t
+   use ed_surface, only : surface_env_t, surface_stack_t
    use ed_water_layer, only : water_stage_out_t
    use ed_diag_vars, only : N_CO_FAST_ROWS
    use ed_state_defaults,    only : UNSET_NEGATIVE
-   use ed_fast_integ_march,      only : cas_boundary_t, esdirk2_stages_t, march_state_t
+   use ed_fast_integ_march,      only : cas_boundary_t, esdirk2_stages_t, march_state_t, boundary_flux_t, surface_tend_t, &
+                                        error_control_t
    use ed_fast_integ_water_types, only : plant_water_t, root_zone_t, soil_hydrology_t, water_drive_t, &
                                         water_work_t
    implicit none
    private
 
    public :: fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, fast_output_t, fast_workspace_t
-   public :: step_report_t, step_ledgers_t, step_exports_t
+   public :: step_report_t, step_ledgers_t, step_exports_t, split_fails
+   !--- The step report's work counters, whose indices the polygon shares (ed_numerics_diagnostics).
    public :: WORK_INTEG_STEPS, WORK_INTEG_REJECT, WORK_WATER_NSUB, WORK_WATER_NEWTON, WORK_WATER_REJECT, &
              WORK_WATER_NFAIL, WORK_RK45_RESCUE, WORK_CLAMP_STAGE, WORK_WATER_FORCED_NEWTON, &
              WORK_WATER_FORCED_FAST, WORK_WATER_FORCED_CUT, WORK_WATER_FORCED_COHORT, &
@@ -45,7 +50,8 @@ module ed_fast_integ_types
              WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, &
              WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
-   public :: frozen_t
+   public :: ensure_report_records, ensure_day_capacity
+   public :: frozen_t, frozen_plain_t, radiation_work_t, fast_day_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
 
    !---~---
@@ -74,7 +80,6 @@ module ed_fast_integ_types
       real(wp),    allocatable :: stem_resp_sapwood25(:)        ! [umol CO2/m3 sapwood/s @25C] gathered per-PFT
       real(wp),    allocatable :: sap_volume(:)                 ! [m3/plant] sapwood volume (stem respiration)
       real(wp),    allocatable :: root_resp_factor25(:)         ! [umol CO2/kgC root/s @25C] gathered per-PFT
-      real(wp),    allocatable :: leaf_emissivity(:), wood_emissivity(:)   ! [-] gathered per-PFT (tissue longwave)
       real(wp),    allocatable :: leaf_stomata_sides(:)                          ! [-] gathered per-PFT: leaf sides with stomata
       real(wp),    allocatable :: leaf_area(:), nplant(:), diameter(:), broot(:)   ! [m2/plant],[plant/m2],[cm],[kgC/plant]
       real(wp),    allocatable :: bleaf(:), bsap(:), sap_area(:)              ! [kgC/plant],[kgC/plant],[m2] (hydraulics)
@@ -103,6 +108,8 @@ module ed_fast_integ_types
       real(wp),    allocatable :: k_plant(:)              ! [kg/s/MPa per m2 ground] intact wood-to-leaf conductance
       real(wp),    allocatable :: g_rhizo(:,:)            ! (n_soil_layer_max, n) rhizosphere conductance per
                                                           ! unit soil conductivity [kg/s/MPa per m2, per m/s]
+      integer(ik), allocatable :: n_rooted(:)             ! the deepest layer with a rhizosphere (g_rhizo > 0), 0 with
+                                                          ! none; no layer below it takes up water
       real(wp),    allocatable :: crown_head(:)           ! [MPa] hydrostatic head from the wood to the leaves
       real(wp),    allocatable :: bwood_water(:)          ! [kgC/plant] sapwood and fine roots, the carbon of the
                                                           ! network's wood store
@@ -170,8 +177,9 @@ module ed_fast_integ_types
    ! step computes after the ground's stage (canopy_ground_radiation).
    !---~---
    type :: fast_forcing_t
-      real(wp)              :: enthalpy_atm  = 0.0_wp   ! [J/kg]     reference-level specific enthalpy
-      real(wp)              :: shv_atm       = 0.0_wp   ! [kg/kg]    reference-level specific humidity
+      real(wp)              :: enthalpy_atm  = 0.0_wp   ! [J/kg dry air] reference-level enthalpy per kg of dry air
+      real(wp)              :: mixr_atm      = 0.0_wp   ! [kg/kg dry air] reference-level vapour mixing ratio
+      real(wp)              :: shv_atm       = 0.0_wp   ! [kg/kg]    reference-level specific humidity (the same vapour)
       real(wp)              :: co2_atm       = 400.0_wp ! [umol/mol] free-atmosphere CO2
       real(wp)              :: air_temp      = 288.0_wp ! [K]        reference-level air temperature
       real(wp)              :: wind          = 2.0_wp   ! [m/s]      wind at the patch's canopy-air top
@@ -224,120 +232,6 @@ module ed_fast_integ_types
    end type fast_forcing_t
 
    !---~---
-   !   The work counters of one fast step, the cost axis of a numerics comparison: indices of
-   ! step_report_t%work, set by the step and accumulated site-wide by the fast driver.
-   !---~---
-   integer(ik), parameter :: WORK_INTEG_STEPS  = 1_ik   ! accepted integrator sub-steps
-   integer(ik), parameter :: WORK_INTEG_REJECT = 2_ik   ! rejected integrator steps
-   integer(ik), parameter :: WORK_WATER_NSUB   = 3_ik   ! the water network's accepted sub-steps
-   integer(ik), parameter :: WORK_WATER_NEWTON = 4_ik   ! its Newton iterations
-   integer(ik), parameter :: WORK_WATER_REJECT = 5_ik   ! its rejected sub-steps (too large an error, or Newton failed)
-   integer(ik), parameter :: WORK_WATER_NFAIL  = 6_ik   ! its sub-steps taken at the shortest length although unconverged
-   !---~---
-   !   dt_fast steps whose RK45 step bailed or committed a railed state and were redone on
-   ! ESDIRK2 (docs/science/numerical_scheme.md §3, `rk45`); a persistently high count flags a
-   ! stiff regime.
-   !---~---
-   integer(ik), parameter :: WORK_RK45_RESCUE  = 7_ik
-   !---~---
-   !   Stage-clamp activations: how often clamp_cas bounded a throwaway stage input's canopy air
-   ! so the right-hand side stays evaluable. A rising count means the trial step is too big;
-   ! neither scheme clamps the committed state.
-   !---~---
-   integer(ik), parameter :: WORK_CLAMP_STAGE  = 8_ik
-   !---~---
-   !   Why the water network's sub-steps were taken although unconverged (WORK_WATER_NFAIL):
-   ! those whose Newton had not converged, the rest having failed the error filter; and the class
-   ! of the store whose imbalance (or error) was worst, an eliminated or a detached core node or a
-   ! cohort's store, the rest a core node in the solve. Then the evaluations of an eliminated or
-   ! detached node whose own balance solve_node left unsolved (solved to its tolerance it was not).
-   !---~---
-   integer(ik), parameter :: WORK_WATER_FORCED_NEWTON = 9_ik
-   integer(ik), parameter :: WORK_WATER_FORCED_FAST   = 10_ik
-   integer(ik), parameter :: WORK_WATER_FORCED_CUT    = 11_ik
-   integer(ik), parameter :: WORK_WATER_FORCED_COHORT = 12_ik
-   integer(ik), parameter :: WORK_WATER_NODE_UNSOLVED = 13_ik
-   !---~---
-   !   The water network's core nodes by class over its accepted sub-steps
-   ! (docs/science/soil_plant_water.md §3, "Node classes"): eliminated (fast) and detached (cut),
-   ! for the pond, the porous layers and the soil layers.
-   !---~---
-   integer(ik), parameter :: WORK_WATER_FAST_POND  = 14_ik
-   integer(ik), parameter :: WORK_WATER_FAST_SLOT  = 15_ik
-   integer(ik), parameter :: WORK_WATER_FAST_LAYER = 16_ik
-   integer(ik), parameter :: WORK_WATER_CUT_POND   = 17_ik
-   integer(ik), parameter :: WORK_WATER_CUT_SLOT   = 18_ik
-   integer(ik), parameter :: WORK_WATER_CUT_LAYER  = 19_ik
-   !---~---
-   !   The ground surface's stack (surface_stack_balance) over the evaluations the march committed:
-   ! its Newton iterations, and the evaluations that fell back to Gauss-Seidel sweeps.
-   !---~---
-   integer(ik), parameter :: WORK_STACK_NEWTON     = 20_ik
-   integer(ik), parameter :: WORK_STACK_FALLBACK   = 21_ik
-   !---~---
-   !   The water network's failure paths: the core nodes held out of the network for the rest of
-   ! a step because its Newton failed at the shortest sub-step with that node's balance the worst
-   ! (WORK_WATER_HELD_OUT); the sub-steps forced at the shortest length with no node left to hold
-   ! out, whose unconverged Newton iterate would have committed a store out of its bounds, from
-   ! which the network held still for the rest of the step instead (WORK_WATER_FORCED_HELD); the
-   ! Newton iterations stopped because no backtracked step lowered the merit
-   ! (WORK_WATER_LINE_SEARCH); and the solves of a block of eliminated nodes whose Newton fell back
-   ! to Gauss-Seidel sweeps (WORK_WATER_BLOCK_SWEEP).
-   !---~---
-   integer(ik), parameter :: WORK_WATER_FORCED_HELD = 22_ik
-   integer(ik), parameter :: WORK_WATER_LINE_SEARCH = 23_ik
-   integer(ik), parameter :: WORK_WATER_BLOCK_SWEEP = 24_ik
-   integer(ik), parameter :: WORK_WATER_HELD_OUT    = 25_ik
-   !---~---
-   !   Where the fast step's numerics gave up on an exact answer, each over the committed march. The
-   ! stage Newton (newton_surface_solve) of the canopy air left unconverged, and the stages that
-   ! took its singular-Jacobian damped-diagonal step; the sub-steps accepted at the floor length
-   ! although their error was above tolerance, the non-finite sub-steps committed at the floor, and
-   ! the marches that stopped at the trial cap before the end of the interval; the soil heat's
-   ! Newton left unconverged (soil_energy_step_implicit); and the ground surface stack's
-   ! evaluations whose Gauss-Seidel sweeps reached their cap. The stage counts are of the ESDIRK2
-   ! stages of the accepted sub-steps.
-   !---~---
-   integer(ik), parameter :: WORK_STAGE_UNCONVERGED    = 26_ik
-   integer(ik), parameter :: WORK_STAGE_SINGULAR       = 27_ik
-   integer(ik), parameter :: WORK_MARCH_FLOOR_ERROR    = 28_ik
-   integer(ik), parameter :: WORK_MARCH_NONFINITE      = 29_ik
-   integer(ik), parameter :: WORK_MARCH_TRIAL_CAP      = 30_ik
-   integer(ik), parameter :: WORK_SOIL_HEAT_UNCONVERGED = 31_ik
-   integer(ik), parameter :: WORK_STACK_SWEEP_CAP      = 32_ik
-   !---~---
-   !   Where a floor or a cap bound the step's surface-layer and leaf-solve results, counted at the
-   ! step's start evaluation, the one every stage's conductances come from: the surface layer's
-   ! friction velocity at its floor, a stability sweep held at a bound, the reference wind at its
-   ! floor, the ground's stability at its cap; the cohorts whose in-canopy wind or boundary-layer
-   ! conductance sat at its floor; and the leaves whose stomata sat at the cuticular conductance, whose
-   ! vapour deficit was raised to its floor, or whose Ci solve left its tolerance unmet.
-   !---~---
-   integer(ik), parameter :: WORK_AERO_USTAR_FLOOR = 33_ik   ! surface-layer solves whose friction velocity sat at its floor
-   integer(ik), parameter :: WORK_AERO_ZETA_HELD = 34_ik   ! surface-layer solves in which a sweep held the stability at a bound
-   integer(ik), parameter :: WORK_AERO_WIND_FLOOR = 35_ik   ! solves whose reference wind was raised to its floor
-   integer(ik), parameter :: WORK_AERO_GROUND_STAB_CAP = 36_ik   ! solves whose ground stability sat at its cap
-   integer(ik), parameter :: WORK_AERO_COHORT_WIND_FLOOR = 37_ik   ! cohorts whose in-canopy wind was raised to its floor
-   integer(ik), parameter :: WORK_AERO_GBH_FLOOR = 38_ik   ! leaf and wood boundary-layer conductances at their floor
-   integer(ik), parameter :: WORK_LEAF_AT_G0 = 39_ik   ! leaf solves whose stomata sat at the cuticular conductance
-   integer(ik), parameter :: WORK_LEAF_VPD_FLOOR = 40_ik   ! leaf solves whose vapour deficit was raised to its floor
-   integer(ik), parameter :: WORK_WATER_NEG_READ = 41_ik   ! cohorts whose tissue or surface water read negative
-   integer(ik), parameter :: WORK_LEAF_UNCONVERGED = 42_ik   ! leaf solves whose Ci solve did not meet its tolerance
-   !---~---
-   !   The cohorts that ended the step with a leaf or wood store above its saturated water by more
-   ! than the water network's tolerance. No path of the network fills a store past saturation, so
-   ! a count above zero is a path that does.
-   !---~---
-   integer(ik), parameter :: WORK_TISSUE_OVERFULL = 43_ik
-   !---~---
-   !   The surface-layer solves whose reference height above the zero plane, the wind's or the
-   ! scalars', was raised to its floor of 2 z0: the sensor is within two roughness lengths of the
-   ! patch's zero plane, or below it.
-   !---~---
-   integer(ik), parameter :: WORK_AERO_REF_HEIGHT_FLOOR = 44_ik
-   integer(ik), parameter :: N_WORK                 = 44_ik
-
-   !---~---
    !   The per-patch conservation ledgers. The per-kernel ledgers close by construction;
    ! whole_energy and whole_water set every store against the column's true boundary fluxes,
    ! which is what catches a leak across a seam (docs/science/numerical_scheme.md §5b).
@@ -345,6 +239,20 @@ module ed_fast_integ_types
    type :: step_ledgers_t
       type(budget_t) :: cas_energy, cas_water, cas_co2, soil_energy, soil_water
       type(budget_t) :: whole_energy, whole_water
+      !---~---
+      !   The column's enthalpy outflow against its named parts (the reported sensible heat, the
+      ! exported vapour's enthalpy, the drainage's): no store, so it closes only if the parts are
+      ! all of it (close_ledgers).
+      !---~---
+      type(budget_t) :: outflow_split
+      !---~---
+      !   The same for three more diagnostics, each summed from the flows that make it and set
+      ! against the remainder it once was (close_ledgers): the column's enthalpy inflow against the
+      ! net radiation and the heat through the soil's bottom; the precipitation against the
+      ! surface water's net catch and the throughfall; and the canopy air's biotic CO2 source
+      ! (NEE) against the respirations less GPP.
+      !---~---
+      type(budget_t) :: inflow_split, precip_split, nee_split
       !---~---
       !   Per-layer face mass closure, summed over layers: |the water a layer's theta moved - the
       ! water its faces were charged for|. It sees the vertical misplacement the whole-column
@@ -357,6 +265,13 @@ module ed_fast_integ_types
    !--- What the step exported, and the slow tier's inputs it produced.
    type :: step_exports_t
       real(wp)       :: gpp_last = 0.0_wp, nee_last = 0.0_wp   ! [umol/m2/s] this step's patch GPP and NEE
+      !---~---
+      !   The parts NEE was made of besides GPP, Rh and the growth respiration the slow step owes:
+      ! the cohorts' maintenance respiration of their leaves, stems and roots (build_frozen). The
+      ! respiration is summed from them: the autotrophic, those and the owed growth respiration;
+      ! and the ecosystem's, that and Rh (close_ledgers' check and the patch row).
+      !---~---
+      real(wp)       :: leaf_resp_last = 0.0_wp, stem_resp_last = 0.0_wp, root_resp_last = 0.0_wp  ! [umol/m2/s]
       real(wp)       :: water_layer_cover = 0.0_wp             ! [-] the share of the ground the water layer covered
       real(wp)       :: porous_layer_cover(N_POROUS) = 0.0_wp  ! [-] each porous layer's cover of what lies beneath it
       !--- Net CAS -> atmosphere export over the step, b-weighted like the ledgers: the reported H, LE.
@@ -382,12 +297,14 @@ module ed_fast_integ_types
       real(wp)       :: cond_export        = 0.0_wp   ! [kg/m2] over this dt_fast
       !---~---
       !   The whole-column water budget's other terms over the step (docs/science/diagnostics.md
-      ! §4, The budgets): the surface water's net capture of the rain and snow, the pond's
-      ! infiltration into the ground, the water layer's melt and sublimation, the tissue water the
-      ! slow step shed, the surface water above capacity that the update removed, and the change
-      ! of every store; and four stores at the step's end.
+      ! §4, The budgets): the surface water's net capture of the rain and snow, the rest of them
+      ! that passed the canopy (the throughfall), the pond's infiltration into the ground, the
+      ! water layer's melt and sublimation, the tissue water the slow step shed, the surface water
+      ! above capacity that dripped at its capture, and the change of every store; and four stores
+      ! at the step's end.
       !---~---
       real(wp)       :: intercept_export    = 0.0_wp   ! [kg/m2] over this dt_fast
+      real(wp)       :: throughfall_export  = 0.0_wp   ! [kg/m2] over this dt_fast: the rain and snow that reached the ground
       real(wp)       :: infiltration_export = 0.0_wp   ! [kg/m2] over this dt_fast
       real(wp)       :: melt_export         = 0.0_wp   ! [kg/m2] over this dt_fast: the water layer's ice to liquid, net
       real(wp)       :: sublimation_export  = 0.0_wp   ! [kg/m2] over this dt_fast (deposition < 0)
@@ -410,10 +327,9 @@ module ed_fast_integ_types
       !---~---
       !   The whole-column energy budget's other terms over the step: the heat through the soil
       ! column's bottom (+ up, into it), the enthalpy the rain and snow carried in and the
-      ! enthalpy the outflows carried out (runoff, drainage, the surface water's overflow and the
-      ! exported vapour's beyond LE), and the change of the soil's, the canopy's (its air and
-      ! tissues) and the ground's surface layers' stores; and the sensible heat from the canopy
-      ! and the ground to the canopy air.
+      ! enthalpy the outflows carried out (runoff, drainage and the exported vapour's beyond LE),
+      ! and the change of the soil's, the canopy's (its air and tissues) and the ground's surface
+      ! layers' stores; and the sensible heat from the canopy and the ground to the canopy air.
       !---~---
       real(wp)       :: heat_bottom_export  = 0.0_wp   ! [J/m2] over this dt_fast
       real(wp)       :: precip_enth_export  = 0.0_wp   ! [J/m2] over this dt_fast
@@ -430,7 +346,7 @@ module ed_fast_integ_types
       !---~---
       real(wp)       :: xi_step(N_SOIL_POOL) = 0.0_wp   ! [-] this sub-step's per-pool env scalar
       real(wp)       :: rh_matrix_step       = 0.0_wp   ! [kgC/m2/day] this sub-step's matrix Rh
-      !--- The canopy air's content change since the last step's capacities (density x depth),
+      !--- The canopy air's content change since the last step's dry-air mass (dry density x depth),
       !--- booked at this step's start: a budget term, + gained (cas_capacity_change).
       real(wp)       :: cas_capacity_energy = 0.0_wp   ! [J/m2]
       real(wp)       :: cas_capacity_water  = 0.0_wp   ! [kg/m2]
@@ -448,6 +364,11 @@ module ed_fast_integ_types
       ! ESDIRK2.
       !---~---
       real(wp)             :: theta_ood_max = 0.0_wp   ! [m3/m3] max excursion outside [theta_res, theta_sat]
+      !---~---
+      !   The post-hoc adjustments the steps made (ed_numerics_diagnostics), summed over the
+      ! patch's window: the report is cleared when the window starts.
+      !---~---
+      type(adjustments_t)  :: adjustments
    end type step_report_t
 
    !---~---
@@ -474,21 +395,21 @@ module ed_fast_integ_types
    !   The frozen record, by physical content (docs/science/numerical_scheme.md §2): what the
    ! pre-pass (build_frozen) evaluates once at state^n and every stage of either
    ! integrator reads. A kernel takes only the pieces it reads (surface_derivs: cas, tissue,
-   ! veg_surface, ground, snow). The CAS <-> atmosphere conductances are re-solved per stage.
+   ! veg_surface, ground and its stack). The CAS <-> atmosphere conductances are re-solved per stage.
    !---~---
 
-   !--- The container: everything held constant over one dt_fast, by physical content.
-   type :: frozen_t
+   !---~---
+   !   The container: everything held constant over one dt_fast, by physical content. Its plain
+   ! records (scalars and fixed arrays) are frozen_plain_t's, which one assignment sets back to
+   ! their defaults, by intent(out); the records with per-cohort arrays extend it, each reset by
+   ! its own routine (prepare_frozen).
+   !---~---
+   type :: frozen_plain_t
       type(cas_boundary_t)         :: cas          ! CAS <-> atmosphere boundary
-      type(plant_energy_env_t)     :: tissue       ! per-cohort leaf/wood energy coefficients + heat store
-      type(canopy_water_out_t)     :: veg_surface         ! the canopy's surface water
       type(surface_env_t)          :: ground       ! what the ground surface reads, the water layer among it
+      type(surface_stack_t)        :: stack        ! the ground surface's stack over the step, from ground
       type(water_stage_out_t)      :: stage        ! the water layer's stage: its free water, and what it moved
       real(wp) :: stage_soil_heat = 0.0_wp         ! [J/m2] the heat a film took from the top soil layer at the stage
-      type(soil_hydrology_t)       :: hydrology    ! the water network's soil flows over the step
-      type(root_zone_t)            :: roots        ! the network's root uptake and its placement by layer
-      type(plant_water_t)          :: plant        ! the network's sapflow and uptake per plant
-      type(water_drive_t)          :: water_drive  ! what drives the water network over the step
       !---~---
       !   The ground's surface layers over the step: the porous layers' energy at its start, and the
       ! water the network leaves them with their own evaporation not yet gone, which the update
@@ -500,13 +421,65 @@ module ed_fast_integ_types
       ! water [kg/m2] and energy [J/m2] the whole-column ledgers start from.
       !---~---
       type(ground_store_t)         :: surface0
+   end type frozen_plain_t
+
+   type, extends(frozen_plain_t) :: frozen_t
+      type(plant_energy_env_t)     :: tissue       ! per-cohort leaf/wood energy coefficients + heat store
+      type(canopy_water_out_t)     :: veg_surface  ! the canopy's surface water
+      type(plant_water_t)          :: plant        ! the network's sapflow and uptake per plant
+      type(water_drive_t)          :: water_drive  ! what drives the water network over the step
+      type(soil_hydrology_t)       :: hydrology    ! the water network's soil flows over the step
+      type(root_zone_t)            :: roots        ! the network's root uptake and its placement by layer
    end type frozen_t
 
+   !---~---
+   !   The two-stream's records (canopy_ground_radiation): its forcing, its output and the
+   ! ground's optics. Their ensure_* routines set every value each solve and keep the arrays.
+   !---~---
+   type :: radiation_work_t
+      type(rad_env_t)           :: forcing
+      type(rad_out_t)           :: flux
+      type(ground_optics_env_t) :: ground
+   end type radiation_work_t
+
+   !---~---
+   !   The patch's day: what the fast step reads that changes only when the patch is gathered, built
+   ! once per window right after the gather (build_day_structure), so that no step builds it again.
+   ! Each kernel builds its own part (build_<kernel>_structure). It is no state: nothing carries it
+   ! from one window to the next, and a restart builds it afresh.
+   !---~---
+   type :: fast_day_t
+      type(error_control_t) :: ec                           ! the run's error control (build_error_control)
+      real(wp), allocatable :: leaf_water_sat(:)            ! [kg/plant] each cohort's leaf water at saturation
+      type(interception_structure_t) :: crowns              ! the crowns for the catch of rain and snow
+      type(rad_structure_t) :: rad                          ! the canopy for the two-stream, bottom to top
+      type(leaf_structure_t) :: leaf                        ! the leaves for their gas exchange
+      !--- The soil carbon's decomposition on the day's pools (decomposition_transfer_matrix).
+      real(wp) :: decomp_a(N_SOIL_POOL, N_SOIL_POOL) = 0.0_wp   ! [-] the transfer matrix A
+      real(wp) :: decomp_k(N_SOIL_POOL) = 0.0_wp                ! [1/day] the decay diagonal K
+      !--- Whether the step takes its exact skips: off only in the test that checks them against the full work.
+      logical :: exact_skips = .true.
+   end type fast_day_t
+
    type :: fast_workspace_t
+      type(fast_day_t)      :: day                           ! the patch's day (build_day_structure)
       type(water_work_t)    :: water                         ! the soil-plant water network
       type(frozen_t)        :: frozen                        ! the frozen record (prepare_frozen resets it)
       type(march_state_t)  :: y_march, y_new, y_err, y_lo   ! the ESDIRK2 march's state and trial step
       type(esdirk2_stages_t)    :: stages                        ! the ESDIRK2 step's stages
+      type(march_state_t)  :: y_start, y_end                ! the step's march: its start (build_frozen) and end
+      type(boundary_flux_t) :: step_flux, trial_flux        ! the boundary-flux amounts of the step and of a trial
+      type(surface_tend_t) :: demand_tend                   ! the start-of-step surface solve's (transpiration_demand)
+      type(radiation_work_t) :: radiation                   ! the two-stream's records (canopy_ground_radiation)
+      !---~---
+      !   This thread's solver counts and patch-level times over the window, which the driver
+      ! sums after the patch loop: records of their own, apart from the physics. times%on is the
+      ! numerics report's switch. Off, the clock is not read, counts stays unallocated, which makes
+      ! it an absent argument to every solve so that nothing is counted, and no adjustment is
+      ! recorded (ensure_report_records).
+      !---~---
+      type(solver_counts_t), allocatable :: counts
+      type(timer_t)         :: times
    end type fast_workspace_t
 
 contains
@@ -522,12 +495,13 @@ contains
                static%leaf_width(n), static%branch_diam(n), static%aboveground_frac(n),                   &
                static%is_woody(n), static%is_moss(n), static%stem_resp_factor25(n), static%root_resp_factor25(n), &
                static%stem_resp_sapwood25(n), static%sap_volume(n),                                         &
-               static%leaf_emissivity(n), static%wood_emissivity(n), static%leaf_stomata_sides(n),                  &
+               static%leaf_stomata_sides(n),                                                                        &
                static%leaf_area(n), static%nplant(n),                                                          &
                static%diameter(n), static%broot(n), static%bleaf(n), static%bsap(n), static%sap_area(n),           &
                static%bwood(n), static%vcmax25(n), static%rd25(n), static%dmax_psi_leaf(n))
       allocate(static%root_frac(n_soil_layer_max, n), static%k_plant(n), static%g_rhizo(n_soil_layer_max, n),      &
-               static%crown_head(n), static%bwood_water(n), static%leaf_dry_hcap(n), static%wood_dry_hcap(n))
+               static%n_rooted(n), static%crown_head(n), static%bwood_water(n), static%leaf_dry_hcap(n),           &
+               static%wood_dry_hcap(n))
       static%pft = 1_ik
       static%order = [(n - i + 1_ik, i = 1_ik, n)]   ! tallest first, as the gather leaves them
       static%lai = 0.0_wp
@@ -545,8 +519,6 @@ contains
       static%root_resp_factor25 = 0.0_wp
       static%stem_resp_sapwood25 = 0.0_wp
       static%sap_volume = 0.0_wp
-      static%leaf_emissivity = 1.0_wp
-      static%wood_emissivity = 1.0_wp
       static%leaf_stomata_sides = 1.0_wp
       static%leaf_area = 0.0_wp
       static%nplant = 0.0_wp
@@ -566,6 +538,7 @@ contains
       static%root_frac = 0.0_wp
       static%k_plant = 0.0_wp
       static%g_rhizo = 0.0_wp
+      static%n_rooted = n_soil_layer_max   ! every layer read until derive_cohort_terms finds the roots
       static%crown_head = 0.0_wp
       static%bwood_water = 0.0_wp
       static%leaf_dry_hcap = 0.0_wp
@@ -589,11 +562,14 @@ contains
       end if
    end subroutine ensure_static_capacity
 
-   !--- Allocate a fast_dynamic_state_t and seed it from an initial canopy-air state.
+   !---~---
+   !   Allocate a fast_dynamic_state_t and seed it from an initial canopy-air state, given as a
+   ! temperature and a specific humidity and stored per unit of dry air.
+   !---~---
    subroutine alloc_dynamic_state(dynamic, n_coh, can_temp0, can_shv0, can_co2, leaf_temp0)
       type(fast_dynamic_state_t), intent(out) :: dynamic
       integer(ik),                intent(in)  :: n_coh
-      real(wp),                   intent(in)  :: can_temp0, can_shv0, can_co2, leaf_temp0
+      real(wp),                   intent(in)  :: can_temp0, can_shv0, can_co2, leaf_temp0   ! [K], [kg/kg], [umol/mol], [K]
       allocate(dynamic%leaf_energy(n_coh), dynamic%wood_energy(n_coh))
       allocate(dynamic%leaf_temp(n_coh), dynamic%wood_temp(n_coh))
       allocate(dynamic%leaf_surf_fliq(n_coh), dynamic%wood_surf_fliq(n_coh))
@@ -609,10 +585,7 @@ contains
       dynamic%wood_water_mass  = 0.0_wp
       dynamic%leaf_surf_water  = 0.0_wp
       dynamic%wood_surf_water  = 0.0_wp
-      dynamic%cas%can_temp     = can_temp0
-      dynamic%cas%can_shv      = can_shv0
-      dynamic%cas%can_co2      = can_co2
-      dynamic%cas%can_enthalpy = cas_temp_to_enthalpy(can_temp0, can_shv0)
+      call set_cas_air(dynamic%cas, can_temp0, can_shv0, can_co2)
    end subroutine alloc_dynamic_state
 
    subroutine ensure_dynamic_capacity(dynamic, n_coh)
@@ -646,10 +619,32 @@ contains
                forcing%abs_lw_wood(n), forcing%par_top(n))
    end subroutine ensure_forcing_capacity
 
+   !--- The day record's per-cohort arrays for n cohorts, kept when they already hold n.
+   pure subroutine ensure_day_capacity(day, n)
+      type(fast_day_t), intent(inout) :: day
+      integer(ik),      intent(in)    :: n
+      if (allocated(day%leaf_water_sat)) then
+         if (size(day%leaf_water_sat, kind=ik) /= n) deallocate(day%leaf_water_sat)
+      end if
+      if (.not. allocated(day%leaf_water_sat)) allocate(day%leaf_water_sat(n))
+   end subroutine ensure_day_capacity
+
    !---~---
    !   Grow-only capacity of the per-cohort outputs, the aerodynamics' and, with `capture`, the
    ! diagnostic rows; every writer loops to n.
    !---~---
+   !---~---
+   !   The numerics report's records for a step: the solver counts allocated, and the step's and the
+   ! water network's adjustments switched, as times%on says.
+   !---~---
+   subroutine ensure_report_records(work, out)
+      type(fast_workspace_t), intent(inout) :: work
+      type(fast_output_t),    intent(inout) :: out
+      if (work%times%on .and. .not. allocated(work%counts)) allocate(work%counts)
+      out%report%adjustments%on = work%times%on
+      work%water%adjustments%on = work%times%on
+   end subroutine ensure_report_records
+
    subroutine ensure_output_capacity(out, n, capture)
       type(fast_output_t), intent(inout) :: out
       integer(ik),         intent(in)    :: n
@@ -669,5 +664,15 @@ contains
       if (.not. allocated(out%cdiag)) allocate(out%cdiag(N_CO_FAST_ROWS, n), source=0.0_wp)
    end subroutine ensure_output_capacity
 
+   !---~---
+   !   The checks of a diagnostic summed from its parts against its remainder (the four splits of
+   ! step_ledgers_t) that breached tolerance: what the end-of-run warning counts beside the
+   ! whole-column budgets.
+   !---~---
+   pure integer(ik) function split_fails(ledgers) result(n_fail)
+      type(step_ledgers_t), intent(in) :: ledgers
+      n_fail = ledgers%outflow_split%n_fail + ledgers%inflow_split%n_fail + ledgers%precip_split%n_fail        &
+               + ledgers%nee_split%n_fail
+   end function split_fails
 
 end module ed_fast_integ_types

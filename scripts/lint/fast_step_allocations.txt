@@ -1,0 +1,13 @@
+# The fast step's routines that allocate outside an ensure_* routine (check_fast_step_allocations.py):
+# one "path routine" per line, then '#' and the reason. A routine that allocates only when its array
+# is missing or the wrong size reuses it from step to step; the others allocate every time they run.
+#
+# Allocate only when missing or resized, or outside the fast step:
+src/fast_dynamics/integrator/ed_fast_integ_water_types.f90 tend_allocate       # a network evaluation's record, when resized
+src/fast_dynamics/integrator/ed_fast_integ_types.f90 alloc_static_state        # grown by ensure_static_capacity only
+src/fast_dynamics/integrator/ed_fast_integ_types.f90 alloc_dynamic_state       # the tests' own records, outside the fast step
+src/fast_dynamics/processes/ed_canopy_aerodynamics.f90 alloc_aero_out          # grown by ensure_aero_out_capacity only
+src/fast_dynamics/processes/ed_canopy_water.f90 fresh                         # the canopy water's per-cohort arrays, when resized
+#
+# Allocate every time they run:
+src/fast_dynamics/integrator/ed_fast_integ_derivs.f90 march_derivs             # an RK45 stage's per-cohort tendencies, each stage

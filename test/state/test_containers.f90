@@ -153,7 +153,7 @@ end module test_containers_litter
 !      ed_slow_update: terminate_cohorts): counts, offsets and owners, the height sort,
 !      persistent unique ids, and termination's compaction, the diagnostic blocks' counts
 !      included.
-!   2. THE FAST DIAGNOSTIC BLOCK (ed_diag_vars: reorder_cohort_diag, copy_cohort_diag,
+!   2. THE FAST DIAGNOSTIC BLOCK (ed_diag_vars: reorder_diag_block, copy_cohort_diag,
 !      clear_cohort_diag, fuse_cohort_diag, cohort_diag_value): it moves in lockstep with
 !      the cohorts, and a fused cohort's diagnostics blend by each field's own kind.
 !   3. THE GROUND'S SURFACE LAYERS (ed_patch_state_vars: blend_ground_surface, surface_layer_totals,
@@ -170,7 +170,7 @@ program test_containers
    use ed_polygon_state_vars,         only : polygon_t
    use ed_init_bare_ground, only : init_bare_ground, add_cohort, finalize_init
    use ed_slow_restructure_cohorts, only : terminate_cohorts
-   use ed_diag_vars,         only : cohort_diag_block, alloc_cohort_diag, reorder_cohort_diag, copy_cohort_diag,   &
+   use ed_diag_vars,         only : cohort_diag_block, alloc_cohort_diag, reorder_diag_block, copy_cohort_diag,   &
                                     fuse_cohort_diag, clear_cohort_diag, cohort_diag_value, CO_LEAF_TEMP,         &
                                     CO_SAPFLOW, CO_ABS_SW, CO_WOOD_TEMP, CO_GSW
    use ed_test_support, only : banner, build_test_config, check, check_close
@@ -308,7 +308,7 @@ contains
 
       !--- REORDER: one statement must permute EVERY field, not the ones someone remembered.
       perm = [4_ik, 3_ik, 2_ik, 1_ik]
-      call reorder_cohort_diag(d, perm, 4_ik)
+      call reorder_diag_block(d, perm, 4_ik)
       call cohort_diag_value(d, CO_LEAF_TEMP, x, n, 0.0_wp)
       call check(n == 4_ik, 'reorder keeps the live count')
       call check_close(x(1), 320.0_wp, 1.0e-12_wp, 'reorder permuted leaf_temp')
@@ -363,7 +363,7 @@ contains
       block
          type(cohort_diag_block) :: dead
          call alloc_cohort_diag(dead, 8_ik, .false.)
-         call reorder_cohort_diag(dead, perm, 4_ik)      ! must not touch anything
+         call reorder_diag_block(dead, perm, 4_ik)      ! must not touch anything
          call cohort_diag_value(dead, CO_SAPFLOW, x, n, 0.0_wp)
          call check(n == 0_ik, 'inactive block reports no data and does not crash')
       end block

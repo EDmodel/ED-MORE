@@ -5,8 +5,7 @@
 ! frozen record, the water network's step, the march under ESDIRK2 or RK45, the update and
 ! the seven ledgers. A scenario that both schemes take runs on both.
 !   1. THE COLUMN (static_state_fixture, build_frozen): the gathered view brings the
-!      sapwood area in m2, the PFT's aboveground fraction and its leaf and wood
-!      emissivities to the step.
+!      sapwood area in m2 and the PFT's aboveground fraction to the step.
 !   2. A DIURNAL DAY with a morning rain (ESDIRK2): every ledger closes; the canopy air,
 !      the leaf, the soil and the leaf potential follow the sun; midday is unstable and
 !      photosynthesis draws the canopy CO2 down; the soil's swing damps with depth.
@@ -34,11 +33,13 @@
 !      in a cold snap, and the dry soil's uptake seam.
 !   9. THE REPORTED NET RADIATION (fast_step's out%rnet) counts the wood: with the leaves
 !      and the ground dark, shortwave on the wood alone raises it by what the wood
-!      absorbs, less only the warmer wood's extra emission, on both schemes.
+!      absorbs, on both schemes. Under a live sky it is the two-stream's: the sky's
+!      radiation in less out at the canopy's top, the upwelling longwave the two-stream's
+!      own, over bare soil, a litter in cold rain and a snow pack.
 !  10. THE CANOPY AIR'S PROPERTIES IN THE CONDUCTANCES (build_frozen, surface_derivs): a
 !      leaf's molar conductances become velocities at the canopy air's molar density,
 !      whatever the leaf's temperature, and every sensible coefficient takes the canopy
-!      air's specific heat (cas_heat_capacity).
+!      air's specific heat (moist_air_heat_capacity).
 ! The building blocks are test_fast_integ_kernels'; the schemes' orders and the adaptive
 ! march are test_fast_integ_schemes'.
 !---~---
@@ -46,14 +47,15 @@ program test_fast_integ_step
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : latent_heat_fusion, rho_h2o, grav, pio4, cp_liq, grav_head, mmh2o,          &
                                        tissue_c_wood_dry, tissue_c_leaf, pi, r_gas, mmdry, virtual_temp_factor, t_3ple, &
-                                       cp_organic
+                                       cp_organic, kgcday_2_umols
    use ed_fast_params,          only : INTEG_ESDIRK2, INTEG_RK45, RK45_RTOL
-   use ed_time,                 only : solar_cosz
+   use ed_solar_geometry,       only : solar_cosz
    use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid, sat_specific_humidity,     &
                                        tissue_temp_to_energy, tissue_dry_heat_capacity, air_density,              &
-                                       cas_enthalpy_to_temp, cas_heat_capacity, kelvin_humidity
+                                       cas_enthalpy_to_temp, moist_air_heat_capacity, kelvin_humidity,                 &
+                                       mixing_ratio_to_specific_humidity, sat_mixing_ratio, dry_air_density
    use ed_soil_hydr_lib,        only : SOIL_RETENTION_CAMPBELL, SOIL_SPECIFIC_STORAGE, soil_theta_to_head
-   use ed_soil_params,          only : soil_params_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER
+   use ed_soil_params,          only : soil_params_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER, ENERGY_BC_DIRICHLET
    use ed_site_state_vars,      only : make_site_surface
    use ed_diag_vars,            only : CO_PSI_PREDAWN, CO_TRANSP, CO_GSW, CO_GB_MOL
    use ed_plant_energy,         only : EFFAREA_HEAT
@@ -97,6 +99,7 @@ program test_fast_integ_step
       real(wp)    :: shv_air      = SHV_AIR  ! [kg/kg] the air's humidity
       logical     :: sealed       = .false.  ! a bedrock bottom: no drainage
       logical     :: aquifer      = .false.  ! an aquifer bottom
+      real(wp)    :: deep_temp    = -1.0_wp  ! [K] the soil's heat anchored to this, 1 m below its bottom node; < 0: none
       logical     :: dark_step    = .false.  ! one dark step with the air at the column's temperature
       !--- Recorded.
       real(wp) :: ct_noon = 0.0_wp, ct_night = 0.0_wp, co2_noon = 0.0_wp, co2_night = 0.0_wp
@@ -108,6 +111,9 @@ program test_fast_integ_step
       real(wp) :: intercepted = 0.0_wp   ! [kg/m2] the day's net capture by the canopy's surface water
       real(wp) :: dew_leaf    = 0.0_wp   ! [kg/m2] the dew the day formed on the leaves
       real(wp) :: precip_enth = 0.0_wp   ! [J/m2] the enthalpy the day's rain and snow carried in
+      real(wp) :: precip      = 0.0_wp   ! [kg/m2] the day's rain and snow at the canopy-air top
+      real(wp) :: throughfall = 0.0_wp   ! [kg/m2] the day's rain and snow that passed the canopy
+      real(wp) :: heat_bottom = 0.0_wp   ! [J/m2] the day's heat into the soil through its bottom
       real(wp) :: wood_lag = 0.0_wp, worst_super = -1.0_wp
       real(wp) :: h_first = 0.0_wp, gah_first = 0.0_wp
       logical  :: physical = .true., snow_physical = .true.
@@ -125,6 +131,7 @@ program test_fast_integ_step
    call test_wet_day()
    call test_shed_water()
    call test_veg_surface_water()
+   call test_diagnostics_from_parts()
    call test_dew_needs_surface_water()
    call test_sealed_saturated()
    call test_free_drain_saturated()
@@ -147,6 +154,7 @@ program test_fast_integ_step
    call test_rk45_dense_cold()
    call test_rk45_dry_seam()
    call test_rnet_counts_wood()
+   call test_rnet_is_the_two_streams()
    call test_cas_capacity_budget()
    call test_canopy_air_properties()
 
@@ -182,6 +190,11 @@ contains
          col%site%soil%drain_factor = 0.0_wp
       end if
       if (d%aquifer) col%site%soil%water_bottom_bc = SOIL_BC_AQUIFER
+      if (d%deep_temp > 0.0_wp) then
+         col%site%soil%thermal_bottom_bc = ENERGY_BC_DIRICHLET
+         col%site%soil%deep_temp  = d%deep_temp
+         col%site%soil%deep_depth = abs(col%site%soil_profile%z_node(NSL)) + 1.0_wp
+      end if
       col%static%shed_water_rate = d%shed
       col%static%shed_water_enth = d%shed * internal_energy_liquid(T0)   ! shed by tissues at T0
       !--- A pack, seeded as the model seeds its first one (250 kg/m3), at 270 K.
@@ -229,8 +242,8 @@ contains
          call step_column(col, DT_FAST)
          if (d%dark_step) then
             d%h_first   = col%out%h_flux
-            !--- The canopy air's own density sets the exchange conductance (its end state: a scale here).
-            d%gah_first = air_density(col%dynamic%cas%can_temp, col%forcing%press, col%dynamic%cas%can_shv)   &
+            !--- The canopy air's own dry-air density sets the exchange conductance (its end state: a scale here).
+            d%gah_first = dry_air_density(col%dynamic%cas%can_temp, col%forcing%press, col%dynamic%cas%can_mixr) &
                           * col%out%aero%ustar * col%out%aero%heat_transfer_factor
             exit
          end if
@@ -247,15 +260,18 @@ contains
             d%intercepted      = d%intercepted + col%out%report%exports%intercept_export
             d%dew_leaf         = d%dew_leaf + col%out%report%exports%leaf_dew_export
             d%precip_enth      = d%precip_enth + col%out%report%exports%precip_enth_export
+            d%precip           = d%precip + (col%forcing%rainfall + col%forcing%snowfall) * DT_FAST
+            d%throughfall      = d%throughfall + col%out%report%exports%throughfall_export
+            d%heat_bottom      = d%heat_bottom + col%out%report%exports%heat_bottom_export
             d%pond_peak  = max(d%pond_peak, col%out%report%exports%free_water)
             d%ood_peak   = max(d%ood_peak, col%out%report%theta_ood_max)
             d%wood_lag   = max(d%wood_lag, abs(dy%wood_temp(1) - dy%cas%can_temp))
-            qsat = sat_specific_humidity(dy%cas%can_temp, col%forcing%press)
-            d%worst_super = max(d%worst_super, dy%cas%can_shv - qsat)
+            qsat = sat_mixing_ratio(dy%cas%can_temp, col%forcing%press)
+            d%worst_super = max(d%worst_super, dy%cas%can_mixr - qsat)
             psi = tissue_water_to_psi(dy%leaf_water_mass(1), col%cfg%pft%hydraulics%pft(1)%leaf_curve,             &
                                       col%static%bleaf(1))
             d%physical = d%physical .and. dy%cas%can_temp > 270.0_wp .and. dy%cas%can_temp < 325.0_wp              &
-                         .and. dy%cas%can_shv > 0.0_wp .and. dy%leaf_temp(1) > 250.0_wp .and. dy%leaf_temp(1) < 340.0_wp &
+                         .and. dy%cas%can_mixr > 0.0_wp .and. dy%leaf_temp(1) > 250.0_wp .and. dy%leaf_temp(1) < 340.0_wp &
                          .and. all(dy%soil%theta(1:NSL) > 0.0_wp) .and. all(dy%soil%theta(1:NSL) < 0.6_wp) &
                          .and. all(dy%soil%temp(1:NSL) > 260.0_wp)                                   &
                          .and. all(dy%soil%temp(1:NSL) < 340.0_wp)                                   &
@@ -314,7 +330,6 @@ contains
    subroutine test_the_column()
       type(frozen_t)      :: fz
       type(march_state_t) :: ys
-      real(wp) :: eps_leaf0(col%cfg%pft%n), eps_wood0(col%cfg%pft%n)
       print '(a)', 'test_the_column:'
       !---~---
       !   The hydraulics take the sapwood area in m2; the cohort keeps it in cm2. Passed through
@@ -329,25 +344,6 @@ contains
       !---~---
       call check('the PFT''s aboveground fraction reaches the view', col%static%aboveground_frac(1),             &
                  col%cfg%pft%allom(1)%aboveground_frac, 1.0e-14_wp)
-      !---~---
-      !   The energy balance's emission slope 4 eps sigma T^3 takes each cohort's PFT leaf and wood
-      ! emissivity, the ones the radiation solver emits with. Distinct values catch a swap.
-      !---~---
-      eps_leaf0 = col%cfg%pft%leaf_emissivity
-      eps_wood0 = col%cfg%pft%wood_emissivity
-      col%cfg%pft%leaf_emissivity = 0.93_wp
-      col%cfg%pft%wood_emissivity = 0.87_wp
-      call gather_column(col)
-      call reset_column(col)
-      call set_noon_forcing(col)
-      call frozen_record(col, fz, ys)
-      call check('build_frozen: the energy balance takes the PFT''s leaf emissivity', fz%tissue%leaf_emiss(1),   &
-                 0.93_wp, 0.0_wp)
-      call check('build_frozen: the energy balance takes the PFT''s wood emissivity', fz%tissue%wood_emiss(1),   &
-                 0.87_wp, 0.0_wp)
-      col%cfg%pft%leaf_emissivity = eps_leaf0
-      col%cfg%pft%wood_emissivity = eps_wood0
-      call gather_column(col)
       !---~---
       !   A leaf with stomata takes Kelvin's humidity at the potential of its water, as a moss does: it is
       ! below 1 at a potential below zero, and is the helper's value at the leaf's temperature.
@@ -560,6 +556,18 @@ contains
                          real(col%out%report%ledgers%cas_energy%n_check, wp))
          call check_true(trim(tag)//' dry day: canopy-air energy closes to round-off',                            &
                          col%out%report%ledgers%cas_energy%worst < 1.0e-3_wp, col%out%report%ledgers%cas_energy%worst)
+         !---~---
+         !   The column's enthalpy outflow, the canopy air's exchange and the drainage's, is the
+         ! reported sensible heat, the exported vapour's enthalpy and the drainage's on every step:
+         ! no term of the canopy air's balance is left for the reported outflow enthalpy to absorb.
+         !---~---
+         call check_true(trim(tag)//' dry day: the enthalpy outflow is its named parts on every dispatched dt_fast', &
+                         col%out%report%ledgers%outflow_split%n_check == STEPS_PER_DAY .and.                        &
+                         col%out%report%ledgers%outflow_split%n_fail == 0_ik,                                       &
+                         real(col%out%report%ledgers%outflow_split%n_fail, wp))
+         call check_true(trim(tag)//' dry day: ... to round-off',                                                 &
+                         col%out%report%ledgers%outflow_split%worst < 1.0e-3_wp,                                    &
+                         col%out%report%ledgers%outflow_split%worst)
          call check_true(trim(tag)//' dry day: whole-column energy closes within 1 J',                            &
                          col%out%report%ledgers%whole_energy%worst < 1.0_wp, col%out%report%ledgers%whole_energy%worst)
          call check_true(trim(tag)//' dry day: the state stays physical (canopy air, leaf, soil, plant water)',    &
@@ -681,6 +689,48 @@ contains
       call check_true('surface water: a snow day''s whole-column energy closes to round-off',                     &
                       col%out%report%ledgers%whole_energy%worst < 1.0e-3_wp, col%out%report%ledgers%whole_energy%worst)
    end subroutine test_veg_surface_water
+
+   !---~---
+   !   The diagnostics that would be a budget's remainder are summed from the flows that make
+   ! them, and every step checks each against that remainder (close_ledgers): the throughfall
+   ! against the rain less the canopy's catch, the heat through the soil's bottom against the
+   ! column's enthalpy inflow less the net radiation, and the respiration against NEE + GPP. A
+   ! morning's rain on the canopy over a column whose heat is anchored 5 K below its own
+   ! temperature, on both schemes: every check runs on every step and closes, the canopy keeps
+   ! some of the rain and lets the rest through, the anchor draws heat out through the bottom,
+   ! and the respiration summed from the parts NEE was made of is NEE + GPP.
+   !---~---
+   subroutine test_diagnostics_from_parts()
+      type(day_t) :: d
+      integer(ik) :: is
+      character(len=7) :: nm
+      print '(a)', 'test_diagnostics_from_parts:'
+      col%cfg%canopy_water_on = .true.
+      do is = 1_ik, size(SCHEMES, kind=ik)
+         call use_scheme(SCHEMES(is))
+         nm = scheme_name(SCHEMES(is))
+         d = day_t(rain_pulse = 1.5e-4_wp, deep_temp = T0 - 5.0_wp)
+         call march_day(d)
+         associate (l => col%out%report%ledgers, ex => col%out%report%exports)
+            call check_true(trim(nm)//' from parts: every ledger and split closes', all_ledgers_closed(col%out%report))
+            call check_true(trim(nm)//' from parts: the three splits ran on every step',                          &
+                            l%inflow_split%n_check == STEPS_PER_DAY .and. l%precip_split%n_check == STEPS_PER_DAY   &
+                            .and. l%nee_split%n_check == STEPS_PER_DAY, real(l%precip_split%n_check, wp))
+            call check_true(trim(nm)//' from parts: the canopy kept some of the rain and let the rest through',  &
+                            d%intercepted > 0.0_wp .and. d%throughfall > 0.0_wp .and. d%throughfall < d%precip,  &
+                            d%throughfall)
+            call check(trim(nm)//' from parts: the day''s throughfall is its rain less the canopy''s catch',       &
+                       d%throughfall, d%precip - d%intercepted, 1.0e-12_wp * d%precip)
+            call check_true(trim(nm)//' from parts: the colder anchor draws heat out through the bottom',          &
+                            d%heat_bottom < 0.0_wp, d%heat_bottom)
+            call check(trim(nm)//' from parts: the respiration NEE was made of is NEE + GPP',                    &
+                       ex%leaf_resp_last + ex%stem_resp_last + ex%root_resp_last + col%static%slow_co2_rate        &
+                       + ex%rh_matrix_step * kgcday_2_umols, ex%nee_last + ex%gpp_last,                           &
+                       1.0e-12_wp * (abs(ex%nee_last) + abs(ex%gpp_last)))
+         end associate
+      end do
+      call use_scheme(INTEG_ESDIRK2)
+   end subroutine test_diagnostics_from_parts
 
    !---~---
    !   The dew on a dry leaf is a way to fill the canopy's surface water, so without that store
@@ -1233,7 +1283,7 @@ contains
                       maxval(abs(fz%tissue%q_wood_net(1:n))))
       gained = sum(fz%tissue%q_wood_net(1:n)) + sum(fz%tissue%qwflux_wl(1:n))                                      &
                + sum(fz%tissue%leaf_water_enth(1:n)) + sum(fz%tissue%wood_water_enth(1:n))
-      given  = sum(fz%roots%qloss_frozen(1:n))
+      given  = sum(fz%roots%root_heat)
       call check('refill: what the soil gives up is what the tissues and their water gain', gained, given,          &
                  1.0e-12_wp * abs(given))
    end subroutine test_refilling_wood
@@ -1504,14 +1554,14 @@ contains
    !---~---
    !   9. THE REPORTED NET RADIATION. The step reports the net radiation the ground, the leaves
    ! and the wood absorbed, as their balances booked it (out%rnet, the output's net radiation;
-   ! docs/science/vegetation_energy_dynamics.md, "The emission base"). One step from the fresh
-   ! column under the noon air, its leaves and ground given no radiation, twice: the wood
-   ! absorbing nothing, then 40 W/m2 of shortwave. The second reports 40 W/m2 more, less only
-   ! what the wood, warmed over the step, emits beyond the first (well under 2 %). Leaving the
-   ! wood out of the sum would report no change at all.
+   ! docs/science/vegetation_energy_dynamics.md, "The longwave is held over the step"). One
+   ! step from the fresh column under the noon air, its leaves and ground given no radiation,
+   ! twice: the wood absorbing nothing, then 40 W/m2 of shortwave. The second reports 40 W/m2
+   ! more: the warmed wood's emission does not change within the step. Leaving the wood out of
+   ! the sum would report no change at all.
    !---~---
    subroutine test_rnet_counts_wood()
-      real(wp), parameter :: SW_WOOD = 40.0_wp, AGREE = 0.02_wp   ! [W/m2], [-]
+      real(wp), parameter :: SW_WOOD = 40.0_wp   ! [W/m2]
       real(wp)    :: rnet(2)
       integer(ik) :: is, k
       print '(a)', 'test_rnet_counts_wood:'
@@ -1533,12 +1583,106 @@ contains
          end do
          print '(3a,2f10.4,a)', '   ', scheme_name(SCHEMES(is)), ': net radiation, the wood dark and lit ', rnet, ' W/m2'
          call check_true(trim(scheme_name(SCHEMES(is)))//': the reported net radiation counts what the wood absorbs', &
-                         rnet(2) - rnet(1) <= SW_WOOD * (1.0_wp + 1.0e-12_wp)                                       &
-                         .and. rnet(2) - rnet(1) >= (1.0_wp - AGREE) * SW_WOOD, rnet(2) - rnet(1))
+                         abs(rnet(2) - rnet(1) - SW_WOOD) < 1.0e-10_wp * SW_WOOD, rnet(2) - rnet(1))
       end do
       col%forcing%abs_sw_wood = 0.0_wp
       call use_scheme(INTEG_ESDIRK2)
    end subroutine test_rnet_counts_wood
+
+   !---~---
+   !   The column under a live sky, the step running the two-stream: a morning sun over a column
+   ! that starts at one temperature, so its leaves and ground warm within every step. Every
+   ! emitter's longwave is the two-stream's for the step, so each step, with either scheme, every
+   ! ledger closes and the net radiation the balances booked is the two-stream's: what the ground,
+   ! the leaves and the wood absorbed, and the sky's radiation in less out at the canopy's top
+   ! with the two-stream's own upwelling longwave, the one the output reports. Over bare soil,
+   ! over a litter that cold rain cools within the ground's stage, before it emits, and over a
+   ! snow pack.
+   !---~---
+   subroutine test_rnet_is_the_two_streams()
+      real(wp), parameter :: CLOSE_TOL = 1.0e-9_wp   ! [W/m2]
+      character(len=*), parameter :: GROUND(3) = [character(len=11) :: 'bare soil', 'wet litter', 'snow pack']
+      real(wp)    :: worst_top, worst_abs, absorbed
+      integer(ik) :: is, ig, istep, n
+      logical     :: closed
+      print '(a)', 'test_rnet_is_the_two_streams:'
+      n = col%static%n
+      do is = 1_ik, size(SCHEMES, kind=ik)
+         call use_scheme(SCHEMES(is))
+         do ig = 1_ik, 3_ik
+            call reset_column(col)
+            call seed_ground(litter=merge(0.5_wp, 0.0_wp, ig == 2_ik), snow=merge(20.0_wp, 0.0_wp, ig == 3_ik))
+            call set_noon_forcing(col)
+            col%forcing%sky_live    = .true.
+            col%forcing%cosz        = 0.7_wp
+            col%forcing%par_beam    = 180.0_wp
+            col%forcing%par_diffuse = 60.0_wp
+            col%forcing%nir_beam    = 200.0_wp
+            col%forcing%nir_diffuse = 50.0_wp
+            col%forcing%lw_down     = 340.0_wp
+            if (ig == 2_ik) then
+               call set_air(col%forcing, T0 - 8.0_wp, 0.5_wp * SHV_AIR)
+               col%forcing%rainfall = 5.0e-4_wp
+            end if
+            worst_top = 0.0_wp
+            worst_abs = 0.0_wp
+            closed    = .true.
+            do istep = 1_ik, 4_ik
+               call step_column(col, DT_FAST)
+               closed    = closed .and. all_ledgers_closed(col%out%report)
+               absorbed  = col%forcing%abs_sw_ground + col%forcing%abs_lw_ground                                   &
+                           + sum(col%forcing%abs_sw(1:n) + col%forcing%abs_lw(1:n))                                &
+                           + sum(col%forcing%abs_sw_wood(1:n) + col%forcing%abs_lw_wood(1:n))
+               worst_abs = max(worst_abs, abs(col%out%rnet - absorbed))
+               worst_top = max(worst_top, abs(col%out%rnet - top_of_canopy_net(col)))
+            end do
+            print '(5a,2es10.3,a)', '   ', scheme_name(SCHEMES(is)), ', ', GROUND(ig),                              &
+                  ': net radiation off the two-stream''s absorbed and its top-of-canopy net by ', worst_abs,       &
+                  worst_top, ' W/m2'
+            call check_true(trim(scheme_name(SCHEMES(is)))//', '//trim(GROUND(ig))//': every ledger closes under '// &
+                            'a live sky', closed)
+            call check_true(trim(scheme_name(SCHEMES(is)))//', '//trim(GROUND(ig))//': the net radiation booked '//  &
+                            'is what the two-stream gave the ground, the leaves and the wood', worst_abs < CLOSE_TOL, &
+                            worst_abs)
+            call check_true(trim(scheme_name(SCHEMES(is)))//', '//trim(GROUND(ig))//': SWin - SWup + LWdown - '//    &
+                            'LWup = Rnet with the two-stream''s upwelling longwave', worst_top < CLOSE_TOL, worst_top)
+         end do
+      end do
+      col%forcing%sky_live = .false.
+      col%forcing%rainfall = 0.0_wp
+      call use_scheme(INTEG_ESDIRK2)
+   end subroutine test_rnet_is_the_two_streams
+
+   !--- [W/m2] The sky's radiation in less out at the canopy's top, as the output reports them.
+   real(wp) function top_of_canopy_net(c) result(net)
+      type(fast_column_t), intent(in) :: c
+      net = c%forcing%sw_in_vis - c%forcing%sw_up_vis + c%forcing%sw_in_nir - c%forcing%sw_up_nir                &
+            + c%forcing%lw_down - c%forcing%lw_up
+   end function top_of_canopy_net
+
+   !---~---
+   !   The fresh column's ground: a litter layer of the given dry matter [kg/m2] at T0, moist, and
+   ! a pack of the given water [kg/m2] at 270 K, seeded as the model seeds its first one.
+   !---~---
+   subroutine seed_ground(litter, snow)
+      real(wp), intent(in) :: litter, snow
+      associate (gs => col%dynamic%ground_surface, o => col%cfg%ground_surface)
+         if (snow > 0.0_wp) then
+            gs%water(WATER_LAYER)  = snow
+            gs%energy(WATER_LAYER) = temp_to_internal_energy(0.0_wp, snow, 270.0_wp, 0.0_wp)
+            gs%depth(WATER_LAYER)  = snow / 250.0_wp
+         end if
+         if (litter > 0.0_wp) then
+            gs%dry_mass(LITTER_LAYER) = litter
+            gs%water(LITTER_LAYER)    = 0.06_wp * rho_h2o * litter / o%porous(LITTER_LAYER)%bulk_density
+         end if
+         call set_surface_layer_depth(gs, o)
+         if (litter > 0.0_wp)                                                                                     &
+            gs%energy(LITTER_LAYER) = surface_layer_energy_at(surface_layer_of(gs, LITTER_LAYER),                 &
+                                                             o%porous(LITTER_LAYER), T0)
+         call set_surface_layer_temps(gs, o)
+      end associate
+   end subroutine seed_ground
 
    !---~---
    !   The canopy air's content adds up across steps (docs/science/canopy_air_space_biophysics.md
@@ -1567,19 +1711,19 @@ contains
          call set_diurnal_forcing(col, t_sec)
          if (istep == 12_ik * STEPS_PER_HOUR) call cas_set_depth(col%dynamic%cas, col%dynamic%cas%can_depth + 0.5_wp)
          h0 = col%dynamic%cas%can_enthalpy
-         q0 = col%dynamic%cas%can_shv
+         q0 = col%dynamic%cas%can_mixr
          c0 = col%dynamic%cas%can_co2
          call step_column(col, DT_FAST)
          associate (cas => col%dynamic%cas, ex => col%out%report%exports)
             if (istep == 1_ik) then
                call check('CAPACITY: the first step books nothing', abs(ex%cas_capacity_energy), 0.0_wp, 0.0_wp)
-               e_first = cas%air_mass_capacity * cas%can_enthalpy
-               w_first = cas%air_mass_capacity * cas%can_shv
-               c_first = cas%air_molar_capacity * cas%can_co2
+               e_first = cas%dry_air_mass * cas%can_enthalpy
+               w_first = cas%dry_air_mass * cas%can_mixr
+               c_first = cas%dry_air_mass / mmdry * cas%can_co2
             else
-               gain_e = gain_e + cas%air_mass_capacity * (cas%can_enthalpy - h0)
-               gain_w = gain_w + cas%air_mass_capacity * (cas%can_shv - q0)
-               gain_c = gain_c + cas%air_molar_capacity * (cas%can_co2 - c0)
+               gain_e = gain_e + cas%dry_air_mass * (cas%can_enthalpy - h0)
+               gain_w = gain_w + cas%dry_air_mass * (cas%can_mixr - q0)
+               gain_c = gain_c + cas%dry_air_mass / mmdry * (cas%can_co2 - c0)
                book_e = book_e + ex%cas_capacity_energy
                book_w = book_w + ex%cas_capacity_water
                book_c = book_c + ex%cas_capacity_co2
@@ -1587,9 +1731,9 @@ contains
             end if
          end associate
       end do
-      e_last = col%dynamic%cas%air_mass_capacity * col%dynamic%cas%can_enthalpy
-      w_last = col%dynamic%cas%air_mass_capacity * col%dynamic%cas%can_shv
-      c_last = col%dynamic%cas%air_molar_capacity * col%dynamic%cas%can_co2
+      e_last = col%dynamic%cas%dry_air_mass * col%dynamic%cas%can_enthalpy
+      w_last = col%dynamic%cas%dry_air_mass * col%dynamic%cas%can_mixr
+      c_last = col%dynamic%cas%dry_air_mass / mmdry * col%dynamic%cas%can_co2
       call check('CAPACITY: enthalpy content = the steps'' gains + the booked terms', e_last - e_first,       &
                  gain_e + book_e, 1.0e-9_wp * abs(e_first))
       call check('CAPACITY: vapour content = the steps'' gains + the booked terms', w_last - w_first,         &
@@ -1608,7 +1752,7 @@ contains
    ! P/(R T) and R_d differ from M_dry by 2.5e-5. The leaf's boundary-layer conductance in mol is
    ! its velocity times P/(R T_cas). The leaf's and the wood's sensible coefficients over
    ! (area g_bh rho), and the bare ground's sensible flux over (g rho dT), are the canopy air's
-   ! specific heat at its humidity, 0.7 % above the dry air's at 8 g/kg.
+   ! specific heat per kg of moist air at its specific humidity, 0.7 % above the dry air's at 8 g/kg.
    !---~---
    subroutine test_canopy_air_properties()
       real(wp), parameter :: DT_LEAF(2) = [5.0_wp, -3.0_wp]   ! [K] the leaf over the canopy air
@@ -1623,9 +1767,9 @@ contains
       call reset_column(col)
       call set_noon_forcing(col)
       call ensure_output_capacity(col%out, col%static%n, .true.)   ! the leaf solve's conductances
-      tcas   = cas_enthalpy_to_temp(col%dynamic%cas%can_enthalpy, col%dynamic%cas%can_shv)
-      qcas   = col%dynamic%cas%can_shv
-      cp_cas = cas_heat_capacity(qcas)
+      tcas   = cas_enthalpy_to_temp(col%dynamic%cas%can_enthalpy, col%dynamic%cas%can_mixr)
+      qcas   = mixing_ratio_to_specific_humidity(col%dynamic%cas%can_mixr)
+      cp_cas = moist_air_heat_capacity(qcas)
       m_air  = mmdry / (1.0_wp + virtual_temp_factor * qcas)
       do k = 1_ik, size(DT_LEAF, kind=ik)
          col%dynamic%leaf_temp(1) = tcas + DT_LEAF(k)
@@ -1647,9 +1791,9 @@ contains
                  fz%tissue%h_coeff_w(1) / (pi * col%static%wai(1) * col%out%aero%wood_gbh(1) * fz%cas%rho),        &
                  cp_cas, 1.0e-12_wp * cp_cas)
       y_surf%cas_enthalpy = col%dynamic%cas%can_enthalpy
-      y_surf%cas_shv      = qcas
+      y_surf%cas_mixr     = col%dynamic%cas%can_mixr
       y_surf%cas_co2      = col%dynamic%cas%can_co2
-      call surface_derivs(y_surf, fz%cas, fz%tissue, fz%veg_surface, fz%ground, tcas + 2.0_wp, col%static%n, f)
+      call surface_derivs(y_surf, fz%cas, fz%tissue, fz%veg_surface, fz%ground, fz%stack, tcas + 2.0_wp, col%static%n, f)
       call check('canopy air: the bare ground''s sensible flux over (g rho dT) is c_p,cas',                         &
                  f%h_ground / (fz%ground%ggnet * fz%cas%rho * 2.0_wp), cp_cas, 1.0e-9_wp * cp_cas)
       !---~---

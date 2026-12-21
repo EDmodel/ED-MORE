@@ -24,12 +24,12 @@ module ed_fast_state
    use ed_soil_params,           only : soil_profile_t
    use ed_plant_hydraulics,      only : cohort_root_profile, crown_gravity_head
    use ed_plant_hydr_lib,        only : plant_max_conductance, rhizosphere_conductance
-   use ed_therm_lib,             only : tissue_dry_heat_capacity, cas_temp_to_enthalpy
+   use ed_therm_lib,             only : tissue_dry_heat_capacity
    use ed_cohort_state_vars,     only : cohort_block, alloc_cohort_block, init_cohort, cohort_tissue_temps,       &
                                         set_cohort_tissue_temps, hold_cohort_tissue_temps
    use ed_met_types,             only : met_forcing_t
    use ed_patch_state_vars,      only : pack_matrix_depth, pack_total_depth, ground_surface_state_t, ground_store_t,   &
-                                        surface_layer_t
+                                        surface_layer_t, set_cas_air
    use ed_ground_surface_params, only : ground_surface_layer_params_t, N_WATER_MAX, N_POROUS, N_SURFACE, WATER_LAYER, &
                                         LITTER_LAYER
    use ed_ground_surface_lib,    only : porous_layer_cover
@@ -44,7 +44,7 @@ module ed_fast_state
    implicit none
    private
 
-   public :: gather_patch, scatter_patch, accumulate_fast_to_slow, seed_start_canopy_air
+   public :: gather_patch, gather_patch_canopy, scatter_patch, accumulate_fast_to_slow, seed_start_canopy_air
    public :: plan_day_closes, close_cohort_day
    public :: derive_cohort_terms, set_canopy_flow
    public :: static_state_fixture   ! used only by the tests
@@ -66,10 +66,7 @@ contains
       integer(ik) :: ip, i
       do ip = 1_ik, poly%patch%n
          associate (cas => poly%patch%cas(ip), m => met_first(poly%patch%owner_site(ip)))
-            cas%can_temp     = m%air_temp
-            cas%can_shv      = m%air_shv
-            cas%can_co2      = m%co2
-            cas%can_enthalpy = cas_temp_to_enthalpy(m%air_temp, m%air_shv)
+            call set_cas_air(cas, m%air_temp, m%air_shv, m%co2)
             do i = poly%patch%cohort_offset(ip), poly%patch%cohort_offset(ip) + poly%patch%cohort_count(ip) - 1_ik
                poly%cohort%leaf_temp(i) = m%air_temp
                poly%cohort%wood_temp(i) = m%air_temp
@@ -93,36 +90,12 @@ contains
       type(fast_static_state_t),  intent(inout) :: static    ! sized to the largest patch (ensure_static_capacity)
       type(fast_dynamic_state_t), intent(inout) :: dynamic   ! sized to the largest patch (ensure_dynamic_capacity)
       real(wp)    :: t_leaf_e, t_wood_e
-      real(wp)    :: pack_depth   ! [m] the pack's matrix depth
       integer(ik) :: i0, ncoh, i, j
 
       ncoh = poly%patch%cohort_count(ip)
       i0   = poly%patch%cohort_offset(ip)
-      call gather_cohorts(static, poly%cohort, i0, ncoh)
-      !---~---
-      !   The pack at the window's start buries each cohort's crown below its depth: the leaves and
-      ! wood under it leave the canopy (docs/science/canopy_aerodynamics.md, "Snow on the canopy"):
-      ! its matrix's depth over its layers.
-      !---~---
-      pack_depth = pack_matrix_depth(poly%patch%ground_surface(ip))
-      do j = 1_ik, ncoh
-         associate (allom => poly%cohort%pft_table%allom(static%pft(j)))
-            static%exposed(j) = crown_exposed_fraction(static%height(j), pack_depth, allom%crown_base_fraction,       &
-                                                       allom%snow_bending)
-         end associate
-         static%lai(j) = static%lai(j) * static%exposed(j)
-         static%wai(j) = static%wai(j) * static%exposed(j)
-      end do
+      call gather_patch_canopy(poly, cfg, ip, static)
       call derive_cohort_terms(static, cfg%pft%hydraulics, poly%site%surface(poly%patch%owner_site(ip))%soil_profile)
-
-      !---~---
-      !   Canopy geometry. The canopy's flow, fixed for the window, comes from its drag over the pack's
-      ! top (set_canopy_flow, docs/science/canopy_aerodynamics.md §1): the pack at the window's start
-      ! is the surface the plants stand on, over the ground's roughness the pack, the litter and the
-      ! soil share.
-      !---~---
-      call set_canopy_flow(static, poly%cohort%pft_table, cfg%aero, pack_depth,                                   &
-                           window_ground_roughness(poly%patch%ground_surface(ip), cfg%aero, cfg%ground_surface))
       !---~---
       !   The canopy-air top, fixed for the day. Each forcing sample is moved to that top along the
       ! patch's log profile (docs/science/forcing.md §8).
@@ -191,6 +164,42 @@ contains
          dynamic%wood_surf_water(j) = poly%cohort%wood_surf_water(i) * poly%cohort%nplant(i)
       end do
    end subroutine gather_patch
+
+   !---~---
+   !   Gather patch ip's cohorts and the canopy they make for the window: what the forcing's
+   ! reference heights need of a patch (its displacement), and the first part of gather_patch.
+   !---~---
+   subroutine gather_patch_canopy(poly, cfg, ip, static)
+      type(polygon_t),            intent(in)    :: poly
+      type(ed_config_t),          intent(in)    :: cfg
+      integer(ik),                intent(in)    :: ip
+      type(fast_static_state_t),  intent(inout) :: static    ! sized to the largest patch (ensure_static_capacity)
+      real(wp)    :: pack_depth   ! [m] the pack's matrix depth
+      integer(ik) :: j
+      call gather_cohorts(static, poly%cohort, poly%patch%cohort_offset(ip), poly%patch%cohort_count(ip))
+      !---~---
+      !   The pack at the window's start buries each cohort's crown below its depth: the leaves and
+      ! wood under it leave the canopy (docs/science/canopy_aerodynamics.md, "Snow on the canopy"):
+      ! its matrix's depth over its layers.
+      !---~---
+      pack_depth = pack_matrix_depth(poly%patch%ground_surface(ip))
+      do j = 1_ik, static%n
+         associate (allom => poly%cohort%pft_table%allom(static%pft(j)))
+            static%exposed(j) = crown_exposed_fraction(static%height(j), pack_depth, allom%crown_base_fraction,       &
+                                                       allom%snow_bending)
+         end associate
+         static%lai(j) = static%lai(j) * static%exposed(j)
+         static%wai(j) = static%wai(j) * static%exposed(j)
+      end do
+      !---~---
+      !   Canopy geometry. The canopy's flow, fixed for the window, comes from its drag over the pack's
+      ! top (set_canopy_flow, docs/science/canopy_aerodynamics.md §1): the pack at the window's start
+      ! is the surface the plants stand on, over the ground's roughness the pack, the litter and the
+      ! soil share.
+      !---~---
+      call set_canopy_flow(static, poly%cohort%pft_table, cfg%aero, pack_depth,                                   &
+                           window_ground_roughness(poly%patch%ground_surface(ip), cfg%aero, cfg%ground_surface))
+   end subroutine gather_patch_canopy
 
    !--- Write patch ip's evolved state back: its stores and each cohort's tissue state.
    subroutine scatter_patch(dynamic, poly, ip)
@@ -397,9 +406,7 @@ contains
          !---~---
          static%sap_volume(j)          = cohort%sapwood_carbon(i) * c2b / (1.0e3_wp * pft%wood_density(pf))
          static%root_resp_factor25(j)  = pft%root_resp_factor25(pf)
-         static%leaf_emissivity(j)     = pft%leaf_emissivity(pf)
          static%leaf_stomata_sides(j)        = pft%leaf_stomata_sides(pf)
-         static%wood_emissivity(j)     = pft%wood_emissivity(pf)
       end do
       end associate
       call ascending_order(static%height, ncoh, static%order)
@@ -459,6 +466,9 @@ contains
             static%g_rhizo(k, i) = rhizosphere_conductance(static%nplant(i), root_len(k, i), half_spacing,      &
                                                            hyd%pft(static%pft(i))%fine_root_radius)
          end do
+      end do
+      do i = 1_ik, n
+         static%n_rooted(i) = findloc(static%g_rhizo(1:nsl, i) > 0.0_wp, .true., dim=1, back=.true., kind=ik)
       end do
    end subroutine derive_cohort_terms
 

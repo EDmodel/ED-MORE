@@ -207,6 +207,23 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   as the named `UNDEFINED_RESIDUAL` (10). calibrate_fast's Priestley-Taylor evaporation reads the model's
   saturation curve and its slope where it had its own Tetens formula, which moves the PET by about 1e-3 relative
   and so can move a drought-window selection: rerun a selection you rely on. (#129)
+- A tree recruit now costs its whole plant at `min_recruit_height` (leaves, wood, fine roots, storage), not
+  its aboveground biomass, so `[pft].recruit_carbon_efficiency` buys fewer recruits: 3.8 to 5.1 times fewer
+  with example 05's BCI PFTs, 5.0 with example 04's BCI PFT, 6.3 to 10.5 with Palo Verde's and 10 to 13 with
+  the reference PFT file. Refit `recruit_carbon_efficiency`, or multiply it by that ratio, to keep a run's
+  parent-funded recruitment. (#134)
+- State files are `state_format` 2: the canopy air is held per kilogram of dry air, as
+  `cas_can_mixr_pa`, `cas_can_dry_enthalpy_pa` and `cas_dry_air_mass_pa`, where `cas_can_shv_pa`,
+  `cas_can_enthalpy_pa` and the two `cas_air_*_capacity_pa` were. An earlier state file still loads and is
+  converted exactly as it is read; a state file this version writes is not read by an earlier one. The
+  outputs `mean_cas_shv_*` and `mean_cas_vpd_*` keep their names and units. (#134)
+- `[run]` has three new keys, each defaulting to today's behaviour, so a config without them runs as before:
+  `numerics_report` (false), `slow_ledger_level` (`"phases"`, or `"closure"`) and `state_check_every` (1). (#135)
+- The diagnostic files store each variable in chunks of up to 512 records along time, not one record per
+  chunk. Their variables and values are the same, and a site's files are up to 7 times smaller (less where
+  its records are wide, and a file of a few dozen records or fewer can grow by up to 16 %); a script that
+  reads one record at a time now decompresses the chunk that holds it, while reading a time series is
+  faster. A run that continues an existing file keeps that file's chunks. (#141)
 
 ### Answer changes
 
@@ -554,6 +571,92 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   and more (was 71 and 421); example 02's part 1 is unchanged and part 2's Harvard fit moves each key by under 4 % of its range;
   example 07 is unchanged. Example 03's and example 05's `vital_rates.json` and `calibration.json` end with a
   newline. (#132)
+- The leaves' supply limit, which keeps a drying leaf from losing its last water, acts on a loss only: it also
+  scaled a demand below zero, the stomatal vapour uptake of a dry leaf or moss, so the drier the leaf the less it
+  could take up. An uptake now passes whole (docs/science/soil_plant_water.md eq. (3)). At the tundra site
+  (Toolik, January to September 2019) June-August GPP rises by 0.20 %, autotrophic respiration by 0.11 % and LE
+  by 0.006 W m⁻² (at most 4.9 W m⁻² in an hour), and the ledgers close; at the tropical forest site (BCI, one
+  year) the results move at round-off only, by at most 0.04 W m⁻² in LE after a year from a last-bit start.
+  (#134)
+- The solar declination follows Spencer's (1971) Fourier series, within 0.49° of the almanac's daily mean
+  (0.34° rms over 2025-2028), where Cooper's (1969) one-term formula was up to 0.93° off (0.51° rms). A window-mean
+  sun angle takes each sub-sample's declination and equation of time from its own UTC date, and the
+  reconstruction of an end-stamped record anchors on the interval's start and its date, so a record at 00:00 UTC
+  no longer averages the evening before on the new day's date. The flux-tower preparation mirrors both. In a
+  year at the tropical forest site (BCI, August 2012 to July 2013) mean reflected shortwave moves by -0.09 % over
+  the first five months and -0.02 % over the last seven, GPP by +0.05 % and +0.02 %, LE by +0.05 % and +0.01 %,
+  and the year's ET by +0.03 %; an hour's reflected shortwave by at most 0.8 W/m2 and its LE by at most 1.8 W/m2.
+  The per-sample date alone moves the site's sun by 1e-8 relative, as UTC midnight falls after its sunset; it
+  matters where the sun is up then, from East Asia across the Pacific to Alaska. (#134)
+- The parents and the seed rain pay for a recruit's whole plant, as for a grass or a moss and as in ED2: the
+  carbon per recruit (c_min) was a tree's aboveground biomass, and the recruitment drew the rest of the founded
+  sapling from outside the model. The recruitment now draws only heat and water, and the seed rain brings the
+  whole plant. In a year at BCI from the 2010 census (example 04), where parents fund three quarters of the
+  recruits, the recruitment falls from 0.045 to 0.017 plants m⁻² yr⁻¹, the carbon drawn at recruitment from
+  1.2e-3 kgC m⁻² to 0, LAI by 0.03 % and GPP by 0.01 %. Example 05's BCI regrowth, 99.6 % seed rain, recruits
+  0.3 % fewer over 1600-1660, with NPP within 0.1 % and the decades' AGB between -5.6 % and +0.9 % as the
+  stand's trajectory drifts. A frozen stand (Toolik, example 04) is bit for bit. (#134)
+- The reported sensible heat (`mean_h_py`) falls and the canopy air cools slightly, with the canopy air now
+  counted per kilogram of dry air (see Fixed). In a year at the tropical forest site (BCI): H 72.5 to
+  65.0 W/m2 (midday 277 to 255), LE 66.4 to 65.7 W/m2, net radiation +0.15 W/m2, GPP +0.2 %, canopy-air
+  temperature -0.03 K, and the annual Rnet - H - LE from -7.7 to +0.5 W/m2. At the tundra site
+  (January-September): H 2.7 to 0.8 W/m2 and LE 26.4 to 25.8 W/m2. Every flux-site fit predates this. (#134)
+- Every tissue's and ground surface's net longwave is the two-stream's, at the start-of-step
+  temperatures, for the whole fast step, as in ED2: the emission slope leaves their balances, and the
+  reported upwelling longwave is the two-stream's own instead of carrying the change in emission
+  within the step. At BCI the hourly `mean_lw_up_py` no longer swings (roughness 19 to 2.6 W/m2, a
+  storm hour 327 to 488); yearly means move by 0.2 W/m2 or less (LE -0.21, H +0.12), GPP by -0.13 %.
+  Costs and the dependence on `dt_fast`: `vegetation_energy_dynamics.md`, "The longwave is held over
+  the step". (#134)
+- The iterative solves stop where what reads them needs them to, and start nearer their answer. In the
+  soil-plant water network, the head of a face between two materials starts from the one the last
+  evaluation found at that face, and each step starts afresh. Its two halves' flows need agree only to
+  a millionth, not 1e-10, because the face's flow folds in one more Newton step, so its error is second
+  order in that mismatch. The pond's own balance is solved by Newton first: an empty pond's balance is a
+  line in its head, solved in one step, where the bracket search's smallest step overshot it. Results
+  move within the solvers' tolerances. At BCI (one year) the annual means of H, LE, net radiation, GPP,
+  NEE, ET, runoff, upwelling longwave, canopy-air temperature and LAI move by less than 1e-6 relative.
+  In region 06 over January and February, GPP, ET and runoff move by less than 3e-6. At Toolik, outside
+  the snowmelt days, whose state flips under round-off, they move by less than 3e-4 relative (H, whose
+  mean is near zero, by 3e-4 W/m2). The water network's thread time falls by 5 % at BCI, 15 % in region
+  06 and 28 % at Toolik, and the fast step's by 2 %, 4 % and 13 %. With a texture per soil layer (BCI,
+  seven layers), fast nodes' own balances were left unsolved 6.9 million times in a year and the water
+  network took 91 % of the fast step. With each face started from its last head it takes 46 %, the
+  unsolved balances fall to 28,000, and the year runs 4.3 times faster.
+  In the march, a dry tissue's step response is read off its line in the canopy-air temperature: with no
+  surface water and its transpiration held, a tissue's balance is linear in that temperature, so its lines
+  are taken once a step, and every evaluation of either integrator reads a cohort whose wood and leaf are
+  on them and whose leaf is below its dew edge there, which is the balance itself to round-off; any other
+  cohort is relaxed as before. Each implicit stage's canopy-air Newton is held to a tenth of the march's
+  error tolerance instead of 50 J/kg and 1e-6 kg/kg: at the defaults about 60 J/kg, and 4e-6 kg/kg in
+  warm, moist air and 6e-7 in cold, dry air; a tighter `rtol` or `atol_scale` now tightens it too. A
+  partly frozen layer's temperature is sought from its temperature at the step's start, in one or two
+  iterations where it took several. Over the three, at BCI the annual means move by less than 2.2e-5
+  relative (LE, ET and H; GPP 1.5e-6), in region 06 by less than 4e-6, and at Toolik outside the snowmelt
+  days by less than 3e-5, except H and NEE, whose means are near zero (H by 5e-4 W/m2, NEE by 2.3e-4
+  relative). The fast step's thread time falls by a further 7 % at BCI, 5 % in region 06 and 23 % at
+  Toolik. (#140)
+- The soil-plant water network balances each cohort on its own inside every trial of its Newton.
+  Newton moves the pond, the porous layers and the soil layers; at each trial step, each cohort's wood
+  and leaf balances, storage included, are solved together with the soil held, by a two-unknown Newton
+  that starts from the network step's linear prediction for the cohort. The network's matrix at the
+  balanced cohorts is the Jacobian of the soil's balances with the cohorts solved, so the answer is
+  still the whole network's implicit Euler balance, to the same tolerances, and every cohort store
+  stays in the error estimate. The woods' balances, behind most of the steps Newton's line search
+  shortened, no longer turn it back: its backtracks fall from 1.7 to 0.7 per fast step at BCI and from
+  17 to 3.7 at Toolik. The fast-leaf class is gone: every cohort's leaves take their curve's water at a
+  sub-step's commit, their wood absorbing the slack (the post-hoc adjustment "leaves set to their
+  curve", formerly "fast leaves set to their curve"), and the solver counts report the cohorts' own
+  solves. The batch that took every cohort's sapflow together is removed; each cohort's is its own.
+  Results move within the solvers' tolerances. At BCI (one year) the annual means of H, LE, net
+  radiation, GPP, NEE, ET, runoff, upwelling longwave, canopy-air temperature, soil water and LAI move
+  by less than 2e-7 relative, as they do with a texture per soil layer. In region 06 over January and
+  February, GPP moves by 2e-5 and ET and runoff by less than 4e-6. At Toolik, outside the snowmelt days,
+  NEE moves by 2e-4 relative, H (whose mean is near zero) by 2e-4 W/m2 and the others by less than
+  2e-5. The water network's thread time falls by 1 % at BCI, 17 % with a texture per BCI soil layer,
+  14 % in Palo Verde's inventory, 31 % in region 06 and 59 % at Toolik. Wall time falls by 3 % on
+  BCI's ten wet days on one thread, 8 % in region 06 over January and February and 6 % to September,
+  and 27 % at Toolik; over BCI's year on 40 threads it is unchanged. (#140)
 
 ### Added
 
@@ -764,6 +867,18 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - The science pages state the evidence for the night-time settings `zeta_max_stable`, `ustmin` and `ugbmin`
   (`docs/science/canopy_aerodynamics.md`), and that carrying specific humidity unchanged to the reference
   height neglects the surface layer's humidity gradient (`docs/science/forcing.md`). (#129)
+- Measurement and checks for the performance work, all off or at today's behaviour by default, so results are bit
+  for bit (docs/configuration.md, "Checks and reports"). `[run].numerics_report = true` prints at the end of the
+  run timers for the run, the polygon's day and the patch's step, every fast solve's iterations, retakes,
+  rejections and skips (the tissue sweep's cohorts by regime, the store behind each water-network backtrack, the
+  ground stack, soil heat and canopy-air iterations among them), and the post-hoc adjustments: each place the fast
+  step adjusts its own results, with a count and an amount, one row each in `docs/science/numerical_scheme.md` §5c.
+  `[run].slow_ledger_level = "closure"` closes the slow ledger once per window between fast loops, and
+  `[run].state_check_every` checks each polygon's state every so many slow steps. New lints keep the adjustments
+  and their table in step and list each allocation inside the fast step with its reason; new tests check that a
+  reused or resized workspace steps as a fresh one, that the numerics report changes nothing, that the leaf batch
+  is the scalar solve, and the ledger's closure level. The end-of-run warning now counts the enthalpy outflow-split
+  breaches, and a canopy-air CO2 below zero at a step's commit stops the run. (#135)
 
 ### Changed
 
@@ -907,6 +1022,113 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   rainfall (`cell_rain.csv`) with a saturating curve fitted to an earlier run's hours per cell, and the last
   halving into two regions is cut where the slower region takes the least time; each region's predicted share
   of busy threads is printed. The model is untouched. (#132)
+- `leaf_absorptance` is documented as what it is: the radiation divides the leaves' absorbed visible light by it
+  and the leaf kernel multiplies it back, so it cancels in the canopy's photosynthesis and is not a calibration
+  key. It changes only the incident-equivalent PAR the diagnostics report (`mean_abs_par_co`,
+  `mean_leaf_par_co`) and a leaf computed alone from an incident PAR, as the Python leaf API does. The soil's
+  evaporating temperature is its top node's (it has no skin temperature of its own), the canopy air's three
+  conductances take one profile factor, and the water network's page names its seven output counters, its
+  modules and its gravity ramp as the code has them. No result changes. (#134)
+- The fast step keeps its working records from step to step instead of allocating them again. The
+  frozen record is reset by its structure, a plain part set back to its defaults and one reset routine
+  for each record with arrays, rather than by a hand-kept list; the march's start and end states, its
+  boundary-flux amounts and the two-stream's records live in each thread's workspace; the water network
+  exchanges its two Newton systems rather than copying one every sub-step; the error norm packs only the
+  canopy air and the soil it counts; and each thread keeps its workspace for the whole run, sized and
+  first written by that thread. A run reads its census in two passes, sized once, and a restart opens its
+  state file once and reads each polygon's growth history in one call. Every cohort and patch field is
+  listed once, in `src/state/state_fields.toml`, and `scripts/lint/check_state_fields.py --write` writes
+  the types, the lockstep routines and the state file's cohort variables from it (the lint fails when
+  they differ); the state file's variables and values are unchanged. A reorder copies only the slots
+  from the first to the last that move, so a day whose cohort order holds copies nothing. The polygon's
+  work counters are one array indexed by the counters' names (`src/share/ed_numerics_diagnostics.f90`). The
+  output staging is zeroed, and a period's slabs reset and filled, only over their live part; the writer
+  and the fast driver keep their buffers over the run; and the snow file keys moved out of the record
+  the fast step copies. Bit for bit. BCI's year on 40 threads takes 21 % less CPU and 37 % less wall
+  time (starting its polygon, mostly the census read, fell from 13 to 1.3 s; the daily slow step from
+  3.0 to 2.2 s); example 06's region 06 over January and February 9 % less CPU and 8 % less wall time;
+  a 10-day BCI run on one thread 8–10 % less. (#137)
+- Work the fast step, the slow step and the output did twice is done once. The water network keeps
+  its start's evaluation when no node's own solve moved a node, finds the woods' potentials only where a
+  soil layer's own solve reads them, and reads each node's Kirchhoff state at its own head once per
+  evaluation. The start-of-step transpiration demand solves the leaves alone, without the wood, whose
+  result nothing read. The surface-layer solve keeps the sweep it settled on. The march keeps one vapour
+  export (the whole-water ledger's was a copy of it), computes the canopy-air box tendencies only for
+  RK45, which reads them, and has one routine each for the stage Newton's residual, the ground's net
+  all-wave radiation and a ground node's vapour curve where its balance ends. A tower's pre-pass gathers
+  each patch's canopy alone, and a patch-fusion pass that fused none leaves the stand as it is. The output
+  reads a variable once per step for all of its daily, monthly and annual tiers, with the cohorts'
+  weights and their slots in the month's order found once per step, and the cohort and patch diagnostic
+  blocks share one lifecycle. Bit for bit. BCI's year on 40 threads takes 7 % less CPU and 5 % less wall
+  time; example 06's region 06 over January and February 7 % less CPU and 5 % less wall time; a 10-day
+  BCI run on one thread 9 % less. (#138)
+- The fast step builds what a patch's day fixes once, when the patch is gathered (the day record,
+  `build_day_structure`), instead of every step: the error control, the crowns' capture fractions and
+  capacities, the canopy's layers, areas and each band's diffuse optics and layer coefficients for the
+  two-stream, each leaf's parameters at its capacities with the peaked temperature form's reference
+  factors and the stomatal control on the previous day's predawn potential, the soil carbon's
+  decomposition matrix, and what the forcing's heights make of the patch. It skips work whose answer it
+  knows exactly: a beam band with no beam is solved as a diffuse one, a leaf no PAR reaches goes
+  straight to shut stomata, and a dry cohort with nothing falling catches nothing; the invariance test
+  checks each skip bit for bit against the work it skips. It evaluates once what it evaluated several
+  times: each leaf's water potential, the saturation humidity with its slope, Vcmax's temperature factor
+  for TPU and the PEPcase slope, and each tissue's T⁴; and the boundary layer evaluates only the Nusselt
+  law that holds at its Reynolds and Grashof numbers. The march builds the ground's stack once per step
+  (`build_surface_stack`), not at every evaluation, and each soil layer's profile holds its saturated
+  thermal conductivities all liquid and all ice. In the water network each cohort's uptake runs over its
+  rooted layers only, by a ramp without branches; the cohorts' sapflow is taken together by
+  `xylem_sapflow`'s own formula (`xylem_sapflow_cohorts`); a soil layer's head and conductivity share
+  their powers on either branch, the dry branch's from two logarithms; the roots' uptake is summed once
+  per step; and the step's finite tests read the numbers' exponent bits inline. `exp_minus_one`'s series
+  takes multiplications only, and `supply_limit` takes its slope below a tenth of its supply from it
+  rather than from an exponential. The output staging tests its aggregation once per slab and keeps a
+  cohort's staged rows together. Built with gfortran, BCI, Toolik and region 06 are bit for bit apart
+  from the Vcmax factor, the Nusselt laws, `exp_minus_one`'s series and the dry branch's logarithms; the
+  optimised ifx build moves results at round-off. The fast step takes 11 % less thread time at BCI and
+  in region 06: the frozen record 13–16 % less, the march 11–14 %, the water network 2–11 %. BCI's year
+  on 40 threads takes 8 % less CPU and 6 % less wall time, region 06 over January and February 11 % less
+  CPU and 10 % less wall time, a 10-day BCI run on one thread 11 % less. The sun's position,
+  `ed_solar_geometry`, leaves the end of the calendar's file for its own among the laws
+  (`src/share/functions/ed_solar_geometry.f90`): with gfortran the runs are bit for bit, and the ifx
+  build, which no longer compiles it with the calendar routines it calls, moves them at round-off (BCI's
+  annual H and LE by less than 1 ppm; at Toolik the snowmelt's worst hour by 7 W/m2 in H and 11 in LE). (#139)
+- A run's threads share its polygons and their patches. Each patch's day is an OpenMP task, so a thread
+  with no polygon left runs the patches of the polygons still stepping, and a site and a region run on
+  one code path, with one parallel region per stretch of steps instead of two a day. Each thread keeps
+  one workspace for the whole run, which it sizes and first writes itself, and a polygon folds its
+  patches' results in patch order, so no result depends on which thread ran a patch. Before any month
+  or day is timed, the polygons and the patches with the most cohorts go first, and the next month's
+  forcing is read ahead whenever the run has more than one thread. The numerics report counts a thread
+  busy while it steps a polygon outside its patch loops or runs a patch's day, any polygon's. The I/O
+  phase writes every tier in runs of records, one netCDF call per variable for a run instead of one per
+  record and variable, and a coarse tier syncs once a month instead of after each record. A variable's
+  chunks span up to 512 records along time, fewer where a record is wide (at most 1 MiB of values),
+  where each record was a chunk of its own: a site's half-hourly files are 5–7 times smaller and its
+  daily ones 2–3 times (Palo Verde's inventory, whose records are wide, 26 % smaller), and Palo Verde's
+  monthly file over ten years 2.3 times; a file of a few dozen records or fewer, such as a short run's
+  monthly one, can be up to 16 % larger. Built with gfortran, or with ifx without interprocedural
+  optimisation, every value is bit for bit at any thread count, and BCI, Toolik and region 06 are in
+  the production build too; there ifx compiles the restructured driver differently and moves three of
+  Palo Verde's daily means (the transpiration and the surface and ground evaporation) by their last bit
+  on 14 of 2,742 values. On 40 threads region 06 takes 18 % less wall time over January and February
+  (its threads are busy 99 % of the compute phase, 80 % before) and 20 % less from January to
+  September; BCI's year takes 21 % less (its output write fell from 6.7 to 1.0 s). Toolik on 8 threads
+  takes 20 % less; a 10-day BCI run on one thread is level. (#141)
+- The heat through the soil column's bottom (`mean_heat_bottom_py`), the throughfall (`mean_throughfall_py`) and
+  the ecosystem and autotrophic respiration (`mean_reco_py`, `mean_raut_py`) are summed from the fluxes that make
+  them, not formed as a budget's remainder: the bottom face's heat as the soil heat booked it, the rain and snow
+  that pass the shortest cohort, and the respiration parts NEE is made of (`mean_raut_py`'s long name now says
+  so). Every fast step checks each against the remainder it was, as it checks the enthalpy outflow
+  (`inflow_split`, `precip_split`, `nee_split`), and the end-of-run warning counts their breaches. The state
+  and the fluxes are bit for bit; these four diagnostics move by round-off. `docs/science/numerical_scheme.md`
+  §5c lists the residual-defined diagnostics, with the melt and the crowns' sublimation, which stay remainders.
+  A region run's table lists each polygon's split breaches beside its energy, water and slow-ledger fails, and
+  warns for each polygon with a whole-column breach. The end-of-run warning on unconverged soil-water solves no
+  longer says that `[fast].debug_error` makes them fatal: it does not, and the configuration's description of
+  `debug_error` now says so. (#136)
+- The calendar module `ed_time` is `ed_calendar` (`src/share/ed_calendar.f90`), and the sun's position, its
+  declination, the Earth-Sun distance factor, the zenith angle and its mean over a window, its incidence on a
+  slope and the day length, is a module of its own, `ed_solar_geometry`. No result changes. (#135)
 
 ### Fixed
 
@@ -941,6 +1163,15 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   old default (the key absent) must now set `canopy_water_on = false` to keep its results; its interception,
   throughfall, evapotranspiration and canopy temperatures differ otherwise. A moss PFT, which needs the
   switch, no longer has to set it. (#130)
+- Asking for a cohort or patch diagnostic no longer changes the other outputs. The leaf loop that sums the
+  canopy's GPP stored the per-cohort GPP diagnostic inside the sum, and the optimizer made two versions of the loop
+  that summed in different orders, so a run that asked for a cohort diagnostic moved its fluxes in the last bits
+  (GPP by up to 8e-9 relative in three days at the tropical forest site). The store, and the slow step's
+  diagnostic stores that sat in summing loops (frozen growth, unrecruited carbon, the cull's mortality carbon),
+  now follow their loops; three days with and without `mean_leaf_temp_py` are bit-identical. (#134)
+- A patch with no diagnostic samples is fill on the patch axis and left out of the polygon's value, as a cohort
+  with none is, where it read 0 and was averaged in, and a fused patch blends the weight of its diagnostics with
+  their sums. The order of a step never leaves such a patch at an output tick, so no output changes. (#134)
 
 ### Fixed
 
@@ -1055,6 +1286,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   temperature read: the stage fuses it into its neighbour, or lets a lone one skip the compaction and grain growth
   that read it (a Debug build stopped on the overflow). Water and energy are conserved exactly; only runs that
   leave such a layer differ, at round-off. (#125)
+- The canopy air is counted per kilogram of dry air (a mixing ratio, an enthalpy per kilogram of dry air
+  and one dry-air mass), so evaporation adds vapour to the box without displacing air from it. Counted per
+  kilogram of moist air at a fixed mass, the box pushed out as much air as the vapour it took in, and
+  that air's enthalpy (about 8 W/m2 at 3 mm/day of evaporation) was reported as sensible heat and taken
+  back in the outflow-enthalpy term, where the energy budget closed over it. The outflow enthalpy is now
+  summed from its fluxes, and a new budget checks every step that the reported H, the exported vapour's
+  enthalpy and the drainage's are all the enthalpy the column exported. (#134)
 
 ## [0.4.1] - 2026-10-26
 

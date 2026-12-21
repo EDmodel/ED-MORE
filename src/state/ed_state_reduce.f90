@@ -36,7 +36,7 @@ module ed_state_reduce
 
    !--- The generic API (stage 3).
    public :: MISSING_VALUE, N_WEIGHT
-   public :: W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB
+   public :: W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB, cohort_weights
    public :: reduce_cohort_to_polygon, reduce_cohort_to_patch
    public :: reduce_cohort_to_pft, reduce_cohort_to_size
    public :: reduce_patch_to_polygon, reduce_patch_columns_to_sites, gather_patch_columns
@@ -69,9 +69,19 @@ contains
       if (n <= 0_ik) return
       if (present(w_given) .and. wkind /= W_NONE) then
          w(1:n) = w_given(1:n, wkind)
-         where (x(1:n) == MISSING_VALUE) w(1:n) = 0.0_wp
-         return
+      else
+         call stand_weight(poly, wkind, w)
       end if
+      where (x(1:n) == MISSING_VALUE) w(1:n) = 0.0_wp
+   end subroutine cohort_weight
+
+   !--- The live stand's weight of one kind, w(1:n) for its n cohorts (W_NONE: 1).
+   pure subroutine stand_weight(poly, wkind, w)
+      type(polygon_t), intent(in)    :: poly
+      integer(ik),     intent(in)    :: wkind
+      real(wp),        intent(inout) :: w(:)
+      integer(ik) :: n
+      n = poly%cohort%n
       select case (wkind)
       case (W_NPLANT)
          w(1:n) = poly%cohort%nplant(1:n)
@@ -84,8 +94,21 @@ contains
       case default
          w(1:n) = 1.0_wp                       ! W_NONE
       end select
-      where (x(1:n) == MISSING_VALUE) w(1:n) = 0.0_wp
-   end subroutine cohort_weight
+   end subroutine stand_weight
+
+   !---~---
+   !   Every weighted kind of the live stand at once, w(cohort, W_NPLANT:W_AGB): the fast loop
+   ! stages them for its sub-steps, and the output forms them once per step for all of the
+   ! step's variables (w_given), rather than once per variable.
+   !---~---
+   pure subroutine cohort_weights(poly, w)
+      type(polygon_t), intent(in)    :: poly
+      real(wp),        intent(inout) :: w(:,:)   ! (cohort, W_NPLANT:W_AGB)
+      integer(ik) :: wkind
+      do wkind = W_NPLANT, W_AGB
+         call stand_weight(poly, wkind, w(:, wkind))
+      end do
+   end subroutine cohort_weights
 
    !--- cohort -> polygon
 
@@ -278,6 +301,9 @@ contains
    ! the polygon. mean = .false. gives the plain weighted sum, already the mean of a
    ! per-ground-area quantity since the shares sum to 1 (the driver checks it at the end of
    ! a run); mean = .true. divides by their sum too, which holds even where they do not.
+   ! A patch whose value is missing (MISSING_VALUE: a diagnostic with no samples) is left
+   ! out, and the polygon's value is then the mean over the patches that have one: invalid
+   ! if none has.
    !---~---
    pure subroutine reduce_patch_to_polygon(poly, x, mean, val, valid)
       type(polygon_t), intent(in) :: poly
@@ -286,15 +312,19 @@ contains
       real(wp),     intent(out) :: val
       logical,      intent(out) :: valid
       real(wp)    :: share(max(poly%patch%n, 1_ik)), num, den
-      integer(ik) :: ip
+      integer(ik) :: ip, np
+      logical     :: all_present
+      np = poly%patch%n
       call patch_polygon_areas(poly, share)
+      all_present = all(x(1:np) /= MISSING_VALUE)
+      where (x(1:np) == MISSING_VALUE) share(1:np) = 0.0_wp   ! as cohort_weight
       num = 0.0_wp
       den = 0.0_wp
-      do ip = 1_ik, poly%patch%n
+      do ip = 1_ik, np
          num = num + share(ip) * x(ip)
          den = den + share(ip)
       end do
-      if (mean) then
+      if (mean .or. .not. all_present) then
          valid = (den > tiny_num)
          val   = 0.0_wp
          if (valid) val = num / den

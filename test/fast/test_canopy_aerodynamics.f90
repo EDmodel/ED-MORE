@@ -18,6 +18,8 @@
 !      diffusivity; a warm leaf and warm wood (both forced and free convection) take the
 !      cube root of the sum of the cubes of the two Nusselt numbers (Churchill 1977), below
 !      their sum and above the larger.
+!      Each Nusselt number evaluated at its law alone (the crossovers of derive_aero) is the larger
+!      of the two laws, from still air to a gale, and the two laws meet at each crossover.
 !   5. TWO COHORTS (canopy_aerodynamics, eq. (14)): u* and the ground conductance are
 !      positive, a closed canopy couples the ground less than bare soil, and the wind
 !      falls top to bottom through the drag of the crowns above, of leaf and wood area
@@ -45,8 +47,8 @@
 !      than the canopy leaves the ground's own roughness, 1.21 of it, over the pack's top; a
 !      crown's share above the pack is whole, linear, or none.
 !  11. CANOPY-AIR CONDUCTANCES (canopy_air_conductances, cas_atm_conductances, eq. (6)):
-!      neutral, the log law's rho kappa^2 u / ln^2((zref - d)/z0) for enthalpy and vapour,
-!      and the dry air's moles for CO2; more wind or a rougher canopy conducts more, a
+!      neutral, the log law's rho_dry kappa^2 u / ln^2((zref - d)/z0) for enthalpy and vapour,
+!      the dry air exchanged, and its moles for CO2; more wind or a rougher canopy conducts more, a
 !      buried canopy less, stable canopy air less and unstable more; at the patch kernel's
 !      own state the re-solve gives what cas_atm_conductances makes of the kernel's u*.
 !---~---
@@ -54,8 +56,7 @@ program test_canopy_aerodynamics
    use ed_test_assert,           only : check, check_true, test_report
    use ed_kinds,                 only : wp, ik
    use ed_constants,             only : von_karman, mmdry, grav
-   use ed_biophysics_params,     only : aero_params_t
-   use ed_therm_lib,             only : cas_molar_density
+   use ed_biophysics_params,     only : aero_params_t, derive_aero
    use ed_canopy_aerodynamics,   only : aero_env_t, aero_args_t, aero_out_t, ensure_aero_out_capacity,          &
                                         canopy_aerodynamics, mo_surface_layer, momentum_profile_slope,          &
                                         set_aero_env_atm, set_aero_env_canopy, canopy_flow_geometry,            &
@@ -278,7 +279,47 @@ contains
                  cbrt(fw ** 3 + nw ** 3) * al_th / DIAM, 1.0e-3_wp * out%wood_gbh(1))
       call check_true('warm wood: below the plain sum of the Nusselt numbers',                            &
                       out%wood_gbh(1) < (fw + nw) * al_th / DIAM, (fw + nw) * al_th / DIAM - out%wood_gbh(1))
+      call check_crossovers()
    end subroutine test_mixed_convection
+
+   !---~---
+   !   The laws alone against the larger of both: a leaf and wood from 0.05 to 20 m/s, 0.01 to 30 K
+   ! warmer than the air, with the crossovers derived and without; and the laws at each crossover.
+   !---~---
+   subroutine check_crossovers()
+      type(aero_params_t) :: both, alone
+      type(aero_args_t)   :: geom
+      type(aero_out_t)    :: a, b
+      real(wp), parameter :: T_AIR = 293.15_wp, WIND(6) = [0.05_wp, 0.3_wp, 1.0_wp, 3.0_wp, 8.0_wp, 20.0_wp]
+      real(wp), parameter :: DT(5) = [0.01_wp, 0.5_wp, 3.0_wp, 10.0_wp, 30.0_wp]
+      real(wp) :: ratio(1), worst, x
+      integer  :: i, j
+      call derive_aero(alone)
+      call check_true('every pair has a crossover', min(alone%re_cross_flat, alone%gr_cross_flat,        &
+                      alone%re_cross_cyli, alone%gr_cross_cyli) > 0.0_wp)
+      call flow_geom(both, 1_ik, [20.0_wp], [0.5_wp], [0.0_wp], 0.0_wp, both%soil_rough, geom, ratio)
+      call ensure_aero_out_capacity(a, 1_ik)
+      call ensure_aero_out_capacity(b, 1_ik)
+      worst = 0.0_wp
+      do i = 1, size(WIND)
+         do j = 1, size(DT)
+            call canopy_aerodynamics(both, neutral_env(WIND(i)), geom, 1_ik, ratio, [T_AIR + DT(j)],          &
+                                     [T_AIR + DT(j)], [0.05_wp], [0.02_wp], a)
+            call canopy_aerodynamics(alone, neutral_env(WIND(i)), geom, 1_ik, ratio, [T_AIR + DT(j)],         &
+                                     [T_AIR + DT(j)], [0.05_wp], [0.02_wp], b)
+            worst = max(worst, abs(b%leaf_gbh(1) / a%leaf_gbh(1) - 1.0_wp), abs(b%wood_gbh(1) / a%wood_gbh(1) - 1.0_wp))
+         end do
+      end do
+      call check('the laws alone give the larger of both', worst, 0.0_wp, 4.0_wp * epsilon(1.0_wp))
+      x = alone%re_cross_flat
+      call check('the leaf''s forced laws meet at the crossover', alone%aflat_turb * x ** alone%nflat_turb,  &
+                 alone%aflat_lami * x ** alone%nflat_lami, 1.0e-12_wp * alone%aflat_lami * x ** alone%nflat_lami)
+      x = alone%re_cross_cyli
+      call check('the wood''s forced laws meet at the crossover',                                          &
+                 alone%ocyli_turb + alone%acyli_turb * x ** alone%ncyli_turb,                              &
+                 alone%ocyli_lami + alone%acyli_lami * x ** alone%ncyli_lami,                              &
+                 1.0e-12_wp * (alone%ocyli_lami + alone%acyli_lami * x ** alone%ncyli_lami))
+   end subroutine check_crossovers
 
    !--- 5. Two cohorts under the default forcing.
    subroutine test_two_cohorts()
@@ -669,8 +710,9 @@ contains
    !   11. The canopy-air <-> atmosphere conductances (docs/science/canopy_aerodynamics.md eq. (6)),
    ! re-solved at a canopy-air state (canopy_air_conductances) from the surface layer and the
    ! roughness, under a wind u at zref = 30 m (neutral_env). Neutral, u* = kappa u / ln and the
-   ! profile factor is kappa / ln, ln = ln((zref - d)/z0), so g = rho kappa^2 u / ln^2; vapour
-   ! takes the heat factor (z0q = z0h) and CO2 counts the dry air's moles, rho (1 - q) / M_dry.
+   ! profile factor is kappa / ln, ln = ln((zref - d)/z0), so g = rho_dry kappa^2 u / ln^2, the dry
+   ! air exchanged; vapour takes the heat factor (z0q = z0h) and CO2 counts that dry air's moles,
+   ! g / M_dry.
    !---~---
    subroutine test_cas_conductances()
       type(aero_params_t) :: cfg
@@ -683,17 +725,17 @@ contains
       integer(ik) :: k
       env = neutral_env(U)
       call flow_geom(cfg, 1_ik, [H], [PAI], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
-      call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm, env%shv_atm, gh, gv, gc)
+      call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm, env%shv_atm, gh, gv, gc)
       ln    = log((ZREF - geom%displace) / geom%rough)
       g_log = RHO * von_karman ** 2 * U / ln ** 2
-      call check('neutral: g = rho kappa^2 u / ln^2((zref - d)/z0)', gh, g_log, 1.0e-12_wp * g_log)
+      call check('neutral: g = rho_dry kappa^2 u / ln^2((zref - d)/z0)', gh, g_log, 1.0e-12_wp * g_log)
       call check('vapour takes the enthalpy''s conductance (z0q = z0h)', gv, gh, 0.0_wp)
-      call check('CO2: the same exchange counted in the dry air''s moles, (1 - q)/M_dry per kg', gc,           &
-                 gh * (1.0_wp - env%shv_atm) / mmdry, 1.0e-12_wp * gc)
+      call check('CO2: the same exchange counted in the dry air''s moles, 1/M_dry per kg', gc,                 &
+                 gh / mmdry, 1.0e-12_wp * gc)
       !--- More wind conducts more: neutral, in proportion to it.
       do k = 1_ik, 4_ik
          env = neutral_env(U * 2.0_wp ** (k - 1_ik))
-         call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
+         call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
       end do
       call check_true('a stronger wind conducts more', all(g(2:) > g(:3)), minval(g(2:) - g(:3)))
       call check('neutral, the conductance is linear in the wind', g(4), 8.0_wp * g(1), 1.0e-12_wp * g(4))
@@ -701,7 +743,7 @@ contains
       env = neutral_env(U)
       do k = 1_ik, 4_ik
          call flow_geom(cfg, 1_ik, [2.5_wp * 2.0_wp ** (k - 1_ik)], [PAI], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
-         call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
+         call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
       end do
       call check_true('a rougher canopy conducts more (h 2.5, 5, 10, 20 m)', all(g(2:) > g(:3)),               &
                       minval(g(2:) - g(:3)))
@@ -709,7 +751,7 @@ contains
       do k = 1_ik, 4_ik
          exposed = crown_exposed_fraction(2.0_wp, PACK_DEPTH(k), 0.5_wp, 0.0_wp)
          call flow_geom(cfg, 1_ik, [2.0_wp], [1.5_wp * exposed], [0.0_wp], PACK_DEPTH(k), cfg%soil_rough, geom, ratio)
-         call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
+         call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm, env%shv_atm, g(k), gv, gc)
       end do
       call check_true('a canopy on a deepening pack conducts less', all(g(2:) < g(:3)), maxval(g(2:) - g(:3)))
       !---~---
@@ -717,8 +759,8 @@ contains
       ! (unstable) more.
       !---~---
       call flow_geom(cfg, 1_ik, [H], [PAI], [0.0_wp], 0.0_wp, cfg%soil_rough, geom, ratio)
-      call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm - 3.0_wp, env%shv_atm, g(1), gv, gc)
-      call canopy_air_conductances(cfg, env, geom, RHO, env%theta_atm + 3.0_wp, env%shv_atm, g(2), gv, gc)
+      call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm - 3.0_wp, env%shv_atm, g(1), gv, gc)
+      call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%theta_atm + 3.0_wp, env%shv_atm, g(2), gv, gc)
       call check_true('stable canopy air conducts less than neutral', g(1) < gh, gh - g(1))
       call check_true('unstable canopy air conducts more than neutral', g(2) > gh, g(2) - gh)
       !---~---
@@ -730,9 +772,9 @@ contains
       env%can_shv  = 0.012_wp
       call ensure_aero_out_capacity(out, 1_ik)
       call canopy_aerodynamics(cfg, env, geom, 1_ik, ratio, [env%can_temp], [env%can_temp], [0.05_wp], [0.02_wp], out)
-      call cas_atm_conductances(RHO, cas_molar_density(RHO, env%can_shv), out%ustar, out%heat_transfer_factor,  &
-                                out%vapour_transfer_factor, gk_h, gk_v, gk_c)
-      call canopy_air_conductances(cfg, env, geom, RHO, env%can_temp, env%can_shv, gh, gv, gc)
+      call cas_atm_conductances(RHO, out%ustar, out%heat_transfer_factor, out%vapour_transfer_factor, gk_h, gk_v, &
+                                gk_c)
+      call canopy_air_conductances(cfg, env, geom%displace, geom%rough, RHO, env%can_temp, env%can_shv, gh, gv, gc)
       call check('the kernel''s u* through cas_atm_conductances: the re-solved enthalpy conductance', gk_h, gh,   &
                  1.0e-12_wp * gh)
       call check('... and the re-solved vapour and CO2 conductances', abs(gk_v - gv) / gv + abs(gk_c - gc) / gc,  &

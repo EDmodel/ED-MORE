@@ -14,7 +14,8 @@
 !      cohorts, the class edges and the soil columns.
 !   3. THE EXTRACT (ed_output_extract: extract_variable, extract_fast_scalar): a
 !      variable's live slab or site value from the state, and a sub-step's row from the
-!      staging.
+!      staging; a patch with no samples (ed_diag_vars: patch_diag_value, blend_patch_diag;
+!      ed_state_reduce: reduce_patch_to_polygon).
 !   4. THE INTEGRATION (ed_output_integrate: integrate_scalar, integrate_slab,
 !      normalize_scalar, normalize_slab, output_integrate_fast, close_tier,
 !      output_integrate; with ed_output_setup's sizing; §4): the operators and the
@@ -56,6 +57,14 @@ program test_output
    use ed_config,               only : ed_config_t
    use ed_constants,            only : n_soil_layer_max
    use ed_polygon_state_vars,   only : polygon_t, alloc_polygon, free_polygon, rebuild_patch_map
+   use ed_numerics_diagnostics, only : WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR,         &
+                                      WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED,       &
+                                      WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP, WORK_WATER_FORCED_NEWTON,          &
+                                      WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT, WORK_AERO_USTAR_FLOOR,           &
+                                      WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, WORK_AERO_GROUND_STAB_CAP,         &
+                                      WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0,            &
+                                      WORK_LEAF_VPD_FLOOR, WORK_WATER_NEG_READ, WORK_LEAF_UNCONVERGED,              &
+                                      WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    use ed_output_params,        only : FREQ_FAST, FREQ_DAILY, FREQ_MONTHLY, FREQ_ANNUAL, FREQ_NONE, N_FREQ
    use ed_output_types,         only : output_registry_t, var_desc_t, integ_buffer_t, output_files_t,          &
                                        output_buffers_t, diag_setup_t, slab_col, MAX_OUTPUT_VARS,               &
@@ -67,19 +76,20 @@ program test_output
                                        OVR_MASK
    use ed_state_reduce,        only : reduce_cohort_to_polygon, reduce_cohort_to_patch, reduce_cohort_to_pft,  &
                                        reduce_cohort_to_size, reduce_patch_columns_to_sites,                    &
+                                       reduce_patch_to_polygon,                                                  &
                                        gather_patch_columns, diameter_class_index, W_NONE, W_NPLANT, W_LEAF_AREA,    &
                                        W_BASAL_AREA, total_agb, total_lai, total_nplant, MISSING_VALUE, N_WEIGHT
    use ed_output_extract,       only : extract_variable, extract_fast_scalar, FLD_C_AGB, FLD_C_DIAG0,           &
                                        FLD_P_DIAG0, SRC_F_PA0, SRC_F_PY0, SRC_F_CO0
    use ed_output_integrate,     only : alloc_integ_buffer, reset_buffer, integrate_scalar, integrate_slab,      &
                                        normalize_scalar, normalize_slab, output_integrate_fast, close_tier,     &
-                                       output_integrate, write_order
+                                       output_integrate, write_order, month_slots
    use ed_output_setup,         only : alloc_output_set, alloc_output_buffers, setup_output_files,              &
                                        finalize_output_files
    use ed_diag_vars,            only : alloc_cohort_diag, CO_LEAF_TEMP, CO_GSW, N_PY_ROWS, PY_TAIR, PY_CO2,      &
                                        N_PA_ROWS, N_CO_FAST_ROWS, PA_CAS_TEMP, PA_LE, PA_H, PA_GPP, PA_SW_UP,   &
-                                       PA_LW_UP, PA_CAS_CO2
-   use ed_time,                 only : ed_time_t, time_advance_days
+                                       PA_LW_UP, PA_CAS_CO2, alloc_patch_diag, patch_diag_value, blend_patch_diag
+   use ed_calendar,             only : ed_time_t, time_advance_days
    use ed_test_support,         only : banner, build_test_config, test_pft_table, check, check_close
    implicit none
 
@@ -96,6 +106,7 @@ program test_output
    call test_soil_columns()
    !--- 3. The extract.
    call test_extract()
+   call test_unsampled_patches()
    call test_work_counters()
    call test_fast_extract()
    !--- 4. The integration.
@@ -746,6 +757,88 @@ contains
    end subroutine test_extract
 
    !---~---
+   !   A PATCH WITH NO SAMPLES: weight 0 in the patch block. It is fill on the patch axis
+   ! and out of the polygon's value, which is then the mean over the patches that have one;
+   ! read as 0 it would pull the polygon's latent heat to three quarters. When two patches
+   ! fuse, the weights blend with the sums, so a patch with no samples adds nothing to the
+   ! fused patch's mean (docs/science/diagnostics.md §2).
+   !---~---
+   subroutine test_unsampled_patches()
+      type(polygon_t)    :: poly
+      type(var_desc_t)   :: v_le
+      type(diag_setup_t) :: dp
+      real(wp)           :: slab(64), scal, x(4), val
+      logical            :: vslab(64), ok
+      integer(ik)        :: n_out, n
+      call build_fixture(poly)                          ! patch 1 area 0.75, patch 2 area 0.25
+      call alloc_patch_diag(poly%patch%diag, 4_ik, .true.)
+      poly%patch%diag%n = 2_ik
+      poly%patch%diag%v(PA_LE, 1) = 100.0_wp * 900.0_wp
+      poly%patch%diag%w(1)        = 900.0_wp            ! patch 2: weight 0, no samples
+
+      !--- The patch axis: patch 2 is fill.
+      v_le%name = 'mean_le_pa'
+      v_le%dim = DIM_PATCH
+      v_le%agg = AGG_TMEAN
+      v_le%source_id = FLD_P_DIAG0 + PA_LE
+      call extract_variable(poly, dp, v_le, scal, slab, vslab, n_out)
+      call check(n_out == 2_ik .and. vslab(1) .and. .not. vslab(2),                               &
+                 'a patch with no samples is fill on the patch axis')
+      call check_close(slab(1), 100.0_wp, 1.0e-12_wp, 'a sampled patch reads its mean')
+
+      !--- The polygon: patch 2 left out, not averaged in as 0 (which gives 75).
+      v_le%name = 'mean_le_py'
+      v_le%dim = DIM_SCALAR
+      v_le%agg = AGG_TMEAN
+      v_le%mean = .false.
+      call extract_variable(poly, dp, v_le, scal, slab, vslab, n_out)
+      call check_close(scal, 100.0_wp, 1.0e-12_wp, 'the polygon leaves a patch with no samples out')
+      poly%patch%diag%v(PA_LE, 2) = 200.0_wp * 900.0_wp
+      poly%patch%diag%w(2)        = 900.0_wp
+      call extract_variable(poly, dp, v_le, scal, slab, vslab, n_out)
+      call check_close(scal, 125.0_wp, 1.0e-12_wp, 'with every patch sampled, the area-weighted sum')
+      poly%patch%diag%w(1:2) = 0.0_wp
+      call extract_variable(poly, dp, v_le, scal, slab, vslab, n_out)
+      call check(scal == MISSING_VALUE, 'a polygon of patches with no samples is missing, not 0')
+
+      !--- The reducer itself, on any per-patch field.
+      x(1:2) = [4.0_wp, 8.0_wp]
+      call reduce_patch_to_polygon(poly, x, .false., val, ok)
+      call check(ok, 'a sum over present patches is valid')
+      call check_close(val, 5.0_wp, 1.0e-12_wp, 'every patch present: the area-weighted sum')
+      x(1:2) = [4.0_wp, MISSING_VALUE]
+      call reduce_patch_to_polygon(poly, x, .false., val, ok)
+      call check(ok, 'one patch present is enough')
+      call check_close(val, 4.0_wp, 1.0e-12_wp, 'a missing patch is out of the sum''s shares')
+      x(1:2) = MISSING_VALUE
+      call reduce_patch_to_polygon(poly, x, .true., val, ok)
+      call check(.not. ok, 'no patch present: invalid')
+
+      !---~---
+      !   FUSION (blend_patch_diag), patch 2 into patch 1 by areas 0.75 and 0.25. Equal
+      ! weights blend to the area-weighted mean; a donor with none keeps the receiver's mean
+      ! (75 if the weight stayed); a receiver with none takes the donor's (empty if it stayed).
+      !---~---
+      poly%patch%diag%v(PA_LE, 1:2) = [100.0_wp, 200.0_wp] * 900.0_wp
+      poly%patch%diag%w(1:2)        = 900.0_wp
+      call blend_patch_diag(poly%patch%diag, 1_ik, 2_ik, 0.75_wp, 0.25_wp)
+      call patch_diag_value(poly%patch%diag, PA_LE, x, n, MISSING_VALUE)
+      call check_close(x(1), 125.0_wp, 1.0e-12_wp, 'equal weights fuse to the area-weighted mean')
+      poly%patch%diag%v(PA_LE, 1:2) = [100.0_wp * 900.0_wp, 0.0_wp]
+      poly%patch%diag%w(1:2)        = [900.0_wp, 0.0_wp]
+      call blend_patch_diag(poly%patch%diag, 1_ik, 2_ik, 0.75_wp, 0.25_wp)
+      call patch_diag_value(poly%patch%diag, PA_LE, x, n, MISSING_VALUE)
+      call check_close(x(1), 100.0_wp, 1.0e-12_wp, 'a donor with no samples does not dilute the mean')
+      poly%patch%diag%v(PA_LE, 1:2) = [0.0_wp, 200.0_wp * 900.0_wp]
+      poly%patch%diag%w(1:2)        = [0.0_wp, 900.0_wp]
+      call blend_patch_diag(poly%patch%diag, 1_ik, 2_ik, 0.75_wp, 0.25_wp)
+      call patch_diag_value(poly%patch%diag, PA_LE, x, n, MISSING_VALUE)
+      call check_close(x(1), 200.0_wp, 1.0e-12_wp, 'a receiver with no samples takes the donor''s mean')
+
+      call free_polygon(poly)
+   end subroutine test_unsampled_patches
+
+   !---~---
    !   The numerics counters of the fast step's fallbacks and caps: each is registered as a rate
    ! and reads its polygon field, and the surface-water clamp's two parts are registered beside
    ! their net.
@@ -785,29 +878,29 @@ contains
       cfg = build_test_config(86400.0_wp)
       call build_output_registry(reg, cfg)
       call extract_fixture(poly)
-      poly%work_stage_unconverged = 1.0_wp
-      poly%work_stage_singular = 2.0_wp
-      poly%work_march_floor_error = 3.0_wp
-      poly%work_march_nonfinite = 4.0_wp
-      poly%work_march_trial_cap = 5.0_wp
-      poly%work_soil_heat_unconverged = 6.0_wp
-      poly%work_stack_fallback = 7.0_wp
-      poly%work_stack_sweep_cap = 8.0_wp
-      poly%work_water_forced_newton = 9.0_wp
-      poly%work_water_forced_held = 10.0_wp
-      poly%work_water_held_out = 11.0_wp
-      poly%work_aero_ustar_floor = 12.0_wp
-      poly%work_aero_zeta_held = 13.0_wp
-      poly%work_aero_wind_floor = 14.0_wp
-      poly%work_aero_stab_cap = 15.0_wp
-      poly%work_aero_coh_wind_floor = 16.0_wp
-      poly%work_aero_gbh_floor = 17.0_wp
-      poly%work_leaf_at_g0 = 18.0_wp
-      poly%work_leaf_vpd_floor = 19.0_wp
-      poly%work_water_neg_read = 20.0_wp
-      poly%work_leaf_unconverged = 21.0_wp
-      poly%work_tissue_overfull = 22.0_wp
-      poly%work_aero_ref_height_floor = 23.0_wp
+      poly%work(WORK_STAGE_UNCONVERGED) = 1.0_wp
+      poly%work(WORK_STAGE_SINGULAR) = 2.0_wp
+      poly%work(WORK_MARCH_FLOOR_ERROR) = 3.0_wp
+      poly%work(WORK_MARCH_NONFINITE) = 4.0_wp
+      poly%work(WORK_MARCH_TRIAL_CAP) = 5.0_wp
+      poly%work(WORK_SOIL_HEAT_UNCONVERGED) = 6.0_wp
+      poly%work(WORK_STACK_FALLBACK) = 7.0_wp
+      poly%work(WORK_STACK_SWEEP_CAP) = 8.0_wp
+      poly%work(WORK_WATER_FORCED_NEWTON) = 9.0_wp
+      poly%work(WORK_WATER_FORCED_HELD) = 10.0_wp
+      poly%work(WORK_WATER_HELD_OUT) = 11.0_wp
+      poly%work(WORK_AERO_USTAR_FLOOR) = 12.0_wp
+      poly%work(WORK_AERO_ZETA_HELD) = 13.0_wp
+      poly%work(WORK_AERO_WIND_FLOOR) = 14.0_wp
+      poly%work(WORK_AERO_GROUND_STAB_CAP) = 15.0_wp
+      poly%work(WORK_AERO_COHORT_WIND_FLOOR) = 16.0_wp
+      poly%work(WORK_AERO_GBH_FLOOR) = 17.0_wp
+      poly%work(WORK_LEAF_AT_G0) = 18.0_wp
+      poly%work(WORK_LEAF_VPD_FLOOR) = 19.0_wp
+      poly%work(WORK_WATER_NEG_READ) = 20.0_wp
+      poly%work(WORK_LEAF_UNCONVERGED) = 21.0_wp
+      poly%work(WORK_TISSUE_OVERFULL) = 22.0_wp
+      poly%work(WORK_AERO_REF_HEIGHT_FLOOR) = 23.0_wp
       do i = 1_ik, size(NAMES, kind=ik)
          k = find_var_index(reg, trim(NAMES(i)))
          call check(k > 0_ik, trim(NAMES(i))//' registered')
@@ -988,8 +1081,8 @@ contains
       bufs%fast_cohort_height(1:2,1) = [10.0_wp, 12.0_wp]                   ! slot1=10, slot2=12 (constant)
       bufs%fast_cohort_height(1:2,2) = [10.0_wp, 12.0_wp]
 
-      call output_integrate_fast(files, bufs, 1_ik, DT)
-      call output_integrate_fast(files, bufs, 2_ik, DT)
+      call fold_fast(files, bufs, 1_ik, DT)
+      call fold_fast(files, bufs, 2_ik, DT)
       call close_tier(files, bufs, 1_ik)
 
       !---~---
@@ -1072,7 +1165,7 @@ contains
       call alloc_fast_staging(bufs, 1_ik, 0_ik, 1_ik, nl)
       bufs%fast_n_cohort = 0_ik
       bufs%fast_soil_temp(:,1) = [(270.0_wp + real(i, wp), i = 1_ik, nl)]
-      call output_integrate_fast(files, bufs, 1_ik, 900.0_wp)
+      call fold_fast(files, bufs, 1_ik, 900.0_wp)
       call close_tier(files, bufs, 1_ik)
 
       k = find_var_index(files%reg, 'mean_soil_temp_layer_si')
@@ -1110,7 +1203,7 @@ contains
       call alloc_output_buffers(files, bufs)
       call alloc_fast_staging(bufs, 1_ik, 3_ik, 1_ik, 2_ik)
       bufs%fast_soil_temp_patch(:,1) = 285.0_wp
-      call output_integrate_fast(files, bufs, 1_ik, 900.0_wp)
+      call fold_fast(files, bufs, 1_ik, 900.0_wp)
       call close_tier(files, bufs, 1_ik)
       k = find_var_index(files%reg, 'mean_soil_temp_layer_pa')
       associate (r => bufs%queue(1)%rec(bufs%queue(1)%n))
@@ -1139,15 +1232,15 @@ contains
       call check(a%fast_on .and. b%fast_on, 'both polygons'' buffers stage the FAST tier')
       call stage_cas(a, [290.0_wp, 294.0_wp])                              ! mean 292
       call stage_cas(b, [270.0_wp, 280.0_wp])                              ! mean 275
-      call output_integrate_fast(files, a, 1_ik, DT)
-      call output_integrate_fast(files, b, 1_ik, DT)
-      call output_integrate_fast(files, a, 2_ik, DT)
+      call fold_fast(files, a, 1_ik, DT)
+      call fold_fast(files, b, 1_ik, DT)
+      call fold_fast(files, a, 2_ik, DT)
       call close_tier(files, a, 1_ik)
       k_cas = find_var_index(files%reg, 'mean_cas_temp_py')
       call check_close(a%pending(1)%sval(k_cas), 292.0_wp, 1.0e-10_wp, 'polygon a: its own mean')
       call check(a%queue(1)%n == 1_ik .and. b%queue(1)%n == 0_ik, 'closing polygon a''s window queues only a''s record')
       call check(b%has_data(1) .and. .not. a%has_data(1), 'polygon b''s window stays open')
-      call output_integrate_fast(files, b, 2_ik, DT)
+      call fold_fast(files, b, 2_ik, DT)
       call close_tier(files, b, 1_ik)
       call check_close(b%pending(1)%sval(k_cas), 275.0_wp, 1.0e-10_wp, 'polygon b: its own mean')
       call check_close(a%queue(1)%rec(1)%sval(k_cas), 292.0_wp, 1.0e-10_wp, 'polygon a''s queued record is untouched')
@@ -1274,13 +1367,13 @@ contains
       call stage_cas(bufs, [290.0_wp, 294.0_wp])
       bufs%fast_n_cohort = 2_ik
       bufs%fast_patch(PA_CAS_CO2, 1, :) = [400.0_wp, 410.0_wp]
-      allocate(bufs%fast_cohort_diag(8, N_CO_FAST_ROWS, 2), source=0.0_wp)
-      bufs%fast_cohort_diag(1:2, CO_LEAF_TEMP, 2) = [290.0_wp, 298.0_wp]
+      allocate(bufs%fast_cohort_diag(N_CO_FAST_ROWS, 8, 2), source=0.0_wp)
+      bufs%fast_cohort_diag(CO_LEAF_TEMP, 1:2, 2) = [290.0_wp, 298.0_wp]
       bufs%fast_cohort_w(1:2, W_LEAF_AREA) = [1.0_wp, 3.0_wp]       ! the leaf areas the fast loop used
       bufs%fast_ready = .true.
 
-      call output_integrate_fast(files, bufs, 1_ik, 900.0_wp)
-      call output_integrate_fast(files, bufs, 2_ik, 900.0_wp)
+      call fold_fast(files, bufs, 1_ik, 900.0_wp)
+      call fold_fast(files, bufs, 2_ik, 900.0_wp)
       call close_tier(files, bufs, 1_ik)
       call check_close(bufs%pending(1)%sval(k_t), 294.0_wp, 1.0e-12_wp, 'F: the snapshot keeps the last sub-step')
       call check_close(bufs%pending(1)%sval(k_m), 292.0_wp, 1.0e-12_wp, 'F: the mean averages them')
@@ -1357,8 +1450,8 @@ contains
       poly%cohort%leaf_area(1:2) = [3.0_wp, 1.0_wp]
       call stage_cas(bufs(1), [290.0_wp, 290.0_wp])
       bufs(1)%fast_n_cohort = 2_ik
-      allocate(bufs(1)%fast_cohort_diag(8, N_CO_FAST_ROWS, 2), source=0.0_wp)
-      bufs(1)%fast_cohort_diag(1:2, CO_LEAF_TEMP, 2) = [290.0_wp, 298.0_wp]
+      allocate(bufs(1)%fast_cohort_diag(N_CO_FAST_ROWS, 8, 2), source=0.0_wp)
+      bufs(1)%fast_cohort_diag(CO_LEAF_TEMP, 1:2, 2) = [290.0_wp, 298.0_wp]
       bufs(1)%fast_cohort_w(1:2, W_LEAF_AREA) = [1.0_wp, 3.0_wp]
       bufs(1)%fast_ready = .true.
       call output_integrate(files, bufs(1), poly, jan2, DT, .true., .true., .false.)
@@ -1404,6 +1497,21 @@ contains
       poly%cohort%owner_patch(1:n) = 1_ik
       call set_cohort_agb(poly, agb, n)
    end subroutine set_cohorts
+
+   !---~---
+   !   One staged sub-step into the FAST tier, its cohorts' slots in the month's order found
+   ! first, as output_tick finds them once for a step's sub-steps.
+   !---~---
+   subroutine fold_fast(files, bufs, isub, dt)
+      type(output_files_t),   intent(in)    :: files
+      type(output_buffers_t), intent(inout) :: bufs
+      integer(ik),            intent(in)    :: isub
+      real(wp),               intent(in)    :: dt
+      integer(ik) :: at(max(bufs%fast_n_cohort, 1_ik))
+      at = 0_ik
+      if (files%cohort_axis) call month_slots(files, bufs, bufs%fast_cohort_id(1:bufs%fast_n_cohort), at)
+      call output_integrate_fast(files, bufs, isub, dt, at)
+   end subroutine fold_fast
 
    !--- Stage two FAST sub-steps with the given CAS temperatures and zero everything else.
    subroutine stage_cas(bufs, cas)

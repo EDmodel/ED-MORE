@@ -71,7 +71,7 @@ program test_fast_driver
    use ed_soil_hydr_lib,     only : SOIL_RETENTION_VG
    use ed_plant_hydr_lib,    only : tissue_psi_to_water
    use ed_slow_dynamics, only : settle_tissue_water
-   use ed_fast_dynamics,         only : fast_dynamics
+   use ed_fast_dynamics,         only : fast_dynamics, fast_threads_t
    use ed_fast_forcing,          only : site_mean_displacement
    use ed_init,                  only : init_fast_state
    use ed_fast_state,            only : gather_patch
@@ -81,7 +81,7 @@ program test_fast_driver
    use ed_therm_lib,             only : temp_to_internal_energy
    use ed_stepper,               only : advance_one_step, run_ledgers_t
    use ed_test_support, only : banner, build_test_config, check, check_close
-   use ed_time,                  only : ed_time_t, time_advance_seconds
+   use ed_calendar,              only : ed_time_t, time_advance_seconds
    use ed_forcing_params,        only : MET_BACKEND_DEFAULT, METAVG_END, HEIGHT_ABOVE_GROUND, HEIGHT_ABOVE_ZERO_PLANE, &
                                         WIND_EXPOSURE_LOCAL
    use ed_radiation_lib,         only : SWPART_CLEARIDX
@@ -93,7 +93,7 @@ program test_fast_driver
    use ed_fast_state,            only : plan_day_closes, close_cohort_day
    use ed_plant_traits,          only : acclimate_leaf_photo_table
    use ed_state_defaults,        only : is_unset_positive
-   use ed_diag_vars,             only : alloc_patch_diag, reset_patch_diag, patch_diag_value, PA_SHED_WATER, PA_NEE,  &
+   use ed_diag_vars,             only : alloc_patch_diag, reset_diag_block, patch_diag_value, PA_SHED_WATER, PA_NEE,  &
                                         PA_USTAR, PA_DISPLACE,  &
                                         PY_TAIR, PY_QAIR, PY_PAR_BEAM, PY_COSZ, PY_SW_IN, PY_LWDOWN, PY_PAR_DIFFUSE, PY_RHO_AIR, &
                                         PY_WIND, PA_CAS_TEMP, PA_SKIN_TEMP, PA_LW_UP
@@ -120,6 +120,7 @@ program test_fast_driver
    integer(ik), parameter :: NSL = 10_ik
    type(ed_config_t)    :: cfg
    type(polygon_t)      :: poly
+   type(fast_threads_t) :: threads        ! the fast loop's step data, kept over the windows as a run keeps it
    type(soil_profile_t) :: test_profile   ! the site's soil column (use_test_column)
    real(wp)    :: we, ww, t_cas0, t_cas1, theta0_1, mass0_leaf, mass1_leaf, mass2_leaf
    real(wp)    :: t_leaf0, t_wood0
@@ -178,7 +179,7 @@ program test_fast_driver
 
    !--- 1. CONSERVATION AND ACTIVITY: the fast loop over the day window.
    call site_cursor(cur)
-   call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY, worst_energy=we, worst_water=ww,  &
+   call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY, worst_energy=we, worst_water=ww,  &
                       n_budget_fail=n_budget_fail)
    t_cas1     = poly%patch%cas(1)%can_temp
    mass1_leaf = poly%cohort%leaf_water_mass(1)       ! the birth water, evolved over one window
@@ -203,7 +204,7 @@ program test_fast_driver
    ! the fast loop READ leaf_water_mass from the cohort block, evolved it, and WROTE it back
    ! (persist) onto the SoA, not just a local/scratch copy.
    !---~---
-   call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=NOON, worst_energy=we, worst_water=ww, &
+   call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=NOON, worst_energy=we, worst_water=ww, &
                       n_budget_fail=n_budget_fail)
    mass2_leaf = poly%cohort%leaf_water_mass(1)
    call check(abs(mass2_leaf - mass1_leaf) > 1.0e-9_wp,                                           &
@@ -222,7 +223,7 @@ program test_fast_driver
       call init_fast_state(poly, cfg)
       t_before = poly%patch%cas(1)%can_temp
       call site_cursor(cur)
-      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)   ! gate off -> fast loop skipped
+      call advance_one_step(poly, cfg, ledgers, threads, met_src=src, met_cur=cur, step_start=DAY)   ! gate off -> fast loop skipped
       call check_close(poly%patch%cas(1)%can_temp, t_before, 1.0e-12_wp, &
                        'fast loop must NOT run when fast_biophysics_on is off')
       !--- Gate ON (fast_biophysics_on = .true.): the hook fires, reservoirs change.
@@ -230,7 +231,7 @@ program test_fast_driver
       call init_fast_state(poly, cfg)
       t_before = poly%patch%cas(1)%can_temp
       call site_cursor(cur)
-      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+      call advance_one_step(poly, cfg, ledgers, threads, met_src=src, met_cur=cur, step_start=DAY)
       call check(abs(poly%patch%cas(1)%can_temp - t_before) > 0.05_wp, &
                  'advance_one_step ran the fast loop when gated on')
 
@@ -271,7 +272,7 @@ program test_fast_driver
    call add_cohort(poly, cfg, 1_ik, 1_ik, 0.3_wp, 16.0_wp)
    call finalize_init(poly)
    call site_cursor(cur)
-   call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+   call advance_one_step(poly, cfg, ledgers, threads, met_src=src, met_cur=cur, step_start=DAY)
    cbal0 = poly%cohort%leaf_carbon(1) + poly%cohort%fineroot_carbon(1)                          &
          + poly%cohort%wood_carbon(1) + poly%cohort%nonstructural_carbon(1)
 
@@ -282,7 +283,7 @@ program test_fast_driver
    call finalize_init(poly)
    call init_fast_state(poly, cfg)
    call site_cursor(cur)
-   call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+   call advance_one_step(poly, cfg, ledgers, threads, met_src=src, met_cur=cur, step_start=DAY)
    cbal1 = poly%cohort%leaf_carbon(1) + poly%cohort%fineroot_carbon(1)                          &
          + poly%cohort%wood_carbon(1) + poly%cohort%nonstructural_carbon(1)
 
@@ -316,14 +317,14 @@ program test_fast_driver
       call site_cursor(cur)
 
       call init_fast_state(poly, cfg)
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=NIGHT)    ! 02-04 UTC (night)
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=NIGHT)    ! 02-04 UTC (night)
       gpp_night = poly%cohort%gpp_accum(1)
       light_night = poly%cohort%light_hours_accum(1)
       temp_night  = poly%cohort%pheno_temp_accum(1)
       tcas_n    = poly%patch%cas(1)%can_temp      ! night canopy-air temp after the SW=0 window
 
       call init_fast_state(poly, cfg)
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)      ! 15-17 UTC (day)
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY)      ! 15-17 UTC (day)
       gpp_day = poly%cohort%gpp_accum(1)
       light_day = poly%cohort%light_hours_accum(1)
 
@@ -345,7 +346,7 @@ program test_fast_driver
          poly%diag%active = .true.
          ob%fast_on = .true.
          call init_fast_state(poly, cfg)
-         call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY, out_bufs=ob)
+         call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY, out_bufs=ob)
          call site_cursor(cur2)
          sum_t = 0.0_wp
          sum_q = 0.0_wp
@@ -465,7 +466,7 @@ program test_fast_driver
          call finalize_init(poly)
          call site_cursor(cur3)
          call init_fast_state(poly, cfg)
-         call fast_dynamics(poly, cfg, met_src=src, met_cur=cur3, step_start=DAY)
+         call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur3, step_start=DAY)
          g1 = poly%cohort%gpp_accum(poly%patch%cohort_offset(1))
          g2 = poly%cohort%gpp_accum(poly%patch%cohort_offset(2))
          g3 = poly%cohort%gpp_accum(poly%patch%cohort_offset(3))
@@ -514,7 +515,7 @@ program test_fast_driver
          call finalize_init(poly)
          call site_cursor(cur4)
          call init_fast_state(poly, cfg)
-         call fast_dynamics(poly, cfg, met_src=src, met_cur=cur4, step_start=DAY, patch_threads=4_ik)
+         call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur4, step_start=DAY, patch_threads=4_ik)
          h1 = poly%cohort%gpp_accum(poly%patch%cohort_offset(1))
          h2 = poly%cohort%gpp_accum(poly%patch%cohort_offset(2))
          h3 = poly%cohort%gpp_accum(poly%patch%cohort_offset(3))
@@ -579,7 +580,7 @@ program test_fast_driver
       call site_cursor(cur)
 
       call init_fast_state(poly, cfg)
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)      ! 15-17 UTC (day)
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY)      ! 15-17 UTC (day)
 
       itall = 1_ik
       ishort = 1_ik                                              ! locate the tallest / shortest cohort
@@ -618,7 +619,7 @@ program test_fast_driver
       call finalize_init(poly)                                   ! patch 3 keeps 0 cohorts (bare)
       call site_cursor(cur)
       call init_fast_state(poly, cfg)
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)      ! 15-17 UTC (day)
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY)      ! 15-17 UTC (day)
       ncoh_all = poly%cohort%n
       gpp_min  = huge(1.0_wp)
       do ii = 1_ik, ncoh_all
@@ -646,7 +647,7 @@ program test_fast_driver
       call site_cursor(cur)
 
       !--- One normal window evolves the birth water (the round trip block 2 exercises).
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY, worst_energy=we, worst_water=ww, &
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY, worst_energy=we, worst_water=ww, &
                          n_budget_fail=n_budget_fail)
       mass_before        = poly%cohort%leaf_water_mass(1)
       leaf_carbon_before = poly%cohort%leaf_carbon(1)
@@ -666,7 +667,7 @@ program test_fast_driver
                        * poly%cohort%leaf_carbon(1), 1.0e-12_wp,                                    &
                        'seam test: the settle capped the leaf water at its new saturation')
       call check(poly%patch%owed(1)%water_rate > 0.0_wp, 'seam test: the excess went to the ground')
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=NOON, worst_energy=we, worst_water=ww, &
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=NOON, worst_energy=we, worst_water=ww, &
                          n_budget_fail=n_budget_fail)
       call check(n_budget_fail == 0_ik, 'seam test: whole-column budgets still close after the forced collapse')
       call check(poly%cohort%leaf_water_mass(1) < 0.5_wp*mass_before,                               &
@@ -696,7 +697,7 @@ program test_fast_driver
          nsub_save    = cfg%n_fast_per_slow
          cfg%dt_fast         = 60.0_wp
          cfg%n_fast_per_slow = 1_ik
-         call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=AFTERNOON, worst_energy=we,  &
+         call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=AFTERNOON, worst_energy=we,  &
                             worst_water=ww, n_budget_fail=n_budget_fail)
          cfg%dt_fast         = dt_fast_save
          cfg%n_fast_per_slow = nsub_save
@@ -757,7 +758,7 @@ program test_fast_driver
          end if
          call site_cursor(cur)
          call init_fast_state(poly, cfg)
-         call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY, n_budget_fail=nfail(icase))
+         call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY, n_budget_fail=nfail(icase))
          t_leaf(icase) = poly%cohort%leaf_temp(poly%cohort%n)
          t_wood(icase) = poly%cohort%wood_temp(poly%cohort%n)
          t_cas(icase)  = poly%patch%cas(1)%can_temp
@@ -831,7 +832,7 @@ program test_fast_driver
                     trim(tag)//' its displacement is above the pack''s top')
          do iwin = 1_ik, size(WINDOWS, kind=ik)
             call site_cursor(cur)
-            call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=WINDOWS(iwin), worst_energy=we,    &
+            call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=WINDOWS(iwin), worst_energy=we,    &
                                worst_water=ww, n_budget_fail=nfail)
             write(*,'(3a,i0,2(a,es10.3),a)') '   (', trim(tag), ' window ', iwin, ': worst energy ', we, ' J/m2, water ', &
                   ww, ' kg/m2)'
@@ -878,7 +879,7 @@ program test_fast_driver
          lai_thin(icase) = poly%cohort%nplant(ithin) * poly%cohort%leaf_area(ithin)
          do iwin = 1_ik, size(WINDOWS, kind=ik)
             call site_cursor(cur)
-            call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=WINDOWS(iwin), worst_energy=we,    &
+            call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=WINDOWS(iwin), worst_energy=we,    &
                                worst_water=ww, n_budget_fail=nfail)
             t_leaf(icase,iwin) = poly%cohort%leaf_temp(ithin)
             t_wood(icase,iwin) = poly%cohort%wood_temp(ithin)
@@ -943,7 +944,7 @@ program test_fast_driver
       total0   = cells0 + surface0
       do iwin = 1_ik, size(WINDOWS, kind=ik)
          call site_cursor(cur)
-         call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=WINDOWS(iwin), worst_energy=we,       &
+         call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=WINDOWS(iwin), worst_energy=we,       &
                             worst_water=ww, n_budget_fail=nfail)
          write(*,'(a,i0,4(a,f9.4),a,es10.3,a)') '   (moss carpet, window ', iwin, ': leaf ',                    &
                poly%cohort%leaf_temp(imoss), ' K, canopy air ', poly%patch%cas(1)%can_temp, ' K, cells ',      &
@@ -991,22 +992,22 @@ program test_fast_driver
          call add_owed_rates(poly%patch, ip, owed_w(ip), owed_h(ip), owed_c(ip))
       end do
       call site_cursor(cur)
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
-      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)
       call check_close(x(2), owed_w(2), 1.0e-9_wp * owed_w(2), 'owed rates: a window delivers the owed shed water')
       call check(all(poly%patch%owed(1:2)%water_rate == 0.0_wp) .and. all(poly%patch%owed(1:2)%enthalpy_rate == 0.0_wp) &
                  .and. all(poly%patch%owed(1:2)%co2_rate == 0.0_wp), 'owed rates: the window cleared every channel')
-      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np, 0.0_wp)
       nee_owed = x(2)
-      call reset_patch_diag(poly%patch%diag)
+      call reset_diag_block(poly%patch%diag)
       call site_cursor(cur)
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=NOON)
-      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=NOON)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)
       call check(x(1) == 0.0_wp .and. x(2) == 0.0_wp, 'owed rates: the next window delivers no shed water')
       call fresh_two_patches()
       call site_cursor(cur)
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
-      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np, 0.0_wp)
       nee_none = x(2)
       call check_close(nee_owed - nee_none, owed_c(2), 1.0e-9_wp, 'owed rates: a window delivers the owed CO2 to the canopy air')
 
@@ -1014,20 +1015,20 @@ program test_fast_driver
       cfg%slow_on = .false.
       call fresh_two_patches()
       call site_cursor(cur)
-      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
-      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call advance_one_step(poly, cfg, ledgers, threads, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)
       shed_none = x(1)
-      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np, 0.0_wp)
       nee_none = x(2)
       call fresh_two_patches()
       do ip = 1_ik, 2_ik
          call add_owed_rates(poly%patch, ip, owed_w(ip), owed_h(ip), owed_c(ip))
       end do
       call site_cursor(cur)
-      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
-      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call advance_one_step(poly, cfg, ledgers, threads, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)
       call check(x(1) == shed_none .and. x(2) == 0.0_wp, 'slow_on off: no window delivers a state file''s owed shed water')
-      call patch_diag_value(poly%patch%diag, PA_NEE, x, np)
+      call patch_diag_value(poly%patch%diag, PA_NEE, x, np, 0.0_wp)
       call check(x(2) == nee_none, 'slow_on off: no window delivers a state file''s owed CO2')
       call check(all(poly%patch%owed(1:2)%co2_rate == 0.0_wp), 'slow_on off: the owed channels are empty after the step')
       cfg = cfg_keep
@@ -1035,15 +1036,15 @@ program test_fast_driver
       !--- Both tiers on: a window delivers what the slow step before it owed, per patch.
       call fresh_two_patches()
       call site_cursor(cur)
-      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=NIGHT)
+      call advance_one_step(poly, cfg, ledgers, threads, met_src=src, met_cur=cur, step_start=NIGHT)
       do ip = 1_ik, 2_ik
          call add_owed_rates(poly%patch, ip, owed_w(ip), owed_h(ip), owed_c(ip))
       end do
       owed_w = poly%patch%owed(1:2)%water_rate
-      call reset_patch_diag(poly%patch%diag)      ! the step's own window is not the one measured
+      call reset_diag_block(poly%patch%diag)      ! the step's own window is not the one measured
       call site_cursor(cur)
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
-      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np)
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY)
+      call patch_diag_value(poly%patch%diag, PA_SHED_WATER, x, np, 0.0_wp)
       call check_close(x(1), owed_w(1), 1.0e-9_wp * owed_w(1), 'both tiers on: a window delivers the patch 1 owed water')
       call check_close(x(2), owed_w(2), 1.0e-9_wp * owed_w(2), 'both tiers on: a window delivers the patch 2 owed water')
       cfg = cfg_keep
@@ -1058,7 +1059,7 @@ program test_fast_driver
       cfg%leaf_physiology%thermal_acclimation = .false.
       call fresh_two_patches()
       call site_cursor(cur)
-      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+      call advance_one_step(poly, cfg, ledgers, threads, met_src=src, met_cur=cur, step_start=DAY)
       call check(is_unset_positive(poly%site%t_growth_avg(1)), 'acclimation off: the growth temperature stays unset')
       call check(all(poly%site%leaf_photo(1)%pft%ds_vcmax == cfg%pft%leaf_photo%pft%ds_vcmax),              &
                  'acclimation off: the site''s leaf table is the PFT''s own')
@@ -1066,12 +1067,12 @@ program test_fast_driver
       cfg%leaf_physiology%thermal_acclimation = .true.
       call fresh_two_patches()
       call site_cursor(cur)
-      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=DAY)
+      call advance_one_step(poly, cfg, ledgers, threads, met_src=src, met_cur=cur, step_start=DAY)
       call check(is_unset_positive(poly%site%t_growth_avg(1)), 'acclimation on, no day completed: the mean stays unset')
       !--- The window that ends at midnight completes the day, and the step's mean follows it.
       call fresh_two_patches()
       call site_cursor(cur)
-      call advance_one_step(poly, cfg, ledgers, met_src=src, met_cur=cur, step_start=LATE)
+      call advance_one_step(poly, cfg, ledgers, threads, met_src=src, met_cur=cur, step_start=LATE)
       call check_close(poly%site%t_growth_avg(1), poly%site%tair_closed(1),  &
                        1.0e-12_wp, 'acclimation on: the step seeds the growth temperature with its own day''s mean')
       call check(.not. is_unset_positive(poly%site%t_growth_avg(1)), 'acclimation on: the mean is set by the completed day')
@@ -1117,7 +1118,7 @@ program test_fast_driver
       call fresh_two_patches()
       call site_cursor(cur)
       call open_step(poly)
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=DAY)
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=DAY)
       call check(poly%days_closed == 0_ik .and. poly%day_open_seconds == 7200.0_wp,                              &
                  'a window inside the day completes none and leaves 2 h open')
       call check(is_unset_positive(poly%cohort%pheno_temp_day(1)), 'no completed day: the phenology has none to read')
@@ -1125,7 +1126,7 @@ program test_fast_driver
                  'the open day holds the window''s hours of light and samples')
       !--- ... and the next, to midnight, completes it.
       call site_cursor(cur)
-      call fast_dynamics(poly, cfg, met_src=src, met_cur=cur, step_start=LATE)
+      call fast_dynamics(poly, cfg, threads, met_src=src, met_cur=cur, step_start=LATE)
       call check(poly%days_closed == 1_ik .and. poly%day_open_seconds == 0.0_wp, 'the window to midnight completes the day')
       call check(poly%cohort%light_hours_day(1) > 0.0_wp .and. poly%cohort%light_hours_accum(1) == 0.0_wp,         &
                  'the completed day holds the hours of light and the open day starts again')
@@ -1186,9 +1187,9 @@ program test_fast_driver
       cfg%forcing%height_above = HEIGHT_ABOVE_GROUND
       call fresh_tall_short(tall_short)
       call site_cursor(cur)
-      call fast_dynamics(tall_short, cfg, met_src=src, met_cur=cur, step_start=NOON)
-      call patch_diag_value(tall_short%patch%diag, PA_DISPLACE, d, np)
-      call patch_diag_value(tall_short%patch%diag, PA_USTAR, u_ground, np)
+      call fast_dynamics(tall_short, cfg, threads, met_src=src, met_cur=cur, step_start=NOON)
+      call patch_diag_value(tall_short%patch%diag, PA_DISPLACE, d, np, 0.0_wp)
+      call patch_diag_value(tall_short%patch%diag, PA_USTAR, u_ground, np, 0.0_wp)
       call check(d(1) > 5.0_wp .and. d(2) > 0.0_wp .and. abs(d(1) - d(2)) > 2.0_wp,                          &
                  'a tower over two patches: the patches differ in displacement')
       d_site = (tall_short%patch%area(1) * d(1) + tall_short%patch%area(2) * d(2))                          &
@@ -1198,8 +1199,8 @@ program test_fast_driver
       cfg%forcing%height_above = HEIGHT_ABOVE_ZERO_PLANE
       call fresh_tall_short(tall_short)
       call site_cursor(cur)
-      call fast_dynamics(tall_short, cfg, met_src=src, met_cur=cur, step_start=NOON)
-      call patch_diag_value(tall_short%patch%diag, PA_USTAR, u_plane, np)
+      call fast_dynamics(tall_short, cfg, threads, met_src=src, met_cur=cur, step_start=NOON)
+      call patch_diag_value(tall_short%patch%diag, PA_USTAR, u_plane, np, 0.0_wp)
       do ip = 1_ik, 2_ik
          call check_close(u_ground(ip), u_plane(ip), 2.0e-3_wp * u_plane(ip),                                &
                           'a tower''s sensor is the site''s mean offset above each patch''s own zero plane')

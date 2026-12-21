@@ -34,7 +34,7 @@ G = \frac{\Phi(h_u + s) - \Phi(h_u)}{s}, \qquad s = r(h_l - h_u) \qquad(3)
 with $`h_u`$ and $`h_l`$ the heads [m] at the half-cell's upper and lower ends and $l$ its length. $G$ is the gravity term: the mean conductivity over the heads from $`h_u`$ up to $`h_u + s`$, where $s$ is the lower end's rise above the upper, rounded by the ramp $r$ of [soil_plant_water](soil_plant_water.md) eq. (1) over a tenth of $l$ (`half_gravity`, `GRAV_BLEND`, a numerical choice with no source). Where the lower end is drier, $`G = K(h_u)`$, which keeps the flow rising with the upper head as water enters a dry layer. Where it is wetter, $G$ is the span's mean, so a column at hydrostatic equilibrium carries nothing. Every face's flow rises with its upper node's head and falls with its lower node's, at every state. Against the exact steady flow between the two nodes' heads (Warrick 1991), the flow is exact at uniform head and at equilibrium. Where a wet half-cell drains into a drier one, $`K(h_u)`$ overstates the gravity part, by up to 10 % for a wet litter over a dry clay; that is the price of the monotone flow. A face joins its two nodes in one of three ways (`kirchhoff_face`):
 
 - **One material** (the same curve and the same ice on both sides): one path from node to node, eq. (3) over the distance between them.
-- **Two materials** (litter over soil, layers of different texture or ice): the face's head is where the two halves carry one flow, found by Newton inside a bracket that always holds it, in 4–6 iterations. The face takes the flow of the half that limits it, $`q = (b\,q_a - a\,q_b)/(b - a)`$, with $a$ and $b$ the two halves' slopes in the face's head; its slopes in the nodes' heads are the halves' in series. Where one half conducts $`10^{16}`$ times the other (a frozen litter over a thawed soil), the halves' own flows can differ by more than the whole flow even at a face head found to round-off, and their mean would let the face conduct more than its frozen half.
+- **Two materials** (litter over soil, layers of different texture or ice): the face's head is where the two halves carry one flow, found by Newton inside a bracket that always holds it: from the head the network's last evaluation found at that face, or else from the halves' conductances (4–6 iterations; each step starts afresh). It stops when the halves' flows agree to a millionth of their size. The face takes the flow of the half that limits it, $`q = (b\,q_a - a\,q_b)/(b - a)`$, with $a$ and $b$ the two halves' slopes in the face's head; its slopes in the nodes' heads are the halves' in series. Where one half conducts $`10^{16}`$ times the other (a frozen litter over a thawed soil), the halves' own flows can differ by more than the whole flow even at a face head found to round-off, and their mean would let the face conduct more than its frozen half.
 - **The pond's**, eq. (4).
 
 $\Phi$ is tabulated once per van Genuchten curve, the soil layers' once per site and the porous materials' at load (`build_kirchhoff_curve`). The table has 1024 cubic Hermite panels in $`\ln|h|`$ from $`10^{-6}`$ to $`10^{8}`$ m, a power-law tail beyond them and the wet-end line above; a read costs one logarithm and one exponential (`kirchhoff_state`). Campbell's $\Phi$ is closed form.
@@ -207,6 +207,8 @@ with the faces at the temperatures $`T_k(E_k^{n+1})`$ that the new energies give
 - a top Neumann flux $`G_{top}`$, which also carries the heat of the water crossing the top face (§ Water–thermal coupling), and the bottom boundary of § The bottom thermal boundary;
 - the sources $`q_{src,k}`$, the enthalpy that leaves each layer with root uptake, and the bottom layer with drainage.
 
+The bare soil has no skin temperature of its own: where no layer lies on it, it emits, exchanges sensible heat with the canopy air and evaporates at the temperature of its top node, the top layer's midpoint ([ground_surface_layers](ground_surface_layers.md) §3).
+
 **Newton on the energies.** The step's Jacobian is tridiagonal: the faces' slopes in the temperatures, divided by each layer's apparent heat capacity $`dE/dT`$, plus $`\Delta z_k/\Delta t`$ on the diagonal. The apparent heat capacity is the sensible heat plus the latent heat of the liquid the freezing curve frees per kelvin, so the latent heat is inside each step's balance. A step that does not lower the worst residual is halved. The iteration stops when the worst residual, as the temperature change it would need, is under 10⁻⁸ K. A thawed column's balance is linear, so it takes one iteration; a column freezing from the top takes a few.
 
 The energies are then **committed** from the faces at the solution, $`E_k^{n+1} = E_k^n + \Delta t\,[(hf_k-hf_{k-1}) + (qwf_k-qwf_{k-1})]/\Delta z_k + \Delta t\,q_{src,k}`$, so the budget closes to round-off whatever Newton's residual. Temperature and liquid fraction are re-diagnosed from the committed energy. The closed residual is `energy_resid` $`=\Delta E - \Delta t\,(G_{top}-\text{bottom}-\sum\text{water\_heat\_out}+qwf_n-qwf_0)\approx0`$, where `water_heat_out` is the enthalpy leaving each layer with root uptake and drainage, and $`qwf_0 = 0`$: the enthalpy of the water crossing the top is inside $`G_{top}`$.
@@ -223,7 +225,7 @@ K_e = f_{liq}\,(\log_{10}S_r + 1) + (1-f_{liq})\,S_r,\quad 0\le K_e\le 1, \qquad
 \kappa = K_e\,\kappa_{sat} + (1-K_e)\,k_{dry} \qquad(11)
 ```
 
-$`k_{solid}`$ and $`k_{dry}`$ come from the texture (eq. (9)); $`k_w`$ and $`k_i`$ are the conductivities of liquid water and ice.
+$`k_{solid}`$ and $`k_{dry}`$ come from the texture (eq. (9)); $`k_w`$ and $`k_i`$ are the conductivities of liquid water and ice. A layer all liquid or all ice has $`\kappa_{sat}`$ as one of its two ends, $`k_{solid}^{\,1-\theta_{sat}}k_w^{\,\theta_{sat}}`$ or $`k_{solid}^{\,1-\theta_{sat}}k_i^{\,\theta_{sat}}`$, which depend on the layer alone; each layer's profile holds both (`soil_saturated_conductivities`, read by `layer_thermal_conductivity`), and only a layer that is partly frozen forms the mean afresh.
 
 ### The bottom thermal boundary
 
@@ -295,7 +297,11 @@ with $`C_{dry}`$ the solids' heat capacity per m³, $`\rho_w`$ the density of wa
 `porous_layer_temp` inverts it:
 - the all-liquid temperature when the curve holds all the water;
 - otherwise Newton, kept inside the bracket between the all-liquid temperature and the lower of the
-  all-ice temperature and $`T_f`$, with bisection when a step leaves it.
+  all-ice temperature and $`T_f`$, with bisection when a step leaves it. It starts from the layer's
+  temperature at the step's start where that lies inside the bracket (in the fast step's thermal
+  solve and its diagnoses), else from the bracket's top. A frozen layer changes little over a step,
+  so from there it takes one or two iterations where from the top it takes several; the root is the
+  same either way, to the iteration's tolerance of 10⁻¹⁰ K.
 
 The thermal step (§ The soil thermal column) and every diagnosis use this one inversion.
 

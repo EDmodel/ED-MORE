@@ -137,14 +137,17 @@ $`\mathrm{temp2}=\mathrm{temp1}`$. These dimensionless Monin–Obukhov coefficie
 kernel:
 
 ```math
-g_{ah} = \rho\,u_*\,\mathrm{temp1}, \qquad
-g_{aw} = \rho\,u_*\,\mathrm{temp2}, \qquad
-g_{ac} = \rho_{mol}\,u_*\,\mathrm{temp2} \qquad(6)
+g_{ah} = \rho_d\,u_*\,\mathrm{temp1}, \qquad
+g_{aw} = \rho_d\,u_*\,\mathrm{temp2}, \qquad
+g_{ac} = g_{aw}/M_{dry} \qquad(6)
 ```
 
-$g_{ah}$ [kg m⁻² s⁻¹] drives the enthalpy, $g_{aw}$ the humidity, and $g_{ac}$ [mol m⁻² s⁻¹]
-the CO₂ (molar, using the dry-air molar density). $\rho$ and $`\rho_{mol}`$ are the canopy air's own, at
-its temperature and humidity and the pressure of its top. The profile factor matters: dropping it
+$g_{ah}$ [kg dry air m⁻² s⁻¹] drives the enthalpy, $g_{aw}$ the mixing ratio, and $g_{ac}$
+[mol dry air m⁻² s⁻¹] the CO₂: the same dry-air flux counted in moles, $`M_{dry}`$ being the dry air's
+molar mass. The canopy air's state is counted per kilogram of dry air
+([canopy_air_space_biophysics](canopy_air_space_biophysics.md)), so its conductances are dry-air mass
+fluxes: $`\rho_d=(P-e)/(R_d\,T)`$ is the density of the canopy air's dry air, at its temperature and
+humidity and the pressure of its top. The profile factor matters: dropping it
 ($`\mathrm{temp1}=1`$) would over-couple the CAS to the free atmosphere by about $`1/\mathrm{temp1}`$
 and damp the nocturnal CO₂ build-up under the canopy. The kernel also reports the temperature scale
 $`t_*=\mathrm{temp1}\,\Delta\theta`$, and $`\mathrm{Rib}`$, $\zeta$ and $L$ as diagnostics.
@@ -166,8 +169,9 @@ reference are the only things $`z_c`$ sets, and both potential temperatures are 
 the air temperature there and $`\theta_{CAS}`$ the canopy-air temperature, so
 $`\Delta\theta = T_{atm} - T_{CAS}`$. That is the difference the canopy air's energy budget
 exchanges, $`g_{ah}\,(h_{CAS}-h_{atm})`$ on actual temperatures, so the reported sensible heat
-$`H = g_{ah}\,c_{p,cas}\,(T_{CAS}-T_{atm})`$, at the canopy air's own specific heat
-([canopy_air_space_biophysics](canopy_air_space_biophysics.md)), is the flux the budget books. The two temperatures must share the
+$`H = g_{ah}\,(c_{p,d}+r_{atm}\,c_{p,v})\,(T_{CAS}-T_{atm})`$, at the heat capacity per kilogram of dry
+air of the air above ([canopy_air_space_biophysics](canopy_air_space_biophysics.md) eq. (1a)), is the
+sensible part of the flux the budget books. The two temperatures must share the
 reference. Referencing $`\theta_{atm}`$ to the ground, $`T_{atm}+(g/c_p)\,z_{ref}`$, while $`\theta_{CAS}`$
 is not, would add $`(g/c_p)\,z_{ref}`$ (0.4 K at a 40 m canopy) of spurious stable stratification to every
 solve and lower the reported H by $`g_{ah}\,g\,z_{ref}`$.
@@ -454,7 +458,7 @@ The leaf width and branch diameter that set $\ell$, and the drag coefficient, ar
 | per-stage re-solve of eq. (6) | `canopy_air_conductances`, called by `refresh_cas_conductances` in `ed_fast_integ_derivs` |
 | ground conductance, eq. (7) | `canopy_aerodynamics`: `ground_sublayer_conductance`, `soil_conductance`, `ground_air_resistance`; $`\phi_m`$: `momentum_profile_slope` |
 | canopy-top wind $u_*/\beta$ and the cohorts' winds, eq. (8) | `canopy_aerodynamics` |
-| leaf and wood Nusselt boundary layer, eqs. (10)–(11) | `boundary_layer_conductance` |
+| leaf and wood Nusselt boundary layer, eqs. (10)–(11) | `boundary_layer_conductance`; the law that holds, `larger_law`, at the crossovers `derive_aero` finds (`ed_biophysics_params`) |
 | types | `ed_biophysics_params`: `aero_params_t`; `aero_env_t`, `aero_args_t`, `aero_out_t` |
 | filling the environment | `set_aero_env_atm` (the reference level), `set_aero_env_canopy` (the canopy air and ground) |
 | the drag profile, stress ratio, displacement, roughness, crown winds and the resistance of the air, eqs. (12)–(16) | `ed_canopy_flow_lib`: `drag_profile`, `stress_ratio`, `ground_stress_ratio`, `canopy_height_floor`, `flow_roughness`, `crown_wind_ratio`, `profile_integral`, `ground_eddy_resistance` |

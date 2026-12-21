@@ -8,8 +8,9 @@
 ! (docs/science/diagnostics.md §1).
 !---~---
 module ed_output_types
+   use, intrinsic :: iso_c_binding, only : c_double, c_int
    use ed_kinds,           only : wp, ik
-   use ed_time,            only : ed_time_t
+   use ed_calendar,        only : ed_time_t
    use ed_constants,       only : n_soil_layer_max
    use ed_output_params,   only : N_FREQ
    implicit none
@@ -215,6 +216,9 @@ module ed_output_types
       integer(ik) :: v_hour = -1_ik, v_minute = -1_ik, v_second = -1_ik   ! FAST-tier sub-daily companions
       integer(ik) :: v_ncohort = -1_ik, v_npatch = -1_ik
       integer(ik), allocatable :: vid(:)    ! (nvar) netCDF varid per registry var (-1 if not in tier)
+      !--- The writer's packing buffers, grown to the longest (axis x polygon) block written and kept.
+      real(c_double), allocatable :: xbuf(:)
+      integer(c_int), allocatable :: kbuf(:)
    end type stream_file_t
 
    !---~---
@@ -338,7 +342,10 @@ module ed_output_types
       real(wp),            allocatable :: fast_cohort_npp(:,:)     ! (cohort, n_fast_sub) per-cohort NPP [umol/plant/s]
       !--- < (cohort, n_fast_sub) per-cohort height [m] (tallest post-proc)
       real(wp),            allocatable :: fast_cohort_height(:,:)
-      !--- < (cohort, CO_*, n_fast_sub) the per-cohort diagnostic block's rows, staged while it is on
+      !---~---
+      !   (CO_*, cohort, n_fast_sub) the per-cohort diagnostic block's rows, staged while it is on;
+      ! a cohort's rows lie together, as the fast loop writes them, one cohort at a time.
+      !---~---
       real(wp),            allocatable :: fast_cohort_diag(:,:,:)
       !---~---
       !   The staged cohorts' ids and the weights the fast loop used (one column per W_* kind),

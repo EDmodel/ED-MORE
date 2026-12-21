@@ -4,7 +4,9 @@
 ! one state, free of side effects (docs/science/soil_plant_water.md §1-§2):
 !   * set_water_state / unknowns_from_water -- the network's state from the model's, and the
 !     unknowns it solves for;
-!   * water_derivs -- the flows, inflows and Jacobian at one state;
+!   * water_derivs -- the flows, inflows and Jacobian at one state, in three parts: the core's
+!     (core_derivs), each cohort's at the core's state (cohort_derivs), and each cohort's uptake
+!     out of the core (cohort_into_core);
 !   * node_balance / core_node_relations / wood_potentials / pond_slack_head -- one node's
 !     balance, the water relations of the core nodes, and the wood's potentials;
 !   * kirchhoff_face -- a face's head between two materials.
@@ -34,13 +36,15 @@ module ed_fast_integ_water_derivs
    private
 
    public :: set_water_state, unknowns_from_water, water_derivs, node_balance, core_node_relations
-   public :: wood_potentials, pond_slack_head, kirchhoff_face
+   public :: core_derivs, cohort_derivs, cohort_into_core
+   public :: wood_potentials, pond_slack_head, kirchhoff_face, same_material
 
    !---~---
-   !   [-] A half-cell's gravity term is the mean conductivity over the heads from its upper end's
-   ! up to its lower end's (half_gravity), the rise taken as a smooth positive part over this share
-   ! of the half-cell's length: one tenth, so K at the upper end where the lower end is drier and
-   ! the span's mean where it is wetter join without a corner. A numerical choice.
+   !   [-] A path's gravity term is the mean conductivity over the heads from its upper end's up to
+   ! its lower end's (half_gravity), the rise taken as a smooth positive part over this share of
+   ! the path's length: one tenth, so K at the upper end where the lower end is drier and the
+   ! span's mean where it is wetter join without a corner. The path is a half-cell, or both halves
+   ! of a face between two nodes of one material (kirchhoff_face). A numerical choice.
    !---~---
    real(wp), parameter :: GRAV_BLEND = 0.1_wp
    !--- [m] A head on the pond face's line below zero head, where an empty pond's slack is read (pond_slack_head).
@@ -49,14 +53,27 @@ module ed_fast_integ_water_derivs
    !   A face's head between two materials (kirchhoff_face): the most iterations; the share of the
    ! two halves' flows within which they count as one; and the step, relative to the head or to a
    ! millimetre near zero head, below which it stops moving. Newton, kept in a bracket that always
-   ! holds the face's head, takes 4-6 iterations; the cap is a backstop.
+   ! holds the face's head, takes 4-6 iterations from the halves' conductances, fewer from the head
+   ! the last evaluation found; the cap is a backstop. The share's consumer is the network's
+   ! balance, which reads the face's flow: that flow folds one more Newton step in, so its error is
+   ! second order in the halves' mismatch, a millionth of the flow leaving it far below any balance
+   ! the network's Newton resolves.
    !---~---
    integer(ik), parameter :: FACE_HEAD_ITER_MAX  = 80_ik
-   real(wp),    parameter :: FACE_HEAD_RTOL      = 1.0e-10_wp
+   real(wp),    parameter :: FACE_HEAD_RTOL      = 1.0e-6_wp
    real(wp),    parameter :: FACE_HEAD_STEP_RTOL = 1.0e-14_wp
    real(wp),    parameter :: FACE_HEAD_SCALE     = 1.0e-3_wp     ! [m]
    !--- The most stores that evaporate: every porous layer and the top soil layer.
    integer(ik), parameter :: N_EVAP_MAX = N_POROUS + 1_ik
+
+   !---~---
+   !   A core node's Kirchhoff state at its own head (node_kirchhoff): Phi [m2/s], dPhi/dh [m/s],
+   ! K [m/s] and dK/dh [1/s]. A network's evaluation reads each node's once and hands it to the
+   ! face above the node and the face below it (kirchhoff_face).
+   !---~---
+   type :: kirchhoff_point_t
+      real(wp) :: phi, dphi, k, dk
+   end type kirchhoff_point_t
 
 contains
 
@@ -172,9 +189,14 @@ contains
    ! Jacobian in the stores' unknowns (sys). The core is a chain, face c joining node c to node
    ! c + 1. A node detached from the solve (cut) exchanges nothing with its neighbours: every
    ! face it touches and its roots carry nothing, though each face's slopes are still kept (in
-   ! ev's face_dqa and face_dqb, and root_link), so the solve can see when its links return.
+   ! ev's face_dqa and face_dqb, and root_link), so the solve can see when its links return. A
+   ! two-material face's head starts from face_head's, where given, which then keeps the one found.
+   !   Its three parts are the core's flows (core_derivs), each cohort's at the core's state
+   ! (cohort_derivs) and each cohort's uptake out of the core (cohort_into_core); the water step's
+   ! Newton calls them apart to balance each cohort in between.
    !---~---
-   subroutine water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, ev, sys, with_jacobian, cut)
+   subroutine water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, ev, sys, with_jacobian, cut,     &
+                           face_head)
       type(fast_static_state_t), intent(in)    :: static
       type(soil_profile_t),      intent(in)    :: profile
       type(soil_params_t),       intent(in)    :: soil
@@ -185,22 +207,47 @@ contains
       type(arrowhead_system_t),  intent(inout) :: sys   ! the flows' Jacobian, written when with_jacobian
       logical,                   intent(in)    :: with_jacobian
       logical,         optional, intent(in)    :: cut(:) ! (nsoil) nodes detached from the solve
-      integer(ik) :: k, i, ca, cb, c, nsl, nsoil, n_porous, soff
-      real(wp) :: q, dq_pa, dq_pb, dqa, dqb, u, s, ds_w, ds_l
-      real(wp) :: e, de, qbot, dsrc, e_vap(N_EVAP_MAX), de_vap(N_EVAP_MAX, N_EVAP_MAX)
-      real(wp) :: psi_w, dpsi_w, u_sum, dqb_sum, du_dpsi(profile%n_active), du_dk(profile%n_active)
-      integer(ik) :: m
-      logical  :: is_cut(size(tau_soil))
+      real(wp),        optional, intent(inout) :: face_head(:)   ! (nsoil) [m] (water_work_t's)
+      real(wp)    :: link(profile%n_active)   ! each rooted layer's link to the cohort (cohort_derivs)
+      logical     :: is_cut(size(tau_soil))
+      integer(ik) :: i
+      is_cut = .false.
+      if (present(cut)) is_cut = cut(1:size(tau_soil))
+      call core_derivs(profile, soil, drive, tau_soil, is_cut, ev, sys, with_jacobian, face_head)
+      do i = 1_ik, static%n
+         call cohort_derivs(static, profile, hyd, drive, i, tau_coh(:, i), is_cut, ev, sys, with_jacobian, link)
+         call cohort_into_core(static, profile, drive, i, is_cut, link, ev, sys, with_jacobian)
+      end do
+   end subroutine water_derivs
+
+   !---~---
+   !   core_derivs -- water_derivs's first part: the core's stores (the pond, the porous layers, the
+   ! soil layers) at their unknowns and every flow between them and out of them -- the faces down
+   ! the chain, the water reaching the pond, the drainage and the vapour -- into ev's core inflows
+   ! and, when asked, the core block of sys, the root links cleared. The cohorts' uptake is added
+   ! after (cohort_into_core).
+   !---~---
+   subroutine core_derivs(profile, soil, drive, tau_soil, is_cut, ev, sys, with_jacobian, face_head)
+      type(soil_profile_t),      intent(in)    :: profile
+      type(soil_params_t),       intent(in)    :: soil
+      type(water_drive_t),       intent(in)    :: drive
+      real(wp),                  intent(in)    :: tau_soil(:)
+      logical,                   intent(in)    :: is_cut(:)        ! (nsoil) nodes detached from the solve
+      type(water_tend_t),        intent(inout) :: ev
+      type(arrowhead_system_t),  intent(inout) :: sys
+      logical,                   intent(in)    :: with_jacobian
+      real(wp),        optional, intent(inout) :: face_head(:)    ! (nsoil) [m] (water_work_t's)
+      integer(ik) :: ca, cb, c, nsl, nsoil, n_porous, soff, m
+      real(wp) :: q, dq_pa, dq_pb, dqa, dqb, qbot, dsrc, e_vap(N_EVAP_MAX), de_vap(N_EVAP_MAX, N_EVAP_MAX)
+      type(kirchhoff_point_t) :: own(size(tau_soil))   ! each core node's at its own head; the pond's unread
 
       nsl   = profile%n_active
       n_porous = drive%porous%n
       soff  = 1_ik + n_porous
       nsoil = soff + nsl
-      is_cut = .false.
-      if (present(cut)) is_cut = cut(1:nsoil)
 
       ev%inflow_soil = 0.0_wp
-      ev%inflow_coh = 0.0_wp
+      ev%root_link   = 0.0_wp
       !---~---
       !   The Jacobian's entries are written afresh: the core's band and the evaporating stores'
       ! block (nodes 2 .. soff + 1), which the flows add into, are cleared; every other entry an
@@ -223,23 +270,27 @@ contains
          call core_node_relations(profile, drive, c, tau_soil(c), ev%psi_soil(c), ev%dpsi_soil(c), ev%water_soil(c), &
                                   ev%dwater_soil(c), ev%k_soil(c), ev%dk_soil(c))
       end do
-      do i = 1_ik, static%n
-         associate (hp => hyd%pft(static%pft(i)))
-            call tissue_water_relations(hp%wood_curve, static%bwood_water(i), static%nplant(i), tau_coh(WOOD, i), &
-                                        ev%psi_coh(WOOD, i), ev%dpsi_coh(WOOD, i), ev%water_coh(WOOD, i),        &
-                                        ev%dwater_coh(WOOD, i))
-            call tissue_water_relations(hp%leaf_curve, static%bleaf(i), static%nplant(i), tau_coh(LEAF, i),       &
-                                        ev%psi_coh(LEAF, i), ev%dpsi_coh(LEAF, i), ev%water_coh(LEAF, i),        &
-                                        ev%dwater_coh(LEAF, i))
-         end associate
-      end do
 
-      !--- Down the chain: the pond to the top node, through the porous layers, between soil layers.
+      !---~---
+      !   Down the chain: the pond to the top node, through the porous layers, between soil layers.
+      ! Each porous and soil node's Kirchhoff state at its own head is read once, for the face above
+      ! it and the face below it; the pond has none.
+      !---~---
+      own(POND) = kirchhoff_point_t(0.0_wp, 0.0_wp, 0.0_wp, 0.0_wp)
+      do c = POND + 1_ik, nsoil
+         call node_kirchhoff(profile, drive, c, ev%psi_soil(c) / grav_head, own(c)%phi, own(c)%dphi, own(c)%k,      &
+                             own(c)%dk)
+      end do
       ev%face = 0.0_wp
       do c = 1_ik, nsoil - 1_ik
          ca = c
          cb = c + 1_ik
-         call kirchhoff_face(profile, drive, c, ev%psi_soil(ca), ev%psi_soil(cb), q, dq_pa, dq_pb)
+         if (present(face_head)) then
+            call kirchhoff_face(profile, drive, c, ev%psi_soil(ca), ev%psi_soil(cb), q, dq_pa, dq_pb, own(ca),      &
+                                own(cb), face_head(c))
+         else
+            call kirchhoff_face(profile, drive, c, ev%psi_soil(ca), ev%psi_soil(cb), q, dq_pa, dq_pb, own(ca), own(cb))
+         end if
          dqa = dq_pa * ev%dpsi_soil(ca)
          dqb = dq_pb * ev%dpsi_soil(cb)
          ev%face_dqa(c) = dqa
@@ -271,69 +322,6 @@ contains
       ev%inflow_soil(2:soff + 1_ik) = ev%inflow_soil(2:soff + 1_ik) - e_vap(1:m)
       if (with_jacobian) sys%a(2:soff + 1_ik, 2:soff + 1_ik) = sys%a(2:soff + 1_ik, 2:soff + 1_ik) + de_vap(1:m, 1:m)
 
-      !---~---
-      !   Each cohort: uptake from its layers, sapflow to its leaves, and transpiration. The
-      ! cohort's uptake comes from its whole root profile at once, each layer's conductance
-      ! times its roots' contact with it (none once it freezes); its own sums are kept in
-      ! scalars over its layers and written once. The roots take nothing from the porous layers,
-      ! nor from a layer detached from the solve.
-      !---~---
-      ev%root_link = 0.0_wp
-      do i = 1_ik, static%n
-         psi_w = ev%psi_coh(WOOD, i)
-         dpsi_w = ev%dpsi_coh(WOOD, i)
-         call root_water_uptake_profile(nsl, static%g_rhizo(1:nsl, i) * drive%root_contact(1:nsl),                  &
-                                        ev%k_soil(soff+1:nsoil), ev%psi_soil(soff+1:nsoil), profile%z_node(1:nsl),    &
-                                        psi_w,                                                                        &
-                                        ev%uptake(1:nsl, i), du_dpsi, du_dk)
-         u_sum = 0.0_wp
-         dqb_sum = 0.0_wp
-         do k = 1_ik, nsl
-            c = soff + k
-            ev%root_link(c) = max(ev%root_link(c), abs(du_dpsi(k) * ev%dpsi_soil(c) + du_dk(k) * ev%dk_soil(c)),   &
-                                  abs(du_dpsi(k) * dpsi_w))
-            if (is_cut(c)) ev%uptake(k, i) = 0.0_wp
-            if (static%g_rhizo(k, i) <= 0.0_wp .or. is_cut(c)) then
-               if (with_jacobian) then
-                  sys%b(c, i) = 0.0_wp
-                  sys%c(c, i) = 0.0_wp
-               end if
-               cycle
-            end if
-            u = ev%uptake(k, i)
-            ev%inflow_soil(c) = ev%inflow_soil(c) - u
-            u_sum = u_sum + u
-            if (with_jacobian) then
-               dqa = du_dpsi(k) * ev%dpsi_soil(c) + du_dk(k) * ev%dk_soil(c)
-               dqb = -du_dpsi(k) * dpsi_w
-               sys%a(c, c) = sys%a(c, c) + dqa
-               sys%b(c, i) = dqb
-               sys%c(c, i) = -dqa
-               dqb_sum = dqb_sum - dqb
-            end if
-         end do
-         ev%inflow_coh(WOOD, i) = ev%inflow_coh(WOOD, i) + u_sum
-         associate (hp => hyd%pft(static%pft(i)))
-            call xylem_sapflow(static%k_plant(i), ev%psi_coh(WOOD, i), ev%psi_coh(LEAF, i), static%crown_head(i),  &
-                               hp%wood_psi50, hp%wood_kexp, hp%vuln_table, s, ds_w, ds_l)
-         end associate
-         ev%sapflow(i) = s
-         ev%inflow_coh(WOOD, i) = ev%inflow_coh(WOOD, i) - s
-         ev%inflow_coh(LEAF, i) = ev%inflow_coh(LEAF, i) + s
-         call supply_limited_transpiration(drive%e_demand(i), tau_coh(LEAF, i), hyd%pft(static%pft(i))%rwc_close,   &
-                                           e, de)
-         ev%transp(i) = e
-         ev%inflow_coh(LEAF, i) = ev%inflow_coh(LEAF, i) - e
-         if (with_jacobian) then
-            dqa = ds_w * ev%dpsi_coh(WOOD, i)
-            dqb = ds_l * ev%dpsi_coh(LEAF, i)
-            sys%d(WOOD, WOOD, i) = dqb_sum + dqa
-            sys%d(WOOD, LEAF, i) = dqb
-            sys%d(LEAF, WOOD, i) = -dqa
-            sys%d(LEAF, LEAF, i) = -dqb + de
-         end if
-      end do
-
    contains
 
       !---~---
@@ -352,7 +340,127 @@ contains
          sys%a(b, b) = sys%a(b, b) - dqb
       end subroutine add_soil_flow
 
-   end subroutine water_derivs
+   end subroutine core_derivs
+
+   !---~---
+   !   cohort_derivs -- cohort i's two stores at its unknowns tau (its wood's and its leaves'
+   ! relative water content), the core held at ev's state: each store's potential and water from
+   ! its curve, its uptake from its layers, its sapflow to its leaves and its transpiration, its
+   ! stores' net inflows, and, when asked, its block of sys (its rows and columns: the uptake's
+   ! slopes in each rooted layer's unknown and its wood's, the 2x2 block of its stores). It writes
+   ! cohort i's columns of ev and sys alone, and link, each rooted layer's link to it (the largest
+   ! slope of its uptake from that layer, in either end's unknown, whether or not the layer is
+   ! detached), so it can be evaluated again and again at one core state (the water step's own
+   ! solve of the cohort); cohort_into_core then takes its uptake out of the core.
+   !   The uptake comes from the cohort's whole root profile at once, each layer's conductance
+   ! times its roots' contact with it (none once it freezes), down to its deepest rooted layer
+   ! (n_rooted): the layers below take nothing and carry no slopes. The roots take nothing from
+   ! the porous layers, nor from a layer detached from the solve (is_cut).
+   !---~---
+   subroutine cohort_derivs(static, profile, hyd, drive, i, tau, is_cut, ev, sys, with_jacobian, link)
+      type(fast_static_state_t), intent(in)    :: static
+      type(soil_profile_t),      intent(in)    :: profile
+      type(hydraulics_table_t),  intent(in)    :: hyd
+      type(water_drive_t),       intent(in)    :: drive
+      integer(ik),               intent(in)    :: i
+      real(wp),                  intent(in)    :: tau(:)      ! (2) its wood's and leaves' unknowns
+      logical,                   intent(in)    :: is_cut(:)   ! (nsoil) nodes detached from the solve
+      type(water_tend_t),        intent(inout) :: ev
+      type(arrowhead_system_t),  intent(inout) :: sys
+      logical,                   intent(in)    :: with_jacobian
+      real(wp),                  intent(out)   :: link(:)     ! (nsl) [kg/m2/s per unit unknown]
+      integer(ik) :: k, c, nr, nsl, nsoil, soff
+      real(wp)    :: psi_w, dpsi_w, u_sum, du_wood, dqa, dqb, s, ds_w, ds_l, e, de
+      real(wp)    :: du_dpsi(profile%n_active), du_dk(profile%n_active)
+      nsl   = profile%n_active
+      soff  = 1_ik + drive%porous%n
+      nsoil = soff + nsl
+      nr    = min(static%n_rooted(i), nsl)
+      associate (hp => hyd%pft(static%pft(i)))
+         call tissue_water_relations(hp%wood_curve, static%bwood_water(i), static%nplant(i), tau(WOOD),           &
+                                     ev%psi_coh(WOOD, i), ev%dpsi_coh(WOOD, i), ev%water_coh(WOOD, i),           &
+                                     ev%dwater_coh(WOOD, i))
+         call tissue_water_relations(hp%leaf_curve, static%bleaf(i), static%nplant(i), tau(LEAF),                 &
+                                     ev%psi_coh(LEAF, i), ev%dpsi_coh(LEAF, i), ev%water_coh(LEAF, i),           &
+                                     ev%dwater_coh(LEAF, i))
+         psi_w  = ev%psi_coh(WOOD, i)
+         dpsi_w = ev%dpsi_coh(WOOD, i)
+         !--- Uptake from its layers; its sums kept in scalars over its layers and written once.
+         call root_water_uptake_profile(nr, static%g_rhizo(1:nr, i), drive%root_contact(1:nr),                       &
+                                        ev%k_soil(soff+1:soff+nr), ev%psi_soil(soff+1:soff+nr), profile%z_node(1:nr), &
+                                        psi_w, ev%uptake(1:nr, i), du_dpsi(1:nr), du_dk(1:nr))
+         ev%uptake(nr+1:nsl, i) = 0.0_wp
+         link(nr+1:nsl) = 0.0_wp
+         if (with_jacobian) then
+            sys%b(soff+nr+1:nsoil, i) = 0.0_wp
+            sys%c(soff+nr+1:nsoil, i) = 0.0_wp
+         end if
+         u_sum   = 0.0_wp
+         du_wood = 0.0_wp
+         do k = 1_ik, nr
+            c = soff + k
+            link(k) = max(abs(du_dpsi(k) * ev%dpsi_soil(c) + du_dk(k) * ev%dk_soil(c)), abs(du_dpsi(k) * dpsi_w))
+            if (is_cut(c)) ev%uptake(k, i) = 0.0_wp
+            if (static%g_rhizo(k, i) <= 0.0_wp .or. is_cut(c)) then
+               if (with_jacobian) then
+                  sys%b(c, i) = 0.0_wp
+                  sys%c(c, i) = 0.0_wp
+               end if
+               cycle
+            end if
+            u_sum = u_sum + ev%uptake(k, i)
+            if (with_jacobian) then
+               dqa = du_dpsi(k) * ev%dpsi_soil(c) + du_dk(k) * ev%dk_soil(c)
+               dqb = -du_dpsi(k) * dpsi_w
+               sys%b(c, i) = dqb
+               sys%c(c, i) = -dqa
+               du_wood = du_wood - dqb
+            end if
+         end do
+         !--- Sapflow to its leaves, and their transpiration.
+         call xylem_sapflow(static%k_plant(i), psi_w, ev%psi_coh(LEAF, i), static%crown_head(i), hp%wood_psi50,       &
+                            hp%wood_kexp, hp%vuln_table, s, ds_w, ds_l)
+         call supply_limited_transpiration(drive%e_demand(i), tau(LEAF), hp%rwc_close, e, de)
+      end associate
+      ev%sapflow(i) = s
+      ev%transp(i)  = e
+      ev%inflow_coh(WOOD, i) = u_sum - s
+      ev%inflow_coh(LEAF, i) = s - e
+      if (with_jacobian) then
+         dqa = ds_w * ev%dpsi_coh(WOOD, i)
+         dqb = ds_l * ev%dpsi_coh(LEAF, i)
+         sys%d(WOOD, WOOD, i) = du_wood + dqa
+         sys%d(WOOD, LEAF, i) = dqb
+         sys%d(LEAF, WOOD, i) = -dqa
+         sys%d(LEAF, LEAF, i) = -dqb + de
+      end if
+   end subroutine cohort_derivs
+
+   !---~---
+   !   cohort_into_core -- water_derivs's last part, for cohort i as cohort_derivs left it: its uptake
+   ! out of each layer it roots in, with the uptake's slope in that layer's own unknown, and each
+   ! layer's root link, the largest over its cohorts (link).
+   !---~---
+   subroutine cohort_into_core(static, profile, drive, i, is_cut, link, ev, sys, with_jacobian)
+      type(fast_static_state_t), intent(in)    :: static
+      type(soil_profile_t),      intent(in)    :: profile
+      type(water_drive_t),       intent(in)    :: drive
+      integer(ik),               intent(in)    :: i
+      logical,                   intent(in)    :: is_cut(:)   ! (nsoil)
+      real(wp),                  intent(in)    :: link(:)     ! (nsl) cohort_derivs's
+      type(water_tend_t),        intent(inout) :: ev
+      type(arrowhead_system_t),  intent(inout) :: sys
+      logical,                   intent(in)    :: with_jacobian
+      integer(ik) :: k, c, soff
+      soff = 1_ik + drive%porous%n
+      do k = 1_ik, min(static%n_rooted(i), profile%n_active)
+         c = soff + k
+         ev%root_link(c) = max(ev%root_link(c), link(k))
+         if (static%g_rhizo(k, i) <= 0.0_wp .or. is_cut(c)) cycle
+         ev%inflow_soil(c) = ev%inflow_soil(c) - ev%uptake(k, i)
+         if (with_jacobian) sys%a(c, c) = sys%a(c, c) - sys%c(c, i)
+      end do
+   end subroutine cohort_into_core
 
    !---~---
    !   Core node c's potential, water and conductivity at its unknown, with their slopes: the
@@ -399,18 +507,27 @@ contains
    !     an empty pond's head measures the surface's spare capacity (pond_slack_head);
    !   * one material on both sides (same_material): one path, Phi over the whole length;
    !   * two materials: the face's head is where the two halves carry one flow, found by Newton
-   !     kept within a bracket that always holds it; the flow's slopes are the halves' in series.
+   !     kept within a bracket that always holds it, from the caller's guess (the head the last
+   !     evaluation found) where the bracket holds that; the flow's slopes are the halves' in series.
    !     The flow is the halves' at the face's head with one more Newton step folded in, which
    !     weighs each half by the other's slope: the half that limits the flow sets it. Where one
    !     half conducts 1e16 times the other (a frozen litter over a thawed soil), the face's head
    !     to round-off still leaves the conducting half's flow off by more than the whole flow.
    !---~---
-   pure subroutine kirchhoff_face(profile, drive, c, psi_a, psi_b, q, dq_pa, dq_pb)
+   pure subroutine kirchhoff_face(profile, drive, c, psi_a, psi_b, q, dq_pa, dq_pb, own_a, own_b, head)
       type(soil_profile_t), intent(in)  :: profile
       type(water_drive_t),  intent(in)  :: drive
       integer(ik),          intent(in)  :: c
       real(wp),             intent(in)  :: psi_a, psi_b            ! [MPa] the upper and lower nodes'
       real(wp),             intent(out) :: q, dq_pa, dq_pb
+      !---~---
+      !   The upper and lower nodes' Kirchhoff states at their own heads, if the caller has them (a
+      ! network's evaluation reads each node's once for both of its faces); else they are read
+      ! here. The pond's is not used.
+      !---~---
+      type(kirchhoff_point_t), optional, intent(in) :: own_a, own_b
+      !--- [m] A two-material face's head: in, a first guess, taken where the bracket holds it; out, the head found.
+      real(wp),                optional, intent(inout) :: head
       real(wp)    :: ha, hb, hp, l_a, l_b, ll, f, fn, lo, hi, g, dg, ga, gb, qa, qb, aa, af, bf, bb, dq_ha, dq_hb
       real(wp)    :: pa, dpa, ka, dka, pb, dpb, kb, dkb, paf, dpaf, kaf, dkaf, pbf, dpbf, kbf, dkbf
       real(wp)    :: gr, gr_u, gr_l, gra, gra_u, gra_l, grb, grb_u, grb_l
@@ -420,7 +537,7 @@ contains
       call half_cells(profile, drive, c, l_a, l_b)
       if (c == POND) then
          !--- The pond: the top node's half-cell from the pond's head, at zero head below it (the slack).
-         call node_kirchhoff(profile, drive, c + 1_ik, hb, pb, dpb, kb, dkb)
+         call own_state(c + 1_ik, hb, own_b, pb, dpb, kb, dkb)
          hp = ha
          if (ha < 0.0_wp) hp = 0.0_wp
          call node_kirchhoff(profile, drive, c + 1_ik, hp, pa, dpa, ka, dka)
@@ -430,9 +547,13 @@ contains
          dq_hb = -dpb / l_b + gr_l
          if (hp /= ha) q = q + dq_ha * ha                     ! the line at zero head, carried on below it
       else if (same_material(profile, drive, c)) then
-         !--- One material: one path over both halves.
-         call node_kirchhoff(profile, drive, c, ha, pa, dpa, ka, dka)
-         call node_kirchhoff(profile, drive, c, hb, pb, dpb, kb, dkb)
+         !--- One material: one path over both halves, so the lower node's state at its head is this material's.
+         call own_state(c, ha, own_a, pa, dpa, ka, dka)
+         if (present(own_b)) then
+            call own_state(c + 1_ik, hb, own_b, pb, dpb, kb, dkb)
+         else
+            call node_kirchhoff(profile, drive, c, hb, pb, dpb, kb, dkb)
+         end if
          ll = l_a + l_b
          call half_gravity(profile, drive, c, ha, hb, ll, pa, dpa, dka, gr, gr_u, gr_l)
          q     = (pa - pb) / ll + gr
@@ -447,14 +568,17 @@ contains
          ! conductivities, kept in the bracket, which each evaluation narrows; a step that leaves it
          ! halves it, geometrically in |h| where the heads are far below zero.
          !---~---
-         call node_kirchhoff(profile, drive, c, ha, pa, dpa, ka, dka)
-         call node_kirchhoff(profile, drive, c + 1_ik, hb, pb, dpb, kb, dkb)
+         call own_state(c, ha, own_a, pa, dpa, ka, dka)
+         call own_state(c + 1_ik, hb, own_b, pb, dpb, kb, dkb)
          lo = min(ha, hb - l_b)
          hi = max(ha + l_a, hb)
          ga = ka / l_a
          gb = max(kb, tiny_num) / l_b
          f  = (ga * (ha + l_a) + gb * (hb - l_b)) / (ga + gb)
          f  = min(max(f, lo), hi)
+         if (present(head)) then
+            if (head > lo .and. head < hi) f = head
+         end if
          do it = 1_ik, FACE_HEAD_ITER_MAX
             call node_kirchhoff(profile, drive, c, f, paf, dpaf, kaf, dkaf)
             call node_kirchhoff(profile, drive, c + 1_ik, f, pbf, dpbf, kbf, dkbf)
@@ -481,6 +605,7 @@ contains
             if (abs(fn - f) <= FACE_HEAD_STEP_RTOL * max(FACE_HEAD_SCALE, abs(f))) exit
             f = fn
          end do
+         if (present(head)) head = f
          aa = dpa / l_a + gra_u                               ! the upper half's slope in its node's head
          af = -dpaf / l_a + gra_l                             ! ... in the face's head
          bf = dpbf / l_b + grb_u                              ! the lower half's slope in the face's head
@@ -492,12 +617,29 @@ contains
       q     = rho_h2o * q
       dq_pa = rho_h2o * dq_ha / grav_head
       dq_pb = rho_h2o * dq_hb / grav_head
+   contains
+      !--- Node n's Kirchhoff state at its own head h: the caller's (own), if given, else read here.
+      pure subroutine own_state(n, h, own, phi, dphi, k, dk)
+         integer(ik),                       intent(in)  :: n
+         real(wp),                          intent(in)  :: h
+         type(kirchhoff_point_t), optional, intent(in)  :: own
+         real(wp),                          intent(out) :: phi, dphi, k, dk
+         if (present(own)) then
+            phi  = own%phi
+            dphi = own%dphi
+            k    = own%k
+            dk   = own%dk
+         else
+            call node_kirchhoff(profile, drive, n, h, phi, dphi, k, dk)
+         end if
+      end subroutine own_state
    end subroutine kirchhoff_face
 
    !---~---
-   !   A half-cell's gravity term G [m/s] and its slopes in its upper and lower ends' heads: the
-   ! half-cell of node n's material from head hu at its upper end to hl at its lower end, length l;
-   ! phi_u, k_u and dk_u its Phi, K and dK/dh at hu. G is the mean conductivity over the heads from
+   !   A path's gravity term G [m/s] and its slopes in its upper and lower ends' heads: the path
+   ! (a half-cell, or both halves of a one-material face) of node n's material from head hu at its
+   ! upper end to hl at its lower end, length l; phi_u, k_u and dk_u its Phi, K and dK/dh at hu.
+   ! G is the mean conductivity over the heads from
    ! hu up to hu + s, s the lower end's rise above the upper one (a smooth positive part over
    ! GRAV_BLEND l): K(hu) where the lower end is drier, which keeps the flow rising with the upper
    ! head where water enters a dry layer, and the span's mean where it is wetter, so a column at
@@ -602,7 +744,7 @@ contains
       if (n <= soff) then
          j = n - 1_ik
          if (drive%porous%ice(j)%theta_ice > 0.0_wp) h_cap = min(h, drive%porous%ice(j)%head_full)
-         call kirchhoff_state(drive%porous%curve(j), drive%porous%kirchhoff(j), h_cap, phi, dphi, k, dk)
+         call kirchhoff_state(drive%porous%curve(j), drive%porous_kirchhoff(drive%porous%slot(j)), h_cap, phi, dphi, k, dk)
          imp = drive%porous%ice(j)%impedance
       else
          j = n - soff
@@ -753,9 +895,11 @@ contains
    ! at its wood's potential; and, when
    ! asked, dR/dtau of the node above (dr_up) and below (dr_down), which a block of eliminated
    ! nodes solves with. The nonlinear elimination of a fast node or block and the closed form of a
-   ! detached one solve R = 0 on it.
+   ! detached one solve R = 0 on it. Its two-material faces start from face_head's heads, where
+   ! given, and keep the ones they find (water_work_t's).
    !---~---
-   subroutine node_balance(static, profile, soil, drive, c, tau_soil, w0, h, cut, psi_wood, r, dr, dr_up, dr_down)
+   subroutine node_balance(static, profile, soil, drive, c, tau_soil, w0, h, cut, psi_wood, r, dr, dr_up, dr_down,  &
+                           face_head)
       type(fast_static_state_t), intent(in)  :: static
       type(soil_profile_t),      intent(in)  :: profile
       type(soil_params_t),       intent(in)  :: soil
@@ -767,12 +911,15 @@ contains
       real(wp),                  intent(in)  :: psi_wood(:)  ! (ncoh) [MPa]
       real(wp),                  intent(out) :: r, dr
       real(wp), optional,        intent(out) :: dr_up, dr_down
+      real(wp), optional,        intent(inout) :: face_head(:)   ! (nsoil) [m]
       real(wp) :: psi, dpsi, w, dw, kc, dkc, q, dq_pa, dq_pb, inflow, dinflow
       real(wp) :: qbot, dsrc, d_up, d_down
       real(wp) :: u, du_ds, du_dw, du_dk, above(6), below(6)
       real(wp) :: vp(N_EVAP_MAX), vdp(N_EVAP_MAX), vw(N_EVAP_MAX), vdw(N_EVAP_MAX), kdum, dkdum
       real(wp) :: e_vap(N_EVAP_MAX), de_vap(N_EVAP_MAX, N_EVAP_MAX)
       integer(ik) :: nsl, soff, nsoil, k, i, m, j
+      type(kirchhoff_point_t) :: own_c, own_n   ! node c's and a neighbour's Kirchhoff state at its own head
+      logical  :: above_on, below_on            ! the faces to the node above and below carry flow
       nsl   = profile%n_active
       soff  = 1_ik + drive%porous%n
       nsoil = soff + nsl
@@ -781,26 +928,48 @@ contains
       dinflow = 0.0_wp
       d_up    = 0.0_wp
       d_down  = 0.0_wp
-      !--- The faces to the neighbours, held at their unknowns: (potential, its slope, water, its slope, K, its slope).
-      if (c > 1_ik) then
-         if (.not. (cut(c) .or. cut(c - 1_ik))) then
-            call core_node_relations(profile, drive, c - 1_ik, tau_soil(c - 1_ik), above(1), above(2), above(3),     &
-                                     above(4), above(5), above(6))
-            call kirchhoff_face(profile, drive, c - 1_ik, above(1), psi, q, dq_pa, dq_pb)
-            inflow  = inflow + q
-            dinflow = dinflow + dq_pb * dpsi
-            d_up    = -dq_pa * above(2)
+      !---~---
+      !   The faces to the neighbours, held at their unknowns: (potential, its slope, water, its
+      ! slope, K, its slope), and each node's Kirchhoff state at its own head, node c's read once
+      ! for both of its faces (the pond has none).
+      !---~---
+      above_on = .false.
+      below_on = .false.
+      if (c > 1_ik) above_on = .not. (cut(c) .or. cut(c - 1_ik))
+      if (c < nsoil) below_on = .not. (cut(c) .or. cut(c + 1_ik))
+      own_c = kirchhoff_point_t(0.0_wp, 0.0_wp, 0.0_wp, 0.0_wp)
+      own_n = own_c
+      if (c > POND .and. (above_on .or. below_on))                                                               &
+         call node_kirchhoff(profile, drive, c, psi / grav_head, own_c%phi, own_c%dphi, own_c%k, own_c%dk)
+      if (above_on) then
+         call core_node_relations(profile, drive, c - 1_ik, tau_soil(c - 1_ik), above(1), above(2), above(3),        &
+                                  above(4), above(5), above(6))
+         if (c - 1_ik > POND)                                                                                      &
+            call node_kirchhoff(profile, drive, c - 1_ik, above(1) / grav_head, own_n%phi, own_n%dphi, own_n%k,     &
+                                own_n%dk)
+         if (present(face_head)) then
+            call kirchhoff_face(profile, drive, c - 1_ik, above(1), psi, q, dq_pa, dq_pb, own_n, own_c,              &
+                                face_head(c - 1_ik))
+         else
+            call kirchhoff_face(profile, drive, c - 1_ik, above(1), psi, q, dq_pa, dq_pb, own_n, own_c)
          end if
+         inflow  = inflow + q
+         dinflow = dinflow + dq_pb * dpsi
+         d_up    = -dq_pa * above(2)
       end if
-      if (c < nsoil) then
-         if (.not. (cut(c) .or. cut(c + 1_ik))) then
-            call core_node_relations(profile, drive, c + 1_ik, tau_soil(c + 1_ik), below(1), below(2), below(3),     &
-                                     below(4), below(5), below(6))
-            call kirchhoff_face(profile, drive, c, psi, below(1), q, dq_pa, dq_pb)
-            inflow  = inflow - q
-            dinflow = dinflow - dq_pa * dpsi
-            d_down  = dq_pb * below(2)
+      if (below_on) then
+         call core_node_relations(profile, drive, c + 1_ik, tau_soil(c + 1_ik), below(1), below(2), below(3),        &
+                                  below(4), below(5), below(6))
+         call node_kirchhoff(profile, drive, c + 1_ik, below(1) / grav_head, own_n%phi, own_n%dphi, own_n%k,         &
+                             own_n%dk)
+         if (present(face_head)) then
+            call kirchhoff_face(profile, drive, c, psi, below(1), q, dq_pa, dq_pb, own_c, own_n, face_head(c))
+         else
+            call kirchhoff_face(profile, drive, c, psi, below(1), q, dq_pa, dq_pb, own_c, own_n)
          end if
+         inflow  = inflow - q
+         dinflow = dinflow - dq_pa * dpsi
+         d_down  = dq_pb * below(2)
       end if
       dsrc = 0.0_wp
       call node_sources(profile, soil, drive, c, psi, dpsi, kc, dkc, inflow, dsrc, qbot)
