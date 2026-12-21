@@ -218,7 +218,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   converted exactly as it is read; a state file this version writes is not read by an earlier one. The
   outputs `mean_cas_shv_*` and `mean_cas_vpd_*` keep their names and units. (#134)
 - `[run]` has three new keys, each defaulting to today's behaviour, so a config without them runs as before:
-  `numerics_report` (false), `slow_ledger_level` (`"stages"`, or `"closure"`) and `state_check_every` (1).
+  `numerics_report` (false), `slow_ledger_level` (`"stages"`, or `"closure"`) and `state_check_every` (1). (#135)
 
 ### Answer changes
 
@@ -816,7 +816,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   its table in step and list each allocation inside the fast step with its reason; new tests check that a reused
   or resized workspace steps as a fresh one, that the numerics report changes nothing, that the leaf batch is
   the scalar solve, and the ledger's closure level. The end-of-run warning now counts the enthalpy outflow-split
-  breaches, and a canopy-air CO2 below zero at a step's commit stops the run.
+  breaches, and a canopy-air CO2 below zero at a step's commit stops the run. (#135)
 
 ### Changed
 
