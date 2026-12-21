@@ -1,8 +1,8 @@
 ! SPDX-License-Identifier: Apache-2.0
 !---~---
-!   test_fast_integ_guards -- what a fast step's answer must not depend on, so that the work that
-! makes the step cheaper can be checked bit for bit (ed_fast_integ_stepper: fast_step; the step's
-! workspace, fast_workspace_t; docs/science/numerical_scheme.md §6b).
+!   test_fast_integ_invariance -- what a fast step's answer must not depend on, so that the work
+! that makes the step cheaper can be checked bit for bit (ed_fast_integ_stepper: fast_step; the
+! step's workspace, fast_workspace_t; docs/science/numerical_scheme.md §6b).
 !   1. A REUSED WORKSPACE GIVES A FRESH ONE'S STEP: a workspace that stepped another state of the
 !      column (a cold snap), its stage slopes cleared as the driver clears them when each patch's
 !      day starts, steps the column bit for bit as a workspace that never stepped; the frozen
@@ -15,7 +15,7 @@
 !   same_column, the bit-for-bit comparison of two columns' states and reported fluxes, is the
 ! scaffold an exact skip's test uses: the step with the skip against the step without it.
 !---~---
-program test_fast_integ_guards
+program test_fast_integ_invariance
    use ed_kinds,                only : wp, ik, lk
    use ed_fast_state,           only : static_state_fixture
    use ed_fast_integ_types,     only : ensure_output_capacity, ensure_forcing_capacity
@@ -34,7 +34,7 @@ program test_fast_integ_guards
    call test_reuse_equals_fresh()
    call test_warm_resize()
    call test_report_changes_nothing()
-   call test_report('test_fast_integ_guards')
+   call test_report('test_fast_integ_invariance')
 
 contains
 
@@ -192,4 +192,4 @@ contains
                   .and. a%out%rnet == b%out%rnet
    end function same_column
 
-end program test_fast_integ_guards
+end program test_fast_integ_invariance
