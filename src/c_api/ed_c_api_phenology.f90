@@ -14,7 +14,7 @@ module ed_c_api_phenology
    use ed_plant_phenology,   only : pheno_env_t, pheno_state_t, pheno_out_t, phenology_kernel,  &
                                     leaf_turnover_step
    use ed_pft_params,        only : phenology_traits_t
-   use ed_time,              only : daylength
+   use ed_solar_geometry,    only : daylength
    implicit none
    private
 
@@ -225,7 +225,7 @@ contains
    end subroutine ed_leaf_turnover_step
 
    !---~---
-   !   Day length [h] at a latitude and day of year (ed_time::daylength), the light cue's
+   !   Day length [h] at a latitude and day of year (ed_solar_geometry::daylength), the light cue's
    ! driver, so Python builds its forcing with the model's own formula.
    !---~---
    real(c_double) function ed_daylength(latitude_deg, doy) bind(c, name="ed_daylength")

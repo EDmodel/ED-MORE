@@ -28,8 +28,8 @@ module ed_fast_integ_derivs
    use ed_fast_integ_march, only : surface_state_t, surface_tend_t, cas_boundary_t, march_state_t, &
                                    march_tend_t, stage_bflux_t
    use ed_site_state_vars, only : site_surface_t
-   use ed_solve_counts, only : solve_counts_t, tally, SC_STACK_SOLVE, SC_STACK_NEWTON, SC_STACK_FALLBACK,           &
-                               SC_STACK_SWEEP, SC_STACK_SWEEP_CAP, SC_MO_SOLVE, SC_MO_SWEEP, SC_MO_CAP
+   use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_STACK_SOLVE, SC_STACK_NEWTON, SC_STACK_FALLBACK,  &
+                                       SC_STACK_SWEEP, SC_STACK_SWEEP_CAP, SC_MO_SOLVE, SC_MO_SWEEP, SC_MO_CAP
    implicit none
    private
 
@@ -48,7 +48,7 @@ contains
       type(cas_boundary_t),   intent(in)  :: cas
       real(wp),               intent(in)  :: cas_enthalpy, cas_mixr   ! [J/kg], [kg/kg] of dry air
       real(wp),               intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the surface layer's solves and sweeps
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the surface layer's solves and sweeps
       real(wp) :: tcas
       integer(ik) :: n_sweep
       logical     :: capped
@@ -73,7 +73,7 @@ contains
       type(cas_boundary_t),   intent(in)  :: cas
       real(wp),               intent(in)  :: cas_enthalpy, cas_mixr   ! [J/kg], [kg/kg] of dry air
       real(wp),               intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the surface layer's solves and sweeps
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the surface layer's solves and sweeps
       if (cas%mo_live) then
          call refresh_cas_conductances(cas, cas_enthalpy, cas_mixr, g_atm_heat, g_atm_vapour, g_atm_co2, counts)
       else
@@ -103,7 +103,7 @@ contains
       ! Newton solve that evaluates this many times on one record allocates them once.
       !---~---
       type(surface_tend_t),   intent(inout) :: f
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the solves' work (ed_solve_counts)
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the solves' work (ed_numerics_diagnostics)
 
       real(wp)    :: tcas, qcas, qsat_c
       real(wp)    :: coh_h, coh_qw, coh_transp, coh_rnet, coh_surface_evap   ! the canopy's, into the canopy air
@@ -187,7 +187,7 @@ contains
       type(canopy_water_out_t), intent(in)    :: veg_surface
       integer(ik),              intent(in)    :: n
       type(surface_tend_t),     intent(inout) :: f
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the tissue sweep's work (ed_solve_counts)
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the tissue sweep's work (ed_numerics_diagnostics)
       real(wp) :: tcas, qcas, qsat_c, coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet
       call canopy_tissue_part(y, cas, tissue, veg_surface, n, f, tcas, qcas, qsat_c, coh_h, coh_qw, coh_transp,       &
                               coh_surface_evap, coh_rnet, counts)
@@ -210,7 +210,7 @@ contains
       type(surface_tend_t),     intent(inout) :: f
       real(wp),                 intent(out)   :: tcas, qcas, qsat_c                    ! [K], [kg/kg], [kg/kg]
       real(wp),                 intent(out)   :: coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet
-      type(solve_counts_t), optional, intent(inout) :: counts
+      type(solver_counts_t), optional, intent(inout) :: counts
       real(wp) :: dqdt, qsat_i, dqdt_i
       call ensure_surface_tend(f, n)
       tcas   = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_mixr)
@@ -330,7 +330,7 @@ contains
       ! backward_euler_stage's surf_tend serves ESDIRK2's).
       !---~---
       type(surface_tend_t),  intent(out), optional :: sf_out
-      type(solve_counts_t),  intent(inout), optional :: counts   ! the solves' work (ed_solve_counts)
+      type(solver_counts_t), intent(inout), optional :: counts   ! the solves' work (ed_numerics_diagnostics)
 
       type(surface_state_t)      :: y_stage
       type(surface_tend_t)       :: surf_tend

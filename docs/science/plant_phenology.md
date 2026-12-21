@@ -326,7 +326,7 @@ per-cohort state and are written to the state file.
 | tendencies → leaf loss + flush cap | `ed_plant_phenology`: `leaf_turnover_step`, `turnover_gate` |
 | types (env / state / out; the PFT's traits) | `ed_plant_phenology`: `pheno_env_t`, `pheno_state_t`, `pheno_out_t`; `ed_pft_params`: `phenology_traits_t` (its `leaf_psi_tlp` derived in `ed_pft_derive`) |
 | cue bits | `ed_pft_params`: `CUE_*`, beside the cue masks |
-| helpers | `ed_numerics`: `logistic`, `clamp01`; `ed_time`: `doy_effective` |
+| helpers | `ed_numerics`: `logistic`, `clamp01`; `ed_calendar`: `doy_effective` |
 | per-cohort advance (slow step) | `ed_slow_state`: `advance_leaf_phenology` |
 | canopy-air temperature around each cohort | `ed_fast_state`: `accumulate_fast_to_slow` (`pheno_temp_accum`); the day's close `plan_day_closes`, `close_cohort_day` |
 | hours of light at each cohort's top | `ed_canopy_radiation`: `rad_out_t%incid_top`; `ed_fast_forcing` (`par_top`); `ed_fast_state`: `accumulate_fast_to_slow` (`light_hours_accum`) |

@@ -5,12 +5,12 @@
 ! one ingested file record; met_source_t, the reader state a run shares, and
 ! met_cursor_t, each polygon's own; met_grid_t and met_cells_t, a gridded product's grid
 ! and the cells a run reads; met_month_t, the archive's month buffer; co2_series_t, the
-! prescribed CO2 series. Uses only ed_kinds, ed_time and ed_forcing_params; the
+! prescribed CO2 series. Uses only ed_kinds, ed_calendar and ed_forcing_params; the
 ! reader (ed_met) owns the only mutable forcing state.
 !---~---
 module ed_met_types
    use ed_kinds,            only : wp, sp, ik
-   use ed_time,             only : ed_time_t
+   use ed_calendar,         only : ed_time_t
    use ed_forcing_params,   only : forcing_params_t, MET_BACKEND_DEFAULT, MET_PATH_LEN
    implicit none
    private

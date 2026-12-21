@@ -309,7 +309,7 @@ module ed_fast_integ_march
       integer(ik) :: soil_heat_unconverged = 0_ik
       real(wp) :: veg_surface_evap    = 0.0_wp    ! [kg/m2] leaf and wood surface water evaporated (dew < 0)
       real(wp) :: leaf_dew            = 0.0_wp    ! [kg/m2] dew formed on the leaves
-      real(wp) :: film_cut            = 0.0_wp    ! [kg/m2] surface-water evaporation its supply cut (the register's)
+      real(wp) :: film_cut            = 0.0_wp    ! [kg/m2] surface-water evaporation its supply cut (an adjustment)
       real(wp) :: h_canopy     = 0.0_wp    ! [J/m2]  the leaves' and wood's sensible heat to the CAS
       real(wp) :: h_ground     = 0.0_wp    ! [J/m2]  the ground's (its layers, soil) sensible heat to the CAS
       real(wp) :: atm_heat_out = 0.0_wp    ! [J/m2]  net CAS -> atmosphere sensible-heat export (reported H)

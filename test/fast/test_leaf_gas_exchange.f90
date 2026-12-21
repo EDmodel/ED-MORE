@@ -51,7 +51,7 @@ program test_leaf_gas_exchange
                                        LIM_RUBISCO, LIM_RUBP, LIM_C4_PEP, cohort_leaf_par,       &
                                        leaf_surface_deficit, stomata_gs_leuning, leaf_gas_exchange_batch,   &
                                        leaf_params_at_capacity
-   use ed_solve_counts,         only : solve_counts_t, SC_LEAF_SOLVE, SC_LEAF_CI_RESIDUAL, SC_LEAF_CLOSED_SKIP
+   use ed_numerics_diagnostics, only : solver_counts_t, SC_LEAF_SOLVE, SC_LEAF_CI_RESIDUAL, SC_LEAF_CLOSED_SKIP
    use ed_therm_lib,            only : arrhenius_scale, dry_air_pressure, vpd_to_vapor_pressure
    use ed_test_support,         only : banner, build_test_config, check, check_close
    implicit none
@@ -734,7 +734,7 @@ contains
       integer(ik) :: pft(NL), n_res, total_res, n_dark, k
       type(leaf_env_t)     :: one
       type(leaf_out_t)     :: alone
-      type(solve_counts_t) :: counts
+      type(solver_counts_t) :: counts
       logical     :: same
       par   = [1500.0_wp, 800.0_wp, 0.0_wp, 200.0_wp, 1500.0_wp, 0.0_wp]
       tleaf = env%leaf_temp + [0.0_wp, 3.0_wp, -2.0_wp, 1.0_wp, 6.0_wp, 0.0_wp]

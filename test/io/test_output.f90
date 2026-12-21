@@ -89,7 +89,7 @@ program test_output
    use ed_diag_vars,            only : alloc_cohort_diag, CO_LEAF_TEMP, CO_GSW, N_PY_ROWS, PY_TAIR, PY_CO2,      &
                                        N_PA_ROWS, N_CO_FAST_ROWS, PA_CAS_TEMP, PA_LE, PA_H, PA_GPP, PA_SW_UP,   &
                                        PA_LW_UP, PA_CAS_CO2, alloc_patch_diag, patch_diag_value, blend_patch_diag
-   use ed_time,                 only : ed_time_t, time_advance_days
+   use ed_calendar,             only : ed_time_t, time_advance_days
    use ed_test_support,         only : banner, build_test_config, test_pft_table, check, check_close
    implicit none
 
