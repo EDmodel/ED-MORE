@@ -963,6 +963,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   evaporating temperature is its top node's (it has no skin temperature of its own), the canopy air's three
   conductances take one profile factor, and the water network's page names its seven output counters, its
   modules and its gravity ramp as the code has them. No result changes. (#134)
+- The calendar module `ed_time` is `ed_calendar` (`src/share/ed_calendar.f90`), and the sun's position, its
+  declination, the Earth-Sun distance factor, the zenith angle and its mean over a window, its incidence on a
+  slope and the day length, is a module of its own, `ed_solar_geometry`, which follows the calendar in its file.
+  No result changes. (#135)
 
 ### Fixed
 

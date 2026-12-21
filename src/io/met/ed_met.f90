@@ -19,7 +19,7 @@ module ed_met
    use ed_therm_lib,   only : air_density, lapse_air_temperature, lapse_pressure, lapse_specific_humidity,        &
                               dry_adiabat_temperature, dry_adiabat_pressure, sat_specific_humidity,          &
                              rh_to_specific_humidity
-   use ed_time,   only : ed_time_t, time_advance_seconds, seconds_into_day, time_to_string, day_of_year
+   use ed_calendar, only : ed_time_t, time_advance_seconds, seconds_into_day, time_to_string, day_of_year
    use ed_solar_geometry, only : solar_cosz_utc, mean_solar_cosz, earth_sun_distance_factor
    use ed_forcing_params,   only : forcing_params_t, MET_BACKEND_DEFAULT, MET_BACKEND_ERA5LAND,                   &
                                    METAVG_END, METAVG_BEGIN, CLAMP_ERROR, LW_SYNTHESIZE,                          &

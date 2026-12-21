@@ -18,7 +18,7 @@ module ed_fast_dynamics
                                        PH_FAST_STEP, PH_RECORD, PH_SCATTER
    use ed_solve_counts,         only : solve_counts_t, solve_counts_merge
    use ed_correction_register,  only : correction_register_t, register_merge
-   use ed_time,                 only : ed_time_t, seconds_into_day
+   use ed_calendar,             only : ed_time_t, seconds_into_day
    use ed_output_types,         only : output_buffers_t
    use ed_met_types,            only : met_source_t, met_cursor_t, met_forcing_t
    use ed_met,                  only : met_co2

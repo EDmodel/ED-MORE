@@ -1,6 +1,6 @@
 ! SPDX-License-Identifier: Apache-2.0
 !---~---
-!   ed_time -- the calendar. A run goes from a start date to an end date on the proleptic
+!   ed_calendar -- dates and times. A run goes from a start date to an end date on the proleptic
 ! Gregorian calendar, leap years included, and every output record carries its date. This
 ! module does the date arithmetic, through the Julian Day Number: leap years and month
 ! lengths, the day of the year, stepping by seconds, days, months and years, the span between
@@ -10,7 +10,7 @@
 ! routines it calls (day_of_year, time_advance_days); in a file of its own, ifx's results move
 ! at round-off. It moves to src/share/functions with the loop-structure changes.
 !---~---
-module ed_time
+module ed_calendar
    use ed_kinds,       only : wp, ik, lk
    use ed_constants,   only : day_sec
    implicit none
@@ -386,19 +386,19 @@ contains
       end do
    end function count_tokens
 
-end module ed_time
+end module ed_calendar
 
 !---~---
 !   ed_solar_geometry -- where the sun is: its declination and the Earth-Sun distance factor on a
 ! day of the year, the cosine of its zenith angle at local apparent solar time or at a UTC instant
 ! (through the equation of time), that cosine's mean over a window, its incidence on a slope, and
 ! the length of the day (docs/science/forcing.md §4, §6 and §8). Stateless laws of the date and the
-! clock; the dates themselves are the calendar's (ed_time, above).
+! clock; the dates themselves are the calendar's (ed_calendar, above).
 !---~---
 module ed_solar_geometry
    use ed_kinds,       only : wp, ik
    use ed_constants,   only : pi, day_sec, deg_to_rad, tiny_num
-   use ed_time,        only : ed_time_t, day_of_year, time_advance_days
+   use ed_calendar,    only : ed_time_t, day_of_year, time_advance_days
    implicit none
    private
 

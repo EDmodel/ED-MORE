@@ -8,7 +8,7 @@
 module ed_stepper
    use ed_kinds,                only : wp, ik, lk
    use ed_config,               only : ed_config_t
-   use ed_time,                 only : ed_time_t
+   use ed_calendar,             only : ed_time_t
    use ed_budget_check,         only : budget_t
    use ed_phase_timers,         only : phase_times_t, timer_tick, timer_since, PH_BOUNDARY, PH_SETTLE, PH_SLOW
    use ed_solve_counts,         only : solve_counts_t

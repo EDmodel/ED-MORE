@@ -27,7 +27,7 @@ module ed_test_fast_fixture
    use ed_ground_surface_params, only : WATER_LAYER
    use ed_constants,           only : rho_h2o, cp_air, mmdry, stefan_boltzmann, tissue_c_leaf, tissue_c_wood_dry
    use ed_config,              only : ed_config_t
-   use ed_time,                only : ed_time_t
+   use ed_calendar,            only : ed_time_t
    use ed_solar_geometry,      only : solar_cosz
    use ed_therm_lib,           only : cas_temp_to_enthalpy, temp_to_internal_energy, tissue_temp_to_energy,       &
                                       tissue_dry_heat_capacity, moist_air_heat_capacity, internal_energy_liquid,                 &

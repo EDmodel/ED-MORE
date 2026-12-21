@@ -17,7 +17,7 @@ module ed_polygon
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,                      only : wp, ik, lk
    use ed_config,                     only : ed_config_t, SLOW_LEDGER_CLOSURE
-   use ed_time,                       only : ed_time_t, calendar_step_t, time_to_string, time_lt
+   use ed_calendar,                   only : ed_time_t, calendar_step_t, time_to_string, time_lt
    use ed_phase_timers,               only : timer_tick, timer_since, PH_POLY_STEP, PH_OUTPUT_TICK, PH_STATE_CHECK
    use ed_budget_check,               only : budget_report
    use ed_cohort_state_vars,          only : cohort_bad_field, cohort_field_finite, cohort_field_name

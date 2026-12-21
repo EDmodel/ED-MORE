@@ -23,7 +23,7 @@ module ed_slow_ledger
    use ed_budget_check,         only : BUDGET_RTOL_FLUX
    use ed_soil_carbon,          only : soil_carbon_bad_pool, soil_carbon_out_t
    use ed_constants,            only : rho_dry_air_ref, umol_2_kgc, mmdry
-   use ed_time,                 only : ed_time_t, time_to_string
+   use ed_calendar,             only : ed_time_t, time_to_string
    use ed_biogeochem_params,    only : N_SOIL_POOL, SOIL_POOL_NAME
    implicit none
    private

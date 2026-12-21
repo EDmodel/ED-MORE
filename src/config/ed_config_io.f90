@@ -31,7 +31,7 @@ module ed_config_io
                                    GRIDMATCH_EXPLICIT, GRIDMATCH_NEAREST
    use ed_output_params, only : output_params_t, MAX_DIAMETER_EDGE, SYNC_FLUSH, SYNC_NEVER, FC_DAY, FC_MONTH,      &
                                  FC_YEAR, FC_ALL, STATE_DAYS, STATE_MONTHS, STATE_YEARS
-   use ed_time,       only : ed_time_t, string_to_time
+   use ed_calendar,   only : ed_time_t, string_to_time
    use ed_biophysics_params,   only : aero_params_t
    use ed_ground_surface_params, only : ground_surface_layer_params_t,                                     &
                                         LITTER_LAYER, MASS_FROM_NONE, MASS_FROM_METABOLIC_LITTER

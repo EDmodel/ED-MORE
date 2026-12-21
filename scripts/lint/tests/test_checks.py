@@ -147,7 +147,7 @@ def test_integrator_boundary(tmp_path):
                            "use ed_met_types, only : met_t\n"                          # 3: a met module
                            "use ed_site_state_vars, only : site_surface_t, &\n"
                            "                               site_block\n"               # 4: a block
-                           "use ed_time\n",                                            # 6: the calendar
+                           "use ed_calendar\n",                                            # 6: the calendar
                     "src/fast_dynamics/driver/ed_d.f90": "use ed_met_types\n"})      # the driver may
     assert found("integrator_boundary", tmp_path) == [(integ, 3), (integ, 4), (integ, 4), (integ, 6)]
 

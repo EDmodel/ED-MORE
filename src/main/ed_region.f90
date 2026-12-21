@@ -29,7 +29,7 @@ module ed_region
                                            RUN_MODE_REGION, soil_maps_on, site_configs, apply_map_inputs
    use ed_config_check,             only : validate_config
    use ed_config_io,                only : load_ed_config, write_pft_params_csv
-   use ed_time,                     only : ed_time_t, calendar_step_t, calendar_step, time_lt,       &
+   use ed_calendar,                 only : ed_time_t, calendar_step_t, calendar_step, time_lt,       &
                                            time_to_string, years_between, time_advance_days
    use ed_polygon_state_vars,       only : polygon_t, free_polygon
    use ed_state_coupling,           only : deferred_t, raise_restructure
