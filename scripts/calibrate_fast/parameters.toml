@@ -5,7 +5,8 @@
 #   file      = "pft" (the PFT TOML), "main", or "obs" (an observation key, kappa: a term of a target's
 #               observation model, never written to a config)
 #   key       = the dotted TOML key as ED-MORE reads it
-#   pft       = the element of a per-PFT array (1-based; default 1)
+#   pft       = the element of a per-PFT array (1-based; default 1); a calibration's [fit].pfts fits the
+#               key once per listed PFT instead (`<key>_pft<k>` for PFT k > 1)
 #   range     = [lo, hi]: a hard bound, through the transform
 #   transform = "linear" (logit on the range) or "log" (log, then logit): a positive scale is "log"
 #   state     = "fit" (in the default set), "optional" (fitted when the calibration asks: [fit].add or
@@ -23,7 +24,8 @@
 #   scope     = "plant_type" (shared by every tower of the type), "site" or "observation"
 #   fixed_at  = "kattge_knorr": fixed at Kattge & Knorr's value for the site's growth temperature (priors.py)
 #   meta      = { <plant type> = { centre, sd | log_sd, source } }: a meta-analysis prior by plant type
-#               ([fit].plant_type); the prior of a key without an EEO centre, reported beside the EEO one
+#               ([fit].plant_type, or the PFT's entry of [fit].plant_types); the prior of a key without an
+#               EEO centre, reported beside the EEO one
 #   source    = what the key is, and where its range comes from; its "plan §4.n" is §4.n of MEDS's
 #               fast-calibration plan, where each key's range is argued:
 #               https://github.com/xiangtaoxu/MEDS/blob/v0.4.0/docs/dev_plans/MEDS_FAST_CALIBRATION_PLAN.md
@@ -182,6 +184,16 @@ prior = { centre = 43540.0, sd = 10000.0, source = "Medlyn et al. 2002 / CLM5 43
 source = "Jmax activation energy [J mol-1]. Optional, as ea_vcmax"
 
 # ----- 3 STOMATA, AERODYNAMICS AND THE WET CANOPY: H, LE, u* -----------------------------------
+[capacity_low_temp]
+file = "pft"
+key = "pft.capacity_low_temp"
+kind = "effective"
+range = [273.15, 288.15]
+state = "optional"
+prior = { centre = 277.8637, sd = 4.0, source = "ED2's temperate and conifer Vm_low_temp, 4.71 C (Moorcroft et al. 2001); ED2 gives its tropical PFTs 10 C" }
+reason = "it acts only in the cold: windows at leaf temperatures of about 5-15 C (an evergreen's spring) inform it, summer windows barely"
+source = "the leaf temperature [K] that halves Vcmax, Jmax and TPU (leaf_gas_exchange.md eq. (3b)): an evergreen's lower capacity in the cold season. Range 0-15 C"
+
 [stomatal_g1]
 file = "pft"
 key = "pft.stomatal_g1"
@@ -203,25 +215,16 @@ transform = "log"
 state = "fit"
 source = "residual stomatal conductance [mol m-2 s-1]; plan §4.2"
 
-[z0m_ratio]
-file = "main"
-key = "aerodynamics.z0m_ratio"
-prior = { sd = 0.04, source = "the base value (ED2 0.13), +-0.04: closed canopies give z0/h of about 0.06-0.15 (Raupach 1994). Effective: it carries the canopy-air scheme's errors" }
+[drag_coefficient]
+file = "pft"
+key = "pft.drag_coefficient"
+prior = { centre = 0.2, log_sd = 0.5, source = "ED2's cdrag0, 0.2 (Massman 1997): the drag of leaves in turbulent flow, a factor e either way. Effective: it carries the canopy-air scheme's errors" }
 scope = "site"
 kind = "effective"
-range = [0.02, 0.30]
+range = [0.02, 0.7]
+transform = "log"
 state = "fit"
-source = "roughness length / canopy height; plan §4.3"
-
-[d_ratio]
-file = "main"
-key = "aerodynamics.d_ratio"
-scope = "site"
-kind = "effective"
-range = [0.50, 0.80]
-state = "optional"
-reason = "it moves the fluxes as z0m_ratio does: fit one of the two"
-source = "displacement height / canopy height; plan §4.3"
+source = "drag coefficient of leaves and wood: sets the canopy's stress ratio, roughness length and displacement (canopy_aerodynamics.md, section 5)"
 
 [leaf_width]
 file = "pft"
@@ -244,6 +247,18 @@ state = "optional"
 reason = "it sets only soil evaporation, a small part of LE under a closed canopy"
 source = "maximum dry surface layer [m]; plan §4.3"
 
+[litter_area_per_mass]
+file = "main"
+key = "ground_surface_layer.litter.area_per_mass"
+scope = "site"
+kind = "trait"
+range = [2.0, 40.0]
+transform = "log"
+state = "optional"
+reason = "it sets only how much of the ground the litter covers, 1 - exp(-clumping x area_per_mass x matter): a forest floor's litter covers nearly all of it at any value in the range, and a tower sees the rest only through the ground's albedo and the bare soil's evaporation"
+prior = { log_sd = 0.7, source = "the base value, x2 at one sd: 10 m2/kg, fallen broadleaf leaves at a leaf mass per area of 100 g/m2; a site's own litter mass per area sets it. Crop residues, thicker pieces, cover less per mass (Gregory 1982)" }
+source = "the litter pieces' one-sided area per dry mass [m2/kg], which sets the litter's cover of the ground (docs/science/ground_surface_layers.md, The ground's radiation)"
+
 [leaf_surf_water_max]
 file = "pft"
 key = "pft.leaf_surf_water_max"
@@ -253,7 +268,7 @@ transform = "log"
 state = "fixed"
 process = "wet_canopy"
 reason = "the tower does not see the wet canopy: at BCI FLAG gap-fills every raining hour and 56 % of the three hours after (an open-path analyser's usual loss), so a fit tunes it on dry hours only (owner, 2026-10-02). A tower that measures through rain may fit it"
-source = "leaf film capacity [kg m-2 leaf] (the old soil.dewmx, CLM5 0.1); plan §4.3 (interception on)"
+source = "leaf surface-water capacity [kg m-2 leaf] (the old soil.dewmx, CLM5 0.1); plan §4.3 (interception on)"
 
 [wood_surf_water_max]
 file = "pft"
@@ -263,19 +278,8 @@ range = [0.05, 0.3]
 transform = "log"
 state = "fixed"
 process = "wet_canopy"
-reason = "as leaf_surf_water_max; the tower cannot tell the wood film from the leaf film"
-source = "woody-surface film capacity [kg m-2 wood] (the old soil.dewmx, CLM5 0.1)"
-
-[intercept_k]
-file = "main"
-key = "fast.intercept_k"
-scope = "site"
-kind = "effective"
-range = [0.3, 0.8]
-state = "optional"
-process = "wet_canopy"
-reason = "it acts only through the wet canopy, which a tower that gap-fills its rain hours never samples, and its response can be rough"
-source = "interception extinction coefficient; plan §4.3 (interception on)"
+reason = "as leaf_surf_water_max; the tower cannot tell the wood's surface water from the leaf's"
+source = "woody-surface water capacity [kg m-2 wood] (the old soil.dewmx, CLM5 0.1)"
 
 # ----- 4 WATER STRESS: the seasonal runs' LE ----------------------------
 [wstress_sref_stomata]

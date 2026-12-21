@@ -8,10 +8,16 @@ authors:
   - family-names: Xu
     given-names: Xiangtao
     affiliation: Cornell University
+  - family-names: Longo
+    given-names: Marcos
+    affiliation: National Institute for Space Research (INPE)
 repository-code: https://github.com/EDmodel/ED-MORE
+# The concept DOI: it stands for every version and resolves to the latest. Zenodo gives each release
+# its own DOI as well (https://doi.org/10.5281/zenodo.23674060 lists them).
+doi: 10.5281/zenodo.23674060
 license: Apache-2.0
-version: 0.4.1
-date-released: 2026-10-26
+version: 0.5.0
+date-released: 2026-12-21
 abstract: >
   ED-MORE is a size- and age-structured terrestrial biosphere model, advanced on a fast (sub-daily)
   and a slow (daily and longer) timescale, whose science follows the Ecosystem Demography model.

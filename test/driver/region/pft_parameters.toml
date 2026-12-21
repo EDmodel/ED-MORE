@@ -2,6 +2,7 @@
 # Every per-PFT array has length 1 (the PFT count = length of [pft].wood_density).
 
 [pft]
+growth_form        = "tree"
 wood_density       = [0.60]      # [g/cm3] mid-successional
 # The mortality hazard, mort_gamma + mort_alpha*exp(-mort_beta*growth_avg).
 mort_gamma         = [0.0094]   # [1/yr]
@@ -16,7 +17,7 @@ reproduction_investment_fraction = [0.3]
 recruit_carbon_efficiency          = [1.0e-3]
 seed_rain_recruits = [0.01]      # [plant/m2/yr]
 include_pft        = [1]
-min_cohort_height       = 2.0    # [m] shared scalar (recruit/birth size)
+min_recruit_height      = 2.0    # [m] recruits are born at this height
 min_repro_height   = [20.0]   # [m] a cohort reproduces from this height
 # Leaf photosynthesis / stomatal traits (C3).
 photosynthetic_pathway = [1]
@@ -42,7 +43,6 @@ sla                    = [13.0]
 root_to_leaf_ratio     = [1.0]
 
 #----- Non-leaf MAINTENANCE respiration (per-PFT; leaf Rd is rd_vcmax_ratio above).
-is_woody           = [1]     # 1 = woody (0 = grass: no stem respiration)
 stem_resp_factor25 = [0.06]  # [umol CO2/m2 stem/s @25C]
 root_resp_factor25 = [0.30]  # [umol CO2/kgC fine root/s @25C]
 
@@ -65,6 +65,10 @@ leaf_clumping      = [0.80]    # [--] leaf clumping factor in (0,1]
 wood_clumping      = [0.50]    # [--] wood clumping factor in (0,1]
 leaf_angle_mean    = [45.0]   # [deg] mean leaf inclination (spherical: mean 57.3, std 21.6)
 leaf_angle_std     = [20.0]   # [deg] its standard deviation
+wood_angle_mean    = [75.0]   # [deg] mean inclination of the wood surface (unpublished TLS data: 72-76)
+wood_angle_std     = [20.0]   # [deg] its standard deviation
+leaf_intercept_k   = [0.5320157154220796]   # [1/(m2/m2)] the rain and snow a unit of leaf area meets: clumping x G(1) (pft_traits.py)
+wood_intercept_k   = [0.11978294813160785]   # [1/(m2/m2)] the same, a unit of wood area
 storage_cushion        = [1.0]
 growth_resp_factor     = [0.3]
 leaf_turnover_rate_toc = [0.5]   # [1/yr]
@@ -108,7 +112,10 @@ wood_water_sat       = 1.0                  # [kg H2O/kgC]
 wood_psi50           = -2.0                 # [MPa]
 wood_kexp            = 2.0                  # [-]
 wood_kmax            = 3.2683981418222547   # [kg/m/s/MPa]
-vessel_curl          = 1.5                  # [-]
+# Leaf hydraulic conductance per unit leaf area, in series with the sapwood (docs/science/plant_hydraulics.md
+# eq. (10)): the mean of 10 BCI canopy species, whole leaf by high-pressure flowmeter in high light (Sack,
+# Tyree & Holbrook 2005, New Phytol 167:403-413, doi:10.1111/j.1469-8137.2005.01432.x, Fig. 2).
+leaf_kmax            = 10.5                 # [mmol/m2/s/MPa]
 root_beta            = 0.1                  # [-]
 root_depth_b1        = 1.114058             # [m]
 root_depth_b2        = 0.4223014            # [-]

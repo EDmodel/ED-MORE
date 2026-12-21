@@ -23,10 +23,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-try:
-    import tomllib
-except ModuleNotFoundError:          # Python < 3.11
-    import tomli as tomllib
+import tomllib
 
 import tower_conversions as conv  # noqa: E402  (the model's conversions, this folder)
 
@@ -83,6 +80,7 @@ UNITS = {
 # The saturation curves a provider may have made its VPD with [Pa, T in degC]. V3 checks the
 # declared one and names the best fit; RH is recovered through the declared one where it is missing.
 SATURATION_CURVES = {
+    "ambaum":            lambda tc: conv.sat_vapor_pressure(np.asarray(tc, dtype=float) + 273.15),
     "bolton":            lambda tc: 611.2 * np.exp(17.67 * tc / (tc + 243.5)),
     "alduchov_eskridge": lambda tc: 610.94 * np.exp(17.625 * tc / (tc + 243.04)),
     "tetens":            lambda tc: 610.78 * np.exp(17.27 * tc / (tc + 237.3)),
@@ -116,6 +114,7 @@ class Site:
     fluxes: dict = field(default_factory=dict)
     provider: dict = field(default_factory=dict)
     leaf_on_months: list = field(default_factory=lambda: list(range(1, 13)))
+    night_shortwave_max: float = 1.0e-3    # [clock].night_shortwave_max: V2's bound on the shortwave in model night
 
 
 def _require(table, key, where):
@@ -219,7 +218,8 @@ def read_site(path):
         wind_height=float(_require(heights, "wind_height", "heights")),
         pressure_height=float(_require(heights, "pressure_height", "heights")),
         variables=variables, gapfill=gapfill, fluxes=fluxes, provider=provider,
-        leaf_on_months=sorted(set(leaf_on)))
+        leaf_on_months=sorted(set(leaf_on)),
+        night_shortwave_max=float(clock.get("night_shortwave_max", 1.0e-3)))
 
 
 @dataclass
@@ -260,16 +260,19 @@ def read_tower(site):
     columns = {name: spec["column"] for name, spec in site.variables.items()}
     qc_columns = {}
     if site.input_format == "fluxnet":
-        qc_columns = {name: col + "_QC" for name, col in columns.items() if col.endswith("_F")}
+        # Every gap-filled FLUXNET column has a _QC column beside it: the consolidated TA_F, and the
+        # MDS-filled TA_F_MDS or SW_IN_F_MDS alike. A raw column (RH, PA) has none and is never filled.
+        qc_columns = {name: col + "_QC" for name, col in columns.items()}
     flux_columns = {name: spec["column"] for name, spec in site.fluxes.items() if "column" in spec}
     rule_columns = {spec["measured"]["column"] for spec in site.fluxes.values() if "measured" in spec}
     uncertainty_columns = dict(site.provider.get("uncertainty", {}))
     flux_qc = {}
     if site.input_format == "fluxnet":
         flux_qc = {name: col + "_QC" for name, col in flux_columns.items() if "measured" not in site.fluxes[name]}
-    wanted = ([site.timestamp] + list(columns.values()) + list(qc_columns.values()) + list(flux_columns.values())
+    wanted = ([site.timestamp] + list(columns.values()) + list(flux_columns.values())
               + sorted(rule_columns) + list(uncertainty_columns.values()))
-    optional = set(flux_qc.values())                      # a FLUXNET flux without a _QC column: present = measured
+    # A FLUXNET column without a _QC column: a variable was never filled, a flux is measured where present.
+    optional = set(flux_qc.values()) | set(qc_columns.values())
     raw = pd.read_csv(site.input_path, comment=site.comment, na_values=[str(m) for m in site.missing],
                       usecols=lambda c: c in wanted or c in optional, dtype={site.timestamp: str}, low_memory=False)
     missing_cols = [c for c in wanted if c not in raw.columns]
@@ -287,7 +290,7 @@ def read_tower(site):
             x = convert(x)
         values[name] = x
         flags = np.zeros(len(x), dtype=bool)
-        if name in qc_columns:
+        if name in qc_columns and qc_columns[name] in raw.columns:
             q = pd.to_numeric(raw[qc_columns[name]], errors="coerce").to_numpy()
             flags = np.nan_to_num(q, nan=0.0) > 0
         provider[name] = flags
@@ -369,9 +372,3 @@ def to_utc(stamps_local, utc_offset):
     """UTC stamps from stamps on a clock `utc_offset` hours ahead of UTC (Panama: -5)."""
     shift = np.timedelta64(int(round(utc_offset * 3600.0)), "s")
     return np.asarray(stamps_local, dtype="datetime64[s]") - shift
-
-
-def mean_cosz_of_intervals(stamps_utc, site):
-    """The model's window-mean cos z over each record's interval."""
-    start, _ = interval_bounds(stamps_utc, site.stamp, site.timestep)
-    return conv.window_mean_cosz(start, site.timestep, site.latitude, site.longitude)

@@ -1,0 +1,3035 @@
+{
+ "variant": null,
+ "config": "examples/example04_column_biophysics/sites/bci/calibration.toml",
+ "windows": {
+  "cal1_2016": [
+   "2016-01-01 00:00:00",
+   "cal",
+   10
+  ],
+  "val1_2017": [
+   "2017-02-01 00:00:00",
+   "val",
+   10
+  ],
+  "cal2_2016": [
+   "2016-03-07 00:00:00",
+   "cal",
+   10
+  ],
+  "val2_2017": [
+   "2017-03-13 00:00:00",
+   "val",
+   10
+  ],
+  "cal3_2017": [
+   "2017-04-04 00:00:00",
+   "cal",
+   10
+  ],
+  "val3_2016": [
+   "2016-04-09 00:00:00",
+   "val",
+   10
+  ],
+  "cal4_2015": [
+   "2015-06-18 00:00:00",
+   "cal",
+   10
+  ],
+  "val4_2017": [
+   "2017-06-13 00:00:00",
+   "val",
+   10
+  ],
+  "cal5_2016": [
+   "2016-07-07 00:00:00",
+   "cal",
+   10
+  ],
+  "val5_2017": [
+   "2017-08-01 00:00:00",
+   "val",
+   10
+  ],
+  "cal6_2015": [
+   "2015-09-11 00:00:00",
+   "cal",
+   10
+  ],
+  "val6_2016": [
+   "2016-08-26 00:00:00",
+   "val",
+   10
+  ],
+  "cal7_2015": [
+   "2015-11-06 00:00:00",
+   "cal",
+   10
+  ],
+  "val7_2016": [
+   "2016-10-13 00:00:00",
+   "val",
+   10
+  ],
+  "cal8_2015": [
+   "2015-12-22 00:00:00",
+   "cal",
+   10
+  ],
+  "val8_2016": [
+   "2016-12-14 00:00:00",
+   "val",
+   10
+  ],
+  "seasonal_2016": [
+   "2016-01-10 00:00:00",
+   "seasonal",
+   120
+  ],
+  "seasonal_2017": [
+   "2016-12-30 00:00:00",
+   "seasonal",
+   120
+  ]
+ },
+ "registry": {
+  "leaf_reflect_nir": {
+   "state": "fixed",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": "held at the PFT file's value with the albedo target off (owner, 2026-10-04): at realistic leaf optics the model's canopy reflects too much NIR, and the albedo pushed the leaf's reflectance to 0.32 (prior z -3.1; reflectance + transmittance 0.57 against ~0.70 for tropical leaves) to make up for it. Revisit with the canopy's structure (clumping, wood optics)"
+  },
+  "leaf_transmit_nir": {
+   "state": "optional",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": "the albedo sees the leaf's NIR reflectance and transmittance only as their sum: fit one of the two"
+  },
+  "leaf_reflect_vis": {
+   "state": "optional",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": "a tower barely sees the visible optics: the leaf absorbs most of the PAR at any value in the range"
+  },
+  "leaf_transmit_vis": {
+   "state": "optional",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": "a tower barely sees the visible optics: the leaf absorbs most of the PAR at any value in the range"
+  },
+  "leaf_clumping": {
+   "state": "fixed",
+   "kind": "effective",
+   "scope": "site",
+   "reason": "held at the base value (0.80: ED2's tropical trees and lianas; FATES uses 0.85 for broadleaf evergreen tropical trees): the albedo cannot tell it from the leaf NIR reflectance (Jacobian correlation 0.986), and the fits sent it to either bound with the energy targets' treatment (owner, 2026-10-02)"
+  },
+  "leaf_angle_mean": {
+   "state": "fit",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": ""
+  },
+  "vcmax25": {
+   "state": "fit",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": ""
+  },
+  "theta_j": {
+   "state": "fixed",
+   "kind": "effective",
+   "scope": "plant_type",
+   "reason": "held at the PFT file's value (0.7 in the reference PFTs: the effective curvature of a mean-light cohort). A tower cannot tell it from the canopy's light distribution or from the error in its respiration; fit 3 drove it to its floor to absorb the GPP offset. Revisit with sunlit/shaded leaves (see docs/ROADMAP.md)"
+  },
+  "jmax_vcmax_ratio": {
+   "state": "fixed",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": "fixed at Kattge & Knorr (2007) for the site's growth temperature (2.59 - 0.035 T), computed from the forcing; a shape key, never fitted beside kappa (best-practice plan \u00a73.5, \u00a74.3)"
+  },
+  "phi_psii": {
+   "state": "fixed",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": "the electron yield of linear transport in low light (0.74: 0.37 electrons per absorbed photon, the measured maximum CO2 yield 0.093 of Long et al. 1993 at 4 electrons per CO2). A tower's dim-light GPP cannot tell it from the error in the tower's respiration, so the leaf measurements set it"
+  },
+  "ds_vcmax": {
+   "state": "fixed",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": "fixed at Kattge & Knorr (2007) for the site's growth temperature (668.39 - 1.07 T), computed from the forcing (best-practice plan \u00a73.5)"
+  },
+  "ds_jmax": {
+   "state": "fixed",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": "fixed at Kattge & Knorr (2007) for the site's growth temperature (659.70 - 0.75 T), computed from the forcing (best-practice plan \u00a73.5)"
+  },
+  "ea_vcmax": {
+   "state": "optional",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": ""
+  },
+  "ea_jmax": {
+   "state": "optional",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": ""
+  },
+  "capacity_low_temp": {
+   "state": "optional",
+   "kind": "effective",
+   "scope": "plant_type",
+   "reason": "it acts only in the cold: windows at leaf temperatures of about 5-15 C (an evergreen's spring) inform it, summer windows barely"
+  },
+  "stomatal_g1": {
+   "state": "fit",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": ""
+  },
+  "stomatal_g0": {
+   "state": "fit",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": ""
+  },
+  "z0m_ratio": {
+   "state": "fit",
+   "kind": "effective",
+   "scope": "site",
+   "reason": ""
+  },
+  "d_ratio": {
+   "state": "optional",
+   "kind": "effective",
+   "scope": "site",
+   "reason": "it moves the fluxes as z0m_ratio does: fit one of the two"
+  },
+  "leaf_width": {
+   "state": "optional",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": "it sets only the leaves' boundary-layer conductance, which a tower's fluxes barely inform"
+  },
+  "dsl_dmax": {
+   "state": "optional",
+   "kind": "effective",
+   "scope": "site",
+   "reason": "it sets only soil evaporation, a small part of LE under a closed canopy"
+  },
+  "litter_area_per_mass": {
+   "state": "optional",
+   "kind": "trait",
+   "scope": "site",
+   "reason": "it sets only how much of the ground the litter covers, 1 - exp(-clumping x area_per_mass x matter): a forest floor's litter covers nearly all of it at any value in the range, and a tower sees the rest only through the ground's albedo and the bare soil's evaporation"
+  },
+  "leaf_surf_water_max": {
+   "state": "fixed",
+   "kind": "effective",
+   "scope": "plant_type",
+   "reason": "the tower does not see the wet canopy: at BCI FLAG gap-fills every raining hour and 56 % of the three hours after (an open-path analyser's usual loss), so a fit tunes it on dry hours only (owner, 2026-10-02). A tower that measures through rain may fit it"
+  },
+  "wood_surf_water_max": {
+   "state": "fixed",
+   "kind": "effective",
+   "scope": "plant_type",
+   "reason": "as leaf_surf_water_max; the tower cannot tell the wood's surface water from the leaf's"
+  },
+  "intercept_k": {
+   "state": "optional",
+   "kind": "effective",
+   "scope": "site",
+   "reason": "it acts only through the wet canopy, which a tower that gap-fills its rain hours never samples, and its response can be rough"
+  },
+  "wstress_sref_stomata": {
+   "state": "fit",
+   "kind": "effective",
+   "scope": "plant_type",
+   "reason": ""
+  },
+  "stomata_psi_onset": {
+   "state": "fixed",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": "held at half the PFT's turgor-loss point (owner, 2026-10-04): the BCI fit took it to its bound (-0.16 MPa, prior z +2.6), set by the ten-day windows' upwelling longwave and LE rather than the drought runs (test T6), and traded it against stomatal_g1 (correlation 0.91). wstress_sref_stomata carries the drought response"
+  },
+  "root_beta": {
+   "state": "optional",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": ""
+  },
+  "rd_vcmax_ratio": {
+   "state": "fixed",
+   "kind": "trait",
+   "scope": "plant_type",
+   "reason": "night NEE leaves the fast fit (owner, 2026-10-02); the target that informed it pulled it to its floor"
+  },
+  "kappa": {
+   "state": "fit",
+   "kind": "observation",
+   "scope": "observation",
+   "reason": ""
+  }
+ },
+ "keys": {
+  "leaf_angle_mean": {
+   "kind": "trait",
+   "scope": "plant_type",
+   "range": [
+    10.0,
+    80.0
+   ],
+   "default": 45.0,
+   "prior_centre": 45.0,
+   "prior_sd_u": 0.5714285714285714,
+   "prior_source": "the PFT file's value, +-10 degrees; spherical leaves average 57.3. The range is what a canopy can do"
+  },
+  "vcmax25": {
+   "kind": "trait",
+   "scope": "plant_type",
+   "range": [
+    10.0,
+    150.0
+   ],
+   "default": 45.0,
+   "prior_centre": 44.65384724965108,
+   "prior_sd_u": 0.7467903782674677,
+   "prior_source": "EEO: the coordination of the Rubisco- and light-limited rates at the site's growing-season daytime climate, with ED-MORE's own leaf (priors.py; Wang et al. 2017, Smith et al. 2019)"
+  },
+  "stomatal_g1": {
+   "kind": "trait",
+   "scope": "plant_type",
+   "range": [
+    0.5,
+    15.0
+   ],
+   "default": 3.0,
+   "prior_centre": 2.78017094375068,
+   "prior_sd_u": 0.5880743319919995,
+   "prior_source": "EEO: the least-cost optimum at the site's growing-season daytime climate (priors.py; Prentice et al. 2014, Stocker et al. 2020, beta 146)"
+  },
+  "stomatal_g0": {
+   "kind": "trait",
+   "scope": "plant_type",
+   "range": [
+    0.0001,
+    0.1
+   ],
+   "default": 0.01,
+   "prior_centre": 0.01,
+   "prior_sd_u": 0.6514417228548774,
+   "prior_source": "the PFT file's value, a factor e either way: the residual conductance is poorly known"
+  },
+  "z0m_ratio": {
+   "kind": "effective",
+   "scope": "site",
+   "range": [
+    0.02,
+    0.3
+   ],
+   "default": 0.13,
+   "prior_centre": 0.13,
+   "prior_sd_u": 0.5989304812834225,
+   "prior_source": "the base value (ED2 0.13), +-0.04: closed canopies give z0/h of about 0.06-0.15 (Raupach 1994). Effective: it carries the canopy-air scheme's errors"
+  },
+  "wstress_sref_stomata": {
+   "kind": "effective",
+   "scope": "plant_type",
+   "range": [
+    0.1,
+    10.0
+   ],
+   "default": 2.0,
+   "prior_centre": 2.0,
+   "prior_sd_u": 0.668600194678462,
+   "prior_source": "the PFT file's value, a factor 2 either way (Sabot et al. 2022 fit 0.5-5 across species)"
+  },
+  "kappa": {
+   "kind": "observation",
+   "scope": "observation",
+   "range": [
+    0.4,
+    1.0
+   ],
+   "default": 0.65,
+   "prior_centre": 0.65,
+   "prior_sd_u": 0.6857142857142857,
+   "prior_source": "best-practice plan \u00a73.3: the tower's respiration is about the soil chambers' alone; the provider's note on the above-ground share (40-50 %)"
+  }
+ },
+ "climate_priors": {
+  "climate": {
+   "t_growth_c": 25.477271091613602,
+   "t_day_k": 299.41852685693163,
+   "vpd_day_pa": 530.9597058248255,
+   "e_day_pa": 2895.0737997698643,
+   "p_day_pa": 99282.15194664603,
+   "par_day": 843.0264648786839,
+   "years": [
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017
+   ],
+   "leaf_on_months": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12
+   ]
+  },
+  "kattge_knorr": {
+   "jmax_vcmax_ratio": 1.6982955117935237,
+   "ds_vcmax": 641.1293199319734,
+   "ds_jmax": 640.5920466812898
+  },
+  "co2_ppm": 399.2803333333334,
+  "eeo": {
+   "vcmax25": {
+    "eeo": 44.65384724965108
+   },
+   "stomatal_g1": {
+    "eeo": 2.78017094375068,
+    "meta": {
+     "centre": 3.77,
+     "log_sd": 0.35,
+     "source": "Lin et al. 2015 (Nature Climate Change 5, 459-464, Fig. 2e): tropical rainforest trees, 167 species"
+    },
+    "plant_type": "tropical_evergreen_broadleaf",
+    "meta_apart_sd": 0.8701788145429774
+   }
+  }
+ },
+ "kattge_knorr": [
+  [
+   "pft",
+   "pft.jmax_vcmax_ratio",
+   1,
+   1.6982955117935237
+  ],
+  [
+   "main",
+   "leaf_physiology.ds_vcmax",
+   null,
+   641.1293199319734
+  ],
+  [
+   "main",
+   "leaf_physiology.ds_jmax",
+   null,
+   640.5920466812898
+  ]
+ ],
+ "data": {
+  "filters": {
+   "lw_up": {
+    "counts": [
+     [
+      "measured",
+      35147
+     ],
+     [
+      "forcing observed",
+      34180
+     ]
+    ],
+    "diurnal": {
+     "0": [
+      456.2872803859771,
+      456.2872803859771,
+      1421,
+      1421
+     ],
+     "1": [
+      455.50472374799904,
+      455.50472374799904,
+      1426,
+      1426
+     ],
+     "2": [
+      454.7936346303361,
+      454.7936346303361,
+      1425,
+      1425
+     ],
+     "3": [
+      454.1163625303149,
+      454.1163625303149,
+      1425,
+      1425
+     ],
+     "4": [
+      453.5541355477801,
+      453.5541355477801,
+      1426,
+      1426
+     ],
+     "5": [
+      453.13477492876206,
+      453.13477492876206,
+      1426,
+      1426
+     ],
+     "6": [
+      453.2785484956892,
+      453.2785484956892,
+      1426,
+      1426
+     ],
+     "7": [
+      458.73046254128076,
+      458.73046254128076,
+      1426,
+      1426
+     ],
+     "8": [
+      468.9656548299933,
+      468.9656548299933,
+      1425,
+      1425
+     ],
+     "9": [
+      478.60457573213074,
+      478.60457573213074,
+      1421,
+      1421
+     ],
+     "10": [
+      485.7198543605557,
+      485.7198543605557,
+      1422,
+      1422
+     ],
+     "11": [
+      489.47197747034323,
+      489.47197747034323,
+      1417,
+      1417
+     ],
+     "12": [
+      489.6913321658346,
+      489.6913321658346,
+      1418,
+      1418
+     ],
+     "13": [
+      487.77731302876947,
+      487.77731302876947,
+      1418,
+      1418
+     ],
+     "14": [
+      483.77781556800625,
+      483.77781556800625,
+      1423,
+      1423
+     ],
+     "15": [
+      478.9536720124809,
+      478.9536720124809,
+      1428,
+      1428
+     ],
+     "16": [
+      473.487270758928,
+      473.487270758928,
+      1426,
+      1426
+     ],
+     "17": [
+      467.508909870394,
+      467.508909870394,
+      1427,
+      1427
+     ],
+     "18": [
+      461.99095223163135,
+      461.99095223163135,
+      1424,
+      1424
+     ],
+     "19": [
+      459.74301957104154,
+      459.74301957104154,
+      1426,
+      1426
+     ],
+     "20": [
+      458.932936695821,
+      458.932936695821,
+      1426,
+      1426
+     ],
+     "21": [
+      458.291292612993,
+      458.291292612993,
+      1425,
+      1425
+     ],
+     "22": [
+      457.5866595876748,
+      457.5866595876748,
+      1426,
+      1426
+     ],
+     "23": [
+      457.02290409296023,
+      457.02290409296023,
+      1427,
+      1427
+     ]
+    }
+   },
+   "le": {
+    "counts": [
+     [
+      "measured",
+      51984
+     ],
+     [
+      "forcing observed",
+      28746
+     ],
+     [
+      "daytime",
+      13680
+     ]
+    ],
+    "diurnal": {
+     "6": [
+      8.083500276699297,
+      8.083500276699297,
+      554,
+      554
+     ],
+     "7": [
+      33.79189486820844,
+      33.79189486820844,
+      1204,
+      1204
+     ],
+     "8": [
+      93.02822218080756,
+      93.02822218080756,
+      1195,
+      1195
+     ],
+     "9": [
+      163.55008170738415,
+      163.55008170738415,
+      1229,
+      1229
+     ],
+     "10": [
+      215.19758498876564,
+      215.19758498876564,
+      1211,
+      1211
+     ],
+     "11": [
+      239.8371328392389,
+      239.8371328392389,
+      1187,
+      1187
+     ],
+     "12": [
+      246.51880409107878,
+      246.51880409107878,
+      1173,
+      1173
+     ],
+     "13": [
+      230.85674475016486,
+      230.85674475016486,
+      1150,
+      1150
+     ],
+     "14": [
+      199.318370119974,
+      199.318370119974,
+      1127,
+      1127
+     ],
+     "15": [
+      156.6575764252777,
+      156.6575764252777,
+      1075,
+      1075
+     ],
+     "16": [
+      97.53686442516523,
+      97.53686442516523,
+      1091,
+      1091
+     ],
+     "17": [
+      45.583835457148375,
+      45.583835457148375,
+      1110,
+      1110
+     ],
+     "18": [
+      22.003771091555755,
+      22.003771091555755,
+      374,
+      374
+     ]
+    }
+   },
+   "h": {
+    "counts": [
+     [
+      "measured",
+      51984
+     ],
+     [
+      "forcing observed",
+      28746
+     ],
+     [
+      "daytime",
+      13680
+     ]
+    ],
+    "diurnal": {
+     "6": [
+      -14.596565239054568,
+      -14.596565239054568,
+      554,
+      554
+     ],
+     "7": [
+      13.162420795299306,
+      13.162420795299306,
+      1204,
+      1204
+     ],
+     "8": [
+      91.850501033577,
+      91.850501033577,
+      1195,
+      1195
+     ],
+     "9": [
+      177.12593294508437,
+      177.12593294508437,
+      1229,
+      1229
+     ],
+     "10": [
+      245.9230605719501,
+      245.9230605719501,
+      1211,
+      1211
+     ],
+     "11": [
+      288.89717475726843,
+      288.89717475726843,
+      1187,
+      1187
+     ],
+     "12": [
+      313.56168183913854,
+      313.56168183913854,
+      1173,
+      1173
+     ],
+     "13": [
+      303.65314980340685,
+      303.65314980340685,
+      1150,
+      1150
+     ],
+     "14": [
+      265.08643748687894,
+      265.08643748687894,
+      1127,
+      1127
+     ],
+     "15": [
+      201.6909038666406,
+      201.6909038666406,
+      1075,
+      1075
+     ],
+     "16": [
+      113.17806614171111,
+      113.17806614171111,
+      1091,
+      1091
+     ],
+     "17": [
+      29.041156621467373,
+      29.041156621467373,
+      1110,
+      1110
+     ],
+     "18": [
+      -14.390109419672532,
+      -14.390109419672532,
+      374,
+      374
+     ]
+    }
+   },
+   "gpp": {
+    "counts": [
+     [
+      "measured",
+      60252
+     ],
+     [
+      "forcing observed",
+      28977
+     ],
+     [
+      "daytime",
+      13781
+     ],
+     [
+      "u* >= 0.4",
+      10272
+     ]
+    ],
+    "diurnal": {
+     "6": [
+      3.7510783843785815,
+      4.30201122751118,
+      560,
+      161
+     ],
+     "7": [
+      7.255389052867895,
+      8.412992468668797,
+      1215,
+      497
+     ],
+     "8": [
+      13.573770424985124,
+      15.075317397481744,
+      1207,
+      680
+     ],
+     "9": [
+      18.67359915456602,
+      19.73273356915596,
+      1234,
+      818
+     ],
+     "10": [
+      21.40026128850815,
+      22.0173931124651,
+      1217,
+      899
+     ],
+     "11": [
+      21.860931441700842,
+      22.186846829649536,
+      1191,
+      977
+     ],
+     "12": [
+      21.778101636542587,
+      22.10562307417108,
+      1179,
+      1044
+     ],
+     "13": [
+      20.312590880389806,
+      20.620646246800415,
+      1155,
+      1047
+     ],
+     "14": [
+      18.889358971990493,
+      19.245112326037756,
+      1135,
+      1035
+     ],
+     "15": [
+      16.111534486777607,
+      16.574983895384992,
+      1085,
+      975
+     ],
+     "16": [
+      11.788676476654006,
+      12.519498585742024,
+      1102,
+      942
+     ],
+     "17": [
+      6.504801898620685,
+      6.89356800658623,
+      1122,
+      893
+     ],
+     "18": [
+      3.3139740910937463,
+      3.0551182575669817,
+      379,
+      304
+     ]
+    }
+   },
+   "ustar": {
+    "counts": [
+     [
+      "measured",
+      60252
+     ],
+     [
+      "forcing observed",
+      28977
+     ],
+     [
+      "daytime",
+      13781
+     ]
+    ],
+    "diurnal": {
+     "6": [
+      0.3308054201842395,
+      0.3308054201842395,
+      560,
+      560
+     ],
+     "7": [
+      0.4009308545292218,
+      0.4009308545292218,
+      1215,
+      1215
+     ],
+     "8": [
+      0.48167290658573014,
+      0.48167290658573014,
+      1207,
+      1207
+     ],
+     "9": [
+      0.5439426132173228,
+      0.5439426132173228,
+      1234,
+      1234
+     ],
+     "10": [
+      0.5947702835103031,
+      0.5947702835103031,
+      1217,
+      1217
+     ],
+     "11": [
+      0.6612819837744506,
+      0.6612819837744506,
+      1191,
+      1191
+     ],
+     "12": [
+      0.71952696062055,
+      0.71952696062055,
+      1179,
+      1179
+     ],
+     "13": [
+      0.7607642500308112,
+      0.7607642500308112,
+      1155,
+      1155
+     ],
+     "14": [
+      0.7777767685414317,
+      0.7777767685414317,
+      1135,
+      1135
+     ],
+     "15": [
+      0.7671257319787496,
+      0.7671257319787496,
+      1085,
+      1085
+     ],
+     "16": [
+      0.7139915664427532,
+      0.7139915664427532,
+      1102,
+      1102
+     ],
+     "17": [
+      0.6408503618429534,
+      0.6408503618429534,
+      1122,
+      1122
+     ],
+     "18": [
+      0.6357249047630921,
+      0.6357249047630921,
+      379,
+      379
+     ]
+    }
+   }
+  },
+  "ustar": {
+   "lw_up": {
+    "rule": null,
+    "diagnostic": null,
+    "reason": "no u* filter",
+    "ustar_min": null
+   },
+   "le": {
+    "rule": "diagnostic",
+    "diagnostic": {
+     "outcome": "flat",
+     "threshold": 0.0,
+     "records": 20400,
+     "driver": "rnet",
+     "by_driver_class": [
+      "rising",
+      "flat",
+      "flat",
+      "flat"
+     ],
+     "ratio": [
+      [
+       0.30043490069894013,
+       0.33441188048186465,
+       0.39637043083826184,
+       0.41564398700005606,
+       0.42768513569783917,
+       0.4434430309721108,
+       0.5038761107142281,
+       0.5870534140099775,
+       0.6268322449798319,
+       0.6627720273161869
+      ],
+      [
+       0.42776033083199255,
+       0.3752089986004701,
+       0.40546281567916653,
+       0.45045015913890313,
+       0.4355649875983446,
+       0.4432924178438144,
+       0.4494368691359378,
+       0.4687687458133734,
+       0.49224411184352435,
+       0.48615680608915124
+      ],
+      [
+       0.43042555172695424,
+       0.40921319823852287,
+       0.43486213719302963,
+       0.4248426305701817,
+       0.4406347850372891,
+       0.45089308006146295,
+       0.43302505664153607,
+       0.4430592478357673,
+       0.4550180100420978,
+       0.4260906063731722
+      ],
+      [
+       null,
+       null,
+       0.4196690727498878,
+       0.4232464456964067,
+       0.4210649549626296,
+       0.4623067775214541,
+       0.4279673968907985,
+       0.42238032689358007,
+       0.41953881981978675,
+       0.3742978100339468
+      ]
+     ],
+     "classes": [
+      0.0,
+      0.15,
+      0.2,
+      0.25,
+      0.3,
+      0.35,
+      0.4,
+      0.5,
+      0.6,
+      0.8,
+      3.0
+     ],
+     "driver_class_edges": [
+      50.010075,
+      197.185166666667,
+      377.954633333333,
+      582.615683333333,
+      949.288
+     ],
+     "bootstrap": {
+      "n": 200,
+      "threshold_p05_p50_p95": [
+       0.0,
+       0.0,
+       0.25
+      ],
+      "outcome_share": {
+       "flat": 0.78,
+       "plateau": 0.22
+      }
+     }
+    },
+    "reason": "the ratio is flat: no filter",
+    "ustar_min": null
+   },
+   "h": {
+    "rule": "diagnostic",
+    "diagnostic": {
+     "outcome": "rising",
+     "threshold": null,
+     "records": 20400,
+     "driver": "rnet",
+     "by_driver_class": [
+      "rising",
+      "rising",
+      "rising",
+      "rising"
+     ],
+     "ratio": [
+      [
+       0.0699211979228031,
+       0.10015247271417761,
+       0.10887523269714433,
+       0.10996310923606047,
+       0.1247483511088929,
+       0.11893003940964196,
+       0.12345785589267147,
+       0.11531234083486266,
+       0.16392084156239978,
+       0.3290731171571214
+      ],
+      [
+       0.13413574959098212,
+       0.1587768327785569,
+       0.15928755399811625,
+       0.18664958657139386,
+       0.17779976145815565,
+       0.1809718903103431,
+       0.199258285342018,
+       0.21126765003632633,
+       0.2457346508931271,
+       0.35408542804574955
+      ],
+      [
+       0.15691481334916876,
+       0.16912217638906363,
+       0.17775014438749615,
+       0.18750401929835714,
+       0.214678707957188,
+       0.2188659522511673,
+       0.2316269837162236,
+       0.23995713842141383,
+       0.2626078189974692,
+       0.3587792282114492
+      ],
+      [
+       null,
+       null,
+       0.21406636993328912,
+       0.24104449559003088,
+       0.2272739506659565,
+       0.2466837071495882,
+       0.2564124400229418,
+       0.26715584707336243,
+       0.2958197733785042,
+       0.38169715316468417
+      ]
+     ],
+     "classes": [
+      0.0,
+      0.15,
+      0.2,
+      0.25,
+      0.3,
+      0.35,
+      0.4,
+      0.5,
+      0.6,
+      0.8,
+      3.0
+     ],
+     "driver_class_edges": [
+      50.010075,
+      197.185166666667,
+      377.954633333333,
+      582.615683333333,
+      949.288
+     ],
+     "bootstrap": {
+      "n": 200,
+      "threshold_p05_p50_p95": null,
+      "outcome_share": {
+       "rising": 1.0
+      }
+     }
+    },
+    "reason": "still rising at the top u* classes: no filter (the observation model's job)",
+    "ustar_min": null
+   },
+   "gpp": {
+    "rule": "provider",
+    "diagnostic": {
+     "outcome": "plateau",
+     "threshold": 0.325,
+     "records": 11261,
+     "driver": "par",
+     "by_driver_class": [
+      "plateau",
+      "plateau",
+      "plateau",
+      "plateau"
+     ],
+     "ratio": [
+      [
+       0.021962393829988013,
+       0.02618060545048065,
+       0.023808647450818586,
+       0.027877374213611063,
+       0.02816802814122522,
+       0.030513315428934016,
+       0.0312929026662597,
+       0.03507649740049916,
+       0.03341117884475979,
+       0.029123080104224385
+      ],
+      [
+       0.01891852216640101,
+       0.019428620761207334,
+       0.02024954501043663,
+       0.02101756069621081,
+       0.021631921674062367,
+       0.022148192499134554,
+       0.023480784857912246,
+       0.024863620247898687,
+       0.024557831524536618,
+       0.022198751511675576
+      ],
+      [
+       0.015571598601610845,
+       0.014505915579605688,
+       0.016257929228114035,
+       0.01683452971193582,
+       0.017055499247563107,
+       0.017257866446162114,
+       0.017969655348269546,
+       0.01840215787922622,
+       0.018440229567642703,
+       0.01712024740173449
+      ],
+      [
+       null,
+       null,
+       0.011236780261643224,
+       0.011887190677788324,
+       0.011771744782877604,
+       0.011745814812949605,
+       0.011610762545411834,
+       0.012455978319796893,
+       0.012742582843934482,
+       0.011751551059949539
+      ]
+     ],
+     "classes": [
+      0.0,
+      0.15,
+      0.2,
+      0.25,
+      0.3,
+      0.35,
+      0.4,
+      0.5,
+      0.6,
+      0.8,
+      3.0
+     ],
+     "driver_class_edges": [
+      100.033333333333,
+      474.483333333333,
+      955.816666666667,
+      1476.16666666667,
+      2479.33333333333
+     ],
+     "bootstrap": {
+      "n": 200,
+      "threshold_p05_p50_p95": [
+       0.15,
+       0.3,
+       0.35
+      ],
+      "outcome_share": {
+       "plateau": 1.0
+      }
+     }
+    },
+    "reason": "the provider's CO2 threshold",
+    "ustar_min": 0.4
+   },
+   "ustar": {
+    "rule": null,
+    "diagnostic": null,
+    "reason": "no u* filter",
+    "ustar_min": null
+   }
+  },
+  "windows": {
+   "slots": {
+    "1": {
+     "cal": [
+      "2016-01-01",
+      0.986
+     ],
+     "val": [
+      "2017-02-01",
+      0.974
+     ]
+    },
+    "2": {
+     "cal": [
+      "2016-03-07",
+      1.0
+     ],
+     "val": [
+      "2017-03-13",
+      0.938
+     ]
+    },
+    "3": {
+     "cal": [
+      "2017-04-04",
+      0.992
+     ],
+     "val": [
+      "2016-04-09",
+      0.988
+     ]
+    },
+    "4": {
+     "cal": [
+      "2015-06-18",
+      0.944
+     ],
+     "val": [
+      "2017-06-13",
+      0.86
+     ]
+    },
+    "5": {
+     "cal": [
+      "2016-07-07",
+      0.883
+     ],
+     "val": [
+      "2017-08-01",
+      0.828
+     ]
+    },
+    "6": {
+     "cal": [
+      "2015-09-11",
+      0.911
+     ],
+     "val": [
+      "2016-08-26",
+      0.849
+     ]
+    },
+    "7": {
+     "cal": [
+      "2015-11-06",
+      0.902
+     ],
+     "val": [
+      "2016-10-13",
+      0.872
+     ]
+    },
+    "8": {
+     "cal": [
+      "2015-12-22",
+      0.987
+     ],
+     "val": [
+      "2016-12-14",
+      0.948
+     ]
+    }
+   },
+   "source": "the rule (data_rules.select_windows)"
+  },
+  "seasonal": {
+   "years": [
+    {
+     "year": 2012,
+     "end": "2012-09-09",
+     "deficit_mm": 54.50765038914561,
+     "coverage": 0.0,
+     "usable": false,
+     "why_not": [
+      "deficit under 100 mm",
+      "starts before the chains' lead",
+      "coverage 0.00 under 0.5"
+     ]
+    },
+    {
+     "year": 2013,
+     "end": "2013-05-08",
+     "deficit_mm": 642.6904168121422,
+     "coverage": 0.0,
+     "usable": false,
+     "why_not": [
+      "coverage 0.00 under 0.5"
+     ]
+    },
+    {
+     "year": 2014,
+     "end": "2014-05-05",
+     "deficit_mm": 900.9299041600372,
+     "coverage": 0.0,
+     "usable": false,
+     "why_not": [
+      "coverage 0.00 under 0.5"
+     ]
+    },
+    {
+     "year": 2015,
+     "end": "2015-08-13",
+     "deficit_mm": 893.7563504942896,
+     "coverage": 0.242,
+     "usable": false,
+     "why_not": [
+      "coverage 0.24 under 0.5"
+     ]
+    },
+    {
+     "year": 2016,
+     "end": "2016-05-09",
+     "deficit_mm": 1331.51518433735,
+     "coverage": 0.932,
+     "usable": true,
+     "why_not": []
+    },
+    {
+     "year": 2017,
+     "end": "2017-04-29",
+     "deficit_mm": 698.0414460337424,
+     "coverage": 0.809,
+     "usable": true,
+     "why_not": []
+    }
+   ],
+   "runs": [
+    [
+     "seasonal_2016",
+     "2016-01-10",
+     120
+    ],
+    [
+     "seasonal_2017",
+     "2016-12-30",
+     120
+    ]
+   ]
+  },
+  "range_coverage": {
+   "sw_in": {
+    "record": [
+     12.625298254999969,
+     1024.7062175
+    ],
+    "kept": [
+     0.0,
+     1127.03866666667
+    ],
+    "share": 1.0
+   },
+   "tair": {
+    "record": [
+     295.8811185666666,
+     302.65571153333326
+    ],
+    "kept": [
+     295.159545,
+     305.94608333333326
+    ],
+    "share": 1.0
+   },
+   "vpd": {
+    "record": [
+     0.0,
+     1406.3592511323232
+    ],
+    "kept": [
+     0.0,
+     2263.90455736968
+    ],
+    "share": 1.0
+   },
+   "deficit_mm": {
+    "record": [
+     -1310.1226064216346,
+     0.0
+    ],
+    "kept": [
+     -1331.51518433735,
+     -59.59746124639679
+    ],
+    "share": 0.9545100123039808
+   }
+  },
+  "closure": {
+   "valid_days": 1022,
+   "days": 1886,
+   "daily_closure_median": 0.7476507741109932,
+   "f_median": 1.3330820755801214,
+   "f_p10_p90": [
+    1.1639186241672188,
+    1.527807815165231
+   ],
+   "attribution": {
+    "rises_by_vpd_class": {
+     "h": [
+      0.5254420779295168,
+      0.44249843050399074,
+      0.5599007028476692,
+      0.63716888841636
+     ],
+     "le": [
+      0.22581358569346555,
+      0.01980771908540424,
+      -0.08989162388986793,
+      -0.14498912857056356
+     ]
+    },
+    "rises": {
+     "h": 0.542671390388593,
+     "le": -0.035041952402231846
+    },
+    "records": 20400
+   },
+   "shares": {
+    "h": 1.0,
+    "le": 0.0
+   },
+   "reason": "H/Rnet rises with u* (+54%), LE/Rnet does not (-4%): the gap is H's"
+  },
+  "sigma": {
+   "le": {
+    "source": "paired days",
+    "flux": "le",
+    "sigma_abs": 10.4528641398494,
+    "sigma_rel": 0.2857732643006068,
+    "estimate": {
+     "pairs": 9371,
+     "bin_level": [
+      0.885502764490606,
+      2.5688434016065615,
+      4.346311413829267,
+      6.2995780168257545,
+      8.634994528556023,
+      11.432178931548469,
+      15.321513319446725,
+      21.621236648783015,
+      37.80432698023504,
+      155.06039554370844
+     ],
+     "bin_sigma": [
+      7.8796723709417416,
+      8.711480388005935,
+      9.546460184337695,
+      10.32570925917378,
+      12.487551320817376,
+      12.915830745457072,
+      14.527791919481743,
+      18.993929252290332,
+      32.60153658877771,
+      51.9786592326235
+     ]
+    }
+   },
+   "h": {
+    "source": "paired days",
+    "flux": "h",
+    "sigma_abs": 8.908379068827069,
+    "sigma_rel": 0.14248129301180024,
+    "estimate": {
+     "pairs": 9371,
+     "bin_level": [
+      3.6692244583225597,
+      9.910672396265664,
+      15.118180354740232,
+      20.02100864391166,
+      24.786974661259077,
+      29.650235469320094,
+      34.7473924875206,
+      41.13233636375569,
+      51.89411143871413,
+      138.83672272373104
+     ],
+     "bin_sigma": [
+      9.28369112273604,
+      9.098172645195742,
+      8.908379068827069,
+      10.623404539943888,
+      10.397766503931743,
+      11.140195161721584,
+      11.5638384587327,
+      12.974505913789315,
+      15.963685154087214,
+      27.35067415365375
+     ]
+    }
+   },
+   "gpp": {
+    "source": "paired days",
+    "flux": "nee",
+    "sigma_abs": 2.163810976134719,
+    "sigma_rel": 0.17123093123127642,
+    "estimate": {
+     "pairs": 9371,
+     "bin_level": [
+      0.3537376902277403,
+      1.0337602483102657,
+      1.6084202482843843,
+      2.1064998892966664,
+      2.6060545618994047,
+      3.124225810551336,
+      3.7295229235679845,
+      4.591184174034631,
+      6.290763782778677,
+      14.027424227192013
+     ],
+     "bin_sigma": [
+      2.4092884728844095,
+      2.477828469714161,
+      2.163810976134719,
+      2.233286602606472,
+      2.3293983866789056,
+      2.1861762408993544,
+      2.432471471538696,
+      2.917455144319899,
+      3.9213064889735567,
+      4.311018642726735
+     ]
+    }
+   }
+  },
+  "tower_checks": {
+   "V1_axis": {
+    "records": 90528,
+    "first": "2012-07-03T00:00:00",
+    "last": "2017-08-31T23:30:00"
+   },
+   "V4_bounds": {
+    "Tair": {
+     "present": 90528,
+     "out_of_bounds": 0
+    },
+    "RH": {
+     "present": 90528,
+     "out_of_bounds": 0
+    },
+    "VPD": {
+     "present": 90528,
+     "out_of_bounds": 0
+    },
+    "PSurf": {
+     "present": 90528,
+     "out_of_bounds": 0
+    },
+    "Rainf": {
+     "present": 90528,
+     "out_of_bounds": 0
+    },
+    "SWdown": {
+     "present": 90528,
+     "out_of_bounds": 0
+    },
+    "LWdown": {
+     "present": 35147,
+     "out_of_bounds": 0
+    },
+    "Wind": {
+     "present": 77730,
+     "out_of_bounds": 212
+    },
+    "PAR": {
+     "present": 34711,
+     "out_of_bounds": 0
+    }
+   },
+   "V4_flux_bounds": {
+    "SW_out": {
+     "present": 68300,
+     "out_of_bounds": 0
+    },
+    "LW_out": {
+     "present": 35147,
+     "out_of_bounds": 0
+    },
+    "Rnet": {
+     "present": 68300,
+     "out_of_bounds": 0
+    },
+    "LE": {
+     "present": 90528,
+     "out_of_bounds": 0
+    },
+    "H": {
+     "present": 90528,
+     "out_of_bounds": 0
+    },
+    "NEE": {
+     "present": 60252,
+     "out_of_bounds": 0
+    },
+    "GPP": {
+     "present": 90528,
+     "out_of_bounds": 0
+    },
+    "RECO": {
+     "present": 60252,
+     "out_of_bounds": 0
+    },
+    "USTAR": {
+     "present": 77730,
+     "out_of_bounds": 102
+    }
+   },
+   "fluxes": {
+    "F1_rnet_components": {
+     "records": 35130,
+     "median_abs_residual": 6.963318810448982e-13,
+     "p95_abs_residual": 3.8194836833331403
+    },
+    "F2_longwave_at_night": {
+     "records": 17671,
+     "median_lw_out_minus_lw_in": 32.267666666667026,
+     "lw_out_over_sigma_t4": 1.0209174793266138,
+     "lw_in_over_sigma_t4": 0.9518288343009096
+    },
+    "F3_sw_out": {
+     "records": 21979,
+     "median_albedo": 0.13025090779859425,
+     "fraction_above_sw_in": 0.0
+    },
+    "F3_lw_out": {
+     "records": 35147,
+     "fraction_outside_band": 0.0
+    },
+    "failures": []
+   }
+  }
+ },
+ "process_coverage": {
+  "wet_canopy": 0,
+  "night": 0,
+  "snow": 0,
+  "drought": 4909
+ },
+ "fixed_by_coverage": {},
+ "weights_start": {
+  "cal1_2016/lw_up": 0.23273427579125816,
+  "cal1_2016/le": 0.5208793210722964,
+  "cal1_2016/h": 0.2625382327650218,
+  "cal1_2016/gpp": 0.4889855282430531,
+  "cal1_2016/ustar": 0.19064507774385817,
+  "cal2_2016/lw_up": 0.08126947447247922,
+  "cal2_2016/le": 0.5185677790369823,
+  "cal2_2016/h": 0.26412006343933403,
+  "cal2_2016/gpp": 0.21749029615049117,
+  "cal2_2016/ustar": 0.1790761576353974,
+  "cal3_2017/lw_up": 0.1321469808099717,
+  "cal3_2017/le": 0.758082029570046,
+  "cal3_2017/h": 0.268069202889963,
+  "cal3_2017/gpp": 0.2723991745200291,
+  "cal3_2017/ustar": 0.22814217720774835,
+  "cal4_2015/lw_up": 0.2674500408294472,
+  "cal4_2015/le": 0.2974006755383772,
+  "cal4_2015/h": 0.2567691974503573,
+  "cal4_2015/gpp": 0.4678570519563069,
+  "cal4_2015/ustar": 0.17225542693364299,
+  "cal5_2016/lw_up": 0.23285720029011797,
+  "cal5_2016/le": 1.0,
+  "cal5_2016/h": 0.3167640223913709,
+  "cal5_2016/gpp": 0.7813724792616167,
+  "cal5_2016/ustar": 0.2921793652510671,
+  "cal6_2015/lw_up": 0.20492995869639574,
+  "cal6_2015/le": 0.48291384679356,
+  "cal6_2015/h": 0.34977347434687905,
+  "cal6_2015/gpp": 0.43282385661433365,
+  "cal6_2015/ustar": 0.25181973310840894,
+  "cal7_2015/lw_up": 0.25812648071003275,
+  "cal7_2015/le": 0.47521062868224173,
+  "cal7_2015/h": 0.2739038545893407,
+  "cal7_2015/gpp": 0.6025266664130957,
+  "cal7_2015/ustar": 0.24960014658319457,
+  "cal8_2015/lw_up": 0.08885103384547668,
+  "cal8_2015/le": 0.2510601110557998,
+  "cal8_2015/h": 0.2793071177676678,
+  "cal8_2015/gpp": 0.41528616606982033,
+  "cal8_2015/ustar": 0.2243015003587809,
+  "seasonal_2016/le": 0.4562713518172595,
+  "seasonal_2017/le": 0.44883545253886586
+ },
+ "screening": {
+  "keys": [
+   "leaf_angle_mean",
+   "vcmax25",
+   "stomatal_g1",
+   "stomatal_g0",
+   "z0m_ratio",
+   "wstress_sref_stomata",
+   "kappa"
+  ],
+  "sigma_ratio": {
+   "leaf_angle_mean": 0.28547321116570024,
+   "vcmax25": 0.04598306862870975,
+   "stomatal_g1": 0.05712756731791061,
+   "stomatal_g0": 0.0823937302534471,
+   "z0m_ratio": 0.05419969694928326,
+   "wstress_sref_stomata": 0.5548712132125213,
+   "kappa": 0.2494578776517806
+  },
+  "smoothness": {
+   "leaf_angle_mean": 1.0087261669817968,
+   "vcmax25": 0.9920560728647757,
+   "stomatal_g1": 1.011829231505951,
+   "stomatal_g0": 1.0358673038850035,
+   "z0m_ratio": 0.7772521630177426,
+   "wstress_sref_stomata": 1.0069122112953097,
+   "kappa": 0.9891065868487205
+  },
+  "sensitivity": {
+   "leaf_angle_mean": {
+    "lw_up": 0.019426893921137334,
+    "le": 0.03854524013701445,
+    "h": 0.05098950232304133,
+    "gpp": 0.05816135083636711,
+    "ustar": 0.0024970100550554247
+   },
+   "vcmax25": {
+    "lw_up": 0.09313065285515437,
+    "le": 0.3543168912503638,
+    "h": 0.40702407832688364,
+    "gpp": 0.9649795923763399,
+    "ustar": 0.022092938609072296
+   },
+   "stomatal_g1": {
+    "lw_up": 0.11227978472925494,
+    "le": 0.5080227641610978,
+    "h": 0.6175418922842075,
+    "gpp": 0.22444372386058017,
+    "ustar": 0.034322477886926404
+   },
+   "stomatal_g0": {
+    "lw_up": 0.0384021530629503,
+    "le": 0.2703602504022825,
+    "h": 0.28633696456780383,
+    "gpp": 0.07476952687823359,
+    "ustar": 0.01420589092946016
+   },
+   "z0m_ratio": {
+    "lw_up": 0.04561843819072843,
+    "le": 0.048122328613950535,
+    "h": 0.09147273077903977,
+    "gpp": 0.011166051059164163,
+    "ustar": 0.4136151787863676
+   },
+   "wstress_sref_stomata": {
+    "lw_up": 0.0005890868401447972,
+    "le": 0.018422445985672838,
+    "h": 0.005120031995078087,
+    "gpp": 0.001502943443300733,
+    "ustar": 0.00016031096709243788
+   },
+   "kappa": {
+    "lw_up": 0.0,
+    "le": 0.0,
+    "h": 0.0,
+    "gpp": 0.13532060779188929,
+    "ustar": 0.0
+   }
+  },
+  "collinear": [],
+  "singular_values": [
+   69.88212842211743,
+   27.31050836629763,
+   18.441978725196456,
+   10.690217849852269,
+   4.124795088209485,
+   3.182190594553001,
+   1.4983148891000309
+  ],
+  "fitted": [
+   "leaf_angle_mean",
+   "vcmax25",
+   "stomatal_g1",
+   "stomatal_g0",
+   "z0m_ratio",
+   "wstress_sref_stomata",
+   "kappa"
+  ],
+  "fixed": {}
+ },
+ "cost_start": 13414.321270446539,
+ "scores_cal_start": {
+  "lw_up": {
+   "nrmse": 2.0623505658888557,
+   "n": 3792,
+   "share": 0.18224753739987937
+  },
+  "le": {
+   "nrmse": 1.429187035959835,
+   "n": 6691,
+   "share": 0.38566627871767367
+  },
+  "h": {
+   "nrmse": 2.849009138535573,
+   "n": 1782,
+   "share": 0.21741595712294082
+  },
+  "gpp": {
+   "nrmse": 1.6459307905279885,
+   "n": 1472,
+   "share": 0.09372679513354053
+  },
+  "ustar": {
+   "nrmse": 2.05540684676379,
+   "n": 1782,
+   "share": 0.1209434316259656
+  }
+ },
+ "lm": {
+  "first": {
+   "cost": 10716.584532932337,
+   "iterations": 6,
+   "history": [
+    {
+     "iter": 0,
+     "cost": 13414.321270446539,
+     "lambda": 0.01,
+     "u": [
+      0.0,
+      0.21101233951077306,
+      0.017712938338188967,
+      0.6931471805599452,
+      -0.43531807125784533,
+      0.6213037050378377,
+      -0.33647223662121273
+     ]
+    },
+    {
+     "iter": 1,
+     "cost": 11599.315875345188,
+     "lambda": 0.1,
+     "u": [
+      -0.37287767199045596,
+      0.09875233697962855,
+      0.010166809290918712,
+      0.4578400010745347,
+      -0.9228031278940443,
+      2.6213037050378376,
+      -0.35895809187203687
+     ],
+     "accepted": true
+    },
+    {
+     "iter": 2,
+     "cost": 11057.427113278798,
+     "lambda": 1.0,
+     "u": [
+      -0.6521993265556049,
+      0.042465791481596835,
+      -0.025254494293806766,
+      0.32869299223002457,
+      -1.1510397673862935,
+      4.621303705037837,
+      -0.44687791132018234
+     ],
+     "accepted": true
+    },
+    {
+     "iter": 3,
+     "cost": 10865.699662838315,
+     "lambda": 0.1,
+     "u": [
+      -0.6867753679033,
+      -0.028992969847547026,
+      0.015462261464832726,
+      0.09763255678202876,
+      -1.481332749885305,
+      6.621303705037837,
+      -0.2845610022174614
+     ],
+     "accepted": true
+    },
+    {
+     "iter": 4,
+     "cost": 10772.631142617134,
+     "lambda": 1.0,
+     "u": [
+      -0.6972329668633126,
+      -0.04171623498522957,
+      0.008579767080409811,
+      -0.013708774558621989,
+      -1.510806095545753,
+      4.621303705037837,
+      -0.2884405633378325
+     ],
+     "accepted": true
+    },
+    {
+     "iter": 5,
+     "cost": 10725.631916351798,
+     "lambda": 1.0,
+     "u": [
+      -0.6582717261366373,
+      -0.052072483868763675,
+      0.006718052725342081,
+      -0.13948004936930258,
+      -1.543128374847438,
+      2.6435296864272875,
+      -0.28102048694091464
+     ],
+     "accepted": true
+    },
+    {
+     "iter": 6,
+     "cost": 10716.584532932337,
+     "lambda": 1.0,
+     "u": [
+      -0.596172913349833,
+      -0.056748895955798226,
+      0.011228923510671486,
+      -0.23119775172815532,
+      -1.5620272799139814,
+      1.9368348962970523,
+      -0.2687503830519906
+     ],
+     "accepted": true
+    }
+   ]
+  },
+  "after_refresh": {
+   "cost": 4791.462940408668,
+   "iterations": 3,
+   "history": [
+    {
+     "iter": 0,
+     "cost": 4944.304497293672,
+     "lambda": 0.01,
+     "u": [
+      -0.596172913349833,
+      -0.05674889595579797,
+      0.011228923510671472,
+      -0.23119775172815532,
+      -1.5620272799139814,
+      1.9368348962970523,
+      -0.2687503830519911
+     ]
+    },
+    {
+     "iter": 1,
+     "cost": 4809.4465175577025,
+     "lambda": 0.1,
+     "u": [
+      0.2525779443610513,
+      -0.11716322915378027,
+      0.06701351988432011,
+      -1.167037354395673,
+      -2.0304717597589885,
+      1.4189459985906052,
+      -0.17437990751440596
+     ],
+     "accepted": true
+    },
+    {
+     "iter": 2,
+     "cost": 4794.358789798453,
+     "lambda": 1.0,
+     "u": [
+      0.1375486024720022,
+      -0.12788144297733647,
+      0.05939529969164551,
+      -1.4362745083649395,
+      -2.079486047889782,
+      1.8968312088220598,
+      -0.155785789706411
+     ],
+     "accepted": true
+    },
+    {
+     "iter": 3,
+     "cost": 4791.462940408668,
+     "lambda": 1.0,
+     "u": [
+      0.12524590161317,
+      -0.13151270762627948,
+      0.05871942514616699,
+      -1.6302420928283565,
+      -2.113608026160438,
+      1.108031596961379,
+      -0.13385111086949797
+     ],
+     "accepted": true
+    }
+   ]
+  }
+ },
+ "values_refresh": {
+  "leaf_angle_mean": 34.86538307190513,
+  "vcmax25": 37.27044995031001,
+  "stomatal_g1": 2.7648858667084424,
+  "stomatal_g0": 0.002125053946661362,
+  "z0m_ratio": 0.06853966263619836,
+  "wstress_sref_stomata": 5.5976794234496525,
+  "kappa": 0.6599283399137164
+ },
+ "weights_refresh": {
+  "cal1_2016/lw_up": 0.21775087394908962,
+  "cal1_2016/le": 0.516783339569673,
+  "cal1_2016/h": 0.2761353499820302,
+  "cal1_2016/gpp": 0.5690345806884217,
+  "cal1_2016/ustar": 0.20849173551448374,
+  "cal2_2016/lw_up": 0.07699581512940447,
+  "cal2_2016/le": 0.6333374579424633,
+  "cal2_2016/h": 0.26084723854037745,
+  "cal2_2016/gpp": 0.29697913470324133,
+  "cal2_2016/ustar": 0.24503306367752906,
+  "cal3_2017/lw_up": 0.13420420629474525,
+  "cal3_2017/le": 0.7556445765215011,
+  "cal3_2017/h": 0.27191979808416544,
+  "cal3_2017/gpp": 0.3922824276990618,
+  "cal3_2017/ustar": 0.2230201094494539,
+  "cal4_2015/lw_up": 0.2424076349601347,
+  "cal4_2015/le": 0.2745985309018235,
+  "cal4_2015/h": 0.24699834450705063,
+  "cal4_2015/gpp": 0.5046011480622883,
+  "cal4_2015/ustar": 0.18349127749563196,
+  "cal5_2016/lw_up": 0.24221862608381764,
+  "cal5_2016/le": 0.9734012941934654,
+  "cal5_2016/h": 0.27956715561898193,
+  "cal5_2016/gpp": 0.7976572680083093,
+  "cal5_2016/ustar": 0.4145040139336321,
+  "cal6_2015/lw_up": 0.18872406636866856,
+  "cal6_2015/le": 0.4498725891361507,
+  "cal6_2015/h": 0.2958929817347044,
+  "cal6_2015/gpp": 0.5660368329134395,
+  "cal6_2015/ustar": 0.34858757752948244,
+  "cal7_2015/lw_up": 0.24707211060345557,
+  "cal7_2015/le": 0.4750940493386337,
+  "cal7_2015/h": 0.22984654212704614,
+  "cal7_2015/gpp": 0.6452946160187542,
+  "cal7_2015/ustar": 0.36922312666348084,
+  "cal8_2015/lw_up": 0.08042627044570987,
+  "cal8_2015/le": 0.2553169295938192,
+  "cal8_2015/h": 0.25368658185449217,
+  "cal8_2015/gpp": 0.491992533820897,
+  "cal8_2015/ustar": 0.22766376739109626,
+  "seasonal_2016/le": 0.4895913499744697,
+  "seasonal_2017/le": 0.4442701987914835
+ },
+ "sigma_scale_refresh": {
+  "lw_up": 2.040367407243227,
+  "le": 1.2816283319953683,
+  "h": 2.9631230972342606,
+  "gpp": 1.2223739125345856,
+  "ustar": 1.0
+ },
+ "chi2_per_row": {
+  "lw_up": 1.0035554642271038,
+  "le": 0.9841674269582146,
+  "h": 1.1104443042688403,
+  "gpp": 0.9529367139316207,
+  "ustar": 0.34993493375595836
+ },
+ "fitted": [
+  "leaf_angle_mean",
+  "vcmax25",
+  "stomatal_g1",
+  "stomatal_g0",
+  "z0m_ratio",
+  "wstress_sref_stomata",
+  "kappa"
+ ],
+ "smoothness_map": {
+  "leaf_angle_mean": 1.0031716658238563,
+  "vcmax25": 1.0092193407587546,
+  "stomatal_g1": 1.0117112092371046,
+  "stomatal_g0": 1.0652499655410672,
+  "z0m_ratio": 1.0233482280383008,
+  "wstress_sref_stomata": 0.9996245783678239,
+  "kappa": 0.9851954242978573
+ },
+ "covariance": [
+  [
+   17.53916333060684,
+   -1.557475490764454,
+   -0.05595003579523881,
+   -1.6233936626100855e-05,
+   -0.0007774344846710738,
+   -0.05891949341653373,
+   0.024043902696154255
+  ],
+  [
+   -1.557475490764454,
+   0.9536674737339466,
+   -0.047539259642383425,
+   1.3061631205609737e-05,
+   -7.083198626224937e-05,
+   -0.007536086864024457,
+   -0.019751529002747865
+  ],
+  [
+   -0.05595003579523869,
+   -0.04753925964238344,
+   0.004932500117440455,
+   -3.6345505827273446e-06,
+   1.5238290786963284e-05,
+   0.0032579547877039108,
+   0.0009286273070399954
+  ],
+  [
+   -1.6233936626101007e-05,
+   1.3061631205609752e-05,
+   -3.634550582727344e-06,
+   3.483868048614394e-08,
+   2.6992496459926773e-09,
+   -7.367373005064992e-07,
+   -2.4291776489575253e-07
+  ],
+  [
+   -0.000777434484671073,
+   -7.08319862622494e-05,
+   1.5238290786963274e-05,
+   2.6992496459926835e-09,
+   3.0115906313516945e-06,
+   -5.086462931217476e-06,
+   -5.72904319610198e-07
+  ],
+  [
+   -0.0589194934165336,
+   -0.0075360868640244666,
+   0.0032579547877039108,
+   -7.367373005065002e-07,
+   -5.0864629312174815e-06,
+   3.2098788107857557,
+   -4.02402717918015e-05
+  ],
+  [
+   0.024043902696154296,
+   -0.019751529002747868,
+   0.0009286273070399953,
+   -2.4291776489575237e-07,
+   -5.729043196101973e-07,
+   -4.024027179180167e-05,
+   0.0009618699382544072
+  ]
+ ],
+ "correlation": [
+  [
+   1.0,
+   -0.38081872932281813,
+   -0.19022271693661144,
+   -0.02076770763179195,
+   -0.1069698522157484,
+   -0.007852541675997499,
+   0.18511531469369238
+  ],
+  [
+   -0.38081872932281813,
+   1.0,
+   -0.6931390654750536,
+   0.07165856107058788,
+   -0.04179583118476176,
+   -0.004307279879888719,
+   -0.6521448359284944
+  ],
+  [
+   -0.19022271693661105,
+   -0.6931390654750538,
+   1.0,
+   -0.27725942381846674,
+   0.12502726642861706,
+   0.02589209447550132,
+   0.4263337579383393
+  ],
+  [
+   -0.020767707631792146,
+   0.07165856107058796,
+   -0.27725942381846674,
+   0.9999999999999999,
+   0.008333246632541643,
+   -0.0022031166447097567,
+   -0.041963359703464424
+  ],
+  [
+   -0.10696985221574828,
+   -0.04179583118476178,
+   0.12502726642861697,
+   0.008333246632541662,
+   1.0000000000000002,
+   -0.0016359634520169287,
+   -0.010644516810709935
+  ],
+  [
+   -0.007852541675997481,
+   -0.004307279879888725,
+   0.02589209447550132,
+   -0.0022031166447097593,
+   -0.0016359634520169304,
+   0.9999999999999999,
+   -0.0007241998183676683
+  ],
+  [
+   0.1851153146936927,
+   -0.6521448359284945,
+   0.42633375793833916,
+   -0.04196335970346439,
+   -0.010644516810709923,
+   -0.0007241998183676713,
+   0.9999999999999999
+  ]
+ ],
+ "intervals": {
+  "leaf_angle_mean": {
+   "map": 47.18894261547343,
+   "sd_u": 0.24025277880127663,
+   "i68": [
+    42.98959505966544,
+    51.325959835833345
+   ],
+   "i95": [
+    39.010645380711004,
+    55.13411084877531
+   ],
+   "sigma_ratio": 0.42044236290223413,
+   "prior_centre": 45.0,
+   "range": [
+    10.0,
+    80.0
+   ],
+   "kind": "trait"
+  },
+  "vcmax25": {
+   "map": 35.435089059315665,
+   "sd_u": 0.04088318578639728,
+   "i68": [
+    34.47326923803408,
+    36.42643811989058
+   ],
+   "i95": [
+    33.577532988283444,
+    37.406025970107805
+   ],
+   "sigma_ratio": 0.054745196210541844,
+   "prior_centre": 44.65384724965108,
+   "range": [
+    10.0,
+    150.0
+   ],
+   "kind": "trait"
+  },
+  "stomatal_g1": {
+   "map": 2.8787790342336512,
+   "sd_u": 0.02871624706373496,
+   "i68": [
+    2.809372866751937,
+    2.949839247242698
+   ],
+   "i95": [
+    2.7442902543486443,
+    3.019620259308668
+   ],
+   "sigma_ratio": 0.04883098190404547,
+   "prior_centre": 2.78017094375068,
+   "range": [
+    0.5,
+    15.0
+   ],
+   "kind": "trait"
+  },
+  "stomatal_g0": {
+   "map": 0.0003100213470094646,
+   "sd_u": 0.636332663309267,
+   "i68": [
+    0.00019133215090659343,
+    0.0006462815414819542
+   ],
+   "i95": [
+    0.00014449014284111615,
+    0.0016450869839908465
+   ],
+   "sigma_ratio": 0.9768067364807452,
+   "prior_centre": 0.01,
+   "range": [
+    0.0001,
+    0.1
+   ],
+   "kind": "trait"
+  },
+  "z0m_ratio": {
+   "map": 0.05017873927382722,
+   "sd_u": 0.06445038430796271,
+   "i68": [
+    0.048486703804801634,
+    0.051958506876506216
+   ],
+   "i95": [
+    0.046942037127941316,
+    0.053752421817365906
+   ],
+   "sigma_ratio": 0.10760912379990202,
+   "prior_centre": 0.13,
+   "range": [
+    0.02,
+    0.3
+   ],
+   "kind": "effective"
+  },
+  "wstress_sref_stomata": {
+   "map": 3.1880411344139112,
+   "sd_u": 0.6539221306265502,
+   "i68": [
+    1.6719824015447824,
+    5.09223413649406
+   ],
+   "i95": [
+    0.8191994561755738,
+    6.793286223941594
+   ],
+   "sigma_ratio": 0.9780465752646533,
+   "prior_centre": 2.0,
+   "range": [
+    0.1,
+    10.0
+   ],
+   "kind": "effective"
+  },
+  "kappa": {
+   "map": 0.6799522559179789,
+   "sd_u": 0.20768765581015974,
+   "i68": [
+    0.6492614444391819,
+    0.7110704526742557
+   ],
+   "i95": [
+    0.6207843068958001,
+    0.7407294566239684
+   ],
+   "sigma_ratio": 0.3028778313898163,
+   "prior_centre": 0.65,
+   "range": [
+    0.4,
+    1.0
+   ],
+   "kind": "observation"
+  }
+ },
+ "sigma_ratio": {
+  "leaf_angle_mean": 0.42044236290223413,
+  "vcmax25": 0.054745196210541844,
+  "stomatal_g1": 0.04883098190404547,
+  "stomatal_g0": 0.9768067364807452,
+  "z0m_ratio": 0.10760912379990202,
+  "wstress_sref_stomata": 0.9780465752646533,
+  "kappa": 0.3028778313898163
+ },
+ "unconverged_sd": {
+  "leaf_angle_mean": 1.2702675117462514,
+  "vcmax25": -0.36976848336570994,
+  "stomatal_g1": -1.894167274591905,
+  "stomatal_g0": 1.8957898714591506,
+  "z0m_ratio": -1.092194259928038,
+  "wstress_sref_stomata": 0.2625625133810288,
+  "kappa": 0.470490791599512
+ },
+ "linearity": [
+  {
+   "direction": 6,
+   "sd_u": 0.6539538743052852,
+   "predicted": 1.0000000000000007,
+   "delta_cost_plus": 1.2076922337109863,
+   "delta_cost_minus": 0.696508433937197,
+   "curvature_ratio": 0.952100333824091,
+   "slope_ratio": 0.25559189988689446,
+   "local_only": false,
+   "loadings": {
+    "leaf_angle_mean": 0.002979799705059798,
+    "vcmax25": 0.00042705946842297356,
+    "stomatal_g1": -0.0016284745338125785,
+    "stomatal_g0": 0.04033821622537428,
+    "z0m_ratio": 0.00018266112119999305,
+    "wstress_sref_stomata": -0.9991801677658966,
+    "kappa": -0.0002716148113064379
+   }
+  },
+  {
+   "direction": 5,
+   "sd_u": 0.6364538959650595,
+   "predicted": 0.9999999999999998,
+   "delta_cost_plus": 1.5150596807843613,
+   "delta_cost_minus": 6.705550700042295,
+   "curvature_ratio": 4.110305190413329,
+   "slope_ratio": -2.5952455096289677,
+   "local_only": true,
+   "loadings": {
+    "leaf_angle_mean": -0.00970211998093641,
+    "vcmax25": 0.004935693097853828,
+    "stomatal_g1": -0.01254771507705888,
+    "stomatal_g0": 0.9989242790268038,
+    "z0m_ratio": 0.0008816685488673354,
+    "wstress_sref_stomata": 0.040325948326768106,
+    "kappa": -0.015728571796622445
+   }
+  },
+  {
+   "direction": 4,
+   "sd_u": 0.2503936937706814,
+   "predicted": 1.000000000000002,
+   "delta_cost_plus": 3.7050009778222375,
+   "delta_cost_minus": -1.6592669713099895,
+   "curvature_ratio": 1.0228670032561218,
+   "slope_ratio": 2.682133974566108,
+   "local_only": false,
+   "loadings": {
+    "leaf_angle_mean": -0.8910538022474502,
+    "vcmax25": 0.0942671800654743,
+    "stomatal_g1": 0.0008389395034659708,
+    "stomatal_g0": -0.01598020868123694,
+    "z0m_ratio": 0.026025014379810037,
+    "wstress_sref_stomata": -0.0031383942923917116,
+    "kappa": -0.44293746565590414
+   }
+  }
+ ],
+ "local_only": true,
+ "key_table": {
+  "leaf_angle_mean": {
+   "z": 0.21918032782304772,
+   "kind": "trait",
+   "scope": "plant_type",
+   "prior_centre": 45.0,
+   "prior_source": "the PFT file's value, +-10 degrees; spherical leaves average 57.3. The range is what a canopy can do",
+   "pushed_by": "lw_up",
+   "near_bound": null,
+   "bound_pushed_by": null,
+   "range": [
+    10.0,
+    80.0
+   ]
+  },
+  "vcmax25": {
+   "z": -0.45866290876925964,
+   "kind": "trait",
+   "scope": "plant_type",
+   "prior_centre": 44.65384724965108,
+   "prior_source": "EEO: the coordination of the Rubisco- and light-limited rates at the site's growing-season daytime climate, with ED-MORE's own leaf (priors.py; Wang et al. 2017, Smith et al. 2019)",
+   "pushed_by": "gpp",
+   "near_bound": null,
+   "bound_pushed_by": null,
+   "range": [
+    10.0,
+    150.0
+   ]
+  },
+  "stomatal_g1": {
+   "z": 0.06973010821451048,
+   "kind": "trait",
+   "scope": "plant_type",
+   "prior_centre": 2.78017094375068,
+   "prior_source": "EEO: the least-cost optimum at the site's growing-season daytime climate (priors.py; Prentice et al. 2014, Stocker et al. 2020, beta 146)",
+   "pushed_by": "lw_up",
+   "near_bound": null,
+   "bound_pushed_by": null,
+   "range": [
+    0.5,
+    15.0
+   ]
+  },
+  "stomatal_g0": {
+   "z": -3.5665343374174485,
+   "kind": "trait",
+   "scope": "plant_type",
+   "prior_centre": 0.01,
+   "prior_source": "the PFT file's value, a factor e either way: the residual conductance is poorly known",
+   "pushed_by": "le",
+   "near_bound": null,
+   "bound_pushed_by": null,
+   "range": [
+    0.0001,
+    0.1
+   ]
+  },
+  "z0m_ratio": {
+   "z": -2.8021448354177214,
+   "kind": "effective",
+   "scope": "site",
+   "prior_centre": 0.13,
+   "prior_source": "the base value (ED2 0.13), +-0.04: closed canopies give z0/h of about 0.06-0.15 (Raupach 1994). Effective: it carries the canopy-air scheme's errors",
+   "pushed_by": "ustar",
+   "near_bound": null,
+   "bound_pushed_by": null,
+   "range": [
+    0.02,
+    0.3
+   ]
+  },
+  "wstress_sref_stomata": {
+   "z": 0.7279804819046083,
+   "kind": "effective",
+   "scope": "plant_type",
+   "prior_centre": 2.0,
+   "prior_source": "the PFT file's value, a factor 2 either way (Sabot et al. 2022 fit 0.5-5 across species)",
+   "pushed_by": "le",
+   "near_bound": null,
+   "bound_pushed_by": null,
+   "range": [
+    0.1,
+    10.0
+   ]
+  },
+  "kappa": {
+   "z": 0.29548914172125124,
+   "kind": "observation",
+   "scope": "observation",
+   "prior_centre": 0.65,
+   "prior_source": "best-practice plan \u00a73.3: the tower's respiration is about the soil chambers' alone; the provider's note on the above-ground share (40-50 %)",
+   "pushed_by": "gpp",
+   "near_bound": null,
+   "bound_pushed_by": null,
+   "range": [
+    0.4,
+    1.0
+   ]
+  }
+ },
+ "cost": {
+  "start": 13414.321270446539,
+  "map": 4791.462940327622
+ },
+ "scores_cal": {
+  "start": {
+   "lw_up": {
+    "nrmse": 2.0623505658888557,
+    "n": 3792,
+    "share": 0.18224753739987937
+   },
+   "le": {
+    "nrmse": 1.429187035959835,
+    "n": 6691,
+    "share": 0.38566627871767367
+   },
+   "h": {
+    "nrmse": 2.849009138535573,
+    "n": 1782,
+    "share": 0.21741595712294082
+   },
+   "gpp": {
+    "nrmse": 1.6459307905279885,
+    "n": 1472,
+    "share": 0.09372679513354053
+   },
+   "ustar": {
+    "nrmse": 2.05540684676379,
+    "n": 1782,
+    "share": 0.1209434316259656
+   }
+  },
+  "map": {
+   "lw_up": {
+    "nrmse": 1.0017761547507027,
+    "n": 3792,
+    "share": 0.13598428918907335
+   },
+   "le": {
+    "nrmse": 0.9920521291536119,
+    "n": 6691,
+    "share": 0.5791458764096513
+   },
+   "h": {
+    "nrmse": 1.0537762116639569,
+    "n": 1782,
+    "share": 0.10676005783909691
+   },
+   "gpp": {
+    "nrmse": 0.9761847744825878,
+    "n": 1472,
+    "share": 0.13662480243006805
+   },
+   "ustar": {
+    "nrmse": 0.5915529847409768,
+    "n": 1782,
+    "share": 0.041484974132110206
+   }
+  }
+ },
+ "alternatives": {
+  "gpp_ustar": {
+   "what": "GPP u* >= 0.325 (the fit used 0.4)",
+   "keys": {
+    "leaf_angle_mean": {
+     "map": 47.18894261547343,
+     "linear": 49.08788414593107,
+     "shift_sd": 0.4554304995939054
+    },
+    "vcmax25": {
+     "map": 35.435089059315665,
+     "linear": 34.778936651384754,
+     "shift_sd": -0.6788626739718682
+    },
+    "stomatal_g1": {
+     "map": 2.8787790342336512,
+     "linear": 2.905290720498751,
+     "shift_sd": 0.37582411211155303
+    },
+    "stomatal_g0": {
+     "map": 0.0003100213470094646,
+     "linear": 0.00030455671997651633,
+     "shift_sd": -0.02972704700692335
+    },
+    "z0m_ratio": {
+     "map": 0.05017873927382722,
+     "linear": 0.050243197433762,
+     "shift_sd": 0.037108428307190966
+    },
+    "wstress_sref_stomata": {
+     "map": 3.1880411344139112,
+     "linear": 3.190835152726603,
+     "shift_sd": 0.0015592156903593327
+    },
+    "kappa": {
+     "map": 0.6799522559179789,
+     "linear": 0.6788405534524136,
+     "shift_sd": -0.03585423346274223
+    }
+   },
+   "worst_shift_sd": 0.6788626739718682
+  },
+  "closure": {
+   "what": "Bowen (H and LE scaled together) against the fit's attribution shares",
+   "keys": {
+    "leaf_angle_mean": {
+     "map": 47.18894261547343,
+     "linear": 39.79416735323982,
+     "shift_sd": -1.7687426201522727,
+     "refit": 45.102055087411856,
+     "refit_shift_sd": -0.4970355240037711
+    },
+    "vcmax25": {
+     "map": 35.435089059315665,
+     "linear": 30.42733929316395,
+     "shift_sd": -5.5941087318167355,
+     "refit": 30.246400665131024,
+     "refit_shift_sd": -5.816843597269715
+    },
+    "stomatal_g1": {
+     "map": 2.8787790342336512,
+     "linear": 4.869456024530903,
+     "shift_sd": 22.492963525086203,
+     "refit": 4.659046217177025,
+     "refit_shift_sd": 20.469467250673794
+    },
+    "stomatal_g0": {
+     "map": 0.0003100213470094646,
+     "linear": 0.00023104030656583894,
+     "shift_sd": -0.5509674348550774,
+     "refit": 0.0012271255371712477,
+     "refit_shift_sd": 1.6779199119338124
+    },
+    "z0m_ratio": {
+     "map": 0.05017873927382722,
+     "linear": 0.04886077245080703,
+     "shift_sd": -0.7744892869015112,
+     "refit": 0.047095874465108524,
+     "refit_shift_sd": -1.862222530460908
+    },
+    "wstress_sref_stomata": {
+     "map": 3.1880411344139112,
+     "linear": 3.553268376764724,
+     "shift_sd": 0.19961500696164766,
+     "refit": 4.664880814210733,
+     "refit_shift_sd": 0.778766749861916
+    },
+    "kappa": {
+     "map": 0.6799522559179789,
+     "linear": 0.6762596820380917,
+     "shift_sd": -0.11916594355052168,
+     "refit": 0.6933318470328433,
+     "refit_shift_sd": 0.43040321478594873
+    }
+   },
+   "refit": {
+    "cost": 6184.906728387465,
+    "iterations": 2
+   },
+   "worst_shift_sd": 22.492963525086203
+  },
+  "partitioning": {
+   "note": "the site TOML declares no daytime partitioning (GPP_DT, RECO_DT)"
+  }
+ },
+ "ratios": {
+  "lw_up": {
+   "overall": 0.9873946735270641,
+   "by_local_hour": {
+    "0": 0.9813897603713316,
+    "1": 0.9816991683386156,
+    "2": 0.9813623301901382,
+    "3": 0.9810938081043628,
+    "4": 0.9819159255557877,
+    "5": 0.9818332486002387,
+    "6": 0.986624155157681,
+    "7": 1.002366979977024,
+    "8": 1.010680790389298,
+    "9": 1.0115269177679194,
+    "10": 1.0105935189380009,
+    "11": 1.003110329078678,
+    "12": 0.9997364645513137,
+    "13": 0.9921166898035687,
+    "14": 0.9881862975928734,
+    "15": 0.9818770910568041,
+    "16": 0.9734980105490162,
+    "17": 0.9676378004237862,
+    "18": 0.972258333740049,
+    "19": 0.9785794447740821,
+    "20": 0.9800573734594662,
+    "21": 0.9807440237997418,
+    "22": 0.9812758106308169,
+    "23": 0.9810757184931328
+   },
+   "by_light": {
+    "SW quartile 2": 0.9807040504000926,
+    "SW quartile 3": 0.9857009006492482,
+    "SW quartile 4": 1.001502641105132
+   }
+  },
+  "le": {
+   "overall": 0.9593846929717822,
+   "by_local_hour": {
+    "6": 1.8457392833214439,
+    "7": 1.0593686132701337,
+    "8": 1.024876884823842,
+    "9": 0.8931956247153934,
+    "10": 0.876532777131534,
+    "11": 0.8844964890980974,
+    "12": 0.8879812601997645,
+    "13": 0.9226200643604276,
+    "14": 0.9831069521826655,
+    "15": 1.0425119614561136,
+    "16": 1.1668796593936221,
+    "17": 1.2546327137129663,
+    "18": 1.1170686046557519
+   },
+   "by_light": {
+    "SW quartile 1": 1.2192526315659695,
+    "SW quartile 2": 1.0139690002790493,
+    "SW quartile 3": 0.9362588770850983,
+    "SW quartile 4": 0.917593315553605
+   }
+  },
+  "h": {
+   "overall": 0.9486132577402849,
+   "by_local_hour": {
+    "6": 0.662785335292852,
+    "7": 0.02913585164861981,
+    "8": 0.595003084411247,
+    "9": 0.7378993497678626,
+    "10": 0.8407518996488472,
+    "11": 0.9425956884396248,
+    "12": 0.9572766257742779,
+    "13": 0.9756909456775683,
+    "14": 0.9779487235218428,
+    "15": 1.0144537480728113,
+    "16": 1.1190292300153348,
+    "17": 2.0847653955364573,
+    "18": -4.880959480127996
+   },
+   "by_light": {
+    "SW quartile 1": 5.573047712954095,
+    "SW quartile 2": 0.992152359454808,
+    "SW quartile 3": 0.9289944456018412,
+    "SW quartile 4": 0.8882043478825876
+   }
+  },
+  "gpp": {
+   "overall": 1.004566874647416,
+   "by_local_hour": {
+    "6": 0.6606941606133501,
+    "7": 1.0574371462370145,
+    "8": 1.0056526855118957,
+    "9": 0.9812401941951644,
+    "10": 0.9910882590129185,
+    "11": 0.9839863060467788,
+    "12": 0.9588574916925557,
+    "13": 0.9917499933864931,
+    "14": 1.0184014691608085,
+    "15": 1.0787597512334741,
+    "16": 1.0933123721698481,
+    "17": 1.0344338927940955,
+    "18": 0.5931854850077828
+   },
+   "by_light": {
+    "SW quartile 1": 0.950406900260098,
+    "SW quartile 2": 0.9734478621995656,
+    "SW quartile 3": 0.9799749878666472,
+    "SW quartile 4": 1.082143782946167
+   }
+  },
+  "ustar": {
+   "overall": 1.0072744803434375,
+   "by_local_hour": {
+    "6": 0.8807518622258841,
+    "7": 0.8627427119670917,
+    "8": 0.9069052483461933,
+    "9": 0.9573261201869893,
+    "10": 1.0291746760991503,
+    "11": 1.0581730359345316,
+    "12": 1.049477586553599,
+    "13": 1.050619631806434,
+    "14": 1.0345119096723376,
+    "15": 1.0270334097386082,
+    "16": 1.0161085827642,
+    "17": 1.0179118603875184,
+    "18": 1.037852608222021
+   },
+   "by_light": {
+    "SW quartile 1": 1.0079990152440264,
+    "SW quartile 2": 1.0185737645281607,
+    "SW quartile 3": 1.0090289456795356,
+    "SW quartile 4": 0.997757576690196
+   }
+  }
+ },
+ "kappa": {
+  "kappa": 0.6799522559179789,
+  "records": 60252,
+  "reco_tower": 3.2757317489014595,
+  "reco_implied": 4.817590824048392,
+  "gpp_tower": 7.541616301640184,
+  "gpp_implied": 8.458942446041277,
+  "gpp_tower_kgc_yr": 2.85856167562429,
+  "gpp_implied_kgc_yr": 3.2062634487657937,
+  "note": "means over the records with GPP and its respiration measured, day and night; GPP gains the scaled respiration by day only"
+ },
+ "map": {
+  "leaf_angle_mean": 47.18894261547343,
+  "vcmax25": 35.435089059315665,
+  "stomatal_g1": 2.8787790342336512,
+  "stomatal_g0": 0.0003100213470094646,
+  "z0m_ratio": 0.05017873927382722,
+  "wstress_sref_stomata": 3.18804113441391,
+  "kappa": 0.6799522559179789
+ },
+ "default": {
+  "leaf_angle_mean": 45.0,
+  "vcmax25": 45.0,
+  "stomatal_g1": 3.0,
+  "stomatal_g0": 0.01,
+  "z0m_ratio": 0.13,
+  "wstress_sref_stomata": 2.0,
+  "kappa": 0.65
+ },
+ "start": {
+  "leaf_angle_mean": 45.0,
+  "vcmax25": 44.65384724965108,
+  "stomatal_g1": 2.78017094375068,
+  "stomatal_g0": 0.01,
+  "z0m_ratio": 0.13,
+  "wstress_sref_stomata": 2.0,
+  "kappa": 0.65
+ },
+ "scores_val": {
+  "default": {
+   "lw_up": {
+    "nrmse": 4.0979021237685265,
+    "n": 3792,
+    "share": 0.5597458393279301
+   },
+   "le": {
+    "nrmse": 1.6203083537866103,
+    "n": 1700,
+    "share": 0.054927526838925336
+   },
+   "h": {
+    "nrmse": 3.8278443178718713,
+    "n": 1700,
+    "share": 0.18862820185896714
+   },
+   "gpp": {
+    "nrmse": 2.306257072640504,
+    "n": 1294,
+    "share": 0.08927529975716895
+   },
+   "ustar": {
+    "nrmse": 2.1587254438141783,
+    "n": 1700,
+    "share": 0.10742313221700847
+   }
+  },
+  "map": {
+   "lw_up": {
+    "nrmse": 3.935641028035259,
+    "n": 3792,
+    "share": 0.6026641390990007
+   },
+   "le": {
+    "nrmse": 1.568115638276651,
+    "n": 1700,
+    "share": 0.06014184765379873
+   },
+   "h": {
+    "nrmse": 4.2610597181455425,
+    "n": 1700,
+    "share": 0.26643123393576523
+   },
+   "gpp": {
+    "nrmse": 1.6287010628083627,
+    "n": 1294,
+    "share": 0.05498254597974738
+   },
+   "ustar": {
+    "nrmse": 0.7399608855344608,
+    "n": 1700,
+    "share": 0.015780233331687966
+   }
+  }
+ },
+ "cost_val": {
+  "default": 65695.60724225736,
+  "map": 57007.26036651415
+ },
+ "validation": {
+  "pass": false,
+  "nrmse_change": {
+   "lw_up": -0.039596137446066826,
+   "le": -0.03221159440916699,
+   "h": 0.1131747700007093,
+   "gpp": -0.2937903228005656,
+   "ustar": -0.6572232528898863
+  },
+  "rule": "the calibrated cost below the default's, and no target's RMSE more than 10% worse"
+ },
+ "trials": {
+  "run": 846,
+  "median_s": 15.086318373680115,
+  "wall_s": 2507.388890504837
+ }
+}

@@ -69,6 +69,14 @@ ed_fortran_flags(ed_testassert)
 add_library(ed_testsupport STATIC support/ed_test_support.f90)
 target_link_libraries(ed_testsupport PUBLIC ed_config ed_testassert)
 ed_fortran_flags(ed_testsupport)
+#----- A synthetic ED-MORE forcing file written to disk, for the fast driver and the met file tests. #
+add_library(ed_testforcing STATIC support/ed_test_forcing.f90)
+target_link_libraries(ed_testforcing PUBLIC ed_met)
+ed_fortran_flags(ed_testforcing)
+#----- The smallest slow-loop stand: one patch with one cohort, set up as a run sets one up. -------#
+add_library(ed_teststand STATIC support/ed_test_stand.f90)
+target_link_libraries(ed_teststand PUBLIC ed_model)
+ed_fortran_flags(ed_teststand)
 #----- The synthetic ED_ERA5land archive, shared by the reader, the maps and the region tests. ---#
 add_library(ed_testarchive STATIC support/ed_test_archive.f90)
 target_link_libraries(ed_testarchive PUBLIC ed_met)
@@ -78,16 +86,28 @@ ed_fortran_flags(ed_testarchive)
 add_library(ed_testfastfixture STATIC support/ed_test_fast_fixture.f90)
 target_link_libraries(ed_testfastfixture PUBLIC ed_fast ed_testsupport)
 ed_fortran_flags(ed_testfastfixture)
+#----- The per-patch diagnostic block as the slow-loop tests arm and read it. --------------------#
+add_library(ed_testpatchdiag STATIC support/ed_test_patch_diag.f90)
+target_link_libraries(ed_testpatchdiag PUBLIC ed_model ed_testsupport)
+ed_fortran_flags(ed_testpatchdiag)
 
 #==========================================================================================#
 #  share/: the libraries of src/share, one test each, named after its module. Each links      #
 #  ed_share alone; test_optics_lib also the config layer, whose ed_pft_derive turns a         #
 #  PFT's leaf-angle moments into the LIDF's Beta parameters.                                  #
 #==========================================================================================#
-foreach(t numerics therm_lib plant_hydr_lib soil_hydr_lib optics_lib radiation_lib)
+foreach(t numerics therm_lib plant_hydr_lib soil_hydr_lib ground_surface_lib optics_lib radiation_lib
+          canopy_flow_lib)
    ed_add_test(${t} SOURCES share/test_${t}.f90 LINK ed_share ed_testassert LABELS unit)
 endforeach()
 target_link_libraries(test_optics_lib PRIVATE ed_config)
+ed_add_test(linear_algebra SOURCES share/test_linear_algebra.f90 LINK ed_share ed_testassert LABELS unit)
+#----- ed_float_mode: abrupt underflow on the main thread and on every thread of a parallel region,  #
+#      and the caller's mode handed back. The threads are the OpenMP build's.                        #
+ed_add_test(float_mode SOURCES share/test_float_mode.f90 LINK ed_share ed_testassert LABELS unit)
+if(ED_OPENMP_ACTIVE)
+   target_link_libraries(test_float_mode PRIVATE OpenMP::OpenMP_Fortran)
+endif()
 #----- ed_allometry_lib: the size laws, and the shipped [allometry] block equal to the library's    #
 #      initializers (the Python library's config-free values), which are Chave 2014 in carbon and   #
 #      ED2's leaf fit over C2B. ed_config only for the TOML reader.                                  #
@@ -122,21 +142,26 @@ ed_add_test(containers SOURCES state/test_containers.f90 LINK ed_testsupport ed_
 #      kernel library alone, so the kernels build and test standalone; the leaf test also the      #
 #      in-code config fixture, whose leaf table it solves on.                                      #
 foreach(t canopy_aerodynamics canopy_air_space canopy_radiation canopy_water leaf_gas_exchange plant_energy
-          plant_hydraulics respiration soil_heat soil_water surface)
+          plant_hydraulics respiration snow_physics soil_heat soil_water surface)
    ed_add_test(${t} SOURCES fast/test_${t}.f90 LINK ed_fast_kernels ed_testassert LABELS unit)
 endforeach()
 target_link_libraries(test_leaf_gas_exchange PRIVATE ed_testsupport)
 #----- The integrator (integrator/), one test per concern, named after it: its building blocks,   #
 #      its two schemes and the march that drives them, and one fast step end to end. Each links    #
 #      the fast loop and the shared fast fixture (support/).                                       #
-foreach(t fast_integ_kernels fast_integ_schemes fast_integ_step)
+foreach(t fast_integ_kernels fast_integ_schemes fast_integ_step fast_integ_invariance)
    ed_add_test(${t} SOURCES fast/test_${t}.f90 LINK ed_testfastfixture LABELS unit)
 endforeach()
 #----- The soil-plant water network on synthetic stands and soils, and the soil column alone. -----#
-ed_add_test(water_network SOURCES fast/test_water_network.f90 LINK ed_fast ed_testassert LABELS unit)
+add_library(ed_testwaternetwork STATIC support/ed_test_water_network.f90)
+target_link_libraries(ed_testwaternetwork PUBLIC ed_fast ed_testassert)
+ed_fortran_flags(ed_testwaternetwork)
+foreach(t fast_integ_derivs fast_integ_water)
+   ed_add_test(${t} SOURCES fast/test_${t}.f90 LINK ed_fast ed_testwaternetwork ed_testassert LABELS unit)
+endforeach()
 #----- The fast loop's driver (driver/) and the stepper that runs it, on a forcing file the test   #
 #      writes in a directory of its own in the build tree.                                         #
-ed_add_test(fast_driver SOURCES fast/test_fast_driver.f90 LINK ed_testsupport ed_model
+ed_add_test(fast_driver SOURCES fast/test_fast_driver.f90 LINK ed_testsupport ed_testforcing ed_model
             WORKDIR ${PROJECT_BINARY_DIR}/work/fast_driver LABELS integration)
 
 #==========================================================================================#
@@ -149,14 +174,17 @@ foreach(t plant_carbon_allocation plant_traits demography soil_carbon)
    ed_add_test(${t} SOURCES slow/test_${t}.f90 LINK ed_fast_kernels ed_slow_kernels ed_testassert
                LABELS unit)
 endforeach()
-#----- The phenology kernel and its C-API shim, so the shim compiles under ctest. ----------------#
+#----- The phenology kernel; its C-API shim is tested under c_api/. ------------------------------#
 ed_add_test(plant_phenology SOURCES slow/test_plant_phenology.f90
-            LINK ed_slow_kernels ed_c_api ed_testassert LABELS unit)
-#----- The driver: the stand's operators, the slow-loop site conservation ledger and the step. ----#
-foreach(t slow_update slow_step)
-   ed_add_test(${t} SOURCES slow/test_${t}.f90 LINK ed_testsupport ed_model LABELS unit)
+            LINK ed_slow_kernels ed_testassert LABELS unit)
+#----- The driver, one test per module of src/slow_dynamics/driver: ed_slow_state's steps, ----------#
+#      ed_slow_dynamics' step and boundary, ed_slow_update's operators (the cull included) and     #
+#      the slow-loop site conservation ledger.                                                      #
+ed_add_test(slow_state SOURCES slow/test_slow_state.f90 LINK ed_teststand ed_testsupport ed_model LABELS unit)
+foreach(t slow_dynamics slow_update)
+   ed_add_test(${t} SOURCES slow/test_${t}.f90 LINK ed_teststand ed_testpatchdiag ed_testsupport ed_model LABELS unit)
 endforeach()
-ed_add_test(slow_ledger SOURCES slow/test_slow_ledger.f90 LINK ed_model ed_testsupport LABELS unit)
+ed_add_test(slow_ledger SOURCES slow/test_slow_ledger.f90 LINK ed_teststand ed_model ed_testsupport LABELS unit)
 
 #==========================================================================================#
 #  io/: the initial state, the forcing, the maps, the output and the state file (src/io).     #
@@ -166,7 +194,7 @@ ed_add_test(slow_ledger SOURCES slow/test_slow_ledger.f90 LINK ed_model ed_tests
 ed_add_test(init SOURCES io/test_init.f90 LINK ed_testsupport ed_model LABELS unit)
 #----- An ED-MORE forcing file: its contract, the reader, and the forcing at a site. The met tests #
 #      write their files in a directory of their own in the build tree.                            #
-ed_add_test(met_file SOURCES io/test_met_file.f90 LINK ed_met ed_testassert
+ed_add_test(met_file SOURCES io/test_met_file.f90 LINK ed_met ed_testassert ed_testforcing
             ARGS ${PROJECT_SOURCE_DIR}/data/co2/co2_cmip7_global_annual_1000-2022.txt
             WORKDIR ${PROJECT_BINARY_DIR}/work/met_file LABELS unit)
 #----- The ED_ERA5land reader, on the synthetic archive. -----------------------------------------#
@@ -182,6 +210,9 @@ ed_add_test(output SOURCES io/test_output.f90 LINK ed_output ed_testsupport LABE
 #----- The serializer's round trip: writes and reopens netCDF, so it links the io layer. ---------#
 ed_add_test(output_roundtrip SOURCES io/test_output_roundtrip.f90 LINK ed_output_stream ed_testsupport
             LABELS unit)
+#----- The diagnostic output's running state in the state file: written and read back. -----------#
+ed_add_test(output_state SOURCES io/test_output_state.f90 LINK ed_output_stream ed_testsupport
+            WORKDIR ${PROJECT_BINARY_DIR}/work/output_state LABELS unit)
 #----- The state file: written, read back and written again, every variable (links the IO layer). #
 ed_add_test(state_file SOURCES io/test_state_file.f90 LINK ed_model ed_output_stream ed_testsupport
             WORKDIR ${PROJECT_BINARY_DIR}/work/state_file LABELS unit)
@@ -194,7 +225,7 @@ ed_add_test(state_file SOURCES io/test_state_file.f90 LINK ed_model ed_output_st
 #      so it runs from that example's directory; it writes only under the build tree.               #
 ed_add_test(sites SOURCES driver/test_sites.f90 LINK ed_testsupport ed_run
             ARGS ${PROJECT_BINARY_DIR}/work/sites $<TARGET_FILE:ed_main>
-            WORKDIR ${PROJECT_SOURCE_DIR}/examples/example04_column_biophysics LABELS integration)
+            WORKDIR ${PROJECT_SOURCE_DIR}/examples/example04_column_biophysics/sites/bci LABELS integration)
 #----- A region against its site runs, on the synthetic archive. It runs from driver/region, whose  #
 #      site config it derives its configs from; it writes everything under the work directory in   #
 #      the build tree.                                                                               #
@@ -215,17 +246,31 @@ ed_add_test(region SOURCES driver/test_region.f90 LINK ed_run ed_testassert ed_t
 #      file it names, relative to it, and writes nothing.                                           #
 ed_add_test(c_api_leaf SOURCES c_api/test_c_api_leaf.f90 LINK ed_testsupport ed_c_api
             WORKDIR ${PROJECT_SOURCE_DIR} LABELS unit)
+#----- The phenology shim: it only has to compile and link here, and its bind(c) mirrors carry the #
+#      values to the kernel and back.                                                               #
+ed_add_test(c_api_phenology SOURCES c_api/test_c_api_phenology.f90 LINK ed_testsupport ed_c_api
+            LABELS unit)
 #----- Runs from the SOURCE dir: it loads examples/example03_demography's shipped config, which    #
 #      gives that config a build-time consumer. A config nothing loads drifts behind the schema     #
 #      exactly like a shim nothing compiles.                                                         #
 ed_add_test(c_api_demography SOURCES c_api/test_c_api_demography.f90 LINK ed_testsupport ed_c_api
             WORKDIR ${PROJECT_SOURCE_DIR} LABELS unit)
-#----- Runs from examples/example04_column_biophysics: it loads both of that example's shipped     #
+#----- Runs from examples/example04_column_biophysics/sites/bci: it loads both of that site's shipped#
 #      configs (the default and the calibrated run), so the build notices when they fall behind    #
 #      the config reader. It writes only under the build tree.                                      #
 ed_add_test(c_api_run SOURCES c_api/test_c_api_run.f90 LINK ed_testsupport ed_c_api
             ARGS ${PROJECT_BINARY_DIR}/c_api_run
-            WORKDIR ${PROJECT_SOURCE_DIR}/examples/example04_column_biophysics LABELS integration)
+            WORKDIR ${PROJECT_SOURCE_DIR}/examples/example04_column_biophysics/sites/bci LABELS integration)
+#----- Every model configuration the examples ship (examples 3, 4's four sites, 5) is accepted by    #
+#      the config reader, with its PFT file and io_config, from the directory its example runs       #
+#      edmore from; no forcing or census is opened. The script lists what it leaves out and why.     #
+add_executable(load_example_config driver/load_example_config.f90)
+target_link_libraries(load_example_config PRIVATE ed_run)
+ed_fortran_flags(load_example_config)
+ed_add_test(example_configs_load
+            COMMAND ${CMAKE_COMMAND} -DLOADER=$<TARGET_FILE:load_example_config> -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+                      -P ${CMAKE_CURRENT_SOURCE_DIR}/checks/check_example_configs.cmake
+            LABELS integration)
 
 #==========================================================================================#
 #  checks/: the CMake scripts that check the source tree and edmore as a program.             #
@@ -253,22 +298,27 @@ ed_add_test(io_config_example
                       -P ${CMAKE_CURRENT_SOURCE_DIR}/checks/check_io_config_example.cmake
               LABELS lint)
 #----- edmore refuses a run it cannot start and names the cause: unknown, moved or misplaced        #
-#      keys, a choice none of its key's, keys a setting makes inapplicable; RK45 at a loose          #
+#      keys, a choice none of its key's, keys a setting makes inapplicable; RK45 at a loose         #
 #      tolerance; a value that is not a number, a string with no closing quote or a key set twice;  #
-#      a sub-daily record across two slow steps; io_config lines the selection refuses; a Chave E   #
-#      map no PFT uses; plastic fine roots without plastic traits; impossible hydraulic traits; a   #
-#      NaN soil layer; a census or state file that is missing or empty. Each case is a one-day run  #
-#      in its own build-tree directory; the script explains the cases. A Debug build traps the NaN  #
-#      at the comparison that refuses it, so that case runs in the other builds.                     #
+#      a sub-daily record across two slow steps; a monthly file shorter than a month; io_config     #
+#      lines the selection refuses; a Chave E map no PFT uses; plastic fine roots without plastic   #
+#      traits; impossible hydraulic traits; a tree's diameter height or recruit height above its    #
+#      height cap, or a Chave height curve on a diameter below breast height; a NaN soil layer;     #
+#      a census or state file that is missing. Each case is a one-day run in its own       #
+#      build-tree directory; the script explains the cases. A Debug build traps the NaN at the      #
+#      comparison that refuses it, so that case runs in the other builds.                           #
 set(refused_cases config_unknown_keys config_bad_choice config_inapplicable_keys config_rk45_loose_rtol
-                  config_malformed_value output_fast_window io_config_coarse_on_f io_config_fast_on_coarse
+                  config_malformed_value output_fast_window output_chunk_short io_config_coarse_on_f
                   io_config_true_off io_config_no_match io_config_tie io_config_tier_none io_config_axis
-                  maps_chave_e hydraulics_pv_traits hydraulics_vulnerability init_census_missing
-                  init_census_empty init_restart_missing)
+                  maps_chave_e hydraulics_pv_traits hydraulics_vulnerability allometry_diameter_height
+                  allometry_chave_breast allometry_min_recruit init_census_missing
+                  init_restart_missing config_init_mode pft_angle_mean pft_growth_resp)
 if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
    list(APPEND refused_cases soil_nan_layer)
 endif()
-list(APPEND refused_cases toml_unclosed_string toml_duplicate_key config_fineroot_plastic)
+list(APPEND refused_cases toml_unclosed_string toml_duplicate_key config_fineroot_plastic init_soil_temp_layers
+                          ground_surface_layer_residual
+                          ground_surface_layer_firn_density ground_surface_layer_snow_file)
 foreach(case IN LISTS refused_cases)
    ed_add_test(${case}_refused
                COMMAND ${CMAKE_COMMAND} -DEDMORE_MAIN=$<TARGET_FILE:ed_main> -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
@@ -298,6 +348,9 @@ if (Python3_Interpreter_FOUND)
       ed_add_test(${check} COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/lint/run_checks.py
                   --root ${PROJECT_SOURCE_DIR} ${check} LABELS lint)
    endforeach()
+   #----- Every per-cohort array is in each lockstep routine (test/checks/check_cohort_lockstep.py). #
+   ed_add_test(cohort_lockstep COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/checks/check_cohort_lockstep.py
+               ${PROJECT_SOURCE_DIR} LABELS lint)
 else()
    message(STATUS "ED-MORE: the repository checks are not registered as tests (CMake found no Python)")
 endif()
@@ -351,17 +404,34 @@ endif()
 #      though pytest drives it.                                                                     #
 ed_add_pytest(restart_exact PATH ${CMAKE_CURRENT_SOURCE_DIR}/python/test_restart_exact.py
               IMPORTS numpy netCDF4 pytest ENVIRONMENT EDMORE_MAIN=$<TARGET_FILE:ed_main> LABEL integration)
-#----- The PFT and DBH-class axes partition the stand: in a two-month run from the shipped          #
-#      census, the sums over PFTs and over classes equal the polygon totals                         #
-#      (python/test_output_closure.py; docs/science/diagnostics.md eq. (3)).                        #
-ed_add_pytest(output_closure PATH ${CMAKE_CURRENT_SOURCE_DIR}/python/test_output_closure.py
+#----- The files a run writes: a file spans its tier's file_chunk, its cohort axis growing with    #
+#      the stand; every record of a month holds its cohorts in one order, the month's end order;    #
+#      the sums over PFTs and over diameter classes equal the polygon totals; and a run refuses to  #
+#      start where a file it would write exists                                                     #
+#      (python/test_output_files.py; docs/science/diagnostics.md §3).                               #
+ed_add_pytest(output_files PATH ${CMAKE_CURRENT_SOURCE_DIR}/python/test_output_files.py
+              IMPORTS numpy netCDF4 pytest ENVIRONMENT EDMORE_MAIN=$<TARGET_FILE:ed_main> LABEL integration)
+#----- The whole-column water and energy budgets close from the output alone, on the daily and      #
+#      sub-daily tiers, in a run on a synthetic forcing with showers                                #
+#      (python/test_output_budgets.py; docs/science/diagnostics.md §4, The budgets).                #
+ed_add_pytest(output_budgets PATH ${CMAKE_CURRENT_SOURCE_DIR}/python/test_output_budgets.py
+              IMPORTS numpy netCDF4 pytest ENVIRONMENT EDMORE_MAIN=$<TARGET_FILE:ed_main> LABEL integration)
+#----- The mean diel cycle: a daily diel_ record is, bin by bin, the mean of that day's sub-daily   #
+#      records in the bin's hours, on every axis, at 1- and 3-hour bins; never sub-daily            #
+#      (python/test_output_diel.py; docs/science/diagnostics.md §4, The mean diel cycle).           #
+ed_add_pytest(output_diel PATH ${CMAKE_CURRENT_SOURCE_DIR}/python/test_output_diel.py
               IMPORTS numpy netCDF4 pytest ENVIRONMENT EDMORE_MAIN=$<TARGET_FILE:ed_main> LABEL integration)
 #----- The input tools' tests (scripts/prepare_input): a tower forcing file from flux-tower         #
-#      data, a census from a ForestGEO table, and the PFT traits that follow published fits.        #
+#      data, an ERA5-Land forcing file from the archive or box files, a census from a ForestGEO     #
+#      table, the PFT traits that follow published fits, and a soil horizon's properties.           #
 ed_add_pytest(prepare_flux_tower PATH ${PROJECT_SOURCE_DIR}/scripts/prepare_input/flux_tower/tests
               IMPORTS numpy pandas netCDF4 pytest LABEL python)
+ed_add_pytest(prepare_era5 PATH ${PROJECT_SOURCE_DIR}/scripts/prepare_input/era5/tests
+              IMPORTS numpy netCDF4 pytest LABEL python)
 ed_add_pytest(prepare_census PATH ${PROJECT_SOURCE_DIR}/scripts/prepare_input/census/tests
               IMPORTS numpy pandas pytest LABEL python)
+ed_add_pytest(prepare_soil PATH ${PROJECT_SOURCE_DIR}/scripts/prepare_input/soil/tests
+              IMPORTS pandas pytest LABEL python)
 ed_add_pytest(pft_traits PATH ${PROJECT_SOURCE_DIR}/scripts/prepare_input/pft_traits/tests
               IMPORTS pytest LABEL python)
 #----- The fast-parameter calibration (scripts/calibrate_fast/tests): the unit tests, a smoke       #
@@ -369,6 +439,16 @@ ed_add_pytest(pft_traits PATH ${PROJECT_SOURCE_DIR}/scripts/prepare_input/pft_tr
 #      Python API when libedmore.so is built), and a short end-to-end fit.                          #
 ed_add_pytest(calibrate_fast PATH ${PROJECT_SOURCE_DIR}/scripts/calibrate_fast/tests
               IMPORTS numpy pandas scipy netCDF4 pytest ENVIRONMENT ${ed_program_env} LABEL python)
+#----- The phenology calibration (scripts/calibrate_phenology/tests): the settings, the targets,   #
+#      the coupled run's daily file read into cues, and an offline fit on synthetic cohorts (with  #
+#      libedmore.so; without it that test skips).                                                   #
+ed_add_pytest(calibrate_phenology PATH ${PROJECT_SOURCE_DIR}/scripts/calibrate_phenology/tests
+              IMPORTS numpy pandas scipy netCDF4 pytest ENVIRONMENT ${ed_program_env} LABEL python)
+
+#----- Example 06's split of the cells into regions, equal and weighted by the threads of each      #
+#      region's node (examples/example06_regional_run/tests).                                      #
+ed_add_pytest(example06_regions PATH ${PROJECT_SOURCE_DIR}/examples/example06_regional_run/tests
+              IMPORTS numpy netCDF4 pytest LABEL python)
 
 #----- Every test stops at 10 minutes. The longest takes about 1.5 in a Debug build, so a test that #
 #      hangs, or slows by an order of magnitude, fails instead of holding the suite. The long runs, #

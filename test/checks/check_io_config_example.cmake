@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-#----- The shipped ed_io_config.toml is what edmore --dump-io-config writes. ------------------     #
+#----- The shipped ed_config_io.toml is what edmore --dump-io-config writes. ------------------     #
 #
 # The example lists every output variable an io_config may switch, with its default files, and
 # docs/science/diagnostics.md points users at it. It is generated (edmore --dump-io-config) and
@@ -19,13 +19,13 @@ file(MAKE_DIRECTORY "${WORK_DIR}")
 file(COPY "${SOURCE_DIR}/ed_config_main.toml" "${SOURCE_DIR}/ed_config_pft.toml" DESTINATION "${WORK_DIR}")
 execute_process(COMMAND "${EDMORE_MAIN}" --dump-io-config ed_config_main.toml WORKING_DIRECTORY "${WORK_DIR}"
                 OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
-if(NOT rc EQUAL 0 OR NOT EXISTS "${WORK_DIR}/ed_io_config.toml")
-   message(FATAL_ERROR "edmore --dump-io-config did not write ed_io_config.toml\n--- output:\n${out}${err}")
+if(NOT rc EQUAL 0 OR NOT EXISTS "${WORK_DIR}/ed_config_io.toml")
+   message(FATAL_ERROR "edmore --dump-io-config did not write ed_config_io.toml\n--- output:\n${out}${err}")
 endif()
-execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${WORK_DIR}/ed_io_config.toml"
-                        "${SOURCE_DIR}/ed_io_config.toml" RESULT_VARIABLE differ)
+execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${WORK_DIR}/ed_config_io.toml"
+                        "${SOURCE_DIR}/ed_config_io.toml" RESULT_VARIABLE differ)
 if(NOT differ EQUAL 0)
-   message(FATAL_ERROR "ed_io_config.toml is not what edmore --dump-io-config writes from the reference "
-                       "configs. Regenerate it:\n  cp ${WORK_DIR}/ed_io_config.toml ${SOURCE_DIR}/ed_io_config.toml")
+   message(FATAL_ERROR "ed_config_io.toml is not what edmore --dump-io-config writes from the reference "
+                       "configs. Regenerate it:\n  cp ${WORK_DIR}/ed_config_io.toml ${SOURCE_DIR}/ed_config_io.toml")
 endif()
-message(STATUS "ed_io_config.toml is what edmore --dump-io-config writes")
+message(STATUS "ed_config_io.toml is what edmore --dump-io-config writes")

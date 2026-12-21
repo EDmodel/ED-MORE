@@ -48,12 +48,12 @@ def read(path):
         def v(k):                                          # a variable on the run's one polygon
             x, dims = np.array(ds[k][:], dtype=float), ds[k].dimensions
             return x.take(0, axis=dims.index("polygon")) if "polygon" in dims else x
-        lower = v("dbh_lower")
+        lower = v("diameter_lower")
         yr = year_seconds(v("year"))                                    # a mean rate times this: per year
         return {"year": v("year"), "agb": v("mean_agb_pft_py") * 10.0,                 # kgC/m2 -> MgC/ha
                 "ba": v("mean_basal_area_pft_py") * 1e4, "lai": v("mean_lai_pft_py"),          # m2/m2 -> m2/ha
                 "gpp": v("mean_gpp_py") * UMOL_TO_KGC * yr * 10.0,                # umol/m2/s -> MgC/ha/yr
-                "npp": v("mean_npp_py") * UMOL_TO_KGC * yr * 10.0, "rh": v("mean_rh_py") * UMOL_TO_KGC * yr * 10.0,
+                "npp": v("mean_npp_py") * UMOL_TO_KGC * yr * 10.0, "rh": v("mean_rhet_py") * UMOL_TO_KGC * yr * 10.0,
                 "et": v("mean_et_py") * yr,                                       # kg/m2/s -> mm/yr
                 "stems10": v("mean_nplant_size_py")[:, lower >= 10.0].sum(axis=1) * 1e4}
 
@@ -63,7 +63,7 @@ def census():
     c = pd.read_csv(CENSUS)
     by = c.groupby(["year", "pft"])
     return pd.DataFrame({"agb": by.agb.sum() * 10.0, "ba": by.basal_area.sum(),
-                         "stems10": c[c.dbh_class >= 10].groupby(["year", "pft"]).stems.sum()}).reset_index()
+                         "stems10": c[c.diameter_class >= 10].groupby(["year", "pft"]).stems.sum()}).reset_index()
 
 
 def end_labels(ax, ys, names, top):

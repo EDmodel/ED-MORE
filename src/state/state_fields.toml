@@ -1,0 +1,458 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The per-cohort and per-patch fields of the state: the one list of each block's fields.
+#
+# Every routine that lists all of a block's fields is written from this file: the block's type
+# components, its allocation with each slot at its unset value, freeing, growing, moving, the
+# permutation every sort, fusion and compaction goes through, the slot copy, and the cohorts' part
+# of the state file. A new field is one entry here; then
+#
+#   python3 scripts/lint/check_state_fields.py --write
+#
+# rewrites the code between the GENERATED markers, and the lint of the same name fails while the
+# code and this file disagree. What is particular to a field -- its value at birth, how fusion
+# blends it, how a kernel uses it -- stays in the code that does it (src/README.md, "Where does a
+# new file go?").
+#
+# Each [[cohort]] or [[patch]] is a section, numbered in order. A field's keys:
+#   type       real (the default), integer, or a derived type's name
+#   lead       a leading dimension, for a field that holds an array per slot (the slot is last)
+#   comment    its comment in the type: units first, in brackets
+#   note       a longer comment, written above it in the type
+#   unset      its value in an unused slot, a Fortran expression; 0 by default, and a derived
+#              type's own default
+#   permute    false for a field a reorder leaves alone (the patches' cohort map, derived after)
+# and, for a cohort field kept in the state file:
+#   restart    state: written and read back; derived: written for the file's readers and
+#              derived from the state on reading; by_hand: written, and read in get_cohort_vars
+#              because what is read depends on the file
+#   name       its variable in the file; the field's name with "_co" by default
+#   long_name  its long_name attribute
+#   units      a units attribute, a Fortran expression
+
+#--- THE COHORTS (ed_cohort_state_vars: cohort_block)
+
+[[cohort]]
+title = "Identity and density"
+
+[cohort.fields.pft]
+type = "integer"
+comment = "PFT index"
+restart = "state"
+long_name = "plant functional type index"
+
+[cohort.fields.global_id]
+type = "integer"
+comment = "persistent id, never reused"
+restart = "state"
+name = "global_cohort_id"
+long_name = "persistent cohort id"
+
+[cohort.fields.owner_patch]
+type = "integer"
+comment = "the patch it belongs to"
+restart = "state"
+name = "owner_patch"
+long_name = "owning patch index (1-based)"
+
+[cohort.fields.nplant]
+comment = "[plant/m2] plant density"
+restart = "state"
+long_name = "plant number density [plant/m2]"
+
+[[cohort]]
+title = "Carbon pools"
+
+[cohort.fields.leaf_carbon]
+comment = "[kgC/plant]"
+restart = "state"
+long_name = "leaf carbon per plant [kgC]"
+
+[cohort.fields.fineroot_carbon]
+comment = "[kgC/plant]"
+restart = "state"
+long_name = "fine-root carbon per plant [kgC]"
+
+[cohort.fields.wood_carbon]
+comment = "[kgC/plant] the size anchor"
+restart = "state"
+long_name = "wood carbon per plant [kgC]"
+
+[cohort.fields.nonstructural_carbon]
+comment = "[kgC/plant] storage"
+restart = "state"
+long_name = "nonstructural carbon per plant [kgC]"
+
+[[cohort]]
+title = "Size, derived from the carbon pools"
+detail = "(never integrated)"
+
+[cohort.fields.diameter]
+comment = "[cm]"
+restart = "derived"
+long_name = "stem diameter [cm]"
+
+[cohort.fields.height]
+comment = "[m]"
+restart = "derived"
+long_name = "height [m]"
+
+[cohort.fields.basal_area]
+comment = "[cm2/plant]"
+restart = "derived"
+long_name = "basal area per plant [cm2]"
+
+[cohort.fields.agb]
+comment = "[kgC/plant] aboveground biomass"
+restart = "derived"
+long_name = "aboveground biomass per plant [kgC]"
+
+[cohort.fields.leaf_area]
+comment = "[m2/plant]  LAI = nplant * leaf_area"
+restart = "derived"
+long_name = "leaf area per plant [m2]"
+
+[cohort.fields.wood_area]
+comment = "[m2/plant]  WAI = nplant * wood_area"
+
+[cohort.fields.sapwood_carbon]
+comment = "[kgC/plant]"
+
+[cohort.fields.sapwood_area]
+comment = "[cm2/plant]"
+
+[cohort.fields.overtopping_lai]
+comment = "[m2/m2] LAI of the taller cohorts in its patch"
+restart = "state"
+long_name = "LAI of the taller cohorts in the patch [m2/m2]"
+
+[[cohort]]
+title = "Water"
+
+[cohort.fields.leaf_water_mass]
+comment = "[kg/plant] water inside the leaves"
+restart = "state"
+long_name = "per-cohort internal leaf water [kg/plant]"
+
+[cohort.fields.wood_water_mass]
+comment = "[kg/plant] water inside the sapwood and fine roots"
+restart = "state"
+long_name = "per-cohort internal wood water [kg/plant]"
+
+[cohort.fields.leaf_surf_water]
+comment = "[kg/plant] intercepted water on the leaves"
+restart = "state"
+long_name = "water on the leaf surfaces [kg/plant]"
+units = "SURF_WATER_UNITS"
+
+[cohort.fields.wood_surf_water]
+comment = "[kg/plant] intercepted water on the wood"
+restart = "state"
+long_name = "water on the wood surfaces [kg/plant]"
+units = "SURF_WATER_UNITS"
+
+[cohort.fields.dmax_psi_leaf]
+comment = "[MPa] yesterday's daily-max (predawn) leaf potential"
+unset = "UNSET_NEGATIVE"
+restart = "state"
+long_name = "yesterday daily-max leaf water potential [MPa] (drives beta_stomata)"
+
+[[cohort]]
+title = "Energy"
+
+[cohort.fields.leaf_energy]
+comment = "[J/plant] the leaves' internal energy"
+restart = "state"
+long_name = "per-cohort leaf internal energy [J/plant] (prognostic)"
+
+[cohort.fields.wood_energy]
+comment = "[J/plant] the wood's internal energy"
+restart = "state"
+long_name = "per-cohort wood internal energy [J/plant] (prognostic)"
+
+[cohort.fields.leaf_temp]
+comment = "[K] derived from leaf_energy; a slot's tissue state is set at birth"
+restart = "state"
+long_name = "per-cohort leaf temperature [K] (diagnosed twin)"
+
+[cohort.fields.wood_temp]
+comment = "[K] derived from wood_energy"
+restart = "state"
+long_name = "per-cohort wood temperature [K] (diagnosed twin)"
+
+[cohort.fields.leaf_surf_fliq]
+note = """
+The liquid share of each tissue's surface water, derived from its energy with its
+temperature: 1 above t_3ple, 0 below, and on the plateau at t_3ple the share its energy gives
+(docs/science/vegetation_energy_dynamics.md eq. (10)). A change of mass holds it, as it holds
+the temperature (hold_cohort_tissue_temps). The state file derives it on reading."""
+comment = "[-]"
+unset = "1.0_wp"
+
+[cohort.fields.wood_surf_fliq]
+comment = "[-]"
+unset = "1.0_wp"
+
+[[cohort]]
+title = "Plastic leaf traits"
+detail = "(acclimate to light)"
+
+[cohort.fields.sla]
+comment = "[m2/kgC]    specific leaf area"
+restart = "state"
+long_name = "specific leaf area [m2/kgC] (plastic)"
+
+[cohort.fields.vcmax25]
+comment = "[umol/m2/s] at 25 degC"
+restart = "state"
+long_name = "max carboxylation @25C [umol/m2/s] (plastic)"
+
+[cohort.fields.rd25]
+comment = "[umol/m2/s] leaf dark respiration at 25 degC"
+restart = "state"
+long_name = "leaf dark respiration @25C [umol/m2/s] (plastic)"
+
+[cohort.fields.leaf_turnover_rate]
+comment = "[1/yr]"
+restart = "state"
+long_name = "baseline leaf turnover rate [1/yr] (plastic)"
+
+[[cohort]]
+title = "Leaf phenology"
+
+[cohort.fields.leaf_flush_tendency]
+comment = "[-]       smoothed flush signal, 0-1"
+unset = "PHENO_FLUSH_INIT"
+restart = "state"
+long_name = "smoothed flush signal [0,1]"
+
+[cohort.fields.leaf_shed_tendency]
+comment = "[-]       smoothed shed signal, 0-1"
+unset = "PHENO_SHED_INIT"
+restart = "state"
+long_name = "smoothed senescence signal [0,1]"
+
+[cohort.fields.growing_degree_days]
+comment = "[K day]   warmth since midwinter"
+restart = "state"
+long_name = "warmth sum since midwinter [K day]"
+
+[cohort.fields.cold_degree_days]
+comment = "[K day]   cold since midsummer"
+restart = "state"
+long_name = "cold sum since midsummer [K day]"
+
+[cohort.fields.dry_psi_sum]
+comment = "[MPa day] predawn potential below the turgor-loss point"
+restart = "state"
+long_name = "predawn leaf psi below the TLP, summed [MPa day]"
+
+[cohort.fields.wet_psi_sum]
+comment = "[MPa day] predawn potential above it"
+restart = "state"
+long_name = "predawn leaf psi above the TLP, summed [MPa day]"
+
+[cohort.fields.light_hours_mean]
+comment = "[h/day]   running mean of the hours of light"
+unset = "UNSET_POSITIVE"
+restart = "state"
+name = "light_hours_avg_co"
+long_name = "running-mean hours of light at the cohort top [h/day]"
+
+[[cohort]]
+title = "Growth history"
+detail = "(the mortality law reads growth_avg)"
+
+[cohort.fields.growth_avg]
+comment = "[cm/yr] moving-average diameter growth, read once growth_count > 0"
+unset = "UNSET_POSITIVE"
+restart = "state"
+long_name = "simple moving-average growth [cm/yr] (mortality predictor)"
+
+[cohort.fields.growth_accum]
+comment = "[cm/yr] sum of the samples in the window"
+restart = "by_hand"
+long_name = "running sum of the growth window [cm/yr]"
+
+[cohort.fields.growth_count]
+type = "integer"
+comment = "samples in the window"
+restart = "by_hand"
+long_name = "samples in the growth window"
+
+[cohort.fields.growth_hist]
+lead = "nwin"
+comment = "[cm/yr] (window, cohort) ring buffer of samples"
+restart = "by_hand"
+long_name = "growth-rate ring buffer [cm/yr]"
+
+[[cohort]]
+title = "Fast-to-slow accumulators"
+note = """
+The step's sums (GPP and respiration) are emptied at the start of every step. The
+phenology's three, light hours, temperature and the running maximum of the leaf potential,
+belong to the calendar day: the fast loop fills them for the day in progress (state a file
+holds) and, at each midnight, folds them into the `_day` values of the last COMPLETED day,
+which the slow step reads (docs/science/plant_phenology.md §1)."""
+
+[cohort.fields.gpp_accum]
+comment = "[kgC/plant] gross GPP"
+
+[cohort.fields.leaf_resp_accum]
+comment = "[kgC/plant] leaf dark respiration"
+
+[cohort.fields.stem_resp_accum]
+comment = "[kgC/plant] stem maintenance respiration"
+
+[cohort.fields.root_resp_accum]
+comment = "[kgC/plant] fine-root maintenance respiration"
+
+[cohort.fields.light_hours_accum]
+comment = "[h] time the PAR at its top exceeded par_min"
+restart = "by_hand"
+long_name = "hours of light so far in the day in progress [h]"
+
+[cohort.fields.pheno_temp_accum]
+comment = "[K h] its patch's canopy-air temperature, time-integrated"
+restart = "by_hand"
+long_name = "canopy-air temperature integrated over the day in progress [K h]"
+
+[cohort.fields.dmax_psi_leaf_accum]
+comment = "[MPa] today's running max leaf potential"
+unset = "DMAX_PSI_LEAF_ACCUM_RESET"
+restart = "state"
+long_name = "running daily-max leaf water potential accumulator of the day in progress [MPa]"
+
+[cohort.fields.light_hours_day]
+comment = "[h] hours of light in the last completed day"
+restart = "by_hand"
+long_name = "hours of light of the last completed day [h]"
+
+[cohort.fields.pheno_temp_day]
+comment = "[K] canopy-air temperature of that day; UNSET_POSITIVE before one"
+unset = "UNSET_POSITIVE"
+restart = "by_hand"
+long_name = "canopy-air temperature of the last completed day [K]"
+
+[cohort.fields.predawn_psi_leaf]
+comment = "[MPa] that day's maximum leaf potential; UNSET_NEGATIVE before one"
+unset = "UNSET_NEGATIVE"
+restart = "by_hand"
+long_name = "maximum leaf water potential of the last completed day [MPa]"
+
+[cohort.fields.days_seen]
+type = "integer"
+comment = "days it saw complete this step (not restarted)"
+
+#--- THE PATCHES (ed_patch_state_vars: patch_block). The state file writes their stores'
+#    components, so it lists them itself (ed_init_restart).
+
+[[patch]]
+title = "Identity and area"
+
+[patch.fields.global_id]
+type = "integer"
+comment = "persistent id, never reused"
+
+[patch.fields.dist_type]
+type = "integer"
+comment = "disturbance/land-use class"
+unset = "DIST_PRIMARY"
+
+[patch.fields.owner_site]
+type = "integer"
+comment = "its site in the polygon's site block; the first until placed in another"
+unset = "1_ik"
+
+[patch.fields.area]
+comment = "fraction of its site, sum = 1 (kept real64)"
+
+[patch.fields.age]
+comment = "[yr]"
+
+[[patch]]
+title = "Cohort map"
+detail = "a CSR map into the cohort block (rebuild_cohort_map derives it, so a reorder leaves it)"
+
+[patch.fields.cohort_offset]
+type = "integer"
+comment = "first cohort of the patch (1-based)"
+permute = false
+
+[patch.fields.cohort_count]
+type = "integer"
+comment = "cohorts in the patch"
+permute = false
+
+[[patch]]
+title = "Recruit bank"
+
+[patch.fields.recruit_pool]
+lead = "n_pft"
+comment = "[plant/m2] (pft, patch) recruits waiting to reach min_recruit_size"
+
+[[patch]]
+title = "Canopy air"
+
+[patch.fields.cas]
+type = "cas_state_t"
+comment = "canopy air"
+
+[[patch]]
+title = "Ground surface layers"
+
+[patch.fields.ground_surface]
+type = "ground_surface_state_t"
+comment = "the water layer and the litter"
+
+[[patch]]
+title = "Soil water and heat"
+
+[patch.fields.soil]
+type = "soil_state_t"
+comment = "soil water and heat"
+
+[[patch]]
+title = "Soil carbon"
+
+[patch.fields.soil_carbon]
+type = "soil_carbon_state_t"
+comment = "soil-carbon pools"
+
+[[patch]]
+title = "Owed rates"
+detail = "made at the slow step, delivered by the next fast window, then cleared"
+
+[patch.fields.owed]
+type = "owed_t"
+comment = "shed water and its enthalpy, growth respiration (ed_state_coupling)"
+
+[[patch]]
+title = "Within-step accumulators"
+detail = "(reset each step, never restarted)"
+note = """
+On the patch, not local to the slow driver, so a patch made or fused partway through the
+step keeps its own sums."""
+
+[patch.fields.decomp_xi]
+type = "decomp_xi_t"
+comment = "the day's decomposition scalars"
+
+[patch.fields.litter_in]
+type = "litter_input_t"
+comment = "[kgC/m2/day] this step's litter"
+
+[[patch]]
+title = "Solver memory"
+
+[patch.fields.adapt_dt_last]
+note = """
+Per patch, so a patch's first sub-step does not depend on which patch ran before it, or on
+the thread schedule (docs/science/numerical_scheme.md §3)."""
+comment = "[s] last accepted fast-loop sub-step"
+
+[patch.fields.fast_cost]
+note = """
+The patch's wall time in the last fast window, which orders the next window's patch loop
+costliest first. Scheduling only: no result reads it, and it is never restarted."""
+comment = "[s]"

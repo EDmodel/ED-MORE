@@ -14,20 +14,26 @@ drive senescence, and the habit follows from the parameters: there is no evergre
 phenology scheme switch. An evergreen is a PFT whose senescence stops at a **leaf-cover floor**
 (`min_leaf_cover`), not a different model (§6).
 
-**Timescale and inputs.** The cue kernel runs once per slow step (`[run].dt_slow`, a day by default),
-at the start of the vegetation phase, before trait acclimation and carbon allocation
+**Timescale and inputs.** The cue kernel runs once per slow step (`[run].dt_slow`, a whole number of
+days, one by default), at the start of the vegetation phase, before trait acclimation and carbon allocation
 (`ed_slow_dynamics`: `vegetation_dynamics`; [`order_of_processes.md`](order_of_processes.md)). Its
-drivers are accumulated by the fast loop over the step's fast steps (see Drivers, below): the site's
-mean air temperature, each cohort's hours of light and its predawn leaf water potential. A slow step
-with no fast steps does not advance the memory. The carbon layer (`leaf_turnover_step`) runs in the
-same slow step, inside the carbon allocation ([`plant_carbon_allocation.md`](plant_carbon_allocation.md)).
+drivers are the fast loop's last **completed calendar day** (see Drivers, below): the mean temperature
+of the canopy air around each cohort, each cohort's hours of light and its predawn leaf water potential.
+Each cue is what the cohort itself feels where it stands. The loop closes the day at each UTC midnight,
+whatever `dt_slow` is: a one-day step reads the day its own window completed, a longer step the mean
+temperature and light of the days it completed (per cohort: a cohort born mid-step averages the days
+it saw) and the latest predawn potential (a cohort that has seen no completed day waits for one). A
+slow step with no fast loop does not advance the memory. The carbon layer (`leaf_turnover_step`) runs
+in the same slow step, inside the carbon allocation
+([`plant_carbon_allocation.md`](plant_carbon_allocation.md)).
 Phenology never reads soil data.
 
 ## 1. The contract: cues → two tendencies → two potential rates
 
-Each step (of length $dt$ days, the slow step) the kernel (i) accumulates the cue memory (§2), (ii) passes each cue through a switch, (iii)
-combines the switches into a flush signal $`S_{\mathrm{fl}}`$ and a shed signal $`S_{\mathrm{sh}}`$ (§3),
-and (iv) smooths each signal into its tendency (§4). The potential relative rates are
+Each step (of length $dt$ days, the slow step) the kernel (i) accumulates the cue memory (§2), (ii)
+passes each cue through a switch, (iii) combines the switches into a flush signal $`S_{\mathrm{fl}}`$
+and a shed signal $`S_{\mathrm{sh}}`$ (§3), and (iv) smooths each signal into its tendency (§4). The
+potential relative rates are
 
 ```math
 r_{\mathrm{fl}} = k_{\mathrm{fl}}\, f, \qquad r_{\mathrm{sh}} = k_{\mathrm{sh}}\, s \qquad(1)
@@ -48,7 +54,8 @@ There is no separate width parameter: the sharpness is the only scale.
 
 ## 2. The cues
 
-**Temperature (`CUE_TEMP`).** Two degree-day sums of the daily-mean air temperature $T$:
+**Temperature (`CUE_TEMP`).** Two degree-day sums of the daily-mean temperature $T$ of the canopy air
+around the cohort (its patch's canopy air space):
 
 ```math
 W \mathrel{+}= \max(0,\ T - T_{\mathrm{fl}})\,dt, \qquad
@@ -57,10 +64,20 @@ C \mathrel{+}= \max(0,\ T_{\mathrm{sh}} - T)\,dt \ \ \text{(from midsummer on)} 
 
 The warmth sum $W$ (`growing_degree_days`, base `flush_base_temp`) counts all year; the cold sum $C$
 (`cold_degree_days`, base `shed_base_temp`) counts only once days shorten, from the summer solstice.
-Both restart at midwinter (the first step of the northern-equivalent year). In the southern hemisphere the calendar is shifted by half a year
-(`doy_effective`), so the same parameters describe the same seasons. There is no chilling
-requirement: the light gate (below; at a low `par_min`, the photoperiod) does the work chilling was
-meant to do, holding the flush until days are long enough (§7).
+Both restart at midwinter (the first step of the northern-equivalent year). In the southern hemisphere
+the calendar is shifted by half a year (`doy_effective`), so the same parameters describe the same
+seasons. There is no chilling requirement: the light gate (below; at a low `par_min`, the photoperiod)
+does the work chilling was meant to do, holding the flush until days are long enough (§7).
+
+The temperature is the canopy air's, not the leaf's: a deciduous cohort has no leaves while its buds
+sum the spring warmth, and the canopy air is the air its buds and twigs sit in. A patch has one canopy
+air space, which its cohorts share. It differs from the air above the canopy at the reference height
+by the canopy's own warming and cooling (a closed canopy's shaded air on a sunny day, the radiative
+cooling of a clear night), so cohorts of one PFT in an open and a closed patch keep different
+calendars; within a patch, the cohorts' calendars differ through their light. A crown the snow pack
+buries sits, for its buried share, at the ground's surface under the pack instead
+([canopy_aerodynamics](canopy_aerodynamics.md), "Snow on the canopy"), so a buried bud sums no warmth
+until the melt.
 
 **Light (`CUE_LIGHT`).** The hours of light $H$ [h day⁻¹]: the time each day the PAR reaching the
 cohort's top exceeds the PFT's `par_min` [µmol m⁻² s⁻¹], as a running mean $`\bar H`$ over
@@ -72,7 +89,9 @@ cohort's top exceeds the PFT's `par_min` [µmol m⁻² s⁻¹], as a running mea
 
 The fast loop counts $H$: each fast step adds its length when the visible light, beam plus downward
 diffuse, reaching the top of the cohort's layer in the two-stream canopy radiation exceeds `par_min`
-(converted to photons); the slow step divides the sum by its length in days. A cohort under others counts fewer hours than one in the sun. A cohort
+(converted to photons), and a cohort the snow pack buries whole counts none
+([canopy_aerodynamics](canopy_aerodynamics.md), "Snow on the canopy"); the slow step divides the sum
+by its length in days. A cohort under others counts fewer hours than one in the sun. A cohort
 with no light memory yet (a cold start, a recruit) starts its mean from its first day's hours, so its
 first days do not read as darkness.
 
@@ -167,13 +186,15 @@ S = \min\!\Big(k_{\mathrm{sh}}\, s\, L\, dt,\ \max\big(0,\ L - B - c_{\min} L_{\
   drops nothing.
 - **Senescence** $S$ at the shed potential, which stops where the leaf cover reaches
   $`c_{\min}`$ = `min_leaf_cover`. The two losses add.
-- **Flush cap** $`\Delta_{\mathrm{fl}}`$: the leaf growth demand is $`\min(L_{\mathrm{full}} - L_{\mathrm{post}},\ \Delta_{\mathrm{fl}})`$
-  against the post-loss pool $`L_{\mathrm{post}} = L - B - S`$, funded from NPP and then storage by the
-  allocation ladder ([`plant_carbon_allocation.md`](plant_carbon_allocation.md)). Fine roots regrow toward `root_to_leaf_ratio` of
-  the full canopy under the same cap.
-- **Snap to bare**: a dormant canopy (flush rate $`k_{\mathrm{fl}} f \le 10^{-6}`$ day⁻¹) whose
-  senescence would leave it below $`c_{\mathrm{bare}}`$ = `bare_leaf_cover` goes bare, when its floor
-  lies below that cover. A sharp flush light gate (§7) turns the flush off in autumn and the
+- **Flush cap** $`\Delta_{\mathrm{fl}}`$: the leaf growth demand is
+  $`\min(L_{\mathrm{full}} - L_{\mathrm{post}},\ \Delta_{\mathrm{fl}})`$ against the post-loss pool
+  $`L_{\mathrm{post}} = L - B - S`$, funded from NPP and then storage by the allocation ladder
+  ([`plant_carbon_allocation.md`](plant_carbon_allocation.md)). Fine roots regrow toward
+  `root_to_leaf_ratio` of the full canopy under the same cap.
+- **Dormancy and the snap to bare**: a dormant canopy (flush rate $`k_{\mathrm{fl}} f \le 10^{-6}`$
+  day⁻¹) does not flush: a bare canopy stays bare until its flush starts, instead of growing leaves
+  too few to count. One whose senescence would leave it below $`c_{\mathrm{bare}}`$ = `bare_leaf_cover`
+  goes bare, when its floor lies below that cover. A sharp flush light gate (§7) turns the flush off in autumn and the
   snap acts; with a gradual one the flush tendency can stay above that rate, and a deciduous canopy
   then keeps a small residual cover, about $`k_{\mathrm{fl}} f / (k_{\mathrm{sh}} s)`$, that it keeps
   refilling and shedding.
@@ -287,11 +308,13 @@ with the listed key it most likely meant.
 
 | cue | driver | source |
 |---|---|---|
-| TEMP | daily-mean air temperature | fast-loop `pheno_tair` reduction |
-| LIGHT | the hours a day the visible light (beam + downward diffuse) reaching the top of the cohort's layer exceeds `par_min` | two-stream `incid_top`, counted per fast step in `light_hours_accum` |
-| WATER | the cohort's predawn (daily-maximum) leaf water potential | `dmax_psi_leaf`, the last completed day's maximum, the same value that drives the stomatal stress limb |
+| TEMP | the daily-mean temperature of the canopy air around the cohort | its patch's canopy-air temperature (`cas%can_temp`), time-integrated per fast step in `pheno_temp_accum` over the day in progress; at midnight its mean over the time observed is `pheno_temp_day` |
+| LIGHT | the hours a day the visible light (beam + downward diffuse) reaching the top of the cohort's layer exceeds `par_min` | two-stream `incid_top`, counted per fast step in `light_hours_accum`; at midnight `light_hours_day` |
+| WATER | the cohort's predawn (daily-maximum) leaf water potential | the running maximum `dmax_psi_leaf_accum`; at midnight `predawn_psi_leaf`. The slow step of the window that completed the day reads it, and the next step's stomata read it as `dmax_psi_leaf` ([leaf gas exchange](leaf_gas_exchange.md) §4.2) |
 
-The fast loop gathers each driver over its window; the slow step that follows reads them. No cue
+The fast loop closes each driver's day at midnight (`close_cohort_day`); the slow step that follows reads
+the last completed one. The sums of the day in progress are state, so a state file written part-way
+through a day resumes it. No cue
 reads soil data. The two tendencies and all the cue sums and the light mean are
 per-cohort state and are written to the state file.
 
@@ -303,12 +326,14 @@ per-cohort state and are written to the state file.
 | tendencies → leaf loss + flush cap | `ed_plant_phenology`: `leaf_turnover_step`, `turnover_gate` |
 | types (env / state / out; the PFT's traits) | `ed_plant_phenology`: `pheno_env_t`, `pheno_state_t`, `pheno_out_t`; `ed_pft_params`: `phenology_traits_t` (its `leaf_psi_tlp` derived in `ed_pft_derive`) |
 | cue bits | `ed_pft_params`: `CUE_*`, beside the cue masks |
-| helpers | `ed_numerics`: `logistic`, `clamp01`; `ed_time`: `doy_effective` |
+| helpers | `ed_numerics`: `logistic`, `clamp01`; `ed_calendar`: `doy_effective` |
 | per-cohort advance (slow step) | `ed_slow_state`: `advance_leaf_phenology` |
+| canopy-air temperature around each cohort | `ed_fast_state`: `accumulate_fast_to_slow` (`pheno_temp_accum`); the day's close `plan_day_closes`, `close_cohort_day` |
 | hours of light at each cohort's top | `ed_canopy_radiation`: `rad_out_t%incid_top`; `ed_fast_forcing` (`par_top`); `ed_fast_state`: `accumulate_fast_to_slow` (`light_hours_accum`) |
+| what each cohort's cues read (outputs, off by default) | `mean_pheno_temp_co` [K], `mean_pheno_light_hours_co` [h/day] (slow rows `CO_PHENO_TEMP`, `CO_PHENO_LIGHT`) |
 | turnover-first carbon demand | `ed_plant_carbon_allocation`: `cohort_carbon_demand` (called from `ed_slow_state`: `compute_carbon_allocation`) |
-| C API | `ed_c_api_phenology`: `ed_phenology_step`, `ed_leaf_turnover_step`, `ed_daylength` |
-| Python front end + example | `edmore.plant.pheno`; `examples/example02_canopy_phenology/` |
+| C API | `ed_c_api_phenology`: `ed_phenology_step`, `ed_phenology_run` (many columns, many days, one call), `ed_leaf_turnover_step`, `ed_daylength` |
+| Python front end + example | `edmore.plant.pheno` (`Phenology.step`, `run`); `examples/example02_canopy_phenology/` |
 
 ## References
 

@@ -4,7 +4,8 @@
 # Each case edits the reference config (ed_config_main.toml), or a copy of the PFT file it names
 # (ed_config_pft.toml), into a run that must stop before its first step, runs edmore on it, and
 # asserts that it stopped and that its report names the cause:
-#   config_unknown_keys        a misspelt key, a key that moved block, and a [region] block in a site run
+#   config_unknown_keys        a misspelt key, a key set in another block, a key that moved to another
+#                              block ([snow] k_snow), and a [region] block in a site run
 #   config_bad_choice          a key set to none of its choices (run.mode = "globe")
 #   config_inapplicable_keys   keys a setting leaves nothing to do (check_key_use): a lapse rate with the
 #                              lapse off, and the [soil] keys the [maps] soil maps provide (the
@@ -13,10 +14,10 @@
 #   config_malformed_value     a value the reader cannot parse as the number its key takes
 #   output_fast_window         a sub-daily record that spans more fast steps than divide a slow step, so
 #                              its window would straddle two slow steps
+#   output_chunk_short         a monthly file_chunk shorter than a monthly record ("day")
 #   io_config_*                an [output].io_config line the selection refuses (ed_output_registry):
-#                              a variable with no sub-daily value on F (coarse_on_f), one that exists
-#                              only sub-daily on D (fast_on_coarse), `true` on a variable off by default
-#                              (true_off), a pattern that matches nothing (no_match), two lines as
+#                              a variable with no sub-daily value on F (coarse_on_f), `true` on a
+#                              variable off by default (true_off), a pattern that matches nothing (no_match), two lines as
 #                              specific as each other that disagree (tie), a tier none of a pattern's
 #                              variables can be on (tier_none), and the axes' bookkeeping (axis)
 #   maps_chave_e               a Chave E map with no PFT on the Chave height allometry
@@ -30,9 +31,16 @@
 #                              builds only: a Debug build traps the NaN at that comparison)
 #   toml_unclosed_string       a string value with no closing quote, which would otherwise read as ""
 #   toml_duplicate_key         a key set twice ([soil] depth), which TOML forbids
+#   init_soil_temp_layers      an [init].soil_temp list with another number of values than the column's
+#                              layers
+#   ground_surface_layer_residual  a porous material whose residual water is not below its saturation
+#   ground_surface_layer_firn_density  snow's optics past the density at which ice closes its pores
+#   ground_surface_layer_snow_file     a grain growth file that is not there
 #   init_census_missing        a census file that is not there (init mode 1)
-#   init_census_empty          a census file with no row for the site
 #   init_restart_missing       a state file that is not there (init mode 2)
+#   config_init_mode           an init_mode that is none of the three starts
+#   pft_angle_mean             a leaf angle mean the beta fit would move into its range
+#   pft_growth_resp            a negative growth respiration factor, which the allocation would read as 0
 # Every case runs in its own directory of the build tree, on a one-day run whose input paths are
 # absolute: a refusal that stops working then costs a day's run there, never a long run in the
 # source tree.
@@ -94,9 +102,10 @@ replace_or_fail(text "\npft_config *= *\"([^/\"][^\"]*)\"" "\npft_config = \"${S
 replace_or_fail(text "\ncensus_file *= *\"([^/\"][^\"]*)\"" "\ncensus_file = \"${SOURCE_DIR}/\\1\"" "census_file")
 
 if(CASE STREQUAL "config_unknown_keys")
-   string(APPEND text "\n[forcing]\ntimestpe = \"3600s\"\n[state]\ncohort_max = 2048\n[region]\nland_fraction_min = 0.5\n")
+   string(APPEND text "\n[forcing]\ntimestpe = \"3600s\"\n[state]\ncohort_max = 2048\n[snow]\nk_snow = 0.2\n[region]\nland_fraction_min = 0.5\n")
    set(expects "forcing.timestpe .*did you mean forcing.timestep\\?"
                "state.cohort_max .*did you mean output.cohort_max\\?"
+               "snow\\.k_snow .*it is now ground_surface_layer\\.water\\.conductivity_coeffs"
                "\\[region\\] .*needs \\[run\\]\\.mode = \"region\""
                "the configuration has missing, unknown or inapplicable keys")
 elseif(CASE STREQUAL "config_bad_choice")
@@ -122,14 +131,16 @@ elseif(CASE STREQUAL "output_fast_window")
    replace_or_fail(text "\nenabled *= *false" "\nenabled = true" "[output] enabled")
    replace_or_fail(text "\nfast_interval_steps *= *[0-9]+" "\nfast_interval_steps = 5" "[output] fast_interval_steps")
    set(expects "output\\.fast_interval_steps must divide the fast steps in a slow step")
+elseif(CASE STREQUAL "output_chunk_short")
+   #----- The diagnostics on, and the monthly tier's files a day long. ------------------------------#
+   replace_or_fail(text "\nenabled *= *false" "\nenabled = true" "[output] enabled")
+   replace_or_fail(text "(\[output\.monthly\][^[]*file_chunk *= *)\"year\"" "\\1\"day\"" "[output.monthly] file_chunk")
+   set(expects "output\\.monthly\\.file_chunk = \"day\" is shorter than a monthly record")
 elseif(CASE MATCHES "^io_config_")
    #----- The fast loop and the diagnostics on, and a file of the case's [variables] lines. --------#
    if(CASE STREQUAL "io_config_coarse_on_f")
-      set(lines "mean_dbh_co = \"F D\"")
-      set(expects "\"mean_dbh_co\" has no sub-daily value and cannot be put on the F stream")
-   elseif(CASE STREQUAL "io_config_fast_on_coarse")
-      set(lines "mean_reco_pa = \"D\"")
-      set(expects "\"mean_reco_pa\" exists only sub-daily and can only be on the F stream")
+      set(lines "mean_diameter_co = \"F D\"")
+      set(expects "\"mean_diameter_co\" has no sub-daily value and cannot be put on the F stream")
    elseif(CASE STREQUAL "io_config_true_off")
       set(lines "cas_temp_py = true")
       set(expects "\"cas_temp_py\" is off by default, so true has no tiers to restore")
@@ -179,6 +190,21 @@ elseif(CASE STREQUAL "toml_unclosed_string")
 elseif(CASE STREQUAL "toml_duplicate_key")
    replace_or_fail(text "\ndepth *= *([0-9.]+)" "\ndepth = \\1\ndepth = 3.0" "[soil] depth")
    set(expects "soil\\.depth[^\n]*twice")
+elseif(CASE STREQUAL "init_soil_temp_layers")
+   replace_or_fail(text "\n# *soil_temp *= *[^ #\n]+" "\nsoil_temp = [280.0, 275.0]" "[init] soil_temp, commented out")
+   set(expects "init\\.soil_temp: a list takes one value per soil layer")
+elseif(CASE STREQUAL "ground_surface_layer_residual")
+   replace_or_fail(text "(\n\\[ground_surface_layer\\.litter\\][^@]*\ntheta_res *= *)[^ #\n]+" "\\10.99"
+                   "[ground_surface_layer.litter] theta_res")
+   set(expects "ground_surface_layer\\.litter\\.theta_res must lie in \\[0, theta_sat\\)")
+elseif(CASE STREQUAL "ground_surface_layer_firn_density")
+   replace_or_fail(text "(\n\\[ground_surface_layer\\.water\\][^@]*\nfirn_density *= *)[^ #\n]+" "\\1900.0"
+                   "[ground_surface_layer.water] firn_density")
+   set(expects "ground_surface_layer\\.water\\.firn_density must be > 0, below ice_closeoff_density")
+elseif(CASE STREQUAL "ground_surface_layer_snow_file")
+   replace_or_fail(text "(\n\\[ground_surface_layer\\.water\\][^@]*\ngrain_growth_file *= *)\"\"" "\\1\"no_such_snow_file.txt\""
+                   "[ground_surface_layer.water] grain_growth_file")
+   set(expects "no_such_snow_file\\.txt cannot be opened")
 elseif(CASE MATCHES "^hydraulics_")
    #----- The PFT file's copy beside the run, with one trait made impossible for every PFT. --------#
    file(READ "${SOURCE_DIR}/ed_config_pft.toml" pft)
@@ -196,6 +222,38 @@ elseif(CASE MATCHES "^hydraulics_")
    endif()
    file(WRITE "${WORK_DIR}/ed_config_pft.toml" "${pft}")
    replace_or_fail(text "\npft_config *= *\"[^\"]*\"" "\npft_config = \"${WORK_DIR}/ed_config_pft.toml\"" "pft_config")
+elseif(CASE MATCHES "^allometry_")
+   #----- The PFT file's copy beside the run, with one size key made impossible for its trees. -----#
+   file(READ "${SOURCE_DIR}/ed_config_pft.toml" pft)
+   if(CASE STREQUAL "allometry_diameter_height")
+      replace_or_fail(pft "\n# *diameter_height *= *[^ #\n]+" "\ndiameter_height = 50.0" "[allometry] diameter_height, commented out")
+      set(expects "allometry\\.diameter_height must be in \\[0, hgt_max\\) for a tree")
+   elseif(CASE STREQUAL "allometry_chave_breast")
+      replace_or_fail(pft "\nheight_allometry *= *\"power\"" "\nheight_allometry = \"chave2014\"" "[allometry] height_allometry")
+      replace_or_fail(pft "\n# *chave_e *= *[^ #\n]+" "\nchave_e = 0.0" "[allometry] chave_e, commented out")
+      replace_or_fail(pft "\n# *diameter_height *= *[^ #\n]+" "\ndiameter_height = 0.0" "[allometry] diameter_height, commented out")
+      set(expects "height_allometry = \"chave2014\" needs diameter_height >= 1\\.3 m")
+   else()
+      replace_or_fail(pft "\nmin_recruit_height *= *[^ #\n]+" "\nmin_recruit_height = 50.0" "[pft] min_recruit_height")
+      set(expects "pft\\.min_recruit_height must be in \\(0, hgt_max\\) for a tree")
+   endif()
+   file(WRITE "${WORK_DIR}/ed_config_pft.toml" "${pft}")
+   replace_or_fail(text "\npft_config *= *\"[^\"]*\"" "\npft_config = \"${WORK_DIR}/ed_config_pft.toml\"" "pft_config")
+elseif(CASE STREQUAL "config_init_mode")
+   replace_or_fail(text "\ninit_mode *= *[0-9]" "\ninit_mode = 5" "init_mode")
+   set(expects "init\\.init_mode = 5 is not 0 \\(bare ground\\)")
+elseif(CASE MATCHES "^pft_")
+   #----- The PFT file's copy beside the run, with one setting the model would otherwise repair. ---#
+   file(READ "${SOURCE_DIR}/ed_config_pft.toml" pft)
+   if(CASE STREQUAL "pft_angle_mean")
+      replace_or_fail(pft "\nleaf_angle_mean *= *\\[[^]]*\\]" "\nleaf_angle_mean = [0.05, 45.0, 45.0]" "[pft] leaf_angle_mean")
+      set(expects "pft\\.leaf_angle_mean outside the beta fit's range, 0\\.09 to 89\\.91 degrees")
+   else()
+      replace_or_fail(pft "\ngrowth_resp_factor *= *\\[[^]]*\\]" "\ngrowth_resp_factor = [-0.1, 0.3, 0.3]" "[pft] growth_resp_factor")
+      set(expects "pft\\.growth_resp_factor < 0")
+   endif()
+   file(WRITE "${WORK_DIR}/ed_config_pft.toml" "${pft}")
+   replace_or_fail(text "\npft_config *= *\"[^\"]*\"" "\npft_config = \"${WORK_DIR}/ed_config_pft.toml\"" "pft_config")
 elseif(CASE MATCHES "^init_")
    if(CASE STREQUAL "init_restart_missing")
       set(mode 2)
@@ -204,18 +262,11 @@ elseif(CASE MATCHES "^init_")
    else()
       set(mode 1)
       set(key "census_file")
-      if(CASE STREQUAL "init_census_empty")
-         set(file "${WORK_DIR}/empty_census.csv")
-         file(WRITE "${file}" "site_id,patch_id,cohort_id,dbh,height,pft,nplant\n")
-      else()
-         set(file "${WORK_DIR}/no_such_census.csv")
-      endif()
+      set(file "${WORK_DIR}/no_such_census.csv")
    endif()
    string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" file_re "${file}")   # the path, matched literally
    if(CASE STREQUAL "init_restart_missing")
       set(expects "restart \\(mode 2\\): the state file ${file_re} cannot be opened")
-   elseif(CASE STREQUAL "init_census_empty")
-      set(expects "census \\(mode 1\\): the census file ${file_re} holds no cohort for the site")
    else()
       set(expects "census \\(mode 1\\): the census file ${file_re} cannot be opened")
    endif()

@@ -19,7 +19,7 @@ fast_biophysics_on  = true
 dt_fast             = "900s"
 time_integrator     = "esdirk2"
 rtol                = 2.0e-3
-canopy_water_on     = true       # the canopy intercepts rain and its film evaporates (condensate goes to soil layer 1)
+canopy_water_on     = true       # the canopy intercepts rain and its surface water evaporates (condensate goes to soil layer 1)
 
 # Each cohort's Vcmax25, Rd25, SLA and leaf turnover rate follow the leaf area above it.
 [trait_dynamics]
@@ -38,7 +38,7 @@ n_cohort_fusion_iter      = 6
 cohort_size_tol_min       = 0.02
 cohort_size_tol_max       = 0.10
 cohort_lai_cap            = 1.0
-min_cohort_agb            = 1.0e-6
+min_cohort_carbon         = 1.0e-6
 negligible_nplant         = 1.0e-8
 split_eps                 = 1.0e-4
 cohort_fission_on         = true
@@ -69,10 +69,11 @@ state_file_prefix = "regen"
 enabled       = true
 dir           = "output"
 prefix        = "regen"
+overwrite     = true            # an example: a rerun replaces its own files
 sync_every    = "flush"
 # Site, PFT and size-class totals only: per-cohort and per-patch records over 421 years would be
-# gigabytes (io_config_regeneration.toml). The checkpoints hold the full stand.
-io_config     = "io_config_regeneration.toml"
+# gigabytes (ed_config_io_regeneration.toml). The checkpoints hold the full stand.
+io_config     = "ed_config_io_regeneration.toml"
 
 [output.fast]
 enabled    = false
@@ -82,13 +83,15 @@ enabled    = false
 
 [output.monthly]
 enabled    = true
-file_chunk = "run"
+file_chunk = "all"
 
 [output.annual]
 enabled    = true
-file_chunk = "run"
+file_chunk = "all"
 
 #----- Leaf physiology (example 04's calibrated configuration). ----------------------------------------
+# The values calibrate_growth.py was fitted with; example 04's current fit is in
+# ../example04_column_biophysics/sites/bci/calibration/fit.json.
 [leaf_physiology]
 stomatal_model     = "medlyn"
 temp_response_form = "peaked"
@@ -112,9 +115,6 @@ ds_rd     = 490.0
 o2_mol_frac      = 0.209
 leaf_absorptance = 0.85
 phi_psii         = 0.74
-
-[aerodynamics]
-z0m_ratio = 0.0528022             # example 04's calibration
 
 #----- The site and its weather. ----------------------------------------------------------------------
 [site]
@@ -162,6 +162,12 @@ theta_res   = 0.10
 curve_par_a = 2.0
 curve_par_n = 1.23
 ksat        = 1.0e-5
+# The bare soil's colour: CLM5's soil colour class 16 at the site's 0.25-degree cell (its colour map,
+# after Lawrence & Chase 2007), whose dry and saturated albedos the top layer's water sets it between.
+albedo_vis_dry       = 0.16
+albedo_nir_dry       = 0.27
+albedo_vis_saturated = 0.08
+albedo_nir_saturated = 0.16
 thermal_bottom_bc = "dirichlet"
 deep_temp  = 298.65
 deep_depth = 3.145

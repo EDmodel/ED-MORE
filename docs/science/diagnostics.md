@@ -5,8 +5,9 @@ across the demographic hierarchy (cohort › patch › site › polygon) and acr
 the variables you want. Read §3 for variable names, §4 for what a record holds, and §5 to select
 output.
 
-Implementation: `src/io/output/` (`ed_output_{types,registry,setup,extract,reduce,integrate,stream}`)
-plus the per-cohort and per-patch accumulators in `src/state/ed_diag_vars.f90`. The temporal
+Implementation: `src/io/output/` (`ed_output_{types,registry,setup,extract,integrate,stream,state}`)
+plus the reduction in `src/state/ed_state_reduce.f90` and the per-cohort and per-patch accumulators in
+`src/state/ed_diag_vars.f90`. The temporal
 aggregation engine underneath is described in §4.
 
 ---
@@ -17,13 +18,13 @@ aggregation engine underneath is described in §4.
   raw prognostic state (cohort SoA, patch reservoirs, site scalars)
       │
   [1] DERIVE      ed_output_extract         quantities that are a closed-form function of state
-      │                                       (LAI, gsc, WUE, soil psi/wetness, CAS VPD, DBH class)
+      │                                       (LAI, gsc, WUE, soil psi/wetness, CAS VPD, diameter class)
       │
   [2] CAPTURE     ed_diag_vars              dt-weighted accumulators for everything the fast loop
       │                                       computes per dt_fast and would otherwise discard
       │
-  [3] REDUCE      ed_output_reduce      ONE weighted aggregation:
-      │                                       cohort -> {patch, site, PFT, DBH class}; patch -> site
+  [3] REDUCE      ed_state_reduce           ONE weighted aggregation:
+      │                                       cohort -> {patch, site, PFT, diameter class}; patch -> site
       │
   [4] INTEGRATE   ed_output_integrate       temporal folding per (variable, tier)
       │
@@ -35,8 +36,8 @@ queues when a calendar month closes, after a failed step and at the end of the r
 netCDF call ([order of processes](order_of_processes.md) §6).
 
 Stage [2] is why per-cohort ecophysiology is available at all. Net assimilation, stomatal
-conductance, the intercellular CO₂ concentration, leaf and wood water potential, PLC (percent loss of
-conductivity), sap flow, root uptake, absorbed radiation and the turbulent fluxes exist only inside the
+conductance, the intercellular CO₂ concentration, leaf and wood water potential, PLC (the fraction of
+conductance lost, 0 to 1), sap flow, root uptake, absorbed radiation and the turbulent fluxes exist only inside the
 fast loop's sub-step, recomputed every `dt_fast`; without the capture each value would be discarded at
 the end of its sub-step.
 
@@ -66,11 +67,13 @@ goes silently wrong.
 | | reduction | typical weight | examples |
 |---|---|---|---|
 | **Extensive** (per plant) | weighted **SUM** → per unit ground area | `nplant` | `agb`, `leaf_area`, `gpp_accum` |
-| **Intensive** (a state or a rate per unit leaf) | weighted **MEAN** | leaf area, basal area, `nplant` | `leaf_temp`, `gsw`, `psi_leaf`, `dbh` |
+| **Intensive** (a state or a rate per unit leaf) | weighted **MEAN** | leaf area, basal area, `nplant` | `leaf_temp`, `gsw`, `psi_leaf`, `diameter` |
 
-**Which weight is itself a physical statement.** `dbh` is reported basal-area-weighted — the
+**Which weight is itself a physical statement.** `diameter` is reported basal-area-weighted — the
 forestry convention, dominated by the trees that hold the stand — not stem-weighted, which a
-regenerating understory would swamp. Canopy temperatures and conductances are leaf-area-weighted,
+regenerating understory would swamp. Each PFT's diameter is measured at its own
+`[allometry].diameter_height` (breast height for a tree, the root collar for a shrub), and the basal
+area and the mean diameter over several PFTs add them as they are. Canopy temperatures and conductances are leaf-area-weighted,
 so a bare sapling does not pull the canopy mean as hard as a closed overstory. Demographic rates
 are `nplant`-weighted.
 
@@ -110,6 +113,12 @@ that step's output tick. It is fill on the cohort axis, and it is left out of ev
 
 A 0 in its place would pull a canopy temperature towards 0 K.
 
+**A patch with no samples** is fill on the patch axis too, and the polygon's value is then the mean
+over the patches that have one. The order of a step never leaves such a patch at an output tick (the
+output reads before the reset, and each patch the restructuring makes is weighted by the next fast
+loop), so this is a guard. When two patches fuse, their sums and their weights blend by area, so a
+patch with no samples adds nothing to the fused patch's mean.
+
 **What a run does not simulate.** A run without the fast loop (`[fast].fast_biophysics_on = false`)
 reports every fast-loop variable as `_FillValue`: the fluxes, the canopy air, the ground, the
 forcing echo and the per-cohort fast diagnostics. The slow operators' own rates (disturbed area,
@@ -128,7 +137,7 @@ output):
 ## 3. The axes
 
 **Names.** A variable is named `[mean_]<quantity>[_<breakdown>]_<level>`. The level is `_co`
-(cohort), `_pa` (patch), `_si` (site) or `_py` (polygon); the breakdown `_pft`, `_size` (DBH class) or
+(cohort), `_pa` (patch), `_si` (site) or `_py` (polygon); the breakdown `_pft`, `_size` (diameter class) or
 `_layer` (soil layer). `mean_` marks a mean over the record's period, and a name without it is the
 value at the period's end, its snapshot (§4, Snapshots). The tier is the file, `<prefix>-F-…`, `-D-`,
 `-M-` or `-Y-`, so one variable has one name at every tier. The axes' coordinates and bookkeeping (`n_cohort`, `n_patch`,
@@ -138,30 +147,62 @@ value at the period's end, its snapshot (§4, Snapshots). The tier is the file, 
 | netCDF dim | length | notes |
 |---|---|---|
 | `time` | UNLIMITED | period **start** stamp; `cell_methods` says how the period was reduced |
-| `cohort` | live count, trimmed per file | slot order; `global_cohort_id` tracks a cohort across files |
-| `patch` | live count, trimmed per file | ditto `global_patch_id` |
+| `cohort` | unlimited: the file's largest live count | the month's end order (below); `global_cohort_id` names each record's cohorts |
+| `patch` | unlimited: the file's largest live count | one patch per slot through a calendar year; `global_patch_id` names each record's patches |
 | `soil` | `n_soil_layer_max` | behind `site`: each site's column on its own layers, its patches area-weighted |
 | `pft` | **run-time** PFT count | carries a `pft` coordinate variable, so the file stays self-describing |
-| `dbh_class` | from `[output].dbh_class_edges` | carries `dbh_lower` / `dbh_upper` coordinates |
+| `diameter_class` | from `[output].diameter_class_edges` | carries `diameter_lower` / `diameter_upper` coordinates |
 | `(patch, soil)` | 2-D | per-patch soil profiles; off by default |
 | `polygon` | every file; length 1 in a site run | after `time`; coordinates `polygon_id`, `lat`, `lon`, `row`, `col`; how a region chooses its polygons: [configuration](../configuration.md), Regional runs |
 | `site` | every file; the largest polygon's site count | after `polygon`; `n_site`, `area_si`, the terrain and the soil column of each site; `patch_site` gives each patch's site |
 
-**DBH classes are a size class of *plants*, ED2-style.** A cohort is assigned whole to the bin
-containing its mean `dbh` — never split — and contributes with weight `area · nplant`. Bins are
-half-open `[lo, hi)` except the last, which also takes every `dbh` at or above its upper edge, so the
-largest tree in the stand is never dropped; a `dbh` below the first edge clamps into bin 1 for the
+**Diameter classes are a size class of *plants*, ED2-style.** A cohort is assigned whole to the bin
+containing its mean `diameter` — never split — and contributes with weight `area · nplant`. Bins are
+half-open `[lo, hi)` except the last, which also takes every `diameter` at or above its upper edge, so the
+largest tree in the stand is never dropped; a `diameter` below the first edge clamps into bin 1 for the
 same reason. Both choices
 preserve the closure identity, which is what makes `mean_nplant_size_py` a genuine stem-density
 distribution comparable to a forest inventory.
 
 **Cohort and patch axes may not appear on the annual stream**, and neither may the `(patch, soil)`
-profiles. A window longer than a month would straddle the annual disturbance restructuring, so the
-slot set that was averaged would not be the slot set present at flush. The registry rejects it at
-start-up. For the same reason a file with a cohort or patch axis spans at most a month, whatever
-`[output.<tier>].file_chunk` says (a day for the FAST tier). Its cohort and patch axes are as long as
-the largest live count among the polygons when it opens; `n_cohort` and `n_patch` give each polygon's
-live count per record, and the slots past it are `_FillValue`.
+profiles. A window longer than a month would straddle the calendar's restructuring, so the cohorts and
+patches that were averaged would not be the ones present at its end. The registry rejects it at
+start-up.
+
+**A file spans what its tier's `[output.<tier>].file_chunk` says**, whatever its axes. Its cohort and
+patch axes are unlimited and grow to the largest live count among its records and polygons; `n_cohort`
+and `n_patch` give each polygon's live count per record, and the slots past it are `_FillValue`. Each
+record names its own cohorts and patches (`global_cohort_id`, `owner_patch`, `cohort_offset`,
+`cohort_count`, `global_patch_id`): a slot holds one cohort through a month (below) and one patch
+through a calendar year, and a reader follows either across months by its id.
+
+**A variable is stored in chunks of up to 512 records along time**, fewer where a record is wide, so
+that a chunk holds at most 131,072 values (1 MiB of doubles); along its other axes a chunk spans the
+whole record. Each chunk is compressed as one block, so a variable's time series compresses well and
+is read in a few chunks, while reading a single record decompresses the chunk that holds it. A run
+that continues a file keeps the file's own chunks.
+
+**The cohort order of a month's records.** ED-MORE's stand grows and dies every day: each slow step
+changes every cohort's size and plant number, then sorts the stand tallest first again, the order the
+radiation, the interception and the overtopping LAI need the next day ([demography](demography.md)
+§3). Which cohorts exist changes only at a month's turn (recruitment, fusion, fission, the cull) and a
+year's (disturbance). **This is a major difference from ED2**, which changes its plants' size (structural
+growth) and number (mortality) once a month, so its stand keeps one order through the month: in ED-MORE a
+cohort that outgrows the one above it changes the order on that day.
+
+The output does not follow the stand's daily order. Every cohort value of a month (the daily fold, the
+per-cohort diagnostic rows and the fast loop's staged sub-steps) is placed by its `global_cohort_id`,
+and every record of the month, on every tier, is written in the month's end order: the order of the
+month's last step, which the state file written at that boundary also has. So:
+
+- slot *i* of every record of a month holds the same cohort, and a monthly cohort record is each
+  cohort's own mean, never two cohorts' values averaged in one slot;
+- the first cohort of a patch is the tallest at the month's end, not necessarily on each day before
+  it: rank cohorts by `height_co` or `mean_height_co`, not by slot;
+- a fast-loop row reduced to a coarser axis (a snapshot such as `leaf_temp_py`) pairs each cohort's
+  value with the weight the fast loop used, before the step's sort moved it.
+
+A run that stops in mid-month writes that month's records in the order of its last step.
 
 **The soil axis has a fixed length.** It is `n_soil_layer_max` long whatever a site's layer count: a
 column fills it from the top, and the slots below the column's bottom layer are `_FillValue`. A fixed
@@ -193,6 +234,8 @@ cell's environmental stress index E.
 **A `mean_` variable is a mean over its record's period**, and the variable of the same name without
 the prefix is its value at the period's end (`AGG_LAST`), its snapshot. A flux is its mean rate, so
 one variable has one unit at every tier, and a period's total is the mean times the period's length.
+The third prefix, `diel_`, is a mean diel cycle: the mean at each time of day over the period (The
+mean diel cycle, below).
 
 | `agg` | `cell_methods` | meaning |
 |---|---|---|
@@ -200,10 +243,12 @@ one variable has one unit at every tier, and a period's total is the mean times 
 | `AGG_MEAN` | `time: mean` | equal-weight mean |
 | `AGG_RATE` | `time: mean` | mean rate of a per-step amount (the fast loop's carbon and water, a count): the period's amounts over the time they took |
 | `AGG_LAST` | `time: point` | end-of-period snapshot: every variable without `mean_` |
+| (a `diel_` variable) | `time: mean within days time: mean over days` | each bin's dt-weighted mean over the period's days |
 
 The fast loop's carbon fluxes are in µmol CO₂ m⁻² s⁻¹ (per plant for a cohort), water in kg m⁻² s⁻¹,
 energy in W m⁻²; the slow step's rates (allocation, growth, litterfall, mortality) keep their
-per-year units. The solvers' work counters are means per fast step, over the polygon's patches.
+per-year units. The solvers' work counters are means per fast step, area-weighted over the polygon's
+patches.
 
 Four tiers — `F` fast, `D` daily, `M` monthly, `Y` annual — each writing its own file family
 `<prefix>-<letter>[-<stamp>].nc`. Each tier integrates raw state independently; for these operators
@@ -216,7 +261,7 @@ states that are snapshots by default (`nplant_co`, `area_pa`, `age_pa`, `n_cohor
 have their means. The category codes `pft_co` and `dist_type_pa` are snapshots with no mean. What the
 end of the period means depends on where the state comes from:
 
-- **A state of the slow step** is read as the period's last step left it: the daily `dbh_co` stamped
+- **A state of the slow step** is read as the period's last step left it: the daily `diameter_co` stamped
   31 July is the diameter at 1 August 00:00 (Which steps a record holds, below), and the monthly one
   stamped July is the same value.
 - **A state the fast loop records each sub-step** — the canopy air, a leaf's temperature, potential or
@@ -248,13 +293,22 @@ stamped *d* holds the steps that start in period *d*:
   the state at 1 August 00:00, and a monthly mean is the mean over the ends of the month's steps;
 - no record is stamped at or after the run's end.
 
+**A record's `time` is its period's start**, in days since the run's start on the proleptic Gregorian
+calendar (CF `units = "days since <run start>"`, `calendar = "proleptic_gregorian"`), so xarray and
+CDO decode it. Its bounds, `time_bnds`, are that start and the end of the record's last step. A
+period's total is its mean rate times `time_bnds[:, 1] - time_bnds[:, 0]` (in days, times 86400 s),
+and a partial record, at the run's start or end or after a restart that cannot continue its period
+(Restarting, below), carries its true span. The
+`year`, `month` and `day` companions (and `hour`, `minute`, `second` on F) give the start's calendar
+date without decoding.
+
 **The calendar's restructuring belongs to the period it opens.** At the turn of a month the stand's
 cohorts are recruited, fused, split and culled; at the turn of a year its patches are disturbed and
 fused. This restructuring runs **between** two slow steps: after the output has read the step that
 ends on the boundary, and before the fast loop of the step that begins there. As a result:
 
 - **every record describes one stand.** A monthly cohort or patch record is the mean of its daily
-  records, slot by slot, and a file's cohort and patch axes are the same throughout;
+  records, cohort by cohort and patch by patch (§3, The cohort order of a month's records);
 - **the restructuring's events and the stand it leaves are recorded in the new period.** The year's
   disturbance area and disturbance mortality are in January's record, never December's, and the
   biomass the disturbance removes first shows in the 1 January daily state. The 31 December state is
@@ -265,6 +319,48 @@ ends on the boundary, and before the fast loop of the step that begins there. As
 restarted from the state file performs it first, so its first record holds the same events as the
 continuous run's.
 
+#### Restarting
+
+**A run restarted on any slow-step boundary writes the files the continuous run writes.** A period is
+reduced as the run goes and written when it closes, so a state file written inside one holds what the
+reduction needs to go on. For each tier, and only for a tier with something to hold:
+
+- **the open period**: when it opened and when its last step ended, and for every variable of the
+  tier its sums, weights and sample counts (per slot of a cohort, patch, soil, PFT or size axis, and per
+  bin of a mean diel cycle);
+- **the closed records not yet written**: the queue holds a month, so a state file in mid-month holds
+  the daily records of the days before it, each with its own cohort ids;
+- once for the run, **the month's cohort order** (§3), which every cohort slot of those refers to, the fast
+  steps counted (where the sub-daily tier closes) and **the files' time origin**,
+  `output_time_origin`, the start of the first run of a chain of restarts.
+
+They follow the model's own state in the file, named by tier (`output_<F|D|M|Y>_*`), and the global
+attribute `output_<tier>_layout` lists the tier's variables with their axes and reductions and the
+settings the reduction depends on. A state file on a month boundary holds only what is still open (the
+annual period), and one a run writes at its end holds only the origin: that run writes its partial
+periods itself, so a restart from it begins new ones. The sub-daily tier's staging belongs to one slow step,
+and a state file is never written inside one, so it is not stored.
+
+**The restarted run takes them back** when a tier's layout in the file is the run's: the same variables,
+axes, reductions, file chunks and axis lengths. It then continues the open period and writes the queued
+records, so its monthly record of the month it restarts in is the whole month's, not two halves. If the
+layout differs (a variable added to the monthly tier, a longer `cohort_max`), the run says so in one message,
+naming the tiers and the first difference; those tiers drop their open period and queued records and start a
+partial record on the restart date, which carries its true span (`time_bnds`), as for a state file
+that holds nothing of the output. The other tiers continue. A partial match is never used.
+
+**The restarted run continues the files.** A run stops before its first step if a file it would write
+exists ([configuration](../configuration.md), `[output]`). A run that starts from a state file may continue
+one file of each tier instead: the file where its first record of the tier belongs (the first record
+queued, else the open period's, else the restart date). The file is reopened and the records follow its
+last one if it has the layout the run writes (the same variables, polygons, sites and axis lengths) and its last
+record ends exactly where that first record begins; the files' `time` is in days since the origin the file
+has, which the continued records keep, and the files the run creates count from the carried origin, so
+all of a chain's files agree. Any other existing file stops the run before its first step, and the message
+says which condition failed: it cannot be opened, its layout differs, it holds no record, its last record
+ends elsewhere, or the run would write it later than its first. With `[output].overwrite` the run replaces
+the files of its names as any run does, so it does not continue them.
+
 #### The skin temperature
 
 `mean_skin_temp_py` is the skin temperature in the land-model sense, as in CLM's `TSKIN`. It also comes
@@ -273,8 +369,10 @@ per patch (`mean_skin_temp_pa`), and both are written sub-daily as well as daily
 - **What it is.** The black-body temperature of the longwave leaving the canopy top, $`(L^\uparrow /
   \sigma)^{1/4}`$, taken per patch and sub-step and then averaged. It is what an infrared thermometer
   or a satellite land-surface temperature sees, and over a forest it is mostly the canopy.
-- **What it is not.** It is not the soil. ED-MORE has no skin layer of its own: snow-free, the ground
-  surface is the top soil layer, `mean_soil_temp_top_py`. That layer's node sits at its midpoint (2.5 cm
+- **What it is not.** It is not the soil. ED-MORE has no skin layer of its own: where no layer lies on it, the
+  ground surface is the top soil layer, `mean_soil_temp_top_py`, and under litter it is the
+  litter's and the top soil node's by their exposed shares, `mean_ground_top_temp_py`. The top soil
+  layer's node sits at its midpoint (2.5 cm
   down for the default 5 cm top layer), so its diurnal swing is damped and lagged against the air's.
 - **Why it is formed inside the step.** Because of the fourth root, the skin temperature of the mean
   longwave is not the mean skin temperature.
@@ -289,11 +387,13 @@ surface soil can run well above the air at midday while the closed patch's runs 
 quantity of the patch block is also written per patch on the F tier:
 
 - `mean_cas_temp_pa`, `mean_soil_temp_top_pa`, `mean_skin_temp_pa`, `mean_le_pa`, `mean_h_pa`,
-  `mean_rnet_pa`, `mean_nee_pa`, `mean_gpp_pa` and `mean_npp_pa`, which have daily values too, under
-  the same names;
-- `mean_sw_up_pa`, `mean_lw_up_pa`, `mean_ustar_pa`, `mean_reco_pa` and `mean_cas_co2_pa`, which
-  exist only sub-daily;
-- the soil columns by layer and patch, `mean_soil_temp_layer_pa` and `mean_soil_water_layer_pa`.
+  `mean_rnet_pa`, `mean_nee_pa`, `mean_gpp_pa`, `mean_npp_pa` and `mean_et_pa`, which have daily
+  values too, under the same names;
+- `mean_sw_up_pa`, `mean_lw_up_pa`, `mean_ustar_pa`, `mean_reco_pa` and `mean_cas_co2_pa`, sub-daily
+  by default and daily or monthly on request;
+- ET's sources and the budget residuals per patch (`mean_transp_pa`, `mean_veg_surface_evap_pa`,
+  `mean_ground_evap_pa`, `mean_dew_pa`, `mean_resid_energy_pa`, `mean_resid_water_pa`), off by default;
+- the soil columns by layer and patch (`mean_soil_*_layer_pa`), off by default.
 
 The polygon's F value is the area-weighted sum of the patch values, taken in patch order, so the two
 always agree. The patch variables are on by default and the soil by patch off; `"*_pa" = false`
@@ -315,7 +415,8 @@ polygon's F value is the patches' sum, each weighted by its share of the polygon
 weights its patches by their areas within the site. On the F tier every `mean_` variable is the
 dt-weighted mean of its sub-step samples, whatever its reduction on the coarse tiers: GPP, the mean
 rate of the day's per-step amounts on D, is the mean of the sub-steps' rates on F. A snapshot is the
-last of them.
+last of them. The axes' bookkeeping (§5) is read from the stand instead: the slow step leaves it as it
+was but for the cohorts' order, and it is placed by cohort id like every cohort value (§3).
 
 The FAST tier shares everything else with the coarse tiers: the registry, the running reductions, the
 closing of a period and the writer. Only where it reads its values differs, and that is forced by
@@ -324,12 +425,46 @@ a sub-daily variable read from it would write end-of-step values on a sub-daily 
 
 A variable therefore has two sources: the staged sample its F records read, and the live field its
 D, M and Y records read. Every row the fast loop records each sub-step (the per-cohort and per-patch
-diagnostic rows, the forcing) is staged, so a variable on one has both, under one name. A few patch
-values (`mean_reco_py`, `mean_sw_up_py`, `mean_ustar_pa`, `mean_cas_co2_pa`, …) have only the first;
-a state among them has a snapshot, the last sub-step's value, on any tier. The slow step's quantities
-and the fast loop's per-slow-step totals have only the second. A tier a variable has no source for would write `_FillValue` for the whole run,
-so the registry checks every default and every override at start-up and refuses to start, naming the
-variable: a diagnostic that quietly reports nothing is worse than one that refuses to start.
+diagnostic rows, the forcing) is staged, so a variable on one has both, under one name. A per-cohort
+row reduced to the patch or the polygon (`mean_leaf_temp_py`, `mean_gsw_py`, `mean_root_uptake_py`)
+is reduced on the F tier from the staged row, with the weights the fast loop used (§3). The slow step's
+quantities have only the second source. A tier a variable has no source for would write `_FillValue`
+for the whole run, so the registry checks every default and every override at start-up and refuses to
+start, naming the variable: a diagnostic that quietly reports nothing is worse than one that refuses
+to start.
+
+### The mean diel cycle
+
+`diel_<x>` is the mean diel cycle of `mean_<x>` over a record: its mean at each time of day, over the
+record's days. Every `mean_` variable with a sub-daily value has one, so a month of hourly fluxes can
+be written as one monthly record of 24 values instead of 720 sub-daily ones.
+
+- **The bins.** `[output].diel_interval` sets them: `"1 hour"` (the default), `"2 hours"`, `"3 hours"`
+  or `"4 hours"`, so a day holds 24, 12, 8 or 6. The files carry them on a `diel` axis, the last, with
+  the coordinate `diel_hour`, the hour each bin starts at on the model's clock, the one every
+  record's time stamp uses. `[fast].dt_fast` must divide the interval, so each sub-step falls in
+  one bin.
+- **The values.** Each staged sub-step goes into the bin of the hour it starts in, on the coarse
+  tiers' open records, as the F tier reads it: a bin is the dt-weighted mean of its sub-steps over
+  the record. On a daily record, bin *h* is the mean of that day's F records in its hours; on a
+  monthly or annual record, the mean over the period's days. Where the daily tier averages the
+  sub-steps too (every flux and every fast-loop row), the bins' mean is the record's `mean_<x>`; for
+  the soil columns, which the daily tier reads from the state at each slow step's end, it is the
+  sub-daily mean the daily value is not.
+- **The tiers.** D, M and Y, and D and M on the cohort and patch axes; never F, whose records are the
+  cycle itself. Every `diel_` variable is off by default: name it in `[output].io_config`,
+  `diel_le_py = "M"`, or with a pattern, `"diel_*_py" = "M"`. A pattern that switches variables on
+  (`"*_py" = "M"`) catches the `diel_` variables too, as it does the snapshots.
+- **The cohort axis.** A cohort's cycle is folded into its slot of the month (§3), so a monthly record
+  of `diel_leaf_temp_co` holds each cohort's cycle over the month, in the month's end order.
+- **It needs the fast loop.** A run without one, or a `dt_fast` that does not divide the interval,
+  stops at start-up.
+- **Its cost** is the bins times the axis: at 24 bins a cohort `diel_` variable holds
+  24 × `cohort_max` accumulators a polygon (about 2 MB at the default 4096), so a region run pays
+  about 2 GB per 1,000 polygons for each one. The polygon and patch cycles are cheap.
+- **The time axis.** A record's `time` is its period's, as for every other variable of the file; the
+  `diel` axis holds the time of day. Strict CF climatology bounds are not used, since the same time
+  axis holds the file's ordinary means.
 
 ### The patch row
 
@@ -342,18 +477,171 @@ entries are formed there for a reason:
   nonlinear in temperature, so the VPD of the mean state is not the mean VPD (as for the skin
   temperature above).
 - **NEE** is the flux that drives the canopy air's CO₂ box, positive to the atmosphere, so the
-  reported flux and the CO₂ it changes cannot disagree. Ecosystem respiration is formed from it,
-  $`R_{eco} = \mathrm{NEE} + \mathrm{GPP}`$, not summed a second way.
+  reported flux and the CO₂ it changes cannot disagree. Ecosystem respiration (`mean_reco_py`) is
+  summed from the parts NEE is made of, the autotrophic and the heterotrophic respiration, and a check
+  (`nee_split`) holds it to $`\mathrm{NEE} + \mathrm{GPP}`$ every fast step.
 - **NPP** is GPP net of the maintenance respiration of leaves, stems and roots, on every tier. The
   slow allocator charges growth respiration once a day, and it is not in NPP.
+- **ET's sources** are the vapour the canopy air was credited over the sub-step, as its ledger
+  booked them: transpiration (`mean_transp_py`), the evaporation of the water on the leaves' and
+  wood's surfaces (`mean_veg_surface_evap_py`, negative when dew forms on them), the ground's
+  evaporation, from the water layer, the litter and the soil (`mean_ground_evap_py`), and the
+  condensate that left the canopy air for the water layer (`mean_dew_py`). ET (`mean_et_py`, and its latent heat, `mean_le_py`) is
+  the canopy air's vapour export to the atmosphere: the first three less the dew, less the canopy
+  air's own vapour gain, which is small beyond a few hours.
+- **Respiration** is split as the fast loop booked it. Leaf, stem and fine-root maintenance
+  respiration (`mean_leaf_resp_py`, `mean_stem_resp_py`, `mean_root_resp_py`) are the cohorts'
+  summed per ground area; heterotrophic respiration (`mean_rhet_py`) is the soil's over the sub-step;
+  and autotrophic respiration (`mean_raut_py`) is the cohorts' maintenance respiration and the growth
+  respiration the slow step hands down, as NEE took them, so $`R_{eco} = R_{aut} + R_{het}`$.
 - **The budget residuals** (`mean_resid_energy_py`, `mean_resid_water_py`) are each sub-step's signed
   whole-column imbalance over the sub-step: a leak rate in W m⁻² or kg m⁻² s⁻¹, positive when a store
   appears from nowhere.
 
+### The budgets
+
+The whole-column water and energy ledgers (docs/science/numerical_scheme.md §5b) close each fast
+step, and the output carries every term they book, on the patch row, so each budget closes from the
+files alone, on any tier, to round-off. Every term is a mean rate over the record, and a store's gain
+is its change over the record divided by the record's length.
+
+Water [kg m⁻² s⁻¹]:
+
+```math
+P + S - \mathrm{ET} - R - \Delta W = -\epsilon_W
+```
+
+- $`P`$, the precipitation (`mean_precip_py`); $`S`$, the tissue water the slow step shed to the pond
+  (`mean_shed_water_py`);
+- $`\mathrm{ET}`$ (`mean_et_py`); $`R`$, surface runoff plus drainage (`mean_runoff_py`, its two parts
+  `mean_runoff_surf_py` and `mean_drainage_py`);
+- $`\Delta W`$, the gain of every store: soil, the ground's surface layers (the water layer with its pond,
+  and the litter), plants, the leaves' and wood's surface water, and canopy-air vapour
+  (`mean_water_store_gain_py`);
+- $`\epsilon_W`$, the residual (`mean_resid_water_py`).
+
+The water's paths inside the column are written too, though they cancel in the budget: interception
+and throughfall (`mean_intercept_py`, `mean_throughfall_py`; the throughfall is the rain and snow that
+pass the shortest cohort, and a check, `precip_split`, holds the two to the precipitation every fast step),
+infiltration (the pond's into the ground: into the litter where there is one, else
+into the top soil layer), the water layer's meltwater and vapour (`mean_infiltration_py`, `mean_ice_melt_py`,
+`mean_water_layer_evap_py`), and the stores themselves (`mean_veg_surface_water_py`, `mean_soil_water_total_py`,
+`mean_plant_water_py`) with the leaves' wet fraction (`mean_wet_fraction_py`, per cohort
+`mean_wet_fraction_co`). The crowns' snow, the ice in the leaves' and wood's surface water, is written as
+its store (`mean_canopy_snow_py`), the vapour it gives (`mean_canopy_sublimation_py`, deposition negative;
+part of `mean_veg_surface_evap_py`) and what the wind unloads to the ground (`mean_canopy_unload_py`).
+
+The slow step moves water between the stores too: new tissue, of growing plants and of recruits, takes
+its water from the soil layers its roots reach (`mean_growth_water_py`;
+[soil_plant_water](soil_plant_water.md) §2). That moves water from the soil into the plants between fast
+steps, so the whole-column budget above does not see it. A budget of the soil or of the plants alone
+needs it: the plants gain it and the soil loses it, with the root uptake.
+
+Energy [W m⁻²]:
+
+```math
+R_n + G_b + P_e - H - \lambda E - O_e - \Delta E_{soil} - \Delta E_{canopy} - \Delta E_{surface} = -\epsilon_E
+```
+
+- $`R_n`$, the net all-wave radiation (`mean_rnet_py`); $`G_b`$, the heat into the soil column through
+  its bottom (`mean_heat_bottom_py`, 0 with an insulated bottom), summed from the bottom face's flux as
+  the soil heat solve booked it. A check (`inflow_split`) holds $`R_n + G_b`$ every fast step to the
+  column's enthalpy inflow other than the precipitation's, as the integrator booked it;
+- $`H`$ and $`\lambda E`$, the reported sensible and latent heat (`mean_h_py`, `mean_le_py`);
+- $`P_e`$, the enthalpy the precipitation carries in (`mean_precip_enth_py`): the rain the leaves
+  and wood catch, the snowfall onto the pack and the rain and snow reaching the ground;
+- $`O_e`$, the enthalpy the outflows carry out (`mean_outflow_enth_py`): the surface runoff, the
+  drainage through the column's bottom, and the exported vapour's
+  beyond $`\lambda E`$. Both are carried by water crossing the column's boundary, not by the air.
+  The vapour's part is the net vapour export at the vapour's enthalpy at the canopy air's temperature,
+  $`E_x\,c_{p,v}\,(T_{cas}-T_{sc,v})`$, less $`\lambda E`$: the liquid enthalpy of the evaporated
+  water in the model's datum (ice at 0 K holds no energy), about 40 % of $`\lambda E`$. Each part is
+  summed directly from the fluxes, and a budget (`outflow_split`) checks every fast step that $`H`$,
+  the exported vapour's enthalpy and the drainage's add up to the enthalpy the column exported
+  ([canopy_air_space_biophysics](canopy_air_space_biophysics.md) eq. (1a)). A step that fails this
+  check, or the inflow's, the precipitation's or NEE's above, counts among the run's budget failures;
+- $`\Delta E`$, the energy gains of the soil column, of the canopy air and the tissues, and of the
+  ground's surface layers, the water layer with its pond and the litter (`mean_heat_gain_soil_py`, `mean_heat_gain_canopy_py`,
+  `mean_heat_gain_surface_py`);
+- $`\epsilon_E`$, the residual (`mean_resid_energy_py`).
+
+$`H`$ is also split by its source: the leaves' and wood's (`mean_h_canopy_py`) and the ground's
+(`mean_h_ground_py`). Their sum is the sensible heat into the canopy air, which differs from $`H`$ by
+the canopy air's own warming, the heat the surfaces' vapour gives up or takes as it comes to the canopy
+air's temperature, and the enthalpy its condensate takes to the water layer.
+
+**$`R_n - H - \lambda E`$ is not the storage alone.** Because $`O_e`$ holds the liquid enthalpy of the
+evaporated water, $`R_n - H - \lambda E`$ over an hour or a day contains it, beside the heat stored
+in the soil, the canopy and the surface layers: about 40 W m⁻² at 3.5 mm d⁻¹ of evaporation. Over a
+year it is balanced by the enthalpy the precipitation brought in ($`P_e`$) less the runoff's and the
+drainage's, so the annual $`R_n - H - \lambda E`$ is small. A comparison with a tower's energy-balance
+residual should use $`R_n - H - \lambda E + P_e - O_e`$.
+
+The canopy air's gains above are valued at each step's own capacity, so both budgets close step by
+step without the next terms. The canopy air's content also changes between steps, when its capacity
+(density times depth) moves, and the budget terms `mean_budget_cas_cap_energy_py`, `_water_py`
+and `_co2_py` carry that change (W m⁻², kg m⁻² s⁻¹, µmol m⁻² s⁻¹; + gained; the `numerics` group, and
+per patch `_pa`, off by default). The canopy air's content at a record's end, less that at its start,
+is its gain plus this term ([canopy-air-space biophysics](canopy_air_space_biophysics.md) eq. (3)).
+
+The carbon stocks add up the same way: the ecosystem's carbon (`mean_eco_carbon_py`) is the live
+vegetation's (`mean_veg_carbon_py`) plus the soil's organic carbon (`mean_soilc_total_py`).
+
+### The numerics counters
+
+The `numerics` group counts the fast step's work and where it settles for an answer that is not
+solved; each is a count per fast step, the polygon's patches weighted by their area.
+
+| Variable | Counts |
+|---|---|
+| `mean_work_integ_steps_py` | integrator sub-steps accepted |
+| `mean_work_integ_rej_py` | integrator sub-steps rejected |
+| `mean_work_water_nsub_py` | water network sub-steps |
+| `mean_work_water_newton_py` | water network Newton iterations |
+| `mean_work_water_reject_py` | water network sub-steps rejected and retried shorter |
+| `mean_work_rk45_rescue_py` | `dt_fast` steps RK45 abandoned and marched again on ESDIRK2 |
+| `mean_work_clamp_stage_py` | stage inputs the canopy-air clamp bounded (RK45's stages), and ESDIRK2 stage evaluations that had no logarithmic extrapolation to form |
+| `mean_work_stage_unconverged_py` | ESDIRK2 stages whose canopy-air Newton did not converge |
+| `mean_work_stage_singular_py` | stages that took the Newton's singular-Jacobian damped-diagonal step |
+| `mean_work_march_floor_error_py` | sub-steps accepted at the floor length with an error above 1 |
+| `mean_work_march_nonfinite_py` | non-finite sub-steps committed at the floor length |
+| `mean_work_march_trial_cap_py` | marches that stopped at the trial cap before the end of the step |
+| `mean_work_soil_heat_fail_py` | stages whose soil-heat Newton did not converge, its last iterate kept |
+| `mean_work_stack_fallback_py` | ground surface stack solves that fell back to Gauss-Seidel sweeps |
+| `mean_work_stack_sweep_cap_py` | those whose sweeps reached their cap with a node still moving |
+| `mean_work_water_nfail_py` | water network sub-steps taken at the shortest length although unconverged |
+| `mean_work_water_forced_newton_py` | of them, those whose Newton had not converged (the rest failed the error filter) |
+| `mean_work_water_forced_held_py` | of them, those over which the network held still |
+| `mean_work_water_held_out_py` | core nodes held out of the network for the rest of a step |
+| `mean_work_aero_ustar_floor_py` | surface-layer solves (one per patch and fast step) whose friction velocity sat at its floor `ustmin` |
+| `mean_work_aero_zeta_held_py` | surface-layer solves in which a sweep held the stability at `zeta_max_stable` or at its unstable bound |
+| `mean_work_aero_wind_floor_py` | solves whose reference wind was raised to its floor `ubmin` |
+| `mean_work_aero_stab_cap_py` | solves whose stability between the ground and the canopy air sat at its cap (10) |
+| `mean_work_aero_coh_wind_floor_py` | cohorts whose in-canopy wind was raised to its floor `ugbmin` |
+| `mean_work_aero_gbh_floor_py` | leaf and wood boundary-layer conductances that sat at their floor `gbhmos_min` |
+| `mean_work_leaf_at_g0_py` | leaf solves whose stomata sat at the cuticular conductance `g0` (at night, and wherever the law falls below it) |
+| `mean_work_leaf_vpd_floor_py` | leaf solves of the Medlyn and Katul laws whose vapour deficit was raised to the floor `vpd_min` |
+| `mean_work_leaf_unconverged_py` | leaf solves whose Ci solve ended without meeting its tolerance (the retry at `g0` included) |
+| `mean_work_aero_ref_floor_py` | fast steps whose sensor height above the patch's zero plane (the wind's, an open-terrain wind's blending height) was under the floor of two roughness lengths $`2 z_0`$, which then holds it: for a tower, the stand has outgrown the declared sensor (see [forcing](forcing.md) §8, "The reference heights") |
+| `mean_work_tissue_overfull_py` | cohorts whose leaf or wood store ended the step above its saturated water by more than the water network's tolerance (`[fast].water_atol`, relative to the saturated water); no flow of the network fills a store past saturation, so a count above zero names a path that does |
+| `mean_work_water_neg_read_py` | cohorts whose leaf or wood water, or a surface's water after the step's catch and its pass to the other surface, read below zero by more than round-off at the step's start, which the energy balance then read as zero |
+
+Below the work itself (the sub-steps, rejections and Newton iterations at the top of the table), a
+nonzero count is a step the model took off its own equations, though the budgets still close. The
+stage, soil-heat and stack counts are of the accepted sub-steps of the committed march, and the stage
+and soil-heat counts are of the ESDIRK2 march only.
+For the work of every trial, the rejected ones included, and for the amount each post-hoc adjustment
+moved or cut, the run's log has the numerics report (`[run].numerics_report`;
+[numerical_scheme](numerical_scheme.md) §5c, §6b), which writes nothing to these files.
+The surface water above a capacity drips to the ground at the next step's capture, with its own
+energy; `mean_veg_surface_drip_py` reports it. It is inside the throughfall, so the budgets above carry
+no term for it.
+The vapour the leaves take up through their stomata (a leaf cooler than the air takes vapour up while its water potential is below zero) is `mean_stomatal_uptake_py`, and the dew that forms on the leaves, on their wetted and dry parts alike, is `mean_leaf_dew_py`; both are positive amounts, and both are inside the canopy air's vapour budget, as the transpiration and the surface water's evaporation are.
+
 ### The slow rows
 
 The slow operators write their own rows into the same blocks: litterfall by tissue, recruitment,
-mortality carbon by pathway and disturbed area on the patch rows; the allocation's split, growth
+mortality carbon by pathway, disturbed area and the growth water on the patch rows; the allocation's split, growth
 respiration, exudate, diameter and biomass growth and mortality on the cohort rows.
 
 - **A patch row's weight is time.** The block's weight is the summed sub-step length in seconds, and
@@ -363,12 +651,15 @@ respiration, exudate, diameter and biomass growth and mortality on the cohort ro
     length in years, because its declared unit is per year.
   - The disturbed fraction $f$ of a one-year interval enters as $`f\cdot`$ the year's seconds: the
     rate $`f/\Delta t`$ times the weight $\Delta t$ in seconds.
+  - The growth water's unit is per second, so its amount [kg m⁻²] enters as it is: the rate
+    amount$`/\Delta t`$ times the weight $\Delta t$.
 - **A run without the fast loop** adds the slow step's length to the weight itself, since no sub-step
   adds it. Otherwise every slow row would read back as 0.
 - **The cohort rows of the slow block hold one sample per slow step**, so their weight is a presence
   flag, not a time.
 - **An event at a calendar boundary is written before the patch axis changes.**
-  - The cull writes on its cohort's patch, which the cohort restructuring leaves in place.
+  - The cull writes on its cohort's patch, which the cohort restructuring leaves in place, and so
+    does the recruits' growth water.
   - The treefall writes on its donors before the gaps are added, and each gap inherits its donors'
     rows, blended on area.
   - So $`\sum\mathrm{area}\cdot\mathrm{value}`$ counts each event once, on the ground it happened on.
@@ -385,19 +676,20 @@ respiration, exudate, diameter and biomass growth and mortality on the cohort ro
 
 A variable is written at its **default tiers** unless `[output].io_config` says otherwise. The
 defaults write what makes a run judgeable: the structure, carbon, water, energy, soil-carbon, forcing
-and budget variables, the means at their usual tiers. Off by default, because they are large or
-specialised: the per-cohort leaf gas exchange and hydraulics (the `ecophys` group), the absorbed
-radiation (`radiation`), the soil columns by layer and patch, and the snapshots not named in §4. The
+and budget variables and the solvers' work counters, the means at their usual tiers. Off by default,
+because they are large or specialised: the per-cohort leaf gas exchange and hydraulics (the `ecophys`
+group), the absorbed radiation (`radiation`), the soil columns by layer and patch, and the snapshots
+not named in §4. The
 F tier is off by default, and a tier whose `[output.<tier>].enabled` is false writes nothing, whatever
 `io_config` says.
 
 ```bash
-edmore --dump-io-config [main.toml]   # writes ed_io_config.toml: every variable, ready to uncomment
+edmore --dump-io-config [main.toml]   # writes ed_config_io.toml: every variable, ready to uncomment
 ```
 
 lists every variable under its group, with its default tiers (`false`: off) and the tiers it can be
 on: F with a sub-step value, D and M with a value at the step's end, Y as well off the cohort and patch
-axes. The shipped `ed_io_config.toml` is that list, generated from the reference configs.
+axes. The shipped `ed_config_io.toml` is that list, generated from the reference configs.
 
 **`io_config`** is a TOML file of `[variables]` lines. Each names a variable, or a pattern of names
 with `*` for any run of characters (quoted, as TOML wants it), and gives it tiers, `true` (its
@@ -437,8 +729,8 @@ The rules:
 
 The level suffix makes the common choices one line each: `"*_co" = false` and `"*_pa" = false` drop
 the cohort and patch axes, the largest lever on output volume; `"*_pft_py"` and `"*_size_py"` select
-the PFT and size-class breakdowns; `"mean_*"` every mean, `"mean_resid_*"` the energy and water budget
-residuals. Keep those residuals: a closure nobody records is worse than one nobody looks at.
+the PFT and size-class breakdowns; `"mean_*"` every mean, `"diel_*"` every mean diel cycle,
+`"mean_resid_*"` the energy and water budget residuals. Keep those residuals: a closure nobody records is worse than one nobody looks at.
 
 **Groups** head the `--dump-io-config` list (§7). The `biogeochem` group keeps the soil-carbon
 pools apart from `carbon`; they stay 0 with `[soil_carbon].soil_carbon_on = false`. The `forcing` group is
@@ -448,12 +740,13 @@ optional corrections:
 - polygon means at every tier: `mean_air_temp_py`, `mean_qair_py`, `mean_psurf_py`, `mean_wind_py`,
   `mean_lwdown_py`, the four shortwave streams `mean_par_beam_py` … `mean_nir_diffuse_py`,
   `mean_sw_in_py`, `mean_precip_py`, `mean_snowfall_py`, `mean_atm_co2_py`, `mean_cosz_py` and
-  `mean_rho_air_py`; `mean_rainf_py` is sub-daily only. Rain and snow are the split each patch made at
-  its canopy-air top, area-weighted;
+  `mean_rho_air_py` and `mean_rainf_py`, the rain. Rain and snow are the split each patch made at its
+  canopy-air top, area-weighted;
 - each site's forcing after its terrain, at the daily, monthly and annual tiers (`mean_air_temp_si`
   … `mean_nir_beam_si`);
 - three patch rows at the daily and monthly tiers: the forcing each patch saw at its canopy-air top,
-  `mean_wind_cas_top_pa` and `mean_air_temp_cas_top_pa`, and that top's height `mean_cas_depth_pa`.
+  `mean_wind_cas_top_pa` and `mean_air_temp_cas_top_pa`, and that top's height `mean_cas_depth_pa`
+  (area-weighted, `mean_cas_depth_py`, monthly and yearly).
   With `mean_rough_pa` and `mean_displace_pa` (in `energy`) the move can be rebuilt
   ([`forcing.md`](forcing.md) §8).
 
@@ -469,8 +762,9 @@ Look at these first.
 **Fast-scale.** `mean_sw_in_py`, `mean_rnet_py` — is the radiation forcing physically shaped?
 `mean_le_py`, `mean_h_py` — the Bowen ratio, the single most diagnostic energy number.
 `mean_gpp_py` — light-response shape and magnitude. `mean_nee_py` — night `= +Reco`, day `= −uptake`;
-the sign flip is the integration test. `mean_et_py` — closes against `mean_le_py`, catches a
-latent-heat unit error instantly. `mean_cas_temp_py`, `mean_cas_vpd_py` — canopy-air coupling, the first
+the sign flip is the integration test. `mean_et_py` — closes against `mean_le_py` through the latent heat at the canopy-air temperature
+(about 2.5e6 J/kg, a little more below freezing), which catches a latent-heat unit error instantly.
+`mean_cas_temp_py`, `mean_cas_vpd_py` — canopy-air coupling, the first
 thing to oscillate if `dt_fast` is too large. `mean_cas_co2_py` — drawdown amplitude; a stuck value
 means the canopy air's CO₂ is not coupled. `mean_soil_temp_layer_si`, `mean_soil_water_layer_si` — the diurnal thermal wave
 and the drydown shape. `mean_ustar_py` — is the surface layer turbulent at all?
@@ -479,7 +773,7 @@ and the drydown shape. `mean_ustar_py` — is the surface layer turbulent at all
 **Slow-scale.** `mean_agb_py`, `mean_lai_py`, `mean_basal_area_py`, `mean_nplant_py` — the four
 stand-structure scalars. `mean_agb_pft_py`, `mean_lai_pft_py` — is PFT composition doing anything?
 `mean_agb_size_py`, `mean_nplant_size_py` — the size distribution, the demographic core's actual output.
-`mean_npp_py`, `mean_rh_py`, `mean_nee_py` — the carbon balance; drift is the long-run sanity check.
+`mean_npp_py`, `mean_rhet_py`, `mean_nee_py` — the carbon balance; drift is the long-run sanity check.
 `mean_leaf_resp_py` + `mean_stem_resp_py` + `mean_root_resp_py` — the autotrophic fraction should be roughly
 half of GPP, a strong parameter check. `mean_agb_growth_py`, `mean_agb_mort_py`,
 `mean_nplant_recruit_py` — the rates that *make* the AGB trajectory. `mean_soilc_total_py` — spinning up,
@@ -491,10 +785,10 @@ monotonically climbing count is a config bug. `mean_canopy_height_py` — stand 
 ```math
 \frac{\mathrm{d}\,\text{agb}}{\mathrm{d}t} \approx \text{mean\_agb\_growth\_py} - \text{mean\_agb\_mort\_py}
 \qquad
-\frac{\mathrm{d}\,\text{soilc}}{\mathrm{d}t} \approx \sum \text{mean\_litter\_*\_py} - \text{mean\_rh\_py} \qquad(4)
+\frac{\mathrm{d}\,\text{soilc}}{\mathrm{d}t} \approx \sum \text{mean\_litter\_*\_py} - \text{mean\_rhet\_py} \qquad(4)
 ```
 
-with `mean_rh_py` [µmol CO₂ m⁻² s⁻¹] taken to kgC m⁻² yr⁻¹, as the litter rates are (× 1.20107 × 10⁻⁸
+with `mean_rhet_py` [µmol CO₂ m⁻² s⁻¹] taken to kgC m⁻² yr⁻¹, as the litter rates are (× 1.20107 × 10⁻⁸
 kgC µmol⁻¹ × the year's seconds).
 
 ### The carbon seam
@@ -506,6 +800,13 @@ carbon that turnover, background mortality and the calendar boundary's cull and 
 soil pools. A boundary's kills (`mean_mort_carbon_cull_py`, `mean_mort_carbon_disturb_py`) are in the
 litter of the step after it. With soil carbon off, all of it leaves the model. `mean_litter_struct_py`
 is a destination, the structural pools, so it overlaps the others.
+
+With the stand frozen (`[demography].demography_on = false`), the wood and the recruits' carbon the
+allocation made leave the model instead of the stand: `mean_frozen_growth_carbon_py` (per m² of ground)
+and `mean_frozen_growth_carbon_co` (per plant), both on request ([demography](demography.md) §7). In a
+frozen run `mean_npp_wood_py` and `mean_npp_repro_py` are still the allocation's split, so the
+budget closes with them; the stand's wood does not change. With `recruitment_on = false` the
+recruits' carbon alone is held out, and the same variables report it.
 
 The three `mean_mort_carbon_*_py` pathways (background, cull, disturbance) are exclusive and together
 the whole-individual mortality carbon, every pool of the plant included. They are reported apart
@@ -521,12 +822,12 @@ It is generated from the registry, so it cannot drift; the page states no count 
 
 | Group | What it holds |
 |---|---|
-| `structure` | demography and size: plant number, DBH, biomass, patch geometry, ids |
+| `structure` | demography and size: plant number, diameter, biomass, patch geometry, ids |
 | `carbon` | GPP, NPP, respiration, allocation, vegetation carbon stocks |
 | `water` | evapotranspiration, soil moisture and potential, snow, surface water |
 | `energy` | latent and sensible heat, net radiation, temperatures, canopy-air state |
 | `numerics` | the integrators' work counters and the energy and water budget residuals |
-| `radiation` | albedo, absorbed shortwave, PAR and longwave, ground radiation |
+| `radiation` | the leaves' absorbed PAR, each cohort's shortwave, PAR and longwave, the ground's radiation |
 | `ecophys` | per-cohort leaf gas exchange and hydraulics (the highest volume) |
 | `biogeochem` | soil-carbon pools, heterotrophic respiration, litterfall |
 | `forcing` | the atmospheric forcing the run used (§5) |
@@ -540,7 +841,7 @@ A variable's axis is the dimension after `time` and `polygon` (§3):
 | `site` | `_si` scalars: each site's forcing and growth temperature |
 | `soil` | `_si` soil columns by layer |
 | `(patch, soil)` | `_pa` soil columns by layer |
-| `pft`, `dbh_class` | `_pft_py` and `_size_py` breakdowns |
+| `pft`, `diameter_class` | `_pft_py` and `_size_py` breakdowns |
 
 ---
 

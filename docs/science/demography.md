@@ -97,8 +97,12 @@ A cohort's reproduction carbon $r$ [kgC plant⁻¹ per step] is its allocation's
   R = s_{\mathrm{pft}} + \sum_{\mathrm{cohorts}} n\,\frac{r}{\Delta t}\,\frac{e}{c_{\min}} \qquad(6)
   ```
 
-- $`c_{\min}`$ is the carbon of one plant at the smallest tracked height (`[pft].min_cohort_height`), on
-  the PFT's allometry.
+- $`c_{\min}`$ is the carbon of one recruit: the whole plant at its PFT's recruit height
+  (`[pft].min_recruit_height`) on the PFT's allometry, with the PFT's SLA. That is its leaves, its wood
+  above and below ground, its fine roots and its storage target, the four pools the cohort is founded
+  with (§3), so the parents pay for the whole sapling, not only its stem. A grass or a moss has no wood
+  and stands at its PFT's height, so its $`c_{\min}`$ is its leaves, their fine roots (a moss has none)
+  and its storage.
 - A PFT with `[pft].include_pft = 0` recruits nothing, seed rain included.
 
 ### Disturbance
@@ -153,7 +157,7 @@ survives into it (§4).
     one-signed.
   - The density drop is taken from the commit, not recomputed from the hazard, so a cohort the floor
     stopped is not credited with litter for plants still standing.
-  - The dying plants' tissue and film water goes to the ground with its enthalpy, down the same
+  - The dying plants' tissue and surface water goes to the ground with its enthalpy, down the same
     channel turnover shedding uses.
 - **The recruit pool is credited every slow step**, $`P \leftarrow P + R\,\Delta t`$ for each PFT and
   patch.
@@ -174,17 +178,20 @@ The monthly operators, in order, are recruitment, fusion, the cull, fission and 
 
 **Recruitment.** When a pool reaches `[demography].min_recruit_size` plants m⁻², one cohort is
 founded.
-- Its density is the pool, at `[pft].min_cohort_height` on its PFT's allometry, and the pool is reset.
+- Its density is the pool, at its PFT's `[pft].min_recruit_height` on its allometry, and the pool is reset.
 - A smaller pool carries over, so rare recruiters still establish eventually.
 - The recruit is born in its patch's state: at the canopy-air temperature, its tissues holding the
-  water of the top soil layer's potential.
-- What it holds beyond $`c_{\min}`$ per plant is drawn from outside the model. Recruitment stands in
-  for everything between a seed and a sapling — germination, the seedling's photosynthesis,
-  transpiration and energy balance — none of which the model represents. That is carbon, the heat of
-  its tissues and their water, all declared to the ledger.
-- Drawing it from the free atmosphere rather than the patch's canopy air is deliberate: crediting the
-  canopy air with a seedling's uptake while representing none of its respiration, transpiration or
-  shading would add one term of a missing process.
+  water of the top soil layer's potential. That water comes from the soil layers its fine roots reach,
+  as a growing plant's does ([soil_plant_water](soil_plant_water.md) §2).
+- Its carbon is what the pool paid: its four pools are $`c_{\min}`$ per plant, so the pool's carbon
+  becomes the cohort's and none is drawn.
+- Recruitment stands in for everything between a seed and a sapling — germination, the seedling's
+  photosynthesis, transpiration and energy balance — none of which the model represents. The heat of
+  the recruit's dry tissue, and any water the soil could not give, are drawn from outside the model and
+  declared to the ledger.
+- Drawing them from the free atmosphere rather than the patch's canopy air is deliberate: charging the
+  canopy air for a seedling's heat and water while representing none of its energy balance,
+  transpiration or shading would add one term of a missing process.
 
 **Fusion** keeps the most crowded patch near `max_cohort` cohorts.
 - It runs in passes, at least one and at most `n_cohort_fusion_iter`. The first pass uses
@@ -192,7 +199,9 @@ founded.
   the tolerance geometrically, toward `cohort_size_tol_max`.
 - Within a patch, a taller cohort absorbs every shorter cohort of its PFT whose height differs by
   less than the tolerance times the patch's top height, unless their combined LAI would reach
-  `cohort_lai_cap`.
+  `cohort_lai_cap`. The cap keeps one cohort's leaves from spanning much of the light profile. A
+  grass's or a moss's leaves stand at one height, so a patch's grass or moss of one PFT fuses into one
+  cohort whatever its LAI.
 - The tolerance scales with the stand, so a cohort that has pulled ahead in a young stand keeps its
   place in the light.
   - At a 2 % tolerance, two cohorts in a 3 m regrowth stand merge only within about 6 cm, and in a
@@ -215,7 +224,8 @@ founded.
 - Each fusion asserts that carbon, biomass and leaf area are conserved, or stops the run.
 
 **The cull** removes the cohorts too small to track:
-- those whose $`n\cdot\mathrm{AGB}`$ is below `min_cohort_agb`;
+- those whose carbon, $`n`$ times the plant's leaf, fine-root, wood and storage carbon, is below
+  `min_cohort_carbon`;
 - those at or below the density floor, which mortality stops at (§2). The test includes equality, or
   a cohort that died out would be kept for ever.
 
@@ -231,6 +241,8 @@ passes that repeat until none exceeds it (at most `n_cohort_fusion_iter`).
   split stays exact where the height is capped at `hgt_max`; a perturbed diameter would conserve
   the carbon only through the allometry's inverse.
 - Both daughters keep the parent's temperatures. The second takes a new identity.
+- A grass or a moss is not split: its halves would stand at one height, in one layer of the light
+  profile.
 
 ## 4. Patches
 
@@ -244,12 +256,15 @@ fraction of its site, so no operator moves area between sites.
 - **The gap inherits the area-weighted mean of its donors' stores:** canopy air, snow, soil water and
   heat, soil carbon, the day's litter and decomposition integral, and the recruit pool. A gap does
   not sterilise the ground it opens.
-- **It starts with none of its own rates**: the shed water, the CO₂ owed to the canopy air, the
-  integrator's step seed and the cost estimate. It has no cohorts of its own yet.
+- **And its share of what the donors are owed.** The last slow step left each donor's ground the
+  shed water and its heat, and its canopy air the CO₂ owed, as rates per m² the next fast window
+  delivers ([conservation](conservation.md) §3). A donor keeps $`(1-f)`$ of its area, so the gap takes
+  the donors' area-weighted mean rates, and the site is delivered all of it.
+- **It starts the integrator cold**: no step seed, no cost estimate.
 - **Survivors** (shorter than the threshold) are copied into the gap, at the density the disturbed
   share of their patch gives over the gap's area.
-- **The killed canopy's carbon becomes litter** in the gap, and its tissue and film water goes to the
-  gap's ground.
+- **The killed canopy's carbon becomes litter** in the gap, and its tissue and surface water goes to
+  the gap's ground.
 - **Each donor keeps** $`(1-f)`$ of its area with all its cohorts.
 - Site area is conserved. Plant number is not: the killed canopy is the disturbance.
 
@@ -291,13 +306,13 @@ not deleted.
 
 | Operator | Conserves | Hands to the slow ledger |
 |---|---|---|
-| growth and mortality (§2) | each pool's change is its tendency's | the day's net carbon from the fast loop (in); the litter (out); the growth and storage respiration owed to the canopy air (out); the dying plants' water (out); the tissues' thermal mass |
+| growth and mortality (§2) | each pool's change is its tendency's | the day's net carbon from the fast loop (in); the litter (out); the growth respiration owed to the canopy air (out); a frozen stand's frozen growth carbon (out, §7); the dying plants' water (out); the tissues' thermal mass |
 | recruit pool (§2) | — | the seed rain (in) |
-| recruitment (§3) | — | the recruit's carbon beyond $`c_{\min}`$, heat and water (in) |
-| cohort fusion, fission (§3) | plant number, the four pools, biomass, leaf area: exact, asserted | the tissues' thermal mass |
-| the cull (§3) | — | the culled cohort's carbon, to the litter, and its water (out) |
+| recruitment (§3) | carbon: the pool's $`c_{\min}`$ per plant becomes the cohort's four pools | the recruit's heat and water (in) |
+| cohort fusion, fission (§3) | plant number, the four pools, biomass, leaf area: exact, asserted; the tissues' water and heat capacity | — |
+| the cull (§3) | — | the culled cohort's carbon, to the litter, and its water (out); the thermal mass |
 | treefall gaps (§4) | site area | the killed canopy's carbon, to the gap's litter, and its water (out); the thermal mass |
-| patch fusion, termination (§4) | area-extensive amounts, plant number, area: exact | the thermal mass of the cohort operators they call |
+| patch fusion, termination (§4) | area-extensive amounts, plant number, area: exact | the thermal mass of the cohorts a termination removes |
 
 "The tissues' thermal mass": a cohort's heat capacity follows its biomass, so an operator that makes,
 removes or re-derives tissue at unchanged temperature changes the tissue energy with no flux
@@ -318,6 +333,42 @@ L_{\uparrow,j} = \sum_{i\,:\,h_i > h_j} n_i\,A_{\mathrm{leaf},i} \qquad(11)
   the competition index of the demography.
 - It is refreshed after every step's re-sort and after every calendar restructuring.
 
+## 7. The frozen stand
+
+With `[demography].demography_on = false` the stand is **frozen**: its structure does not change,
+while everything else a slow step does still runs. A frozen run is for questions that want a fixed
+stand with living leaves: the fast biophysics against a flux tower over a few years, or a spin-up
+of the phenology, soil water and soil temperature before a run starts.
+
+- **Computed as in any step:** the phenology, the carbon allocation ([plant_carbon_allocation](plant_carbon_allocation.md))
+  with its growth respiration and exudate, the vital rates, the trait acclimation and the soil carbon.
+  The leaves, fine roots and storage take their allocation, so they and the canopy follow the season.
+- **Not applied:** the wood growth, so diameter, height and the full-canopy leaf target stay; the
+  mortality, so no plant dies and no mortality litter falls; the recruits' share of the reproduction
+  carbon and the seed rain, so the recruit pool stays; and no calendar restructuring (recruitment,
+  fusion, fission, treefall, the cull, patch termination).
+- **The frozen growth carbon:** the wood the allocation built and the recruits' share of the
+  reproduction carbon (eq. (5)) leave the stand as frozen growth carbon, which the slow ledger
+  declares out of the site with the litter ([conservation](conservation.md) §3). Like wood it was taken
+  from the air, so the canopy's CO₂ exchange is a growing stand's. The seed that fails to establish
+  is litter, as in any step. `mean_frozen_growth_carbon_py` and `mean_frozen_growth_carbon_co`
+  report it, on request ([diagnostics](diagnostics.md)).
+- **Recruitment off:** with `demography_on = true` and `recruitment_on = false` the stand grows and
+  dies, but no recruit pool is credited: the recruits' share of the reproduction carbon leaves the
+  stand as the same frozen growth carbon (the wood and the seed rain are not held, the seed rain is
+  not credited), the pool stays as it is (a state file's pool is never founded), and no monthly
+  recruitment runs.
+- **The growth memory:** the growth history (eq. (2)) records the diameter rate the unbuilt wood would
+  have made, so a run that turns demography on from a frozen run's state starts with a growing
+  stand's memory, not with a spell of zero growth that mortality would read as decline.
+- **A census start** is restructured as usual (§3–§4: by the fusion and fission switches and their
+  tolerances): restructuring builds the starting stand, so a frozen run starts from the stand a
+  dynamic one does.
+- **A grass** (`[pft].growth_form = "grass"`) runs only in a frozen stand: its growth in number, its
+  mortality and its recruits are not yet written, and the configuration check stops a dynamic run with
+  one. Its leaves, fine roots and storage follow the season as any cohort's. **A moss** (`"moss"`) runs
+  only in a frozen stand too, its leaves and storage following the season.
+
 ## Parameters
 
 | Key | Meaning |
@@ -325,30 +376,31 @@ L_{\uparrow,j} = \sum_{i\,:\,h_i > h_j} n_i\,A_{\mathrm{leaf},i} \qquad(11)
 | `[pft].mort_gamma`, `mort_alpha`, `mort_beta` | eq. (3) [yr⁻¹, yr⁻¹, yr cm⁻¹] |
 | `[pft].recruit_carbon_efficiency`, `recruit_shade_decay` | eq. (5) |
 | `[pft].seed_rain_recruits`, `include_pft` | eq. (6) |
-| `[pft].min_cohort_height` | the smallest tracked height, at which recruits are born |
+| `[pft].min_recruit_height` | per PFT: the height its recruits are born at, the smallest it tracks, and with it $`c_{\min}`$ (eq. (6)) |
 | `[demography].growth_memory_days` | the growth history's window, eq. (2) |
-| `[demography].negligible_nplant`, `min_cohort_agb` | the density floor (eq. (4)) and the cull (§3) |
+| `[demography].negligible_nplant`, `min_cohort_carbon` | the density floor (eq. (4)) and the cull (§3) |
 | `[demography].max_cohort`, `n_cohort_fusion_iter`, `cohort_size_tol_min`, `cohort_size_tol_max`, `cohort_lai_cap`, `split_eps`, `conservation_tol` | cohort fusion and fission (§3) |
 | `[demography].max_patch`, `n_patch_fusion_iter`, `patch_light_tol`, `patch_light_tol_max`, `patch_light_maxdev_factor`, `n_height_layers`, `light_ext_coeff_fusefiss`, `min_patch_area` | patch fusion and termination (§4) |
 | `[demography].patch_disturbance_rate`, `disturbance_survive_height` | eq. (7) and the survivors (§4) |
 | `[demography].min_recruit_size` | the pool that founds a cohort (§3) |
-| `[demography].demography_on`, `recruitment_on`, `cohort_fusion_on`, `cohort_fission_on`, `patch_disturbance_on`, `patch_fusion_on` | `demography_on` gates every operator below; each of the others switches one. The cull and patch termination have no switch of their own and run with `demography_on` (§3–§4) |
+| `[demography].demography_on`, `recruitment_on`, `cohort_fusion_on`, `cohort_fission_on`, `patch_disturbance_on`, `patch_fusion_on` | `demography_on = false` freezes the stand (§7); with it on, each of the others switches one operator. The cull and patch termination have no switch of their own and run with `demography_on` (§3–§4). The fusion and fission switches also restructure a census start, whatever `demography_on` is |
 
 ## Code map
 
 | Concept | Routine |
 |---|---|
 | the demographic laws, eqs. (1), (3)–(7); the founding test and treefall survival | `ed_demography`: `npp_to_growth`, `camac_mortality`, `decline_to_floor_mortality`, `recruit_efficiency`, `npp_to_recruitment`, `founds_cohort`, `disturbed_fraction`, `survives_treefall` |
-| $c_{\min}$ | `ed_pft_derive`: `derive_recruit_carbon` |
+| $c_{\min}$ | `ed_pft_derive`: `derive_recruit_carbon`; `ed_allometry_lib`: `recruit_endowment`, through `size_to_carbon_pools`, which `set_cohort_size` founds a cohort with |
 | the rates per cohort and patch; the month's founding and the year's treefall decisions | `ed_slow_state`: `cohort_recruit_efficiency`, `compute_vital_rates`, `decide_recruitment`, `decide_disturbance` |
 | the growth history, eq. (2) | `ed_slow_update`: `update_cohort_derivatives`, `fill_cohort_deriv`; the window length `growth_window_steps` in `ed_config` |
 | applying growth and mortality, eq. (8) | `ed_slow_update`: `commit_vegetation_step`, `update_cohort_states`, `advance_pool`, `advance_density` |
 | mortality's litter and water, eq. (9); the cull's and the treefall's litter; the recruit pool | `ed_slow_state`: `accumulate_mortality_litter`, `shed_mortality_water`, `kill_litter`; `ed_slow_update`: `accumulate_recruit_pool` |
-| sort, fusion, fission, the cull, recruitment | `ed_slow_update`: `sort_cohorts`, `fuse_cohorts`, `fuse_2_cohorts`, `split_cohorts`, `terminate_cohorts`, `apply_recruitment` |
-| treefall gaps, patch fusion, termination, eq. (10) | `ed_slow_update`: `apply_patch_disturbance`, `fuse_patches`, `fuse_patch_into`, `terminate_patches`, `light_profile_of` |
+| sort, fusion, fission, the cull, recruitment | `ed_slow_restructure_cohorts`: `sort_cohorts`, `fuse_cohorts`, `fuse_2_cohorts`, `split_cohorts`, `terminate_cohorts`; `ed_slow_update`: `apply_recruitment` |
+| treefall gaps, patch fusion, termination, eq. (10) | `ed_slow_update`: `apply_patch_disturbance`; `ed_slow_restructure_patches`: `fuse_patches`, `fuse_patch_into`, `terminate_patches`, `light_profile_of` |
 | the overtopping LAI, eq. (11) | `ed_slow_update`: `update_overtopping_lai`; `ed_numerics`: `equal_height_layers` |
 | the order of the operators | `ed_slow_dynamics`: `vegetation_dynamics`, `restructure_stand` |
-| tests | `test/slow/test_demography.f90` (the laws), `test/slow/test_slow_update.f90` (the operators), `test/slow/test_slow_step.f90` (the step) |
+| the frozen stand (§7) | `ed_slow_state`: `hold_frozen_growth`, `hold_unrecruited` (recruitment off); the growth memory in `ed_slow_update`: `update_cohort_derivatives` |
+| tests | `test/slow/test_demography.f90` (the laws), `test/slow/test_slow_update.f90` (the operators), `test/slow/test_slow_dynamics.f90` (the step) |
 
 ## References
 

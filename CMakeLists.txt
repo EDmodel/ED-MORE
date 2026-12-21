@@ -12,7 +12,7 @@
 # (docs/building.md, "Parallel builds").                                                       #
 #==========================================================================================#
 cmake_minimum_required(VERSION 3.20)
-project(ED-MORE VERSION 0.4.1 LANGUAGES Fortran
+project(ED-MORE VERSION 0.5.0 LANGUAGES Fortran
         DESCRIPTION "A Modular, Open, Reproducible, and Extensible Ecosystem Demography model")
 
 #      A configure that names no build type gets the dev kind (docs/building.md, "Build kinds"):
@@ -158,7 +158,7 @@ function(ed_fortran_flags tgt)
       target_compile_options(${tgt} PRIVATE -stand f18 -warn all -diag-disable=7712
          $<$<BOOL:${ED_HEAP_ARRAYS}>:-heap-arrays;256>
          $<$<BOOL:${ED_AUTO_LOCALS}>:-auto>
-         $<$<CONFIG:Debug>:-O0;-g;-check;all;-fpe0;-traceback>
+         $<$<CONFIG:Debug>:-O0;-g;-check;all,noarg_temp_created;-fpe0;-traceback>
          $<$<CONFIG:Release>:-O2>)
    elseif(id STREQUAL "NVHPC" OR id STREQUAL "PGI")
       target_compile_options(${tgt} PRIVATE -Minform=warn
@@ -180,11 +180,11 @@ function(ed_fortran_flags tgt)
    endif()
 endfunction()
 
-#----- FOUNDATION (src/share/): the kinds, the constants, the numerics, the calendar and the sun's #
-#      position, and the budget checks at the top, and the stateless constitutive laws in         #
-#      functions/, one library per domain: allometry, plant hydraulics, soil hydraulics,           #
-#      thermodynamics (moist air and its lapse, with the temperature response of enzyme rates),    #
-#      canopy optics and the radiation above the canopy.                                           #
+#----- FOUNDATION (src/share/): the kinds, the constants, the numerics, the calendar and the       #
+#      budget checks at the top, and the stateless constitutive laws in functions/, one library    #
+#      per domain: allometry, plant hydraulics, soil hydraulics, thermodynamics (moist air and     #
+#      its lapse, with the temperature response of enzyme rates), the ground's surface layers,     #
+#      canopy optics, the sun's position and the radiation above the canopy.                       #
 #                                                                                                  #
 #      One folder, one library, and it links NOTHING. A module belongs in src/share/ only if it    #
 #      `use`s nothing outside src/share/ -- no model state, no configuration, no external          #
@@ -218,6 +218,10 @@ ed_write_config_keys(${CMAKE_CURRENT_SOURCE_DIR}/ed_config_main.toml
                      ${CMAKE_CURRENT_BINARY_DIR}/generated/ed_config_keys.inc)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              ${CMAKE_CURRENT_SOURCE_DIR}/ed_config_main.toml ${CMAKE_CURRENT_SOURCE_DIR}/ed_config_pft.toml)
+#      ED-MORE's own data files (data/): the directory a key that names no file reads from          #
+#      (ed_config_io), written into an include as ED_DATA_DIR. Set ED_DATA_DIR to move it.          #
+set(ED_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data" CACHE PATH "the directory of ED-MORE's own data files")
+ed_write_data_dir("${ED_DATA_DIR}" ${CMAKE_CURRENT_BINARY_DIR}/generated/ed_data_dir.inc)
 target_include_directories(ed_config PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(ed_config PUBLIC ed_share)
 ed_fortran_flags(ed_config)
@@ -279,10 +283,12 @@ ed_fortran_flags(ed_slow_kernels)
 #----- Diagnostic output (src/io/output), its netCDF-free half: every module of the folder but the  #
 #      writer -- the types, the registry, the file set's setup, the extract, the reductions and the  #
 #      per-tier integrators. Links ed_state only, so the stepper edge that ticks the                 #
-#      integrators pulls no C dependency (src/README.md, "The library graph"). The writer is         #
-#      ed_output_stream (below). The stages: docs/science/diagnostics.md §1.                        #
+#      integrators pulls no C dependency (src/README.md, "The library graph"). The writer, and the   #
+#      output's part of the state file, are ed_output_stream (below). The stages:                    #
+#      docs/science/diagnostics.md §1.                                                               #
 file(GLOB OUTPUT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/*.f90)
-list(REMOVE_ITEM OUTPUT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_stream.f90)
+list(REMOVE_ITEM OUTPUT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_stream.f90
+                                ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_state.f90)
 add_library(ed_output STATIC ${OUTPUT_SOURCES})
 target_link_libraries(ed_output PUBLIC ed_state)
 ed_fortran_flags(ed_output)
@@ -379,10 +385,12 @@ endif()
 
 #----- Diagnostic output's writer (src/io/output/ed_output_stream.f90): the netCDF files. Links    #
 #      the netCDF bindings (ed_netcdf_c, above). netCDF is always compiled.                          #
-#      (The C-binding layer passes array temporaries to the netCDF C `(*)` dummies --                #
-#      correct for interop, but Intel Debug `-check all` emits a harmless arg_temp_created warning   #
-#      per call; a Release build, the default, is clean.)                                            #
-add_library(ed_output_stream STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_stream.f90)
+#      (The C-binding layer passes array temporaries to the netCDF C `(*)` dummies -- correct for    #
+#      interop; Intel Debug checks everything but arg_temp_created, whose warnings, each with a     #
+#      traceback, flood a run's log and, raised in one OpenMP thread while another reports an       #
+#      error, corrupt the Fortran runtime's diagnostics.)                                            #
+add_library(ed_output_stream STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_stream.f90
+                                    ${CMAKE_CURRENT_SOURCE_DIR}/src/io/output/ed_output_state.f90)
 target_link_libraries(ed_output_stream PUBLIC ed_netcdf_c ed_output)
 ed_fortran_flags(ed_output_stream)
 message(STATUS "ED-MORE: netCDF output (always compiled)")
@@ -402,6 +410,13 @@ ed_fortran_flags(ed_run)
 add_executable(ed_main ${CMAKE_CURRENT_SOURCE_DIR}/src/main/ed_main.f90)
 target_link_libraries(ed_main PRIVATE ed_run)
 set_target_properties(ed_main PROPERTIES OUTPUT_NAME edmore)
+#----- Intel's runtime linked in, as libedmore.so links it (below): edmore and a run through   #
+#      Python then call one and the same math library. Intel's math library chooses its code   #
+#      by the CPU it finds, and its shared copy and the static one keep that choice apart, so  #
+#      on some CPUs the two gave different last digits from the same call.                    #
+if(CMAKE_Fortran_COMPILER_ID MATCHES "^Intel")
+   target_link_options(ed_main PRIVATE -static-intel)
+endif()
 
 #----- The C-API shims (src/c_api): the bind(c) procedures Python calls, compiled ONCE, into an #
 #      object library that both of their users link: libedmore.so (below) and the C-API tests.  #

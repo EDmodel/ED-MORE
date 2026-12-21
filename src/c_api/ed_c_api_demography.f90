@@ -1,51 +1,54 @@
 ! SPDX-License-Identifier: Apache-2.0
-!==========================================================================================!
-! ed_c_api_demography -- the ISO_C_BINDING shim that exposes the DEMOGRAPHIC model to C /      !
-! Python (ctypes). It goes into the optional shared library libedmore.so (ED_BUILD_PYLIB) and   !
-! into a mandatory ctest target, so a signature change is a build failure in a default build.   !
-!                                                                                          !
-! `polygon_t` (allocatable components, so not f2py-able) crosses as an OPAQUE HANDLE: a         !
-! module-`save` registry of live sites indexed by a small integer the caller holds. Config is   !
-! likewise an opaque handle loaded from the same TOML `edmore` uses. Only flat arrays           !
-! (copied into caller buffers) and scalars cross the boundary; getters always COPY.             !
-!                                                                                          !
-! WHY THIS IS ONE FILE, not a `site` / `demography` pair: that registry (g_poly / g_cfg /       !
-! site_used / cfg_used / g_generation) is module state                                          !
-! EVERY entry point indexes. Splitting lifecycle from verbs would have to hoist it into a third !
-! module both `use`, which buys nothing at this size and gives the registry two places to be    !
-! got wrong.                                                                                    !
-!                                                                                          !
-! It drives the slow model from Python: load config -> create site -> init (bare ground or      !
-! census) -> advance_slow (the driver's carbon orchestration) or apply_rates (caller-supplied   !
-! demographic rates) -> read state -> free. A per-handle GENERATION counter (bumped by every    !
-! init and advance; fuse/fiss reorder the SoA) lets the caller detect a stale positional        !
-! snapshot -- global_id is the only stable key.                                                 !
-!==========================================================================================!
+!---~---
+!   ed_c_api_demography -- the ISO_C_BINDING shim that exposes the DEMOGRAPHIC model to C /
+! Python (ctypes). It goes into the optional shared library libedmore.so (ED_BUILD_PYLIB) and
+! into a mandatory ctest target, so a signature change is a build failure in a default build.
+!
+!   `polygon_t` (allocatable components, so not f2py-able) crosses as an OPAQUE HANDLE: a
+! module-`save` registry of live sites indexed by a small integer the caller holds. Config is
+! likewise an opaque handle loaded from the same TOML `edmore` uses. Only flat arrays
+! (copied into caller buffers) and scalars cross the boundary; getters always COPY.
+!
+!   WHY THIS IS ONE FILE, not a `site` / `demography` pair: that registry (g_poly / g_cfg /
+! site_used / cfg_used / g_generation) is module state
+! EVERY entry point indexes. Splitting lifecycle from verbs would have to hoist it into a third
+! module both `use`, which buys nothing at this size and gives the registry two places to be
+! got wrong.
+!
+!   It drives the slow model from Python: load config -> create site -> init (bare ground or
+! census) -> advance_slow (the driver's carbon orchestration) or apply_rates (caller-supplied
+! demographic rates) -> read state -> free. A per-handle GENERATION counter (bumped by every
+! init and advance; fuse/fiss reorder the SoA) lets the caller detect a stale positional
+! snapshot -- global_id is the only stable key.
+!---~---
 module ed_c_api_demography
    use iso_c_binding
    use ed_kinds,                    only : wp, ik
+   use ed_float_mode,        only : float_mode_t, enter_model_float_mode, leave_model_float_mode
+   use ed_state_coupling,       only : next_growth_slot
    use ed_constants,                only : tiny_num
    use ed_config,                   only : ed_config_t, growth_window_steps
    use ed_config_io,                only : load_ed_config
    use ed_cohort_state_vars,         only : cohort_deriv_alloc
-   use ed_polygon_state_vars,        only : polygon_t, free_polygon
+   use ed_polygon_state_vars,        only : polygon_t, free_polygon, drop_undelivered, open_step
    use ed_init_bare_ground, only : init_bare_ground
    use ed_init_census, only : init_from_census, restructure_census_stand
    use ed_slow_dynamics,   only : vegetation_dynamics, restructure_stand
    use ed_slow_ledger,     only : slow_ledger_t
-   use ed_slow_state,      only : clear_litter
-   use ed_slow_update,   only : accumulate_recruit_pool, update_cohort_states, fill_cohort_deriv,        &
-                                age_patches, update_overtopping_lai, sort_cohorts
-   use ed_output_reduce,   only : total_agb, total_lai, total_nplant, total_basal_area
-   use ed_allometry_lib,            only : dbh_to_height, size_to_leaf_carbon, size_to_wood_carbon,  &
-                                           storage_carbon_target
+   use ed_slow_update,   only : accumulate_recruit_pool, update_cohort_states, fill_cohort_deriv, &
+                                age_patches, update_overtopping_lai
+   use ed_slow_restructure_cohorts, only : sort_cohorts
+   use ed_state_reduce,   only : total_agb, total_lai, total_nplant, total_basal_area
+   use ed_allometry_lib,            only : size_to_carbon_pools
    implicit none
    private
 
-   !----- The shim's entry points. PUBLIC so a ctest target can `use` this module and call them   !
-   !      as Fortran; the bind(c) names are exported at link level either way, but a private      !
-   !      procedure is unreachable from a test, and a shim no test compiles can stop compiling     !
-   !      without anyone noticing (see the header).  ---------------------------------------------!
+   !---~---
+   !   The shim's entry points. PUBLIC so a ctest target can `use` this module and call them
+   ! as Fortran; the bind(c) names are exported at link level either way, but a private
+   ! procedure is unreachable from a test, and a shim no test compiles can stop compiling
+   ! without anyone noticing (see the header).
+   !---~---
    public :: ed_config_load, ed_config_n_pft, ed_config_dt_years
    public :: ed_site_create, ed_site_init_bare, ed_site_init_census, ed_site_free
    public :: ed_advance_slow, ed_apply_rates
@@ -63,7 +66,7 @@ module ed_c_api_demography
 
 contains
 
-   !----- Build a Fortran string from an explicit-length C char buffer (no strlen needed). ---!
+   !--- Build a Fortran string from an explicit-length C char buffer (no strlen needed).
    pure function f_string(cbuf, n) result(s)
       character(kind=c_char), intent(in) :: cbuf(*)
       integer(c_int),         intent(in) :: n
@@ -74,7 +77,7 @@ contains
       end do
    end function f_string
 
-   !----- Load a config from a TOML path -> opaque cfg handle (>=1), or -1 if the registry is full. -!
+   !--- Load a config from a TOML path -> opaque cfg handle (>=1), or -1 if the registry is full.
    function ed_config_load(path, path_len) result(h) bind(c, name="ed_config_load")
       character(kind=c_char), intent(in) :: path(*)
       integer(c_int), value, intent(in)  :: path_len
@@ -92,7 +95,7 @@ contains
       cfg_used(h) = .true.
    end function ed_config_load
 
-   !----- Create an empty site slot -> opaque site handle (>=1), or -1 if full. --------------!
+   !--- Create an empty site slot -> opaque site handle (>=1), or -1 if full.
    function ed_site_create() result(h) bind(c, name="ed_site_create")
       integer(c_int) :: h
       integer :: i
@@ -113,11 +116,13 @@ contains
       g_generation(sh) = g_generation(sh) + 1_c_long
    end subroutine ed_site_init_bare
 
-   !----- Start the site from the census file named by the config's [init].census_file, and let  !
-   !      the slow step's own operators restructure it, as edmore does: a census arrives with a     !
-   !      cohort per measured size and a patch per plot cell. Returns 1 when the file was read, 0   !
-   !      when it could not be (the site is then left unbuilt). The overtopping LAI is computed    !
-   !      for the restructured stand, so rates read on the first step see its canopy.  ---------- !
+   !---~---
+   !   Start the site from the census file named by the config's [init].census_file, and let
+   ! the slow step's own operators restructure it, as edmore does: a census arrives with a
+   ! cohort per measured size and a patch per plot cell. Returns 1 when the file was read, 0
+   ! when it could not be (the site is then left unbuilt). The overtopping LAI is computed
+   ! for the restructured stand, so rates read on the first step see its canopy.
+   !---~---
    function ed_site_init_census(sh, ch) result(ok) bind(c, name="ed_site_init_census")
       integer(c_int), value, intent(in) :: sh, ch
       integer(c_int) :: ok
@@ -131,33 +136,41 @@ contains
       g_generation(sh) = g_generation(sh) + 1_c_long
    end function ed_site_init_census
 
-   !----- Advance one slow step (the driver's CARBON orchestration + cadence). Bumps the        !
-   !       generation (the SoA is reordered by fuse/fission). is_new_month/is_new_year are 0/1: !
-   !       the step's END crosses that boundary, and the stand is restructured (restructure_stand) !
-   !       right after the step. The driver restructures at the start of the NEXT step instead,   !
-   !       after its output has read this one, and then resizes the canopy air; with no fast loop  !
-   !       and no output on this path, both orders leave the same stand.                           !
+   !---~---
+   !   Advance one slow step (the driver's CARBON orchestration + cadence). Bumps the
+   ! generation (the SoA is reordered by fuse/fission). is_new_month/is_new_year are 0/1:
+   ! the step's END crosses that boundary, and the stand is restructured (restructure_stand)
+   ! right after the step. The driver restructures at the start of the NEXT step instead,
+   ! after its output has read this one, and then resizes the canopy air; with no fast loop
+   ! and no output on this path, both orders leave the same stand.
+   !---~---
    subroutine ed_advance_slow(sh, ch, is_new_month, is_new_year) bind(c, name="ed_advance_slow")
       integer(c_int), value, intent(in) :: sh, ch, is_new_month, is_new_year
-      type(slow_ledger_t) :: no_ledger   !< inactive: this path books no ledger
-      !----- The litter this step accumulates lands in poly%patch%litter_in and is left there: this
-      !      path steps the stand's demography alone and runs no soil step. The accumulator starts
-      !      each step empty.
-      call clear_litter(g_poly(sh))
+      type(slow_ledger_t) :: no_ledger   ! inactive: this path books no ledger
+      type(float_mode_t) :: caller_mode
+      !---~---
+      !   The litter this step accumulates lands in poly%patch%litter_in and is left there: this
+      ! path steps the stand's demography alone and runs no soil step. The accumulator starts
+      ! each step empty.
+      !---~---
+      call enter_model_float_mode(caller_mode)
+      call open_step(g_poly(sh))
+      call drop_undelivered(g_poly(sh))   ! no fast loop here delivers what the last step owed
       call vegetation_dynamics(g_poly(sh), g_cfg(ch), no_ledger)
       call age_patches(g_poly(sh)%patch, g_cfg(ch)%dt_years)
       call restructure_stand(g_poly(sh), g_cfg(ch), is_new_month /= 0_c_int, is_new_year /= 0_c_int, no_ledger)
+      call leave_model_float_mode(caller_mode)
       g_generation(sh) = g_generation(sh) + 1_c_long
    end subroutine ed_advance_slow
 
-   !---------------------------------------------------------------------------------------!
-   ! Apply CALLER-SUPPLIED demographic rates (the empirical / Python path): grow by the       !
-   ! per-cohort growth [cm/yr], die by the per-cohort mortality [1/yr], recruit from the       !
-   ! per-(PFT,patch) recruitment [plant/m2/yr], then sort, age the patches and restructure the  !
-   ! stand with the carbon path's own restructure_stand: monthly recruitment, cohort fusion and  !
-   ! fission; yearly treefall disturbance and patch fusion. `recr` is a flat column-major        !
-   ! (PFT-fastest) npft*npatch array. is_new_month / is_new_year are 0/1.                        !
-   !---------------------------------------------------------------------------------------!
+   !---~---
+   !   Apply CALLER-SUPPLIED demographic rates (the empirical / Python path): grow by the
+   ! per-cohort growth [cm/yr], die by the per-cohort mortality [1/yr], recruit from the
+   ! per-(PFT,patch) recruitment [plant/m2/yr], then sort, age the patches and restructure the
+   ! stand with the carbon path's own restructure_stand: monthly recruitment, cohort fusion and
+   ! fission; yearly treefall disturbance and patch fusion. `recr` is a flat column-major
+   ! (PFT-fastest) npft*npatch array. is_new_month / is_new_year are 0/1.
+   !---~---
    subroutine ed_apply_rates(sh, ch, growth, mortality, recr, is_new_month, is_new_year) &
                              bind(c, name="ed_apply_rates")
       integer(c_int), value, intent(in) :: sh, ch, is_new_month, is_new_year
@@ -165,10 +178,12 @@ contains
       integer(ik) :: n, np, npft, ip, pf, i, n_window
       real(wp), allocatable :: g(:), m(:), rec(:,:)
       real(wp)              :: seed_c
-      real(wp) :: dbh_new, height_new
+      real(wp) :: diameter_new
       real(wp) :: lc_new, fc_new, wc_new, nc_new
-      type(slow_ledger_t) :: no_ledger   !< inactive: this path books no ledger
+      type(slow_ledger_t) :: no_ledger   ! inactive: this path books no ledger
+      type(float_mode_t) :: caller_mode
 
+      call enter_model_float_mode(caller_mode)
       associate (poly => g_poly(sh), cfg => g_cfg(ch))
          n = poly%cohort%n
          np = poly%patch%n
@@ -184,51 +199,59 @@ contains
             end do
          end do
 
-         call clear_litter(poly)   ! the accumulator starts each step empty, as on the carbon path
+         call open_step(poly)      ! the accumulators start each step empty, as on the carbon path
          n_window = growth_window_steps(cfg)
-         poly%growth_hist_pos = mod(poly%growth_hist_pos, n_window) + 1_ik
-         !----- Empirical growth + mortality via the TENDENCY seam: per cohort, forward-derive the   !
-         !      on-allometry pools of the new size from the SUPPLIED growth rate [cm/yr] (mirrors     !
-         !      set_cohort_size), back out each pool's time-                                           !
-         !      derivative, and advance the moving-average ring buffer with the supplied rate (the     !
-         !      empirical convention -- records the request even when dbh is capped); then let the     !
-         !      core engine's pure applier advance the state. There is deliberately NO empirical        !
-         !      twin of the driver's carbon update_cohort_derivatives -- this is thin C-API glue, not  !
-         !      a named peer computer. ---------------------------------------------------------------!
+         poly%growth_hist_pos = next_growth_slot(poly%growth_hist_pos, n_window)
+         !---~---
+         !   Empirical growth + mortality via the TENDENCY seam: per cohort, forward-derive the
+         ! on-allometry pools of the new size from the SUPPLIED growth rate [cm/yr], as
+         ! set_cohort_size places a cohort (size_to_carbon_pools), back out each pool's time-
+         ! derivative, and advance the moving-average ring buffer with the supplied rate (the
+         ! empirical convention -- records the request even when diameter is capped); then let the
+         ! core engine's pure applier advance the state. There is deliberately NO empirical
+         ! twin of the driver's carbon update_cohort_derivatives -- this is thin C-API glue, not
+         ! a named peer computer.
+         !---~---
          call cohort_deriv_alloc(poly%deriv, poly%cohort%n)
          associate (cohort => poly%cohort, pft => cfg%pft)
             do i = 1_ik, cohort%n
                pf = cohort%pft(i)
-               !----- Forward allometry from the supplied dbh growth. It CALLS                      !
-               !      ed_allometry_lib rather than inlining it, so a coefficient change             !
-               !      reaches the model and this shim alike. ---------------------------------------!
-               dbh_new    = cohort%dbh(i) + g(i) * cfg%dt_years
-               height_new = dbh_to_height(cohort%pft_table%allom(pf), dbh_new)
-               lc_new     = size_to_leaf_carbon(cohort%pft_table%allom(pf), dbh_new, height_new, cohort%sla(i))
-               wc_new     = size_to_wood_carbon(cohort%pft_table%allom(pf), dbh_new, height_new, pft%wood_density(pf))
-               fc_new     = pft%root_to_leaf_ratio(pf) * lc_new
-               nc_new     = storage_carbon_target(pft%storage_cushion(pf), lc_new, fc_new)
-               !----- Back out the tendencies + advance the ring buffer with the SUPPLIED growth     !
-               !      rate (empirical behaviour -- records the request even when dbh is capped). ----!
+               !---~---
+               !   The four pools of the new diameter, from the one rule that places a cohort on
+               ! its PFT's allometry, so a change to it reaches the model and this shim alike.
+               !---~---
+               diameter_new = cohort%diameter(i) + g(i) * cfg%dt_years
+               call size_to_carbon_pools(cohort%pft_table%allom(pf), diameter_new, cohort%sla(i), pft%wood_density(pf), &
+                                         pft%root_to_leaf_ratio(pf), pft%storage_cushion(pf), lc_new, wc_new, fc_new,   &
+                                         nc_new)
+               !---~---
+               !   Back out the tendencies + advance the ring buffer with the SUPPLIED growth
+               ! rate (empirical behaviour -- records the request even when diameter is capped).
+               !---~---
                call fill_cohort_deriv(cohort, i, poly%deriv, cfg%dt_years, m(i), g(i),                &
                                       lc_new, fc_new, wc_new, nc_new, n_window, poly%growth_hist_pos)
             end do
          end associate
-         !----- Credit the recruit pool with THIS step's supplied rate, then let the monthly        !
-         !      apply_recruitment spawn from it. The carbon driver credits the pool the same way,   !
-         !      every step, which keeps it an exact carbon quantity; this path drives the same      !
-         !      operators, so it does the same. `seed_c` is the ledger's external-import report and !
-         !      has no consumer here.                                                               !
+         !---~---
+         !   Credit the recruit pool with THIS step's supplied rate, then let the monthly
+         ! apply_recruitment spawn from it. The carbon driver credits the pool the same way,
+         ! every step, which keeps it an exact carbon quantity; this path drives the same
+         ! operators, so it does the same. `seed_c` is the ledger's external-import report and
+         ! has no consumer here.
+         !---~---
          call accumulate_recruit_pool(poly, cfg, rec, cfg%dt_years, seed_c)
          call update_cohort_states(poly%cohort, poly%deriv, cfg%dt_years, cfg%demography%negligible_nplant)
-         !----- From here on the step is the carbon path's: sort every step (as vegetation_dynamics  !
-         !      does), age the patches, and restructure on the calendar's boundaries with the same   !
-         !      restructure_stand that ed_advance_slow calls, which ends by refreshing the           !
-         !      overtopping LAI the caller's next rates read.  ---------------------------------------!
+         !---~---
+         !   From here on the step is the carbon path's: sort every step (as vegetation_dynamics
+         ! does), age the patches, and restructure on the calendar's boundaries with the same
+         ! restructure_stand that ed_advance_slow calls, which ends by refreshing the
+         ! overtopping LAI the caller's next rates read.
+         !---~---
          call sort_cohorts(poly)
          call age_patches(poly%patch, cfg%dt_years)
          call restructure_stand(poly, cfg, is_new_month /= 0_c_int, is_new_year /= 0_c_int, no_ledger)
       end associate
+      call leave_model_float_mode(caller_mode)
       g_generation(sh) = g_generation(sh) + 1_c_long
    end subroutine ed_apply_rates
 
@@ -244,9 +267,7 @@ contains
       npft = int(g_cfg(ch)%pft%n, c_int)
    end function ed_config_n_pft
 
-   !=======================================================================================!
-   !  Read accessors (scalars). All COPY out; none alias the SoA.                           !
-   !=======================================================================================!
+   !--- Read accessors (scalars). All COPY out; none alias the SoA.
    function ed_config_dt_years(ch) result(v) bind(c, name="ed_config_dt_years")
       integer(c_int), value, intent(in) :: ch
       real(c_double)                    :: v
@@ -289,9 +310,7 @@ contains
       v = real(total_basal_area(g_poly(sh)), c_double)
    end function ed_site_total_basal_area
 
-   !=======================================================================================!
-   !  Copy-out per-cohort field getters (caller allocates buf of length n_cohort).          !
-   !=======================================================================================!
+   !--- Copy-out per-cohort field getters (caller allocates buf of length n_cohort).
    subroutine ed_site_get_real(sh, field_id, buf) bind(c, name="ed_site_get_real")
       integer(c_int), value, intent(in)  :: sh, field_id
       real(c_double),        intent(out) :: buf(*)
@@ -301,7 +320,7 @@ contains
          if (n < 1_ik) return
          select case (field_id)
          case (0_c_int)
-            buf(1:n) = real(c%dbh(1:n),             c_double)
+            buf(1:n) = real(c%diameter(1:n),             c_double)
          case (1_c_int)
             buf(1:n) = real(c%height(1:n),          c_double)
          case (2_c_int)
@@ -338,11 +357,13 @@ contains
       end associate
    end subroutine ed_site_get_int
 
-   !----- PATCH-level copy-out, the exact analogue of the two above. The demography             !
-   !      example drives this engine from Python with its own vital-rate laws and writes its own  !
-   !      output; the cohort getters alone cannot describe a stand, because every extensive        !
-   !      quantity is per m2 of ITS OWN patch and needs the patch areas to reach the site, and     !
-   !      the cohort->patch CSR map is what makes the file readable at all.  -------------------!
+   !---~---
+   !   PATCH-level copy-out, the exact analogue of the two above. The demography
+   ! example drives this engine from Python with its own vital-rate laws and writes its own
+   ! output; the cohort getters alone cannot describe a stand, because every extensive
+   ! quantity is per m2 of ITS OWN patch and needs the patch areas to reach the site, and
+   ! the cohort->patch CSR map is what makes the file readable at all.
+   !---~---
    subroutine ed_site_get_patch_real(sh, field_id, buf) bind(c, name="ed_site_get_patch_real")
       integer(c_int), value, intent(in)  :: sh, field_id
       real(c_double),        intent(out) :: buf(*)

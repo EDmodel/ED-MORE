@@ -61,21 +61,21 @@ def test_drought_deciduous_sheds_when_dry_and_reflushes():
     p = pheno.drought_deciduous()                             # turgor-loss point -1.355 MPa
     ph = pheno.Phenology(p)
     for _ in range(60):
-        wet = ph.step(predawn_leaf_psi=-0.3, par_hours=12.4)
+        wet = ph.step(predawn_leaf_psi=-0.3, par_hours=12.4, temp_day=298.15, doy=1)
     for _ in range(120):                                      # a four-month dry season
-        dry = ph.step(predawn_leaf_psi=-3.5, par_hours=11.5)
+        dry = ph.step(predawn_leaf_psi=-3.5, par_hours=11.5, temp_day=298.15, doy=1)
     assert wet.leaf_shed_tendency < 0.05 and wet.leaf_cover > 0.99
     assert dry.leaf_shed_tendency > 0.9 and abs(dry.leaf_cover - p.min_leaf_cover) < 1e-3
     for _ in range(60):
-        rewet = ph.step(predawn_leaf_psi=-0.3, par_hours=12.4)
+        rewet = ph.step(predawn_leaf_psi=-0.3, par_hours=12.4, temp_day=298.15, doy=1)
     assert rewet.leaf_flush_tendency > 0.2 and rewet.leaf_cover > 0.99
 
 
 def test_light_exchanging_turns_over_while_staying_full():
     _lib_or_skip()
     p = pheno.light_exchanging()
-    dim = _drive(p, 60, par_hours=2.0)                        # few hours above par_min
-    bright = _drive(p, 60, par_hours=10.0)
+    dim = _drive(p, 60, par_hours=2.0, temp_day=298.15)                      # few hours above par_min
+    bright = _drive(p, 60, par_hours=10.0, temp_day=298.15)
     assert dim.leaf_shed_tendency < 0.05 < bright.leaf_shed_tendency
     assert bright.leaf_flush_tendency > 0.99
     assert bright.senescence > 0.0 and bright.leaf_cover > 0.95   # exchanging, not thinning
@@ -120,3 +120,39 @@ def test_daylength_is_the_model_formula():
 def test_unknown_preset_override_is_rejected():
     with pytest.raises(TypeError):
         pheno.temperate_deciduous(k_flush_max=0.1)            # not a Params field
+
+
+def test_run_is_phenology_step_over_many_columns():
+    """The batch `run` gives, column by column and day by day, what `Phenology.step` gives; a run
+    split in two, carrying the state and the cover, gives what one call gives."""
+    _lib_or_skip()
+    import numpy as np
+    p = pheno.temperate_deciduous(leaf_turnover_rate=0.2)
+    days = np.arange(500)
+    doy = days % 365 + 1
+    temp = 283.15 + 12.0 * np.cos(2.0 * np.pi * (doy - 201) / 365.0)
+    temp = np.vstack([temp, temp - 3.0, temp + 2.0])                 # three cohorts, three canopy airs
+    hours = np.array([pheno.daylength(42.5, int(d)) for d in doy])
+    out = pheno.run(p, temp, hours, doy)
+    assert out.leaf_cover.shape == out.leaf_loss.shape == (3, 500)
+    for c in range(3):
+        ph = pheno.Phenology(p)
+        for i, d in enumerate(doy):
+            day = ph.step(temp_day=temp[c, i], par_hours=hours[i], doy=int(d))
+            assert abs(out.leaf_cover[c, i] - day.leaf_cover) < 1e-12
+            assert abs(out.leaf_loss[c, i] - (day.senescence + day.background)) < 1e-12
+        assert out.state[c] == ph.state
+    first = pheno.run(p, temp[:, :180], hours[:180], doy[:180])
+    rest = pheno.run(p, temp[:, 180:], hours[180:], doy[180:], state=first.state, leaf_cover=first.leaf_cover[:, -1])
+    assert np.array_equal(np.hstack([first.leaf_cover, rest.leaf_cover]), out.leaf_cover)
+    first_gdd = [s.growing_degree_days for s in first.state]            # each column's own warmth (day 1 resets)
+    assert np.allclose(first_gdd, np.maximum(temp[:, :180] - p.flush_base_temp, 0.0).sum(axis=1), rtol=1e-12)
+
+
+def test_a_step_without_a_required_driver_is_refused():
+    _lib_or_skip()
+    ph = pheno.Phenology(pheno.Params())
+    with pytest.raises(ValueError, match="missing temp_day, doy"):
+        ph.step(par_hours=12.0)
+    with pytest.raises(ValueError, match="missing par_hours"):
+        pheno.step(dict(temp_day=290.0, doy=100), pheno.Params(), pheno.State())

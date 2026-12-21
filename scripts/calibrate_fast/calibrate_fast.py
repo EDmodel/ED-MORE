@@ -11,7 +11,7 @@ alternatives, and the validation. The data rules (data_rules.py), the targets' o
 (observation_models.py) and the priors from the site's climate (priors.py) come first. Every setting
 of a calibration is documented, with its default, in calibration_reference.toml.
 
-Commands (each reads a calibration's settings, e.g. examples/example04_column_biophysics/calibration.toml):
+Commands (each reads a calibration's settings, e.g. examples/example04_column_biophysics/sites/bci/calibration.toml):
   report    the data report only: every target's records through every filter, the u* and closure
             diagnostics, sigma, and the windows and seasonal runs (printed as calibration.toml entries)
   check     the tool and the model's restart on one window: a chain, a trial with its parameter
@@ -33,6 +33,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import json
 import os
@@ -96,16 +97,37 @@ def open_work(args, log_name):
     return cal, work, log, workers
 
 
+def pft_table_record(path) -> dict:
+    """The model's per-PFT table (the `<prefix>_pft_parameters.csv` a run writes with its state) as
+    parameter-record entries {("pft", "pft.<column>", pft): (False, value)}. The record lists a key only
+    when the model reads it, so a per-PFT key the PFT file leaves out (drag_coefficient) is in the table
+    alone, at the model's default."""
+    out = {}
+    with open(path, newline="") as fh:
+        for row in csv.DictReader(fh):
+            for col, text in row.items():
+                try:
+                    out[("pft", f"pft.{col}", int(row["pft"]))] = (False, float(text))
+                except ValueError:
+                    pass
+    return out
+
+
 def base_record(cal, work, workers, runner, log):
     """Run one day at the base configs to read the model's parameter record: the defaults of keys the
-    base files leave to the model (cal.record)."""
-    rdir = work / "record"
-    csv = rdir / "out" / f"{trials.PREFIX}_parameters.csv"
-    if not csv.exists():
+    base files leave to the model (cal.record), and its per-PFT table for the per-PFT keys the record
+    does not list. One record per build of the model."""
+    rdir = work / f"record-{trials.model_identity(runner)[:12]}"
+    csv_path = rdir / "out" / f"{trials.PREFIX}_parameters.csv"
+    pft_csv = rdir / "out" / f"{trials.PREFIX}_pft_parameters.csv"
+    if not (csv_path.exists() and pft_csv.exists()):
         cfg = trials.with_keys(cal.base, [], [], cal.overrides)
-        w = cal.windows[0]
-        for k, v in {"run.start_time": trials.stamp(w.start), "run.end_time": trials.stamp(w.start + dt.timedelta(days=1)),
-                     "run.slow_on": False, "run.n_threads": 1, "output.state_write": False, "output.enabled": True,
+        #--- a restart continues from its state's date, so a base that restarts runs its own first day
+        start = chains.restart_start(cfg) or cal.windows[0].start
+        for k, v in {"run.start_time": trials.stamp(start), "run.end_time": trials.stamp(start + dt.timedelta(days=1)),
+                     "run.slow_on": False, "run.n_threads": 1, "output.state_write": True,
+                     "output.state_file_dir": str(rdir / "out"), "output.state_file_prefix": trials.PREFIX,
+                     "output.state_interval": "1000 years", "output.enabled": True,
                      "output.dir": str(rdir / "out"), "output.prefix": trials.PREFIX, "output.daily.enabled": False,
                      "output.fast.enabled": False, "output.monthly.enabled": False,
                      "output.annual.enabled": False}.items():
@@ -115,9 +137,10 @@ def base_record(cal, work, workers, runner, log):
         log("reading the parameter record from a one-day base run")
         status = workers.run([Task("record", trials.command(runner, main), str(rdir), str(rdir / "run.log"),
                                    trials.timeout_for(1, cal.fit_settings["timeout_per_day"]))])["record"][0]
-        if status != "ok" or not csv.exists():
+        if status != "ok" or not (csv_path.exists() and pft_csv.exists()):
             raise trials.TrialError(f"the one-day base run failed: {status}\n{trials.log_tail(rdir / 'run.log')}")
-    cal.record = read_record(csv, {rdir / "main.toml": "main", rdir / "pft.toml": "pft"})
+    table = pft_table_record(pft_csv)
+    cal.record = {**table, **read_record(csv_path, {rdir / "main.toml": "main", rdir / "pft.toml": "pft"})}
     return cal.record
 
 
@@ -161,21 +184,27 @@ def cmd_check(args):
     fk = fit.FreeKeys(runner, [[p.name for p in keys].index(name)], start.copy())
     u0 = fk.u_prior
     r0 = fk.residuals([u0])[0]
+    # The values the prior trial ran with: each key's centre through its transform and back, which need
+    # not return the centre's last bit (a leaf angle of 33.9 comes back 33.900000000000006).
+    x0 = fk.values(u0)
     J, _ = fit.gradient_central(fk, u0, r0)
     moved = bool(np.any(J[:, 0] != 0.0))
     log(f"the gradient column of {name} moves the output: {moved} (|J| = {np.linalg.norm(J[:, 0]):.4g})")
 
+    model = trials.model_identity(args.runner)      # the trials' names hash the model, as the fit's do
+
     def run_again(subdir, write_state=False):
         threads = trials.threads_for(w.days, max_threads)
-        tdir = trials.build_trial(cal.base, keys, start, w, states[w.name], work / subdir, cal.overrides, write_state,
-                                  threads)
+        tdir = trials.build_trial(cal.base, keys, x0, w, states[w.name], work / subdir, cal.overrides, write_state,
+                                  threads, model)
         status = workers.run([Task(subdir, trials.command(args.runner, tdir / "main.toml"), str(tdir),
                                    str(tdir / "run.log"), trials.timeout_for(w.days, per_day), threads)])[subdir][0]
         if status != "ok":
             raise trials.TrialError(f"{tdir.name}: {status}\n{trials.log_tail(tdir / 'run.log')}")
         return tdir, trials.finish(tdir, keys, start, cal.step)
     _, again = run_again("repeat")
-    first = trials.load_series(trials.build_trial(cal.base, keys, start, w, states[w.name], work / "trials", cal.overrides))
+    first = trials.load_series(trials.build_trial(cal.base, keys, x0, w, states[w.name], work / "trials", cal.overrides,
+                                                  model=model))
     same = all(np.array_equal(first[v].values, again[v].values) for v in trials.TRIAL_VARIABLES)
     log(f"a repeated trial is byte-identical: {same}")
     sdir, _ = run_again("stand", write_state=True)
@@ -242,13 +271,15 @@ def cmd_fit(args):
            "keys": {p.name: {"kind": p.kind, "scope": p.scope, "range": [p.lo, p.hi], "default": p.default,
                              "prior_centre": p.centre, "prior_sd_u": p.sd_u,
                              "prior_source": p.prior.get("source", p.source)} for p in keys},
+           "groups": {p.name: {"pfts": [k for k, _ in p.members], "transform": p.transform,
+                               "base_values": [x for _, x in p.members]} for p in keys if p.members},
            "climate_priors": cal.data.climate_priors,
            "kattge_knorr": [[f, k, i, v] for (f, k, i), v in cal.kattge_knorr.items()]}
     cp = cal.data.climate_priors or {}
     if isinstance(cp.get("kattge_knorr"), dict):
         log(f"Kattge & Knorr at the growth temperature {cp['climate']['t_growth_c']:.1f} C: {cp['kattge_knorr']}")
     for k, e in (cp.get("eeo") or {}).items():
-        log(f"EEO prior centre of {k}: {e['eeo']:.4g}" + (f" (the {fs['plant_type']} meta-analysis: "
+        log(f"EEO prior centre of {k}: {e['eeo']:.4g}" + (f" (the {e['plant_type']} meta-analysis: "
             f"{e['meta']['centre']:.4g}, {e['meta_apart_sd']:.1f} sd apart{' -- FLAGGED' if e['meta_apart_sd'] > 2 else ''})"
             if e.get("meta") else ""))
     out["data"] = report.data_report(cal, rows, log)
@@ -300,6 +331,9 @@ def cmd_fit(args):
 
     after_the_fit(cal, fk, values_map, fit_rows, out, log)
     out["map"] = {p.name: float(values_map[i]) for i, p in enumerate(keys)}
+    for i, p in enumerate(keys):
+        if p.members:
+            out["groups"][p.name]["map_values"] = [x for _, x in p.writes(values_map[i])]
     out["default"] = {p.name: float(default[i]) for i, p in enumerate(keys)}
     out["start"] = {p.name: float(start[i]) for i, p in enumerate(keys)}
     if val_windows:

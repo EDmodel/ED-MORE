@@ -3,7 +3,7 @@
 
 A run is configured by two TOML files: the main file, and the PFT file (the plant traits) that the
 main file names in ``[init].pft_config``. ``RunConfig.load`` reads both. Keys are dotted as ED-MORE reads
-them: ``"aerodynamics.z0m_ratio"`` in the main file, ``"pft.vcmax25"`` in the PFT file, where a trait
+them: ``"aerodynamics.soil_rough"`` in the main file, ``"pft.vcmax25"`` in the PFT file, where a trait
 is an array with one value per PFT.
 
     from edmore.config import RunConfig
@@ -36,10 +36,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-try:
-    import tomllib                    # Python 3.11 and later
-except ModuleNotFoundError:           # Python 3.10 and earlier
-    import tomli as tomllib
+import tomllib
 
 __all__ = ["RunConfig", "read_record", "load_toml", "dumps", "write_toml", "deep_get", "deep_set"]
 

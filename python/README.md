@@ -58,7 +58,7 @@ builds every trial with it.
 ```python
 from edmore.config import RunConfig
 from edmore.model import run
-cfg = RunConfig.load("examples/example04_column_biophysics/ed_config_eval.toml")
+cfg = RunConfig.load("examples/example04_column_biophysics/sites/bci/ed_config_eval.toml")
 cfg.set("pft.vcmax25", 50.0, file="pft", pft=1)              # the first PFT's top-of-canopy Vcmax25
 cfg.set("run.end_time", "2012-09-01 00:00:00")
 run(cfg.write("trial"))                                       # trial/main.toml + trial/pft.toml
@@ -68,8 +68,8 @@ run(cfg.write("trial"))                                       # trial/main.toml 
 
 `pip install python/` compiles the Fortran and bundles the library: scikit-build-core drives the
 top-level CMake, and the wheel ships `edmore/libedmore.so` beside the Python modules. Installing needs a
-Fortran compiler, CMake and the netCDF C library; running needs `numpy` and `netCDF4` (and `tomli`
-below Python 3.11).
+Fortran compiler, CMake and the netCDF C library; running needs Python 3.11 or later, `numpy` and
+`netCDF4`.
 
 ```bash
 source /opt/intel/oneapi/setvars.sh                    # so CMake finds ifx

@@ -73,11 +73,12 @@ def test_the_two_stream_conserves_the_beam(tmp_path):
     cosz = np.array([0.0, 0.3, 0.9])
     vb, vd = np.array([0.0, 100.0, 300.0]), np.array([0.0, 80.0, 100.0])
     nb, nd = vb * 1.1, vd * 1.1
-    r = c.radiation(cosz, vb, vd, nb, nd, pft=[1, 1], height=[25.0, 5.0], lai=[3.0, 1.5], wai=[0.4, 0.1])
+    alb = 0.15                                                       # the ground's visible albedo
+    r = c.radiation(cosz, vb, vd, nb, nd, pft=[1, 1], height=[25.0, 5.0], lai=[3.0, 1.5], wai=[0.4, 0.1],
+                    ground_albedo=(alb, 0.30))
     assert r["cohort_leaf_vis"].shape == (3, 2)
     assert np.allclose(r["cohort_leaf_vis"].sum(axis=1), r["leaf_vis"])
     inc = vb + vd
-    alb = 0.15                                                       # ground_albedo_vis in ed_config_main.toml
     #----- every VIS photon is reflected to the sky, absorbed by leaves or wood, or absorbed by the ground
     absorbed_ground = (1.0 - alb) * r["ground_vis"]
     assert np.allclose(r["up_vis"] + r["leaf_vis"] + r["wood_vis"] + absorbed_ground, inc, atol=1e-9)
@@ -85,6 +86,12 @@ def test_the_two_stream_conserves_the_beam(tmp_path):
     #----- the taller cohort, on top, absorbs more per unit of leaf area than the one below
     per_leaf = r["cohort_leaf_vis"][2] / np.array([3.0, 1.5])
     assert per_leaf[0] > per_leaf[1]
+    #----- the downwelling light at each layer's top: the incident light above the tallest cohort,
+    #----- then less at the lower cohort's top, and less again at the ground
+    top = r["cohort_incid_vis"]
+    assert top.shape == (3, 2)
+    assert np.allclose(top[:, 0], inc)
+    assert np.all(top[1:, 0] > top[1:, 1]) and np.all(top[1:, 1] > r["ground_vis"][1:])
 
 
 def test_thermal_acclimation_is_refused(tmp_path):

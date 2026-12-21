@@ -21,6 +21,14 @@ the placement rules and the library graph.
 
 The changelog is at the repository root: [`../CHANGELOG-v0.md`](../CHANGELOG-v0.md).
 
+## The model at a glance
+
+![A patch's column, from the free atmosphere to the soil's lower boundary: its cohorts, canopy air,
+snow, litter and soil layers, and the water, energy and carbon fluxes between them](figures/v050_patch_biophysics.png)
+
+![The four growth forms, moss, grass, shrub and tree: what each has, how it is sized, and the examples
+that use it](figures/v050_growth_forms.png)
+
 ## The science pages
 
 **The whole model**
@@ -36,17 +44,17 @@ The changelog is at the repository root: [`../CHANGELOG-v0.md`](../CHANGELOG-v0.
 | [`coupled_biophysics.md`](science/coupled_biophysics.md) | How a patch's stores (canopy air, leaves, wood, ground, snow, soil) are coupled and advanced together, and what each conserves. |
 | [`numerical_scheme.md`](science/numerical_scheme.md) | How the fast loop is advanced in time: what is held fixed over a step, the two integrators, how they differ, and how to choose them and `dt_fast`. |
 | [`canopy_radiation_transfer.md`](science/canopy_radiation_transfer.md) | The ED2 two-stream solver, leaf-angle distributions, and the multi-band solution. |
-| [`canopy_aerodynamics.md`](science/canopy_aerodynamics.md) | The Monin–Obukhov surface layer, the leaf and wood boundary layers, and the wind inside the canopy. |
+| [`canopy_aerodynamics.md`](science/canopy_aerodynamics.md) | The roughness and displacement the canopy's drag gives, the Monin–Obukhov surface layer, the ground's conductance to the canopy air, the leaf and wood boundary layers, and the wind inside the canopy. |
 | [`canopy_air_space_biophysics.md`](science/canopy_air_space_biophysics.md) | The canopy air's three prognostic variables: enthalpy, humidity and CO₂. |
 | [`leaf_gas_exchange.md`](science/leaf_gas_exchange.md) | Photosynthetic demand, three stomatal-conductance models, water stress in two limbs, and the coupled Cᵢ solver. |
 | [`plant_hydraulics.md`](science/plant_hydraulics.md) | Plant water: pressure–volume curves, xylem vulnerability and the Kirchhoff conductance, root uptake by layer. |
 | [`soil_plant_water.md`](science/soil_plant_water.md) | The pond, the soil layers and every cohort's wood and leaves solved as one water network. |
-| [`vegetation_energy_dynamics.md`](science/vegetation_energy_dynamics.md) | Leaf and wood temperature as an exact relaxation toward each tissue's energy balance. |
+| [`vegetation_energy_dynamics.md`](science/vegetation_energy_dynamics.md) | Leaf and wood temperature as an exact relaxation toward each tissue's energy balance, and the rain and snow the crowns intercept. |
 | [`soil_biophysics.md`](science/soil_biophysics.md) | Soil water (mixed-form Richards) and soil heat as conserved quantities, frozen soil, and the soil parameters from texture and maps. |
-| [`snow_biophysics.md`](science/snow_biophysics.md) | The snow and temporary surface-water store. |
-| [`forcing.md`](science/forcing.md) | Meteorological forcing: the file format, interpolation, shortwave disaggregation and partition, the corrections to the site and the canopy-air top, calendar recycling, and CO₂. |
+| [`ground_surface_layers.md`](science/ground_surface_layers.md) | The layers on the soil, top down: water (snow, ice and ponded water) and litter; their energy stack, their water, their lifecycle and burial by snow. |
+| [`forcing.md`](science/forcing.md) | Meteorological forcing: the file format, interpolation, shortwave disaggregation and partition, humidity and the rain–snow split, the corrections to the site and the canopy-air top, calendar recycling, and CO₂. |
 
-**Once per slow step (`dt_slow`, a day by default)**
+**Once per slow step (`dt_slow`, a day in the shipped configs)**
 
 | Page | Covers |
 |---|---|

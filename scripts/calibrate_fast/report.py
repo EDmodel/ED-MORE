@@ -27,7 +27,7 @@ def save_json(path, obj):
         if isinstance(o, tuple):
             return list(o)
         raise TypeError(type(o).__name__)
-    Path(path).write_text(json.dumps(obj, indent=1, default=conv))
+    Path(path).write_text(json.dumps(obj, indent=1, default=conv) + "\n")   # a text file ends in a newline
 
 
 # ------------------------------------------------------------------------------------------------
@@ -170,8 +170,8 @@ def write_report(report: dict, path: Path):
         L += ["No validation windows."]
     L += ["", "The full record with the slow tier on is the next check: run the calibrated configs (budgets "
               "closed; dry-season GPP and LE no worse than the default's)."]
-    L += ["", "## Keys", "", "| key | kind | scope | MAP | 68 % | prior centre | prior z | sd ratio | note | prior source |",
-          "|---|---|---|---|---|---|---|---|---|---|"]
+    L += ["", "## Keys", "", "| key | kind | scope | MAP | 68 % | prior centre | prior z | sd ratio | sd ratio alone | note "
+          "| prior source |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     for k, iv in report.get("intervals", {}).items():
         kt = report["key_table"][k]
         note = []
@@ -180,8 +180,16 @@ def write_report(report: dict, path: Path):
         if kt["near_bound"]:
             note.append(f"near its {kt['near_bound']} bound, pushed by {kt['bound_pushed_by']}")
         L.append(f"| {k} | {kt['kind']} | {kt['scope']} | {iv['map']:.4g} | {iv['i68'][0]:.4g}-{iv['i68'][1]:.4g} | "
-                 f"{iv['prior_centre']:.4g} | {kt['z']:+.2f} | {iv['sigma_ratio']:.2f} | {'; '.join(note)} | "
+                 f"{iv['prior_centre']:.4g} | {kt['z']:+.2f} | {iv['sigma_ratio']:.2f} | "
+                 f"{iv.get('sigma_ratio_alone', float('nan')):.2f} | {'; '.join(note)} | "
                  f"{str(kt['prior_source'])[:80]} |")
+    L += ["", "sd ratio: the posterior's sd over the prior's; alone: with every other key held at its MAP. A key "
+              "informed alone but not with the others free trades with them: [fit].groups can join its PFTs' copies."]
+    for k, gr in report.get("groups", {}).items():
+        how = "times" if gr["transform"] == "log" else "plus"
+        L.append(f"\n{k}: one factor on PFTs {', '.join(map(str, gr['pfts']))} (their base values {how} the MAP): "
+                 + ", ".join(f"PFT {p} {a:.4g} -> {b:.4g}" for p, a, b in
+                             zip(gr["pfts"], gr["base_values"], gr.get("map_values", gr["base_values"]))))
     fixed = {**report.get("fixed_by_coverage", {}), **report.get("screening", {}).get("fixed", {})}
     if fixed:
         L += ["", "Fixed at their priors: " + "; ".join(f"{k} ({why})" for k, why in fixed.items())]
@@ -192,7 +200,8 @@ def write_report(report: dict, path: Path):
         n = report["scores_cal"]["map"][t]["n"]
         L.append(f"| {t} | {c:.2f} | {sc:.2f} | {rt.get(t, {}).get('overall') or float('nan'):.3f} | {n} |")
     for t, r in rt.items():
-        L.append(f"\n{t}, model/tower by local hour: " + ", ".join(f"{h} h {x:.2f}" for h, x in r["by_local_hour"].items()))
+        hours = ", ".join(f"{h} h {x:.2f}" for h, x in r["by_local_hour"].items())
+        L.append(f"\n{t}, model/tower by local hour: {hours or 'too few rows in every hour'}")
         L.append(f"{t}, by light: " + ", ".join(f"{c} {x:.2f}" for c, x in r["by_light"].items()))
     kr = report.get("kappa")
     if kr:

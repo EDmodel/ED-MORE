@@ -4,10 +4,7 @@ import importlib.util
 import math
 from pathlib import Path
 
-try:
-    import tomllib
-except ImportError:                     # Python < 3.11
-    import tomli as tomllib
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[4]
 _spec = importlib.util.spec_from_file_location("pft_traits", Path(__file__).resolve().parents[1] / "pft_traits.py")
@@ -48,3 +45,32 @@ def test_the_reference_pft_file_carries_the_fits():
         slopes = pft_traits.plasticity(vcmax[i], turnover[i])
         for name, value in zip(("kplastic_vcmax", "kplastic_rd", "kplastic_sla", "kplastic_leaf_turnover"), slopes):
             assert close(pft[name][i], value)
+
+
+def test_interception_is_the_area_vertical_rain_meets():
+    """Spherical leaves at random meet half of it (CLM5's 0.5; 0.501 on the angle classes), flat
+    leaves nearly all, upright ones little, and clumping scales it."""
+    k = pft_traits.intercept_k
+    assert abs(k(57.3, 21.6, 1.0) - 0.5) < 0.005
+    assert k(5.0, 2.0, 1.0) > 0.98 and k(88.0, 1.0, 1.0) < 0.05
+    assert math.isclose(k(45.0, 20.0, 0.8), 0.8 * k(45.0, 20.0, 1.0), rel_tol=1e-15)
+    shares = pft_traits.angle_shares(*pft_traits.angle_beta(75.0, 20.0))
+    assert len(shares) == 13 and math.isclose(sum(shares), 1.0, rel_tol=1e-14)
+
+
+def test_every_shipped_pft_file_carries_its_interception():
+    """Each PFT file in the repository holds the interception its own angles and clumping give, to
+    the six digits calibrate_fast writes a calibrated file's values with."""
+    files = [ROOT / "ed_config_pft.toml"] + sorted(
+        p for pattern in ("examples/*/*pft*.toml", "examples/*/*/*pft*.toml", "examples/*/sites/*/*pft*.toml",
+                          "examples/*/sites/*/*/*pft*.toml", "test/driver/*/*pft*.toml")
+        for p in ROOT.glob(pattern))
+    assert len(files) >= 11
+    for path in files:
+        with open(path, "rb") as fh:
+            pft = tomllib.load(fh)["pft"]
+        for key, inputs, law in pft_traits.DERIVED:
+            name = key.split(".")[1]
+            args = zip(*(pft[i.split(".")[1]] for i in inputs))
+            for i, a in enumerate(args):
+                assert math.isclose(pft[name][i], law(*a), rel_tol=1e-5), f"{path.relative_to(ROOT)} {name}[{i}]"

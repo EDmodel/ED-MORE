@@ -21,8 +21,10 @@ The modules of `driver/`:
   treefall decisions.
 - `ed_slow_update` — the one place a slow step writes the stand's carbon and structure: the
   step's commit (the cohorts' pools and density, the trait change's carbon, the soil pools),
-  recruitment and disturbance. It also sorts, fuses, splits and culls the cohorts, and sorts,
-  fuses and terminates the patches.
+  recruitment and disturbance.
+- `ed_slow_restructure_cohorts` and `ed_slow_restructure_patches` — the stand resolved after a
+  step: the first sorts, fuses, splits and culls the cohorts, the second sorts, fuses and
+  terminates the patches.
 - `ed_slow_diag` — the slow rows of the diagnostic blocks.
 - `ed_slow_ledger` — the site conservation ledger across a slow step, with the run's worst
   soil-carbon seam checks.
@@ -34,7 +36,8 @@ are in [`../README.md`](../README.md).
 ## The order of one slow step
 
 `advance_slow_dynamics` (`ed_slow_dynamics`) runs `vegetation_dynamics`, then ages the patches,
-refreshes the canopy-air depth and advances the soil carbon. Within `vegetation_dynamics` the order is:
+refreshes the canopy-air depth, advances the soil carbon, and sets the litter layer from its pool
+(`commit_litter_layer`, then `fill_new_litter_water` for new matter's water). Within `vegetation_dynamics` the order is:
 leaf phenology, trait plasticity (opt-in), carbon allocation, the vital rates (growth, mortality,
 recruitment), the commit of growth and mortality, and a re-sort of the cohorts by height. The monthly
 and yearly restructuring (recruitment, fusion, fission, disturbance) runs at the start of the next
@@ -89,9 +92,9 @@ Each process has its page:
 
 **Tests** are in `test/slow/`, one per module. The processes: `test_plant_phenology` (with its C-API shim),
 `test_plant_carbon_allocation`, `test_plant_traits`, `test_soil_carbon`, `test_demography`. The
-driver: `test_slow_update` (the operators, and the restructuring through the ledger),
-`test_slow_step` (the step through `ed_slow_state` and `ed_slow_dynamics`) and
-`test_slow_ledger`. Through the C API: `test_c_api_demography`.
+driver, one test per source file: `test_slow_update` (the operators), `test_slow_state` (the day's
+processes), `test_slow_dynamics` (the step and the restructuring through the ledger) and
+`test_slow_ledger`. Through the C API: `test_c_api_demography`, `test_c_api_phenology`.
 
 ## What the model does not have
 

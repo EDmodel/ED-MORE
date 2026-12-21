@@ -11,7 +11,7 @@ passes them to the engine's law-free apply-primitives through
 
 | Law | Rate | Form | Fitted by |
 |---|---|---|---|
-| growth | dbh growth g [cm/yr] per cohort | g = [g_min + (g_max − g_min) / (1 + (D/D₀)^−k)] · e^(−b·L) | Gamma quasi-likelihood |
+| growth | diameter growth g [cm/yr] per cohort | g = [g_min + (g_max − g_min) / (1 + (D/D₀)^−k)] · e^(−b·L) | Gamma quasi-likelihood |
 | mortality | death rate m [1/yr] per cohort | m = γ + α · e^(−β·g) (Camac et al. 2018) | maximum likelihood, P(die in Δt) = 1 − e^(−m·Δt) |
 | recruitment | new stems ≥ 1 cm [1/m²/yr] per PFT and patch | R = exp(c₀ + c₁·LAI) | Poisson GLM, weighted by area × Δt |
 
@@ -21,7 +21,7 @@ passes them to the engine's law-free apply-primitives through
 | 2 | 0.50 | 0.11 | 0.57 | 7 | 2.1 | 0.17 | 0.021 | 0.09 | 19 |
 | 3 | 0.68 | 0.04 | 0.77 | 54 | 1.1 | 0.06 | 0.020 | 0.15 | 59 |
 
-- **Growth** rises with dbh D from g_min to g_max, half-way at D₀, and shade shrinks it by e^(−b·L).
+- **Growth** rises with diameter D from g_min to g_max, half-way at D₀, and shade shrinks it by e^(−b·L).
   L is the overtopping LAI, the leaf area of taller trees per m² of ground: the competition index the
   engine computes for every cohort (`overtopping_lai`), which the driver reads as it is. For each
   census tree it is the leaf area of taller trees within 20 m, with height and leaf area from ED-MORE's
@@ -46,10 +46,10 @@ passes them to the engine's law-free apply-primitives through
   split at 0.42 and 0.58 g cm⁻³ so each class holds a third of the 1985 basal area.
 - **Height follows Barro Colorado's own curve**, a log-quadratic fitted to Cano et al. (2019)'s curve
   for 9884 trees of the Barro Colorado Nature Monument: ln H = 0.8898 + 0.7908 ln D − 0.04923 (ln D)²
-  [m], 32.7 m at 1 m dbh and 44.6 m at 3 m, within 4.3 % of Cano's curve (`[allometry]
+  [m], 32.7 m at 1 m diameter and 44.6 m at 3 m, within 4.3 % of Cano's curve (`[allometry]
   height_allometry = "chave2014"`). Leaf area and biomass take this height.
 - **A tree is one stem**, as in ED-MORE: a tree that loses its main stem has died, and returns as a
-  recruit when a stem is measured again. Recruits enter at the census's 1 cm (`min_cohort_height`
+  recruit when a stem is measured again. Recruits enter at the census's 1 cm (`min_recruit_height`
   2.435 m on the BCI curve).
 - **Treefall** (`patch_disturbance_rate` 0.014 yr⁻¹) kills canopy trees above 10 m on the disturbed
   area. The census counts those deaths too, so the driver takes the rate off the mortality of
@@ -68,6 +68,12 @@ rounded small stems to 5 mm. Only processed summaries are committed: the coeffic
 [`census_stand.csv`](census_stand.csv) (stems, basal area and aboveground biomass by PFT and size class,
 per census).
 
+The committed summaries come from an earlier download of the Dryad package, made before its taxonomy
+update: it uses the codes `sipagu` and `tremmi`. The current `bci.tree.zip` lists 2 to 6 fewer live
+trees per census and three new codes, `ingaun`, `sipacr` and `tremsp`, which
+[`bci_wood_density.csv`](bci_wood_density.csv) also lists. `prepare_census.py` stops and lists any
+species code that has no wood density.
+
 ## Run
 
 Build the Python library once (as in [example 01](../example01_leaf_gas_exchange/README.md#run)),
@@ -76,7 +82,7 @@ then from the repository root:
 ```bash
 E=examples/example03_demography
 python $E/prepare_census.py /path/to/bci_census   # tables in $E/data/, the 1985 stand, census_stand.csv
-python $E/fit_vital_rates.py                      # scikit-learn, scipy; ~2 min -> vital_rates.json
+python $E/fit_vital_rates.py                      # scikit-learn, scipy; ~3 min -> vital_rates.json
 PYTHONPATH=python python $E/run_demography.py --start census   # 1985 to 2100 -> output/census.nc
 PYTHONPATH=python python $E/run_demography.py --start bare     # 300 years   -> output/bare.nc
 python $E/plot_demography.py                      # demography.png
@@ -90,6 +96,9 @@ The bare-ground run needs only the committed coefficients; the census run also n
 that `prepare_census.py` writes.
 
 ## Results
+
+The numbers here come from the first ED-MORE release, built with ifx and the production preset
+(`cmake --preset production`).
 
 ![The census-trained laws and the stands they make](demography.png)
 
@@ -107,9 +116,9 @@ censuses, the size distribution in 2010, and a run from near-bare ground.
 | census 1985 | 4841 | 414 | 31.1 | 10.6 / 9.8 / 10.7 |
 | census 2010 | 4145 | 416 | 30.5 | 10.7 / 9.4 / 10.4 |
 | model 2010, from the 1985 census | 4116 | 389 | 29.5 | 9.0 / 10.0 / 10.5 |
-| model 2100, from the 1985 census | 3870 | 465 | 29.9 | 8.3 / 12.1 / 9.4 |
+| model 2100, from the 1985 census | 3903 | 462 | 29.9 | 8.3 / 12.1 / 9.4 |
 | model, 100 years from bare ground | 4092 | 494 | 27.4 | 12.8 / 12.2 / 2.5 |
-| model, 300 years from bare ground | 3841 | 467 | 30.9 | 9.9 / 14.7 / 6.3 |
+| model, 300 years from bare ground | 3846 | 465 | 31.0 | 10.0 / 14.7 / 6.3 |
 
 - **From the census, the module tracks the plot's stems for 25 years**, the decline and the size
   distribution class by class, but runs low on the larger trees: in 2010, 389 trees above 10 cm
@@ -118,9 +127,9 @@ censuses, the size distribution in 2010, and a run from near-bare ground.
   recovers to 29.9, as PFT 2 gains and PFT 3 loses. These are BCI's present rates run forward, not a
   prediction.
 - **From bare ground the stand goes through a succession.** Under an open canopy the light-wooded
-  PFT 1 grows fastest and rises with PFT 2, within 2 % of the census's basal area by 142 years;
+  PFT 1 grows fastest and rises with PFT 2, within 2 % of the census's basal area by 141 years;
   as the canopy closes PFT 1 declines, PFT 2 holds the canopy, and the dense-wooded PFT 3 builds up
-  slowly beneath. Basal area ends 1 % above the census's; the canopy thins upward to 44 m, as the
+  slowly beneath. Basal area ends 2 % above the census's; the canopy thins upward to 44 m, as the
   census stand does on the same height curve.
 
 <p align="center">
@@ -137,9 +146,9 @@ assets of the v0.4.1 release; the commands under Run remake them.
 ## Plotting the stand file
 
 `run_demography.py` writes the stand once a year to `output/<start>.nc`, with plain names: per cohort
-`pft`, `dbh`, `height`, `nplant`, `agb`, `leaf_area`, `owner_patch`, `global_cohort_id`; per patch
+`pft`, `diameter`, `height`, `nplant`, `agb`, `leaf_area`, `owner_patch`, `global_cohort_id`; per patch
 `patch_area`, `patch_age`, `dist_type`, `global_patch_id`; per record `n_cohort`, `n_patch`, `year`
-and the site totals `total_nplant`, `total_lai`, `total_agb`, `total_basal_area`, `mean_dbh`. Four
+and the site totals `total_nplant`, `total_lai`, `total_agb`, `total_basal_area`, `mean_diameter`. Four
 scripts here read it. They need numpy, matplotlib and netCDF4, and the two 3-D renderers also the
 `viz` extra (`pip install -e python/[viz]`: pyvista and scipy); on a node with no display, render
 through EGL with `VTK_DEFAULT_OPENGL_WINDOW=vtkEGLRenderWindow` and `XDG_RUNTIME_DIR` set to a folder

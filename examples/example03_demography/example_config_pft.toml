@@ -4,6 +4,7 @@
 # The number of PFTs is the length of [pft].wood_density; every per-PFT array must match it.
 
 [pft]
+growth_form        = "tree"
 wood_density       = [0.36, 0.50, 0.68]    # [g/cm3] basal-area means of the BCI wood-density classes
 # The mortality hazard, mort_gamma + mort_alpha*exp(-mort_beta*growth_avg) (unused here: mortality is a census law).
 mort_gamma         = [0.02405204866515945, 0.013144921634338494, 0.0074671218975402125]   # [1/yr]
@@ -14,7 +15,7 @@ reproduction_investment_fraction = [0.3, 0.3, 0.3]      # [--] growth fraction d
 recruit_carbon_efficiency          = [1.0e-3, 1.0e-3, 1.0e-3] # [--] reproduction carbon -> establishable recruits
 seed_rain_recruits = [0.01, 0.01, 0.01]    # [plant/m2/yr] baseline external seed rain
 include_pft        = [1, 1, 1]             # 1 = PFT may recruit, 0 = excluded
-min_cohort_height       = 2.435            # [m] = dbh 1 cm on the BCI height curve; recruits born here
+min_recruit_height      = 2.435            # [m] = diameter 1 cm on the BCI height curve; recruits born here
 min_repro_height   = [20.0, 20.0, 20.0]   # [m] a cohort reproduces from this height
 # Leaf photosynthesis / stomatal traits (FvCB C3 + Collatz C4). pathway: 1 = C3, 2 = C4.
 # (Used by the leaf gas-exchange model, which this example does not run: growth is a census law.)
@@ -42,7 +43,6 @@ wstress_sref_stomata = [2.0, 2.0, 2.0]              # [1/MPa] Sabot stomatal-str
 #      respiration and canopy optics, the wood geometry, the carbon-allocation and litter traits.
 #      Values follow the root ed_config_pft.toml, which has the same three PFTs, except where a
 #      line says.
-is_woody           = [1, 1, 1]     # 1 = woody (0 = grass: no stem respiration)
 stem_resp_factor25 = [0.06, 0.06, 0.06]  # [umol CO2/m2 stem/s @25C]
 root_resp_factor25 = [0.30, 0.30, 0.30]  # [umol CO2/kgC fine root/s @25C]
 leaf_reflect_vis   = [0.10, 0.10, 0.10]   # [--] leaf VIS reflectance
@@ -59,6 +59,10 @@ leaf_clumping      = [0.80, 0.80, 0.80]    # [--] leaf clumping factor in (0,1]
 wood_clumping      = [0.50, 0.50, 0.50]    # [--] wood clumping factor in (0,1]
 leaf_angle_mean    = [45.0, 45.0, 45.0]   # [deg] mean leaf inclination (spherical: mean 57.3, std 21.6)
 leaf_angle_std     = [20.0, 20.0, 20.0]   # [deg] its standard deviation
+wood_angle_mean    = [75.0, 75.0, 75.0]   # [deg] mean inclination of the wood surface (unpublished TLS data: 72-76)
+wood_angle_std     = [20.0, 20.0, 20.0]   # [deg] its standard deviation
+leaf_intercept_k   = [0.5320157154220796, 0.5320157154220796, 0.5320157154220796]   # [1/(m2/m2)] the rain and snow a unit of leaf area meets: clumping x G(1) (pft_traits.py)
+wood_intercept_k   = [0.11978294813160785, 0.11978294813160785, 0.11978294813160785]   # [1/(m2/m2)] the same, a unit of wood area
 sla                    = [16.0, 13.0, 10.0]         # [m2/kgC] specific leaf area (pioneer high -> climax low)
 leaf_width         = [0.04, 0.04, 0.04]     # [m]  characteristic leaf width
 branch_diameter    = [0.02, 0.02, 0.02]     # [m]  characteristic branch diameter
@@ -79,12 +83,12 @@ f_labile_stem          = [0.05, 0.05, 0.05]         # [--] labile fraction of wo
 struct_lignin_frac     = [0.20, 0.25, 0.30]         # [--] lignin fraction of the structural-litter stream
 
 [allometry]
-# Pan-tropical (ED2 iallom==3) size allometry. height = exp(b1Ht + b2Ht*ln dbh) capped at the
-# PFT's hgt_max; agb = agb_c1 * rho^agb_c2 * (dbh^2*h)^agb_c2; leaf_area = lai_b1 * (dbh^2*h)^lai_b2;
+# Pan-tropical (ED2 iallom==3) size allometry. height = exp(b1Ht + b2Ht*ln diameter) capped at the
+# PFT's hgt_max; agb = agb_c1 * rho^agb_c2 * (diameter^2*h)^agb_c2; leaf_area = lai_b1 * (diameter^2*h)^lai_b2;
 b1Ht       = 1.139963
 b2Ht       = 0.564899
 agb_c1     = 0.03365        # [kgC] AGB scale: Chave et al. (2014) eq. 4, 0.0673 / C2B (dry mass to carbon)
-agb_c2     = 0.976          # AGB exponent on rho and on dbh^2*h: Chave et al. (2014) eq. 4
+agb_c2     = 0.976          # AGB exponent on rho and on diameter^2*h: Chave et al. (2014) eq. 4
 lai_b1     = 0.23384770     # per-stem leaf-area scale: ED2 c14f15_bl_xx / C2B (= ED2 SLA*bleaf)
 lai_b2     = 0.6410495      # per-stem leaf-area exponent
 hgt_max            = [46.0, 46.0, 46.0]     # [m] the shipped cap; the BCI height curve stays below it (44.6 m at 300 cm)
@@ -93,7 +97,7 @@ wai_b2                 = [2.0947, 2.0947, 2.0947]   # [--] ED2 b2WAI, broadleaf
 sapwood_area_b1        = [1.582, 1.582, 1.582]      # [cm2/cm^b2] ED2 b1SA, tropical broadleaf
 sapwood_area_b2        = [1.764, 1.764, 1.764]      # [--]        ED2 b2SA, tropical broadleaf
 aboveground_frac       = [0.7, 0.7, 0.7]            # [--] aboveground fraction of woody carbon (ED2 agf_bs)
-# Barro Colorado's height curve: the log-quadratic fitted, uniformly in ln dbh over 1-300 cm, to Cano et
+# Barro Colorado's height curve: the log-quadratic fitted, uniformly in ln diameter over 1-300 cm, to Cano et
 # al. (2019, Biogeosciences 16:847)'s curve for 9884 trees of the Barro Colorado Nature Monument; within
 # 4.3 % of it everywhere. E is 0, and chave_rse 0 because the fit is to that curve, not to scattered heights.
 height_allometry = "chave2014"
@@ -117,7 +121,11 @@ wood_water_sat       = 1.0                                                      
 wood_psi50           = -2.0                                                         # [MPa]
 wood_kexp            = 2.0                                                          # [-]
 wood_kmax            = [5.8914373491131515, 4.177863535653273, 2.685588809977599]   # [kg/m/s/MPa]
-vessel_curl          = 1.5                                                          # [-]
+# Leaf hydraulic conductance per unit leaf area, in series with the sapwood (docs/science/plant_hydraulics.md
+# eq. (10)): 10 BCI canopy species, whole leaf by high-pressure flowmeter in high light (Sack, Tyree & Holbrook
+# 2005, New Phytol 167:403-413, doi:10.1111/j.1469-8137.2005.01432.x, Fig. 2): the mean of the five
+# sun-establishing species, of all ten, and of the five shade-establishing species.
+leaf_kmax            = [15.4, 10.5, 5.6]                                            # [mmol/m2/s/MPa] early/mid/late
 root_beta            = 0.1                                                          # [-]
 root_depth_b1        = 1.114058                                                     # [m]
 root_depth_b2        = 0.4223014                                                    # [-]

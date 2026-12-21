@@ -8,17 +8,25 @@
 # resolve against the directory edmore runs from.
 
 [run]
-dt_slow    = "1d"              # slow step: "1d" | "7d" | "12h" | seconds
+dt_slow    = "1d"              # slow step, a whole number of days: "1d" | "7d"
 start_time = "2000-01-01"      # first simulated instant ("YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS")
 end_time   = "2250-01-01"      # end, exclusive: a 250-year spin-up
 # mode     = "site"            # "site": one location, from [site] | "region": every selected cell of
                                #   [region].box_nwse as its own polygon (docs/configuration.md "Regional runs")
 # n_threads = 1                # host threads: the patches of a site run, the polygons of a region; the
-                               #   output is the same at any count (docs/configuration.md "Threads")
+                               #   output is the same at any count (docs/configuration.md "Threads");
+                               #   threads beyond the number of patches are idle
 # slow_on = true               # false skips the slow step (growth, mortality, phenology, traits,
                                #   demography, soil carbon): the stand stays as it is, the fast loop runs
 # slow_ledger_on = true        # the slow-step conservation ledger: a table at the end of the run of what
                                #   each slow operator could not account for (changes no result)
+# slow_ledger_level = "phases" # how finely that ledger closes: "phases", a residual for each slow operator
+                               #   | "closure", one for each window between fast loops, fewer passes over
+                               #   the stores (docs/science/conservation.md §5)
+# state_check_every = 1        # [slow steps] how often each polygon's state is checked for values that
+                               #   cannot be (1: every step); a failure is found that many steps late
+# numerics_report = false      # print where the time and the numerical work went at the end of the run:
+                               #   timers, solver counts and post-hoc adjustments (changes no result)
 
 [fast]
 # The sub-daily loop, nint(dt_slow/dt_fast) sub-steps a slow step. Off in this reference, a demographic
@@ -41,20 +49,33 @@ gpp_ref             = 0.3      # [kgC/m2 leaf/yr] the GPP of a run without the l
 #                                    #   water content for plant tissues
 # ---- Budget checks. ----
 # soil_energy_budget_atol = 1.0e-2   # [K]  the soil-heat budget check's threshold (not a step tolerance)
-# debug_error         = false        # true: a budget breach stops the run; false: it is reported
-# ---- Switches and the initial snow. ----
+# debug_error         = false        # true: a budget breach stops the run; false: it is reported.
+#                                    #   An unconverged soil-water solve is reported, never stopped
+# ---- Switches. ----
 # forcing_sample_frac = 0.5          # [-]  where in each sub-step the forcing is sampled, in [0, 1]
 #                                    #   (docs/science/numerical_scheme.md §7)
-# canopy_water_on     = false        # the canopy interception films and their evaporation
+# canopy_water_on     = true         # the canopy's surface water and its evaporation
 # intercept_alpha     = 1.0          # [-]  Beer interception efficiency
-# intercept_k         = 0.5          # [1/PAI] Beer interception extinction
-# snow_init_swe       = 0.0          # [kg/m2] snow water equivalent at the run start
-# snow_init_temp      = 270.0        # [K]  its temperature
+# surf_water_cover_exponent = 0.6666666666666666  # [-] the wetted fraction's power of the fill,
+#                                    #   (W/W_max)^p: 2/3 (Deardorff 1978)
+# ---- Snow in the crowns (with canopy_water_on; the PFT keys leaf/wood_surf_snow_max hold it). These
+#      snow keys apply to all of the crowns' frozen surface water, which they mostly catch as snow. ----
+# surf_snow_cover_exponent = 0.15    # [-]  the snow-covered fraction's power of the fill: 0.15 (CLM5's
+#                                    #   fcansno, Roesch et al. 2001); the cover's power is the phases' mix
+# canopy_snow_unload_length = 1.56e5 # [m]  the wind's run that unloads the crowns' snow: u dt / L of it
+#                                    #   per step (Roesch et al. 2001, ECHAM5 eq. 6.11)
+# surf_snow_reflect_vis  = 0.4       # [-]  reflectance of the crowns' snow, visible (Sellers et al.
+# surf_snow_transmit_vis = 0.4       # [-]  1986: omega 0.8, beta 0.5); its transmittance
+# surf_snow_reflect_nir  = 0.2       # [-]  the same, near infrared (omega 0.4, beta 0.5)
+# surf_snow_transmit_nir = 0.2       # [-]
 
 [soil]
 # The ground: the column, its surface and its two bottom boundaries. Every key is optional, at the
 # value shown: a generic loam, not a measured soil. With the [maps] soil maps each polygon takes its
-# column and its boundaries from its cell, and those keys are refused here.
+# column and its boundaries from its cell, and those keys are refused here. Each texture key (theta_sat
+# to curve_par_n, and the three thermal ones) may instead be a list with one value per layer, top down;
+# the column then has a texture per layer, each layer starts at its field capacity, and
+# [init].soil_theta is refused.
 # ---- The column (docs/configuration.md "The soil layers"). ----
 depth       = 2.0          # [m]      column depth
 # layer_bottoms = [0.05, 0.15, 0.30, 0.60, 1.00, 1.50, 2.00]   # [m] measured layer bottoms, positive down
@@ -69,12 +90,19 @@ solid_conductivity = 3.0   # [W/m/K]  mineral-solid thermal conductivity
 dry_conductivity   = 0.15  # [W/m/K]  dry-matrix thermal conductivity
 dry_heat_capacity  = 2.0e6 # [J/m3/K] dry-matrix volumetric heat capacity
 # ---- The surface. ----
-w_pond_max     = 5.0          # [kg/m2]  ponding capacity before surface runoff
 dsl_dmax       = 0.015        # [m]      dry-surface-layer thickness at most (soil evaporation)
 dsl_theta_init = 0.8          # [-]      the top layer's theta/theta_sat at which it starts
-ground_albedo_vis = 0.15      # [-]      bare-soil albedo, visible
-ground_albedo_nir = 0.30      # [-]      bare-soil albedo, near infrared
-ground_emissivity = 0.95      # [-]      bare-soil longwave emissivity
+# The bare soil's albedo, min(dry, saturated + max(0, offset - slope x theta_1)) with theta_1 the top layer's
+# water (CLM5, Lawrence et al. 2018, eq. 2.3.61): its colour class's dry and saturated albedos (CLM5's 20
+# classes, docs/science/canopy_radiation_transfer.md §4; the defaults are class 9's).
+albedo_vis_dry    = 0.26      # [-]      dry, visible
+albedo_nir_dry    = 0.41      # [-]      dry, near infrared
+albedo_vis_saturated = 0.15   # [-]      saturated, visible
+albedo_nir_saturated = 0.30   # [-]      saturated, near infrared
+albedo_moisture_offset = 0.11 # [-]      how far above saturated a soil with no water could be (CLM5)
+albedo_moisture_slope  = 0.40 # [-/(m3/m3)] its fall with theta_1 (CLM5)
+ground_emissivity = 0.96      # [-]      the bare soil's longwave emissivity: CLM5's soil (Lawrence et al.
+                              #          2018, §2.4)
 # ---- The bottom boundaries (docs/configuration.md "The bottom thermal boundary"). ----
 water_bottom_bc = "free_drain" # free_drain | bedrock | aquifer: drainage q = f K at f = 1 and 0, or a
                                #   water table at the base (wet sites)
@@ -85,29 +113,152 @@ thermal_bottom_bc = "geothermal" # geothermal: no heat flux at the base, which r
 #deep_depth    = 3.145        # [m]  depth of that anchor, below the bottom node; the default suits the
                               #      default column only
 
-[snow]
-# The snow pack's physical parameters (docs/science/snow_biophysics.md). The pack has no switch: a
-# column without snow never enters it. Every key optional, at the value shown.
-rho_snow           = 250.0    # [kg/m3] bulk density, fixed (depth = swe / rho)
-k_snow             = 0.15     # [W/m/K] thermal conductivity
-albedo_vis_fresh   = 0.85     # [-]     fresh-snow albedo, visible
-albedo_nir_fresh   = 0.65     # [-]     fresh-snow albedo, near infrared
-albedo_vis_aged    = 0.518    # [-]     aged-snow albedo, visible
-albedo_nir_aged    = 0.435    # [-]     aged-snow albedo, near infrared
-snow_emiss         = 0.97     # [-]     longwave emissivity
-liquid_holding_frac = 0.10    # [-]     liquid water the pack holds before it percolates
-min_new_snow_mass  = 1.0e-3   # [kg/m2] the snowfall that starts a pack
-tiny_snow_mass     = 1.0e-6   # [kg/m2] the pack that melts out into the soil
-ny07_a             = 2.5      # [-]     snow-cover fraction shape factor (Niu & Yang 2007)
-ny07_m             = 1.0      # [-]     snow-cover fraction exponent
+[ground_surface_layer]
+# The layers on the soil: the litter, and over it the water layer (snow, ice and the liquid they
+# hold, whose free water is the pond) (docs/science/ground_surface_layers.md). Each material is a
+# table below. Every key optional, at the value shown.
+min_depth = 1.0e-4               # [m] the depth from which matter is a layer: a thinner porous layer's matter
+                                 #     stays in its pool, and thinner water is a film; a numerical choice, far
+                                 #     above the depths whose heat capacity no balance carries
+
+[ground_surface_layer.water]
+# The water layer: snow, ice and ponded water, a pack of layers; each step's snowfall is a new top
+# layer at new snow's density, rain fills the top layer's pores, each layer's ice matrix settles, and
+# the layers settle into the layering (docs/science/ground_surface_layers.md §2).
+layer_bottoms          = [0.02, 0.07, 0.18, 0.41]
+                                 # [m]     the layers' target bottoms below the pack's top, the pack
+                                 #         holding one layer more, the deepest unbounded: CLM5's (CTSM's
+                                 #         dzmax_u summed; Lawrence et al. 2018, snow layer subdivision)
+split_ratio            = 1.5     # [-]     a layer thicker than this times its target splits in place:
+                                 #         CLM5's bottom layer splits at dzmax_l, 1.5 times its dzmax_u
+merge_ratio            = 0.5     # [-]     a layer thinner than this times the target above merges with a
+                                 #         neighbour (the top one below [ground_surface_layer].min_depth):
+                                 #         CLM5's dzmin, half dzmax_u of the layer above
+new_snow_radius_cold   = 54.526e-6
+                                 # [m]     new snow's grain radius, cold: CLM5's snw_rds_min, a specific
+                                 #         surface area of 60 m2/kg (Flanner et al. 2007), below
+                                 #         new_snow_radius_temp_cold
+new_snow_radius_warm   = 204.526e-6
+                                 # [m]     new snow's grain radius at 0 C and above, the ramp's end:
+                                 #         CLM5's fresh_snw_rds_max (Lawrence et al. 2018, §2.3.2.3)
+new_snow_radius_temp_cold = 243.15
+                                 # [K]     the ramp's start, -30 C: CLM5's (CTSM's FreshSnowRadius)
+# ---- New snow's density: Anderson (1976)'s law in the air temperature with van Kampenhout et al.
+# (2017)'s cold branch and wind term, as CLM5 takes them (Lawrence et al. 2018, eq. 2.8.9). ----
+new_snow_density_min   = 50.0    # [kg/m3] at and below new_snow_temp_low (Anderson 1976)
+new_snow_density_coef  = 1.7     # [kg/m3/K^1.5] its rise with the degrees above new_snow_temp_low (the same)
+new_snow_density_exponent = 1.5  # [-]     the rise's power (the same)
+new_snow_temp_low      = 258.15  # [K]     -15 C (the same)
+new_snow_temp_high     = 275.15  # [K]     +2 C: warmer snow falls at this temperature's density (the same)
+new_snow_density_cold_curvature = 0.0333
+                                 # [kg/m3/K2] colder than new_snow_temp_low, a quadratic in the degrees below
+                                 #         0 C through new_snow_density_min there (van Kampenhout et al. 2017,
+                                 #         eq. 3), held from its peak (-57.55 C) down as CLM5's code holds it
+new_snow_wind_density  = 266.861 # [kg/m3] the wind's packing, times ((1 + tanh(wind / scale)) / 2)^exponent
+                                 #         (van Kampenhout et al. 2017, eq. 4), the wind at the canopy-air top
+new_snow_wind_exponent = 8.8     # [-]     (the same)
+new_snow_wind_scale    = 5.0     # [m/s]   CLM5's wind_snowcompact_fact (its params file)
+# ---- Each layer's ice matrix settles (CLM5's terms): destructive metamorphism (Anderson 1976), the
+# weight above it (Vionnet et al. 2012, eqs. 5-9) and wind drift (Vionnet et al. 2012, eqs. 10-12 and
+# Table 3, after Guyomarc'h and Merindol 1998), each a rate of its depth's fractional change. ----
+metamorphism_rate      = 2.777e-6 # [1/s]  destructive metamorphism at 0 C: c3 (Anderson 1976, as Oleson et al.
+                                 #         2013 give it, eqs. 7.43-7.44)
+metamorphism_temp_coef = 0.04    # [1/K]   its fall with the degrees below 0 C, c4 (the same)
+metamorphism_density_limit = 175.0
+                                 # [kg/m3] the density above which it slows (van Kampenhout et al. 2017, eq. 5)
+metamorphism_density_decay = 0.046
+                                 # [m3/kg] how fast it slows above that (Oleson et al. 2013, eq. 7.44)
+metamorphism_wet_factor = 2.0    # [-]     its speed-up in a layer holding liquid, c2 (the same)
+overburden_viscosity   = 3.048948e7
+                                 # [Pa s]  the matrix's viscosity scale: Vionnet et al. (2012)'s eta0, 7.62237e6,
+                                 #         times their grain-shape factor f2 at its largest, 4, where van
+                                 #         Kampenhout et al. (2017, eq. 8) fix it
+overburden_density_scale = 250.0 # [kg/m3] the density the viscosity scales with, c_eta (Vionnet et al. 2012;
+                                 #         van Kampenhout et al. 2017 take 358 to fit firn cores)
+overburden_temp_coef   = 0.1     # [1/K]   the viscosity's rise with the degrees below 0 C, a_eta (the same)
+overburden_density_coef = 0.023  # [m3/kg] its rise with density, b_eta (the same)
+overburden_liquid_coef = 60.0    # [-]     its fall with the liquid's share of the layer's volume, f1 (the same)
+drift_mobility_const   = 0.825   # [-]     the drift's mobility index for rounded grains (sphericity 1): 0.66 x
+                                 #         1.25, Vionnet et al. (2012)'s eq. (10) folded
+drift_grain_coef       = 198.22  # [1/m]   its fall per metre of grain diameter: 0.34 x 0.583 per mm (the same)
+drift_density_coef     = 2.772e-3 # [m3/kg] its fall per kg/m3 above new_snow_density_min: 0.66 x 0.0042 (the same)
+drift_wind_coef        = 2.868   # [-]     the drift index 1 + mobility - coef exp(-decay wind) (eq. 11)
+drift_wind_decay       = 0.085   # [s/m]   (the same)
+drift_index_max        = 3.25    # [-]     the shield above a layer is each layer's depth times this less its
+                                 #         drift index (eq. 12)
+drift_decay_depth      = 0.1     # [m]     the drift's fading with depth (the same)
+drift_time_scale       = 172800.0 # [s]    48 h: the density's relaxation over the drift index (the same)
+drift_density_max      = 350.0   # [kg/m3] the density drift packs snow to (Table 3)
+conductivity_coeffs    = [0.024, -1.23e-4, 2.5e-6]
+                                 # [W/m/K, W m2/kg/K, W m5/kg2/K] the matrix's conductivity, k = c1 + c2 rho +
+                                 #         c3 rho^2 in its density: Calonne et al. (2011), as Brondex et al. (2023)
+                                 #         give it (their eq. A3)
+# ---- The grains' radius and snow's albedo: dry grains grow by Flanner and Zender (2006)'s fit (in
+# CLM5's form, Lawrence et al. 2018, eq. 2.3.73), wet ones by Brun (1989)'s law; the albedo per band
+# is asymptotic radiative transfer's (Kokhanovsky and Zege 2004; Libois et al. 2013, eq. 15) over the
+# sunlight's spectrum. A file left "" is ED-MORE's own, in data/snow/ (its make_snow_files.py). ----
+grain_growth_file      = ""      #         Flanner and Zender (2006)'s fit, as CLM5's SNICAR reads it
+snow_optics_file       = ""      #         ice's absorption index (Warren and Brandt 2008) and the sunlight's
+                                 #         spectrum, direct and diffuse (CLM5's SNICAR, mid-latitude winter)
+grain_wet_growth_coef  = 4.22e-13 # [m3/s] wet growth, times the liquid's mass share cubed over 4 pi r^2:
+                                 #         Brun (1989)'s 4.22e-10 mm3/s per percent cubed, as CLM5 takes it
+grain_wet_liquid_max   = 0.1     # [-]     the liquid's mass share the wet law holds to, its largest in Brun
+                                 #         (1989)'s data (9 to 10 percent), where CLM5 holds it
+refrozen_radius        = 1.0e-3  # [m]     the radius of grains that freeze in a layer: CLM5's snw_rds_refrz
+                                 #         (its params file)
+grain_shape_ratio      = 5.714   # [-]     the grains' absorption enhancement B over 1 - their geometric
+                                 #         asymmetry g^G: Libois et al. (2014)'s B = 1.6 and g^G = 0.72
+firn_density           = 550.0   # [kg/m3] a matrix up to this density has snow's optics: firn's, the end of
+                                 #         settling by grains packing (Cuffey & Paterson 2010, p. 21)
+ice_closeoff_density   = 830.0   # [kg/m3] from this density solid ice's, its pores closed (Lundin et al.
+                                 #         2017), linear between
+albedo_vis_ice         = 0.60    # [-]     solid ice, visible: CLM5's lake ice (tech note eqs. 2.3.61-2.3.62)
+albedo_nir_ice         = 0.40    # [-]     solid ice, near infrared (the same)
+albedo_vis_liquid      = 0.10    # [-]     standing water: CLM5's diffuse albedo of open lake water (eq. 2.3.60)
+albedo_nir_liquid      = 0.10    # [-]     (the same)
+emissivity             = 0.97    # [-]     longwave emissivity: CLM5's snow (Lawrence et al. 2018, §2.4), ED2's
+liquid_holding_frac    = 0.10    # [-]     the layer's mass share its ice holds as liquid: LEAF-3's 1:9 (Walko et
+                                 #         al. 2000), as ED2 percolates; the rest of the liquid drains to the pond
+cover_scale_factor     = 2.5     # [-]     the cover's scale over [aerodynamics].soil_rough (Niu & Yang 2007, eq. 4)
+cover_density_exponent = 1.0     # [-]     the scale's growth with the layer's density: the value Niu & Yang (2007)
+                                 #         give for CLM (their 1.6 is a basin fit)
+cover_density_ref      = 100.0   # [kg/m3] the density the scale is referenced to: Niu & Yang (2007)'s fresh snow
+pond_capacity          = 5.0     # [kg/m2] the pond above which the free water runs off: no verified source
+                                 #         (CLM's surface water has no fixed capacity, its runoff threshold set by
+                                 #         the slope, and CLM4.5's 10 kg/m2 is the top soil layer's allowance
+                                 #         above saturation before drainage, another store)
+initial_mass           = 0.0     # [kg/m2] the pack at a fresh start, at new snow's density at initial_temp in
+                                 #         calm air, its grains new snow's
+initial_temp           = 270.0   # [K]     its temperature
+
+[ground_surface_layer.litter]
+# Leaf litter, on the soil: the above-ground metabolic litter pool's dry matter, a node of the
+# soil-plant water network between the pond and the soil, retaining water as a soil layer does.
+mass_source  = "metabolic_litter"   # none | metabolic_litter: where its dry matter comes from
+bulk_density = 45.0       # [kg/m3] dry mass per volume (Napoly et al. 2017)
+k_dry        = 0.10       # [W/m/K] conductivity, dry (de Vries 1963, after Napoly et al. 2017)
+k_wet        = 0.1294     # [W/m/K] saturated: de Vries' 0.1 + 0.03 x theta, at theta_sat 0.98 (the same)
+retention    = "campbell" # van_genuchten | campbell: its water retention, as a soil layer's
+theta_sat    = 0.98       # [m3/m3] (Letts et al. 2000, surface moss, as CLASS takes it, Wu et al. 2016)
+theta_res    = 0.01       # [m3/m3] (the same)
+curve_par_a  = -0.0103    # [m]     Campbell air-entry head (the same)
+curve_par_n  = 2.3        # [-]     Campbell b (the same)
+ksat         = 1.83e-3    # [m/s]   saturated conductivity (the same)
+# Its cover of the ground, 1 - exp(-clumping x area_per_mass x matter): flat pieces' gap fraction.
+area_per_mass = 10.0      # [m2/kg] the pieces' one-sided area per dry mass (fallen broadleaf leaves)
+clumping     = 1.0        # [-]     the pieces' clumping index: 1 at random (Gregory 1982), < 1 clumped
+albedo_vis   = 0.16       # [-]     visible albedo (CLM5's dead tree material, Dorman & Sellers 1989)
+albedo_nir   = 0.39       # [-]     near-infrared albedo (the same)
+emissivity   = 0.96       # [-]     thermal emissivity (CLM5's soil's)
 
 [aerodynamics]
 # Canopy aerodynamics (docs/science/canopy_aerodynamics.md, whose equations are cited). Every key
 # optional, at the value shown.
-z0m_ratio        = 0.13       # [-]   roughness length / canopy height, eq. (1)
-d_ratio          = 0.63       # [-]   displacement height / canopy height, eq. (1)
-snow_rough       = 0.001      # [m]   snow-surface roughness: a buried canopy's z0m and the z0m floor
-soil_rough       = 0.01       # [m]   bare soil's roughness length: a bare patch's z0m, the ground's coupling and the snow-cover scale
+stress_ratio_dense  = 0.320   # [-]   u*/u_h in a dense canopy, c1 of Massman (1997), as ED2's c1_m97; eq. (13)
+stress_ratio_rate   = 15.1    # [-]   the drag's rate of closing u*/u_h onto it, c3 of Massman (1997), as ED2's c3_m97; eq. (13)
+roughness_sublayer  = 0.193   # [-]   the roughness sublayer's lift of the wind over the canopy top, psi_h (ED2's infunc); eq. (15)
+snow_rough       = 0.001      # [m]   snow-surface roughness: the roughness of the ground a pack covers
+soil_rough       = 0.01       # [m]   bare soil's roughness length: the soil's sublayer, the snow-cover scale
 zeta_m           = 1.574      # [-]   Monin-Obukhov momentum-range transition (CLM5)
 zeta_t           = 0.465      # [-]   Monin-Obukhov scalar-range transition (CLM5)
 zeta_max_stable  = 0.5        # [-]   cap on the stable zeta of the guess and each sweep (CLM5)
@@ -120,7 +271,10 @@ ugbmin           = 0.25       # [m/s] canopy-top and in-canopy wind floor
 gbhmos_min       = 1.0e-9     # [m/s] boundary-layer conductance floor, eq. (10)
 min_canopy_depth = 5.0        # [m]   canopy-air-space depth floor
 canopy_freeboard = 5.0        # [m]   canopy-air space above the tallest cohort
-cs_dense         = 0.004      # [-]   dense-canopy ground-conductance scale, eq. (6)
+litter_roughness = 0.01       # [m]   the litter's roughness length: the sublayer of the ground it covers (default: soil_rough)
+ground_eddy_scale = 0.004     # [-]   a_K, the share of u* h in the diffusivity above the ground, eq. (16); CLM4's value
+ground_eddy_floor = 0.0       # [m2/s] k_K, the diffusivity that ignores the wind (ED2's kvwake: 0.001); a_K or k_K > 0
+prandtl_turbulent = 0.74      # [-]   the turbulent Prandtl number of that diffusivity (ED2's tprandtl)
 gamma_g          = 0.5        # [-]   dense-canopy stability factor, eq. (6)
 gbh_2_gbw        = 1.075      # [-]   boundary-layer heat:vapour conductance ratio
 kin_visc0        = 1.33e-5    # [m2/s] kinematic viscosity at t_ref_air
@@ -131,11 +285,16 @@ t_ref_air        = 273.15     # [K]   reference temperature of the two air prope
 
 [demography]
 # The stand's structure (docs/science/demography.md; docs/configuration.md "Cohort and patch fusion").
-demography_on             = true     # false: the stand's structure is frozen (growth and mortality run)
-# ---- One switch per operator, each under demography_on. The cull (min_cohort_agb,
-# negligible_nplant) and patch termination (min_patch_area) have no switch of their own: they run
-# whenever demography_on does, to keep the blocks bounded. ----
-recruitment_on            = true     # monthly: a recruit pool of min_recruit_size founds a cohort
+demography_on             = true     # false: the stand is frozen: no growth in size, no mortality, no
+                                     #   recruitment, no restructuring; phenology, the carbon allocation,
+                                     #   storage and soil carbon run, and the wood and recruits the stand
+                                     #   cannot build leave it as frozen growth carbon (demography.md §7)
+# ---- One switch per operator, each under demography_on; the fusion and fission switches also
+# restructure a census start, whatever demography_on is. The cull (min_cohort_carbon, negligible_nplant)
+# and patch termination (min_patch_area) have no switch of their own: they run whenever
+# demography_on does, to keep the blocks bounded. ----
+recruitment_on            = true     # monthly: a recruit pool of min_recruit_size founds a cohort; false: the pool is not
+                                     #   credited, the recruits' carbon leaves the stand as frozen growth
 cohort_fusion_on          = true     # monthly, and yearly after patch fusion: similar cohorts fuse
 cohort_fission_on         = true     # monthly: a cohort above cohort_lai_cap splits
 patch_disturbance_on      = true     # yearly: treefall gaps
@@ -149,7 +308,7 @@ cohort_size_tol_min       = 0.02     # [-] height tolerance, a share of the patc
 cohort_size_tol_max       = 0.10     # [-] its ceiling
 cohort_lai_cap            = 1.0      # [m2/m2] one cohort's LAI at most: split above it, no fusion above it
 split_eps                 = 1.0e-4   # [-] a split's relative perturbation of the two halves' wood carbon
-min_cohort_agb            = 1.0e-6   # [kgC/m2] a cohort below this nplant * agb is culled
+min_cohort_carbon         = 1.0e-6   # [kgC/m2] a cohort holding less carbon (all four pools) is culled
 negligible_nplant         = 1.0e-8   # [plant/m2] the density mortality stops at and the cull removes
 # ---- Treefall gaps. ----
 patch_disturbance_rate    = 0.014    # [1/yr] the share of the area a year's treefall gaps open (above 0)
@@ -175,7 +334,7 @@ init_mode    = 0                     # 0 near-bare ground | 1 a cohort census | 
 census_file  = "data/census_example.csv"   # the cohort CSV: required by init_mode = 1, and read by the
                                            #   Python census start in any mode
 pft_config   = "ed_config_pft.toml"        # the PFT file
-# soil_temp          = 288.0      # [K]      every soil layer's start
+# soil_temp          = 288.0      # [K]      every soil layer's start, or a list of one per layer, top down
 # soil_theta         = 0.30       # [m3/m3]  every soil layer's start
 # reacclimate_traits = false      # a restart's plastic leaf traits from this run's PFT file
 
@@ -193,16 +352,19 @@ state_file_prefix = "ED_output"   # their file-name stem
 enabled       = false           # write the diagnostics
 dir           = "out"           # directory
 prefix        = "ED"            # file-name stem
+overwrite     = false           # true: replace this run's files where they exist; false: stop before the first step
+                                #   (a run restarted from a state file continues the file its first record belongs to)
 io_config     = ""              # what is written: a file of [variables] lines, each a name or a pattern
                                 #   ("*_co" = false, "mean_*_py" = "M Y"); "" = the defaults. `edmore
                                 #   --dump-io-config` lists every variable (docs/science/diagnostics.md §5)
 cohort_max    = 4096            # the files' cohort axis (the run stops when the live count exceeds it)
 patch_max     = 256             # the files' patch axis
 fast_interval_steps = 4         # dt_fast sub-steps a sub-daily record spans (4 x 900 s = hourly)
+diel_interval = "1 hour"        # the bins of a diel_ variable's mean diel cycle: "1 hour" .. "4 hours"
 sync_every    = "flush"         # "flush": records reach the disk each month | "never"
 
-  # --- The dbh_class axis: ascending edges [cm]; a cohort counts whole in the class of its dbh. ---
-  dbh_class_edges = [0.0, 10.0, 20.0, 30.0, 50.0, 70.0, 100.0]
+  # --- The diameter_class axis: ascending edges [cm]; a cohort counts whole in the class of its diameter. ---
+  diameter_class_edges = [0.0, 10.0, 20.0, 30.0, 50.0, 70.0, 100.0]
 
   # --- Each tier: on or off (off writes nothing, whatever io_config says), and the span of one file. ---
   [output.fast]
@@ -216,7 +378,7 @@ sync_every    = "flush"         # "flush": records reach the disk each month | "
   file_chunk = "year"
   [output.annual]
   enabled = true
-  file_chunk = "run"
+  file_chunk = "all"
 
 # Leaf phenology has no switch: it runs every day of every run, with each PFT's [phenology] block in
 # the PFT file (docs/science/plant_phenology.md).
@@ -337,6 +499,11 @@ phi_psii         = 0.74    # [-] electrons per absorbed photon in low light, tim
 # tq_height             = 2.0            # [m] height of air temperature and humidity
 # wind_height           = 10.0           # [m] height of the wind
 # height_above          = "zero_plane"   # "zero_plane" (a reanalysis) | "ground" (a flux tower)
+#                                        #   "ground": the sensor is a fixed height above the site's mean zero plane; use it
+#                                        #   when the run is evaluated against that tower, over its own stand. For tower data
+#                                        #   recycled over a different stand (a regeneration from near bare ground, a stand
+#                                        #   that may outgrow the tower) use "zero_plane" with the sensor's height above the
+#                                        #   observed stand's zero plane.
 # wind_exposure         = "open_terrain" # "open_terrain" (ERA5's 10 m wind) | "local" (measured over this canopy)
 # wind_exposure_z0      = 0.03           # [m] "open_terrain" only: the roughness the wind was made for
 # wind_blending_height  = 40.0           # [m] "open_terrain" only: the height it was brought down from
@@ -344,7 +511,15 @@ phi_psii         = 0.74    # [-] electrons per absorbed photon in low light, tim
 # timestep              = "3600s"        # the file's record interval
 # avg_convention        = "end"          # "end": a flux is the mean of the interval ending at its stamp |
 #                                        #   "begin": of the one beginning there
-# sw_partition          = "clearidx"     # total shortwave into streams: "clearidx" | "weiss_norman" | "passthrough"
+# sw_partition          = "clearidx"     # total shortwave into streams: "clearidx" | "logistic" | "weiss_norman" |
+#                                        #   "passthrough"
+# kd_midpoint           = 0.60           # [-] "logistic": the clearness index at which half the shortwave is diffuse
+# kd_slope              = 9.0            # [-] "logistic": the steepness of the diffuse fraction's fall with it (> 0)
+# precip_all_snow_temp  = 272.16         # [K] the rain/snow ramp: at and below it all precipitation is snow
+# precip_all_rain_temp  = 274.16         # [K]   at and above it all is rain, linear between (here the triple point +-1 K)
+# precip_wet_bulb_weight = 0.0           # [-] the ramp's temperature is (1 - w) T_air + w T_wet-bulb, w in [0, 1]
+# fpar_beam             = 0.43           # [-] "clearidx", "logistic": the share of the beam shortwave that is PAR (in (0, 1))
+# fpar_diffuse          = 0.52           # [-]   and the share of the diffuse shortwave that is PAR (each in (0, 1))
 # lwdown_source         = "file"         # "file" | "synthesize" (from T, q and cloudiness)
 # lw_clear_form         = "brutsaert"    # optional, with "synthesize": "brutsaert" | "idso"
 # lw_cloud_a            = 0.22           # [-] optional, with "synthesize": the cloud term (1 + a(1-kt))

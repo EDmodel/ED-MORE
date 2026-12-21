@@ -15,7 +15,6 @@ from netCDF4 import Dataset
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "era5"))
 import make_tower_forcing as mt   # noqa: E402
 import tower_gapfill as tg        # noqa: E402
 import tower_inputs as ti         # noqa: E402
@@ -165,10 +164,13 @@ def test_states_are_recentred_to_the_stamps(tmp_path):
 
 
 def test_pressure_is_brought_down_to_the_ground(tmp_path):
+    # as moist air, holding the tower's humidity: dry air's R_d would put the ground 4e-5 low
     ds, _ = build(tmp_path, write_site(tmp_path, synthetic_tower()))
     p = ds["PSurf"][:, 0].astype(float)
     t = ds["Tair"][:, 0].astype(float)
-    assert np.allclose(p, 98800.0 * np.exp(conv.GRAV * 30.0 / (conv.R_DRY * t)), rtol=2e-6)
+    q = conv.rh_to_specific_humidity(ds["RHair"][:, 0].astype(float), t, 98800.0)
+    r_moist = conv.R_DRY * (1.0 + 0.60783 * q)
+    assert np.allclose(p, 98800.0 * np.exp(conv.GRAV * 30.0 / (r_moist * t)), rtol=2e-6)
 
 
 def test_rain_and_shortwave_stay_interval_means(tmp_path):
@@ -212,7 +214,7 @@ def test_a_tower_without_longwave_gets_the_model_synthesis(tmp_path, capsys):
     # the file's LWdown is re-centred; compare an interior stamp against the synthesis of its two intervals
     p = mt.prepare(site)
     y = p["values"]
-    lw = tg.synthesized_longwave(y["Tair"], y["RH"], y["PSurf"], y["SWdown"], p["mean_cosz"])
+    lw = tg.synthesized_longwave(y["Tair"], y["RH"], y["PSurf"], y["SWdown"], p["mean_cosz"], p["toa_scale"])
     assert np.allclose(ds["LWdown"][1:, 0], 0.5 * (lw[:-1] + lw[1:]), atol=1e-3)
     assert (ds["LWdown_qc"][:, 0] == tg.QC_SYNTH_OR_MDV).all()
     assert np.isfinite(t).all()
@@ -311,15 +313,16 @@ Tair = { column = "TA", units = "degC" }
         ti.read_site(str(toml))
 
 
-def test_fluxnet_provider_filled_values_are_flagged(tmp_path):
+@pytest.mark.parametrize("tair", ["TA_F", "TA_F_MDS"])     # the consolidated column, and the MDS-filled one
+def test_fluxnet_provider_filled_values_are_flagged(tmp_path, tair):
     frame = synthetic_tower()
     local = pd.to_datetime(frame["date"])
     flx = pd.DataFrame({"TIMESTAMP_START": local.dt.strftime("%Y%m%d%H%M"),
-                        "TA_F": frame["tair"], "TA_F_QC": 0, "VPD_F": frame["vpd"] * 10.0, "VPD_F_QC": 0,
+                        tair: frame["tair"], f"{tair}_QC": 0, "VPD_F": frame["vpd"] * 10.0, "VPD_F_QC": 0,
                         "PA_F": frame["p_kpa"], "PA_F_QC": 0, "P_F": frame["PPT"], "P_F_QC": 0,
                         "SW_IN_F": frame["Rs"], "SW_IN_F_QC": 0, "LW_IN_F": frame["Rl_dn"], "LW_IN_F_QC": 0,
                         "WS_F": frame["ubar"], "WS_F_QC": 0, "LE_F_MDS": 0.4 * frame["Rs"], "LE_F_MDS_QC": 0})
-    flx.loc[100:140, "TA_F_QC"] = 2                     # the provider filled these
+    flx.loc[100:140, f"{tair}_QC"] = 2                  # the provider filled these
     flx.loc[200:220, "LE_F_MDS_QC"] = 1
     flx.to_csv(tmp_path / "flx.csv", index=False)
     toml = tmp_path / "flx.toml"
@@ -340,7 +343,7 @@ tq_height = 30.0
 wind_height = 30.0
 pressure_height = 0.0
 [variables]
-Tair = {{ column = "TA_F", units = "degC" }}
+Tair = {{ column = "{tair}", units = "degC" }}
 VPD = {{ column = "VPD_F", units = "hPa", curve = "alduchov_eskridge" }}
 PSurf = {{ column = "PA_F", units = "kPa" }}
 Rainf = {{ column = "P_F", units = "mm" }}
@@ -465,6 +468,99 @@ def test_humidity_round_trip_is_exact():
     assert np.allclose(conv.specific_humidity_to_vapor_pressure(q, p) / conv.sat_vapor_pressure(t), rh, atol=1e-13)
 
 
+def test_pressure_at_height_is_moist_airs():
+    # ed_therm_lib lapse_pressure at gamma = 0: q = 0 is dry air's barometric form exactly; moist air is
+    # dry air at the virtual temperature T (1 + 0.60783 q), so its pressure falls more slowly with height
+    t, dz = 290.0, 500.0
+    assert conv.pressure_at_height(95000.0, t, dz, 0.0) == 95000.0 * np.exp(-conv.GRAV * dz / (conv.R_DRY * t))
+    t_virtual = t * (1.0 + 0.60783 * 0.02)
+    moist = conv.pressure_at_height(95000.0, t, dz, 0.02)
+    assert moist == pytest.approx(95000.0 * np.exp(-conv.GRAV * dz / (conv.R_DRY * t_virtual)), rel=1e-8)
+    assert moist > conv.pressure_at_height(95000.0, t, dz, 0.0)
+
+
+def test_saturation_vapour_pressure_is_the_models():
+    # ed_therm_lib sat_vapor_pressure: es_3ple at the triple point, and Murphy & Koop (2005) within 0.3 %
+    # from -30 to 40 degC (the model's own Fortran test pins the same values).
+    assert conv.sat_vapor_pressure(273.16) == pytest.approx(611.655, abs=1e-9)
+    for tc, murphy_koop in ((-20.0, 125.504), (20.0, 2339.399)):
+        assert conv.sat_vapor_pressure(273.15 + tc) == pytest.approx(murphy_koop, rel=1e-3)
+    assert list(ti.SATURATION_CURVES)[0] == "ambaum" and "bolton" in ti.SATURATION_CURVES
+    assert ti.SATURATION_CURVES["ambaum"](20.0) == pytest.approx(conv.sat_vapor_pressure(293.15), rel=1e-14)
+
+
+#: ed_therm_lib sat_vapor_pressure and sat_vapor_pressure_temp_deriv (gfortran, dev build): (T [K], fliq, e [Pa], de/dT [Pa/K]),
+#: fliq None where the Fortran call has no liquid fraction.
+FORTRAN_SATURATION = [
+    (233.15, None, 19.00913782990313, 1.9656542777679684),
+    (233.15, 1.0, 19.00913782990313, 1.9656542777679684),
+    (233.15, 0.5, 15.909779874660167, 1.709059860691755),
+    (233.15, 0.0, 12.810421919417205, 1.452465443615542),
+    (233.15, 0.3, 14.670036692562983, 1.6064220938612699),
+    (253.15, None, 125.59055193065608, 10.818184376889544),
+    (253.15, 1.0, 125.59055193065608, 10.818184376889544),
+    (253.15, 0.5, 114.41576277010172, 10.365468670509674),
+    (253.15, 0.0, 103.24097360954737, 9.912752964129806),
+    (253.15, 0.3, 109.94584710587998, 10.184382387957728),
+    (263.15, None, 286.558569148595, 22.63470065669385),
+    (263.15, 1.0, 286.558569148595, 22.63470065669385),
+    (263.15, 0.5, 273.23747426612084, 22.855520443861174),
+    (263.15, 0.0, 259.9163793836467, 23.076340231028503),
+    (263.15, 0.3, 267.90903631313114, 22.943848358728104),
+    (273.16, None, 611.655, 44.42365713071364),
+    (273.16, 1.0, 611.655, 44.42365713071364),
+    (273.16, 0.5, 611.655, 47.389970901536984),
+    (273.16, 0.0, 611.655, 50.356284672360324),
+    (273.16, 0.3, 611.655, 48.576496409866316),
+    (283.15, None, 1227.721417429232, 82.21537703760961),
+    (283.15, 1.0, 1227.721417429232, 82.21537703760961),
+    (283.15, 0.5, 1289.8223557578915, 92.85788784216777),
+    (283.15, 0.0, 1351.923294086551, 103.50039864672591),
+    (283.15, 0.3, 1314.6627310893552, 97.11489216399103),
+    (303.15, None, 4240.305168929145, 243.07109662256516),
+    (303.15, 1.0, 4240.305168929145, 243.07109662256516),
+    (303.15, 0.5, 4941.932508651347, 309.6893431238739),
+    (303.15, 0.0, 5643.559848373549, 376.3075896251827),
+    (303.15, 0.3, 5222.583444540228, 336.3366417243974),
+]
+
+
+@pytest.mark.parametrize("t_k, fliq, e_ref, d_ref", FORTRAN_SATURATION)
+def test_saturation_vapour_pressure_matches_the_fortran(t_k, fliq, e_ref, d_ref):
+    assert conv.sat_vapor_pressure(t_k, fliq) == pytest.approx(e_ref, rel=1e-12)
+    assert conv.sat_vapor_pressure_temp_deriv(t_k, fliq) == pytest.approx(d_ref, rel=1e-12)
+
+
+def test_saturation_over_ice_is_ambaum_on_the_ice_latent_heat():
+    # Murphy & Koop (2005) over ice, as the Fortran unit test; both phases are es_3ple at the triple point.
+    assert conv.sat_vapor_pressure(273.15 - 10.0, 0.0) == pytest.approx(259.892, abs=0.1)
+    assert conv.sat_vapor_pressure(273.15 - 20.0, 0.0) == pytest.approx(103.252, abs=0.1)
+    for fliq in (0.0, 0.5, 1.0):
+        assert conv.sat_vapor_pressure(conv.T_3PLE, fliq) == pytest.approx(conv.ES_3PLE, abs=1e-9)
+    # The ice latent heat is the liquid's plus the heat of fusion at the triple point.
+    assert conv.latent_heat_vap(conv.T_3PLE, 0.0) - conv.latent_heat_vap(conv.T_3PLE, 1.0) == pytest.approx(
+        conv.LATENT_HEAT_FUSION, rel=1e-14)
+    # Clausius-Clapeyron, e L / (Rv T**2), and a central difference, for both phases and a mixture.
+    for fliq in (1.0, 0.0):
+        for t_k in (233.15, 258.15, 268.15, 283.15):
+            cc = (conv.sat_vapor_pressure(t_k, fliq) * conv.latent_heat_vap(t_k, fliq) / (conv.R_WV * t_k ** 2))
+            assert conv.sat_vapor_pressure_temp_deriv(t_k, fliq) == pytest.approx(cc, rel=1e-12)
+            fd = (conv.sat_vapor_pressure(t_k + 1e-3, fliq) - conv.sat_vapor_pressure(t_k - 1e-3, fliq)) / 2e-3
+            assert conv.sat_vapor_pressure_temp_deriv(t_k, fliq) == pytest.approx(fd, rel=1e-6)
+
+
+def test_saturation_liquid_fraction_is_clamped_and_broadcast():
+    t = np.array([250.0, 265.0, 280.0])
+    assert np.array_equal(conv.sat_vapor_pressure(t), conv.sat_vapor_pressure(t, 1.0))
+    assert np.array_equal(conv.sat_vapor_pressure(t, 1.7), conv.sat_vapor_pressure(t, 1.0))
+    assert np.array_equal(conv.sat_vapor_pressure(t, -0.3), conv.sat_vapor_pressure(t, 0.0))
+    fl = np.array([0.0, 0.5, 1.0])
+    out = conv.sat_vapor_pressure(t, fl)
+    assert out.shape == (3,)
+    for i in range(3):
+        assert out[i] == conv.sat_vapor_pressure(t[i], fl[i])
+
+
 def test_solar_noon_follows_the_longitude_and_the_equation_of_time():
     day = np.datetime64("2014-03-21T00:00:00")
     stamps = day + np.arange(0, 86400, 60).astype("timedelta64[s]")
@@ -483,20 +579,29 @@ def test_window_mean_cosz_matches_a_fine_integral_by_day():
     assert abs(coarse - fine) < 1e-3
 
 
-def test_make_forcing_file_writes_the_dewpoint(tmp_path):
-    import make_forcing_file as mf
-    times = [np.datetime64("2024-01-01T01:00:00") + np.timedelta64(3600 * k, "s") for k in range(5)]
-    times = [t.astype("datetime64[s]").astype(object) for t in times]
-    series = {name: np.full(5, value) for name, value in
-              dict(Tair=290.0, Tdew=285.0, PSurf=99000.0, u10=3.0, v10=-4.0, Rainf=0.0, SWdown=0.0,
-                   LWdown=300.0).items()}
-    arrays = mf.file_arrays([series])
-    path = str(tmp_path / "era5.nc")
-    mf.write_ed_forcing(path, times, [(42.4, -76.5, 367.5)], arrays,
-                          dict(avg_convention="end", sw_input_kind="total", timestep_seconds=3600,
-                               wind_meas_height_m=10.0, tq_height_m=2.0, height_above="zero_plane"))
-    with Dataset(path) as ds:
-        assert "Tdew" in ds.variables and "Qair" not in ds.variables
-        assert ds.time_zone == "UTC" and ds.Conventions == "ED-MORE-forcing-1.1"
-        assert np.allclose(ds["Wind"][:, 0], 5.0)
-        assert ds["Tdew"].height == "2 m"
+def test_earth_sun_distance_factor_matches_the_model_values():
+    """The same numbers test_radiation_lib checks in Fortran: 100th day = 0.9950481718546265, the
+    January perihelion about +3.3 %, the July aphelion about -3.3 %, a mean of 1 over the year."""
+    day = np.datetime64("2014-04-10T12:00:00")                       # day 100
+    assert abs(conv.earth_sun_distance_factor(day) - 0.9950481718546265) < 1e-12
+    assert 1.032 < conv.earth_sun_distance_factor(np.datetime64("2014-01-03T00:00:00")) < 1.034
+    assert 0.966 < conv.earth_sun_distance_factor(np.datetime64("2014-07-04T00:00:00")) < 0.968
+    year = np.datetime64("2014-01-01T00:00:00") + np.arange(365) * np.timedelta64(86400, "s")
+    assert abs(conv.earth_sun_distance_factor(year).mean() - 1.0) < 1e-4
+
+
+def test_clearness_index_scales_by_the_inverse_factor():
+    kt1 = conv.clearness_index(500.0, 0.5, 1.0)
+    kt2 = conv.clearness_index(500.0, 0.5, 1.033)
+    assert abs(kt1 - 500.0 / (1361.0 * 0.5)) < 1e-12
+    assert abs(kt2 - kt1 / 1.033) < 1e-12
+    assert conv.clearness_index(0.0, 0.0, 1.033) == -1.0
+
+
+def test_shortwave_gap_fill_holds_the_clearness_index_with_the_factor():
+    y = np.array([400.0, np.nan, 400.0])
+    qc = np.zeros(3, dtype=int)
+    cz = np.full(3, 0.5)
+    out, _ = tg.fill_short(y, qc, 2, "shortwave", cz, np.full(3, 1.033))
+    assert abs(out[1] - 400.0) < 1e-9                                 # kt held, same TOA all three
+

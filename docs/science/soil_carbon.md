@@ -50,8 +50,8 @@ A pool is **active** when $`K_j>0`$. Under the default `DECOMP_SCHEME_ED2` (ED2 
 microbial and passive pools are inert, leaving three active pools: fast, structural and slow.
 `DECOMP_SCHEME_CENTURY5` activates all seven, the five-active CENTURY topology. The selector switches
 the topology and the temperature form, not the rate constants: those come from `[soil_carbon]` and
-default to the scheme 0–4 values. Dead wood has no pool of its own; it enters the structural pools
-through `f_labile_stem`, ED2's convention.
+default to ED2 scheme 2's values (schemes 0 and 1 decay the slow pool at 100.2 yr⁻¹). Dead wood has
+no pool of its own; it enters the structural pools through `f_labile_stem`, ED2's convention.
 
 The structural pools carry a **lignin sub-tracer**: `lignin(1)` above ground and `lignin(2)` below,
 bounded $`0\le L_s\le C_s`$. It is not an eighth pool. Its carbon is already counted inside the
@@ -96,7 +96,7 @@ $`[0,1]`$.
 
 ```math
 f_T = \begin{cases} q_{10}^{\,(T-T_{\mathrm{ref}})/10} & \text{scheme 5, UNCAPPED Q10}\\
-\min\!\big(1,\ \exp[a_T(T-T_{\mathrm{sat}})]\big) & \text{schemes 0--4, ED2 capped exp}\end{cases}
+\min\!\big(1,\ \exp[a_T(T-T_{\mathrm{sat}})]\big) & \text{default, ED2 scheme 0's capped exp}\end{cases}
 \qquad
 f_\theta = \begin{cases} \exp[(m-m_{\mathrm{opt}})\,b_{\mathrm{dry}}] & m \le m_{\mathrm{opt}}\\
 \exp[(m_{\mathrm{opt}}-m)\,b_{\mathrm{wet}}] & m > m_{\mathrm{opt}}\end{cases}
@@ -111,12 +111,16 @@ m = \frac{\theta-\theta_{\mathrm{dry}}}{\theta_{\mathrm{sat}}-\theta_{\mathrm{dr
 ```
 
 A one-sided exponential on each side of the optimum covers both moisture limbs: substrate diffusion on
-the dry side, anoxia on the wet side. The fast Rh kernel uses the same form, so the two timescales
-agree at matched inputs. In eq. (3) and eq. (4):
+the dry side, anoxia on the wet side. Both schemes take this moisture form, ED2 scheme 0's; ED2's
+scheme 2 has logistic dry and wet limbs instead, and its scheme 5 power laws of moisture and oxygen.
+The fast Rh kernel uses the same form, so the two timescales agree at matched inputs. In eq. (3) and
+eq. (4):
 - $`T_j`$ is the ground surface temperature for the above-ground pools (1, 3) and the root-weighted soil
   temperature for the rest (ED2's `A_decomp` / `B_decomp` split);
 - $\theta$ is the depth-weighted soil mean, $`\theta_{\mathrm{dry}}`$ and $`\theta_{\mathrm{sat}}`$ the
-  top layer's residual and saturated water contents;
+  top layer's residual and saturated water contents; where the patch has a litter layer, the
+  above-ground pools (1, 3) take the litter's own saturation above residual as their $m$
+  (`porous_layers_wetness`, [ground_surface_layers](ground_surface_layers.md) §7);
 - $`f_{\ell,j}=L_j/C_j`$ is the lignin fraction of structural pool $j$ (0 when the pool is empty),
   $`e_{\mathrm{lig}}`$ is `e_lignin`, $`q_{10}`$ is `rh_q10`, $`T_{\mathrm{ref}}`$ is `rh_t_ref`,
   $`a_T`$ is `resp_temp_increase`, $`T_{\mathrm{sat}}`$ is `resp_temp_ref`, $`m_{\mathrm{opt}}`$ is
@@ -216,8 +220,9 @@ once per slow step. Counting the respiration at both rates would double-count it
 read the same object. At the start of each fast window the fast driver copies the patch's pools into
 the fast state, and that **frozen** copy is what every fast step respires, through the same kernel the
 slow step's bookkeeping uses:
-- each fast step, `heterotrophic_respiration` evaluates eq. (2) on the frozen pools, and the frozen
-  build converts $`R_h`$ to $`[\mathrm{\mu mol\,m^{-2}\,s^{-1}}]`$ with `kgcday_2_umols` for the canopy
+- each fast step, `heterotrophic_respiration` evaluates eq. (2) on the frozen pools, with the $A$ and
+  $K$ the window's start built from them once (the patch's day record, `build_day_structure`), and the
+  frozen build converts $`R_h`$ to $`[\mathrm{\mu mol\,m^{-2}\,s^{-1}}]`$ with `kgcday_2_umols` for the canopy
   air's CO₂;
 - the driver integrates $`\xi_j`$ into the per-patch `decomp_xi%xi_days` (the $`\xi^{\mathrm{int}}`$ of
   eq. (5)), and integrates $`R_h`$, still in the pools' kgC m⁻² day⁻¹ so the seam check compares like
@@ -282,7 +287,10 @@ climate and litter input, a moving attractor rather than a fixed point. $`X_p`$ 
 potential**, the remaining sink (negative means a source). $`\tau_E`$ is the ecosystem **residence
 time** in years, stock over throughput. The transient relaxes toward $`X_c`$ at a rate set by
 $`A\,\xi K`$, so the three together explain why two runs store different carbon. The model does not
-report them; they follow from the pools, the litter input and the scalars.
+report them; they follow from the pools, the litter input and the scalars. It reports the scalars,
+off by default: `mean_decomp_xi_grnd_py`, the litter's on the ground (pools 1 and 3), and
+`mean_decomp_xi_soil_py`, the soil's (the others), each the day's mean before the lignin brake.
+Their means over a run are the $`\bar\xi`$ of a steady state in the run's climate.
 
 ## 9. Audits, and the difference between conservation and plausibility
 
@@ -358,10 +366,10 @@ either: the pools are empty and take no litter, so its CO₂ would be carbon fro
 | the state: pools, lignin, the day's integrals, the litter accumulator | `ed_patch_state_vars`: `soil_carbon_state_t` (`carbon(N_SOIL_POOL)`, `lignin(2)`), `decomp_xi_t`, `litter_input_t` |
 | `[soil_carbon]` block and selectors | `ed_biogeochem_params`: `soil_carbon_params_t`, `DECOMP_SCHEME_*`, `DECOMP_STEP_*` |
 | the slow step's driver, seam guard and ledger entries | `ed_slow_state`: `advance_soil_carbon`; `ed_slow_update`: `commit_soil_carbon`; `ed_slow_ledger`: `slow_ledger_soil_check` |
-| litter accumulation | `ed_slow_state`: `compute_carbon_allocation`, `accumulate_mortality_litter`, `kill_litter`; the kills come from `ed_slow_update`: `terminate_cohorts`, `apply_patch_disturbance` |
-| fast-step $`R_h`$ and the $`\xi`$ accumulation | `ed_fast_integ_frozen`: `patch_heterotrophic_respiration`; `ed_fast_state`: `accumulate_fast_to_slow`, `reset_fast_to_slow` |
-| output | `mean_soilc_<pool>_py`, `mean_soilc_total_py`, `mean_soilc_total_pa`, `mean_rh_py`, `mean_litter_*_py`, `mean_root_exudate_py`; the state file's `soilc_<name>_pa`, `soilc_lignin_grnd_pa`, `soilc_lignin_soil_pa` |
-| tests | `test/fast/test_respiration.f90` ($\xi$, $A$, $K$, $`e_r`$, $`R_h`$ and the Jensen seam), `test/slow/test_soil_carbon.f90` (the soil step), `test/slow/test_slow_step.f90` (the seam through the driver) |
+| litter accumulation | `ed_slow_state`: `compute_carbon_allocation`, `accumulate_mortality_litter`, `kill_litter`; the kills come from `ed_slow_restructure_cohorts`: `terminate_cohorts` and `ed_slow_update`: `apply_patch_disturbance` |
+| fast-step $`R_h`$ and the $`\xi`$ accumulation | `ed_fast_integ_frozen`: `patch_heterotrophic_respiration`; `ed_fast_state`: `accumulate_fast_to_slow`; `ed_polygon_state_vars`: `open_step` |
+| output | `mean_soilc_<pool>_py`, `mean_soilc_total_py`, `mean_soilc_total_pa`, `mean_rhet_py`, `mean_litter_*_py`, `mean_root_exudate_py`; the state file's `soilc_<name>_pa`, `soilc_lignin_grnd_pa`, `soilc_lignin_soil_pa` |
+| tests | `test/fast/test_respiration.f90` ($\xi$, $A$, $K$, $`e_r`$, $`R_h`$ and the Jensen seam), `test/slow/test_soil_carbon.f90` (the soil step), `test/slow/test_slow_dynamics.f90` (the seam through the driver) |
 
 ## References
 

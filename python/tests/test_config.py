@@ -5,10 +5,7 @@ from pathlib import Path
 
 import pytest
 
-try:
-    import tomllib
-except ModuleNotFoundError:  # py3.10 and older
-    import tomli as tomllib
+import tomllib
 
 from edmore.config import RunConfig, dumps, load_toml, read_record
 
@@ -29,13 +26,13 @@ def test_set_one_pft_keeps_the_others(tmp_path):
     before = list(cfg.get("pft.vcmax25", file="pft"))
     trial = cfg.copy()
     trial.set("pft.vcmax25", 61.5, file="pft", pft=2)
-    trial.set("aerodynamics.z0m_ratio", 0.11)
+    trial.set("aerodynamics.soil_rough", 0.011)
     trial.set("run.end_time", "2001-06-03 00:00:00")
     assert cfg.get("pft.vcmax25", file="pft") == before          # the copy is independent
     main = trial.write(tmp_path / "run")
     m, p = load_toml(main), load_toml(tmp_path / "run" / "pft.toml")
     assert m["init"]["pft_config"] == str(tmp_path / "run" / "pft.toml")
-    assert m["aerodynamics"]["z0m_ratio"] == 0.11
+    assert m["aerodynamics"]["soil_rough"] == 0.011
     assert p["pft"]["vcmax25"] == before[:1] + [61.5] + before[2:]
     assert RunConfig.load(main).get("pft.vcmax25", file="pft", pft=2) == 61.5
 

@@ -80,8 +80,8 @@ k_{\mathrm{SLA}} = -k_{V}\,\tfrac{1.18}{1.10}, \qquad k_{\gamma} = \min\!\Big(0,
 
 $`R_\mathrm{d}`$ has its own slope key (the same value as $`k_V`$ in the fit, as ED2's `kplastic_rd0`); the
 `clamp` limits the exponent to $`[-30, 30]`$. $`k_\gamma`$ is minus ED2's
-slope for the leaf lifespan, $`0.2126 - 0.062\ln(12\,\ell_{\mathrm{toc}})`$ with $`12\,\ell_{\mathrm{toc}} = 12/\gamma_{\mathrm{toc}}`$
-the lifespan in months. The **cap at 0** is an ED-MORE choice: ED2's fit crosses zero near
+slope for the leaf lifespan, $`0.2126 - 0.062\ln(12\,\ell_{\mathrm{toc}})`$ with
+$`12\,\ell_{\mathrm{toc}} = 12/\gamma_{\mathrm{toc}}`$ the lifespan in months. The **cap at 0** is an ED-MORE choice: ED2's fit crosses zero near
 $`\gamma_{\mathrm{toc}}\approx0.39`$ yr⁻¹ (a 2.6-yr lifespan), which would make *slow-turnover* PFTs turn their
 leaves over faster in shade — unphysical — so those PFTs instead keep one canopy-invariant rate, while
 fast-turnover PFTs still slow down.
@@ -96,7 +96,7 @@ Two of the four traits feed back into the carbon budget, so plasticity is not a 
   `[trait_dynamics].fineroot_turnover_plastic` the fine roots turn over more slowly in the same
   proportion, `fineroot_turnover_rate` $`\times\,\gamma/\gamma_{\mathrm{toc}}`$.
 
-- **SLA is leaf-area-conserving.** The leaf carbon target is $`L^{*} = A_{\mathrm{leaf}}(\mathrm{dbh},h)/\mathrm{SLA}`$
+- **SLA is leaf-area-conserving.** The leaf carbon target is $`L^{*} = A_{\mathrm{leaf}}(D,h)/\mathrm{SLA}`$
   (`size_to_leaf_carbon`): allometry fixes the leaf **area** (crown light-capture), and SLA sets how much
   **carbon** that area costs. When acclimation raises SLA, a cohort reaches the same allometric area with
   *less* carbon — the leaf pool **overshoots** the lower target, so `advance_plant_traits` resorbs the
@@ -163,7 +163,7 @@ consumers live outside it.
 | replacement-weighted / instant update (eq. (2)) | `ed_plant_traits`: `update_plastic_trait` |
 | the slopes' fits (eqs. (3)–(4)) | `scripts/prepare_input/pft_traits/pft_traits.py`: `plasticity` |
 | site-level thermal acclimation of the leaf table | `ed_plant_traits`: `acclimate_leaf_photo_table`; `ed_slow_state`: `acclimate_site_leaf_tables` |
-| per-cohort trait state + fusion weighting | `ed_cohort_state_vars` (SoA `sla/vcmax25/rd25/leaf_turnover_rate`); `ed_slow_update`: `fuse_2_cohorts` |
+| per-cohort trait state + fusion weighting | `ed_cohort_state_vars` (SoA `sla/vcmax25/rd25/leaf_turnover_rate`); `ed_slow_restructure_cohorts`: `fuse_2_cohorts` |
 | slow-loop orchestration + SLA-overshoot resorption | `ed_slow_state`: `advance_plant_traits`; `ed_slow_update`: `commit_trait_carbon` |
 | carbon / gas-exchange consumers | `compute_carbon_allocation` (`cohort%sla`, `cohort%leaf_turnover_rate`); `ed_leaf_gas_exchange`: `leaf_gas_exchange_batch`, `leaf_params_at_capacity` (`vcmax25`/`rd25`) |
 | state persistence + census instant | `ed_init_restart`: `restart_file_write`/`read_restart_file`; `ed_init`: `init_polygon` (census start); `ed_slow_state`: `reacclimate_plant_traits`, written by `ed_slow_update`: `commit_trait_carbon` |

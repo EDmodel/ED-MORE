@@ -7,7 +7,7 @@ ED-MORE's own conventions, fills gaps explicitly with a flag on every value, and
 heights in the file. ED-MORE then moves each sample from those heights to every patch's canopy-air top.
 The same site TOML declares the tower's fluxes (`[fluxes]`) for the fast calibration
 ([`../../calibrate_fast`](../../calibrate_fast/README.md)): `tower_inputs.py` is the one reader of tower
-files for both tools. The worked example is [`examples/example04_column_biophysics/`](../../../examples/example04_column_biophysics/);
+files for both tools. The worked examples are the sites of [`examples/example04_column_biophysics/`](../../../examples/example04_column_biophysics/README.md);
 the design record is
 MEDS's [flux-tower forcing plan](https://github.com/xiangtaoxu/MEDS/blob/v0.4.0/docs/dev_plans/MEDS_FLUX_TOWER_FORCING_PLAN.md).
 
@@ -21,7 +21,7 @@ not written), `--short-gap-max` (overrides `[gapfill]`) and `--report` (the JSON
 `<out>.report.json`). `compare_longwave_fill.py` takes `--holdout` (share of the observed longwave
 hidden, 0.2), `--block-days` (10) and `--seed` (1).
 
-Needs numpy, pandas and netCDF4, plus tomli on Python < 3.11: the `edmore-era5` environment of
+Needs Python 3.11 or later, numpy, pandas and netCDF4: the `edmore-era5` environment of
 [`../era5/environment.yml`](../era5/environment.yml) has them. The tests use pytest:
 `python -m pytest scripts/prepare_input/flux_tower/tests`, which CTest also runs as `prepare_flux_tower`
 when the Python it finds has the dependencies.
@@ -105,7 +105,7 @@ calibration reports them instead of stopping.
 | | Check |
 |---|---|
 | V1 | the time axis is uniform at `timestep`, sorted, without duplicates |
-| V2 | under the declared clock and stamp, the shortwave fits the model's own sun within 10 min, and less than 0.1 % of it falls where the model sees night. This catches a local-time file declared UTC and a stamp at the wrong end of the interval, errors that keep daily totals right and scramble the sub-daily phase |
+| V2 | under the declared clock and stamp, the shortwave fits the model's own sun within 10 min, and less than 0.1 % of it falls where the model sees night. This catches a local-time file declared UTC and a stamp at the wrong end of the interval, errors that keep daily totals right and scramble the sub-daily phase. A high-latitude site whose twilight is lit below the model's horizon may declare a larger share, `[clock].night_shortwave_max`, with its reason |
 | V3 | with RH and VPD both given, the VPD is (1 − RH)·e_s(T) under the declared curve, to 1 Pa at the 99th percentile. A wrong declaration is answered with the curve that fits |
 | V4 | physical bounds in ED-MORE units, for the fluxes too. Out-of-bounds values become missing; more than 5 % of a variable is taken as a unit error |
 | F1 | net radiation against its four components: the median of \|Rnet − (SW_in − SW_out + LW_in − LW_out)\| within 25 W m⁻² |
@@ -119,7 +119,8 @@ calibration reports them instead of stopping.
   (`avg_convention`).
 - **`RHair`:** the measured relative humidity, a fraction. ED-MORE converts it with its own saturation
   curve. Where RH is missing, it is recovered from the provider's VPD under the declared curve.
-- **`PSurf`:** at the ground, brought down from `pressure_height` hypsometrically.
+- **`PSurf`:** at the ground, brought down from `pressure_height` hypsometrically, as moist air
+  holding the measured humidity (the isothermal form of eq. (13) in `docs/science/forcing.md`).
 - **States** (`Tair`, `RHair`, `PSurf`, `LWdown`, `Wind`): values at the stamps, as ED-MORE reads a
   state. Each is the mean of the two half-hour means that meet there; wind uses the root mean square.
 - **Fluxes** (`Rainf`, `SWdown`): means over each interval.
@@ -143,7 +144,23 @@ such as ERA5-Land or a nearby station, is the user's to do in the tower file bef
   takes the pooled fit. With fewer than 48 observed longwave records in all there is nothing to fit, and
   the fill is the model's synthesis as ED-MORE computes it, with a warning.
 - [`compare_longwave_fill.py`](compare_longwave_fill.py) scores the longwave fill against
-  observations it never saw, beside a monthly climatology and the synthesis as ED-MORE computes it.
+  observations it never saw, beside a monthly climatology and the synthesis as ED-MORE computes it
+  (below).
+
+## The longwave fill at Barro Colorado Island
+
+BCI's tower measured longwave only from 2015 (61 % of 2012–2017 is filled). With 20 % of the observed
+longwave hidden in 10-day blocks, the fill scores an RMSE of 14.5 W m⁻² on the hidden half hours, against
+18.6 for a monthly climatology:
+
+![The longwave fill at BCI scored on hidden observations](bci_lw_comparison.png)
+
+```bash
+cd examples/example04_column_biophysics/sites/bci
+python run_site.py --forcing-only        # the tower data and the forcing
+python ../../../../scripts/prepare_input/flux_tower/compare_longwave_fill.py --site bci_site.toml \
+    --out data/lw_comparison.json --figure ../../../../scripts/prepare_input/flux_tower/bci_lw_comparison.png
+```
 
 ## Files
 

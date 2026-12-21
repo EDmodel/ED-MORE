@@ -20,10 +20,12 @@ keys' ranges has a bug to fix.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import hashlib
 import json
 import math
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,6 +38,9 @@ import targets
 from edmore.config import RunConfig, read_record
 from workers import Task
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "prepare_input" / "pft_traits"))
+import pft_traits                    # noqa: E402  (the PFT keys derived from others)
+
 #: the fast variables a trial writes: every target's model side (targets.py)
 TRIAL_VARIABLES = ("mean_sw_in_py", "mean_sw_up_py", "mean_lw_up_py", "mean_rnet_py", "mean_le_py",
                    "mean_h_py", "mean_gpp_py", "mean_nee_py", "mean_ustar_py")
@@ -45,7 +50,7 @@ PYTHON_RUNNER = "python"
 #: the line edmore and edmore.model print when a run ends well (edmore.model.COMPLETED)
 COMPLETED = "OK: simulation completed"
 #: the variables that describe the stand in a state file (the stand must not change in a trial)
-STAND_VARIABLES = ("pft", "nplant", "dbh", "height", "leaf_area", "leaf_carbon", "fineroot_carbon",
+STAND_VARIABLES = ("pft", "nplant", "diameter", "height", "leaf_area", "leaf_carbon", "fineroot_carbon",
                    "wood_carbon", "overtopping_lai", "patch_area")
 
 
@@ -93,21 +98,32 @@ def timeout_for(days: float, per_day: float) -> float:
 
 
 def with_keys(base: RunConfig, keys, values, overrides: dict | None = None) -> RunConfig:
-    """A copy of the base configuration with the keys set to these values, then the calibration's
-    overrides. An observation key (kappa) enters the residuals, never a run."""
+    """A copy of the base configuration with the keys set to these values, the PFT keys derived from
+    them computed again (pft_traits.DERIVED: a fitted leaf angle carries its interception), then the
+    calibration's overrides. An observation key (kappa) enters the residuals, never a run."""
     cfg = base.copy()
+    changed = set()
     for p, v in zip(keys, values):
-        if p.file != "obs":
-            cfg.set(p.key, float(v), file=p.file, pft=p.pft if p.file == "pft" else None)
+        if p.file == "obs":
+            continue
+        for pft, x in p.writes(v):
+            cfg.set(p.key, x, file=p.file, pft=pft if p.file == "pft" else None)
+            if p.file == "pft":
+                changed.add((p.key, pft))
+    for (key, pft), v in pft_traits.derive_changed(changed, lambda k, pf: cfg.get(k, file="pft", pft=pf)).items():
+        cfg.set(key, v, file="pft", pft=pft)
     for k, v in (overrides or {}).items():
         cfg.set(k, v)
     return cfg
 
 
 def build_trial(base: RunConfig, keys, values, window: Window, state_file, root: Path,
-                overrides: dict | None = None, write_state: bool = False, threads: int = 1) -> Path:
-    """Write a trial directory (or find the finished one) and return its path. The thread count is
-    set after the name is made, so a finished trial is found whatever the count it ran with."""
+                overrides: dict | None = None, write_state: bool = False, threads: int = 1,
+                model: str = "") -> Path:
+    """Write a trial directory (or find the finished one) and return its path. The name hashes the
+    model (model_identity) with the configs, so a rebuilt model never reuses another build's trial.
+    The thread count is set after the name is made, so a finished trial is found whatever the count
+    it ran with."""
     cfg = with_keys(base, keys, values, overrides)
     run = {"run.start_time": stamp(window.start), "run.end_time": stamp(window.end),
            "run.slow_on": False, "run.n_threads": 1,         # in the name as 1; the real count is set below
@@ -119,14 +135,14 @@ def build_trial(base: RunConfig, keys, values, window: Window, state_file, root:
            "output.annual.enabled": False}
     for k, v in run.items():
         cfg.set(k, v)
-    tag = digest(cfg.main, cfg.pft)
+    tag = digest(model, cfg.main, cfg.pft)
     tdir = root / f"{window.name}-{tag[:16]}"
     if (tdir / "series.npz").exists():
         return tdir
     (tdir / "out").mkdir(parents=True, exist_ok=True)
     (tdir / "output_variables.toml").write_text(
         "[variables]\n" + "".join(f'{v} = "F"\n' for v in TRIAL_VARIABLES))
-    for k, v in {"output.dir": str(tdir / "out"), "output.state_file_dir": str(tdir / "out"),
+    for k, v in {"output.dir": str(tdir / "out"), "output.state_file_dir": str(tdir / "out"), "output.overwrite": True,
                  "output.io_config": str(tdir / "output_variables.toml"), "run.n_threads": int(threads)}.items():
         cfg.set(k, v)
     cfg.write(tdir)
@@ -139,6 +155,23 @@ def command(runner: str, config: Path) -> list[str]:
     if runner == PYTHON_RUNNER:
         return [sys.executable, "-m", "edmore.model", str(config)]
     return [runner, str(config)]
+
+
+@functools.lru_cache(maxsize=None)
+def model_identity(runner: str) -> str:
+    """The model a runner runs, as a hash of its compiled code: the edmore executable, or for the
+    Python API the libedmore.so it loads. Trials, chains and the parameter record are named with it,
+    so a rebuilt model runs them again instead of reusing what another build wrote."""
+    if runner == PYTHON_RUNNER:
+        from edmore._libedmore import library_path
+        path = Path(library_path())
+    else:
+        path = Path(shutil.which(runner) or runner)
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
 
 
 def log_tail(path: Path, n: int = 15) -> str:
@@ -154,13 +187,15 @@ def check_record(tdir: Path, keys, values) -> None:
     for p, v in zip(keys, values):
         if p.file == "obs":
             continue
-        hit = rec.get((p.file, p.key, p.pft if p.file == "pft" else 0))
-        if hit is None:
-            bad.append(f"{p.name} ({p.key}): not read by the model")
-        elif not hit[0]:
-            bad.append(f"{p.name} ({p.key}): read as a default, not from the trial's file")
-        elif not math.isclose(hit[1], float(v), rel_tol=1e-14, abs_tol=0.0):
-            bad.append(f"{p.name} ({p.key}): the model read {hit[1]!r}, the trial wrote {float(v)!r}")
+        for pft, x in p.writes(v):
+            what = f"{p.name} ({p.key}{f', PFT {pft}' if p.members else ''})"
+            hit = rec.get((p.file, p.key, pft if p.file == "pft" else 0))
+            if hit is None:
+                bad.append(f"{what}: not read by the model")
+            elif not hit[0]:
+                bad.append(f"{what}: read as a default, not from the trial's file")
+            elif not math.isclose(hit[1], x, rel_tol=1e-14, abs_tol=0.0):
+                bad.append(f"{what}: the model read {hit[1]!r}, the trial wrote {x!r}")
     if bad:
         raise TrialError(f"{tdir.name}: the parameter record does not match the trial:\n  " + "\n  ".join(bad))
 
@@ -257,8 +292,9 @@ class TrialRunner:
         """Run (or find finished) every (values, window) trial; returns, per set of values, its
         trial directories. A failed trial raises TrialError."""
         threads = {w.name: threads_for(w.days, self.max_threads) for w in windows}
+        model = model_identity(self.runner)
         dirs = [[build_trial(self.base, self.keys, vals, w, self.states[w.name], self.root, self.overrides,
-                             threads=threads[w.name]) for w in windows] for vals in value_sets]
+                             threads=threads[w.name], model=model) for w in windows] for vals in value_sets]
         todo, seen = [], set()
         for vals, tds in zip(value_sets, dirs):
             for w, td in zip(windows, tds):

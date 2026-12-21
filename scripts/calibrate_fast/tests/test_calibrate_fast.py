@@ -7,7 +7,9 @@ files, and the fit and its uncertainty on a synthetic linear model with a known 
 import argparse
 import datetime as dt
 import json
+import math
 import os
+import re
 import sys
 import threading
 from pathlib import Path
@@ -18,6 +20,8 @@ import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tomllib import loads as tomllib_loads  # noqa: E402
 
 import calibrate_fast          # noqa: E402  (puts the source tree's edmore package on the path)
 import calibrated_files        # noqa: E402
@@ -34,13 +38,10 @@ import uncertainty             # noqa: E402
 import workers                 # noqa: E402
 from calibration import Calibration, seconds          # noqa: E402
 from edmore.config import RunConfig, load_toml        # noqa: E402
-from parameters import (DEFAULT_PRIOR_SD_U, GRADIENT_STEP_U, Param, interval, load, select,   # noqa: E402
+from parameters import (DEFAULT_PRIOR_SD_U, GRADIENT_STEP_U, Param, group, interval, load, select,   # noqa: E402
                         set_defaults)
 
-try:
-    import tomllib
-except ModuleNotFoundError:  # py3.10 and older
-    import tomli as tomllib
+import tomllib
 
 REGISTRY = Path(__file__).resolve().parents[1] / "parameters.toml"
 QUIET = dict(log=lambda *_: None)
@@ -76,7 +77,7 @@ def test_prior_band_is_the_range():
 
 def test_registry_loads_and_refuses_unknown_fields(tmp_path):
     ps = load(REGISTRY)
-    assert {"leaf_surf_water_max", "intercept_k", "stomatal_g1"} <= {p.name for p in ps}
+    assert {"leaf_surf_water_max", "stomatal_g1"} <= {p.name for p in ps}
     for p in ps:
         assert p.lo < p.hi and p.file in ("pft", "main", "obs")
     (tmp_path / "r.toml").write_text('[g1]\nfile = "pft"\nkey = "pft.stomatal_g1"\nrange = [1.0, 9.0]\ngroup = "x"\n')
@@ -86,12 +87,50 @@ def test_registry_loads_and_refuses_unknown_fields(tmp_path):
 
 def test_defaults_come_from_the_base_then_the_record():
     ps = [Param("g1", "pft", "pft.stomatal_g1", 1.5, 6.0, "log", pft=1),
-          Param("z0", "main", "aerodynamics.z0m_ratio", 0.05, 0.2)]
-    found = {("pft", "pft.stomatal_g1", 1): 3.0, ("main", "aerodynamics.z0m_ratio", None): 0.13}
+          Param("z0", "main", "aerodynamics.soil_rough", 0.05, 0.2)]
+    found = {("pft", "pft.stomatal_g1", 1): 3.0, ("main", "aerodynamics.soil_rough", None): 0.13}
     set_defaults(ps, lambda key, file, pft: found.get((file, key, pft)))
     assert ps[0].default == 3.0 and ps[1].default == 0.13
     with pytest.raises(KeyError):
         set_defaults([Param("x", "main", "nowhere.key", 0.0, 1.0)], lambda *_: None)
+
+
+def test_a_pft_key_the_model_defaults_is_found_in_its_pft_table(tmp_path):
+    """The parameter record lists only the keys the model reads from a file; drag_coefficient, left out
+    of the PFT file, is in the PFT table the run writes, at the model's default."""
+    table = tmp_path / "t_pft_parameters.csv"
+    table.write_text("pft,growth_form,drag_coefficient,vcmax25\n1,1,2.00000000E-01,5.0E+01\n"
+                     "2,1,3.00000000E-01,4.0E+01\n")
+    rec = calibrate_fast.pft_table_record(table)
+    assert rec[("pft", "pft.drag_coefficient", 2)] == (False, 0.3)
+    cal = Calibration.__new__(Calibration)
+    cal.base, cal.record = RunConfig({}, {"pft": {}}), rec
+    ps = [Param("drag_coefficient_pft2", "pft", "pft.drag_coefficient", 0.02, 0.7, "log", pft=2)]
+    set_defaults(ps, lambda key, file, pft: cal.setting(key, None, file, pft))
+    assert ps[0].default == 0.3
+
+
+def test_a_defaulted_pft_key_is_listed_for_every_pft_so_a_trial_can_set_one(tmp_path):
+    """A fitted per-PFT key the PFT file leaves out is written into the base for every PFT at the model's
+    value, where setting one PFT's element alone would raise (the other PFTs' values unknown)."""
+    cal = Calibration.__new__(Calibration)
+    cal.base = RunConfig({}, {"pft": {"wood_density": [0.5, 0.6]}})
+    cal.record = {("pft", "pft.drag_coefficient", 1): (False, 0.2), ("pft", "pft.drag_coefficient", 2): (False, 0.2)}
+    ps = [Param("drag_coefficient_pft2", "pft", "pft.drag_coefficient", 0.02, 0.7, "log", pft=2)]
+    cal.list_defaulted_pft_keys(ps)
+    assert cal.base.get("pft.drag_coefficient", "pft") == [0.2, 0.2]
+    cal.base.set("pft.drag_coefficient", 0.3, file="pft", pft=2)
+    assert cal.base.get("pft.drag_coefficient", "pft") == [0.2, 0.3]
+
+
+def test_a_defaulted_pft_key_is_written_for_every_pft_into_the_calibrated_file():
+    """The calibrated PFT file lists a fitted key the base file left out for every PFT, then sets the
+    fitted PFT's element."""
+    text = "[pft]\nwood_density = [0.5, 0.6]\n"
+    both = calibrated_files.set_toml_text(text, "pft.drag_coefficient", [0.2, 0.2])
+    out = calibrated_files.set_toml_text(both, "pft.drag_coefficient", 0.3, index=1)
+    assert calibrated_files.has_key(text, "pft.drag_coefficient") is False
+    assert tomllib_loads(out)["pft"]["drag_coefficient"] == [0.2, 0.3]
 
 
 def test_a_setting_comes_from_the_base_then_the_record_and_flags_read_text():
@@ -115,13 +154,13 @@ def test_build_trial_sets_keys(tmp_path):
     pft = {"pft": {"stomatal_g1": [3.0, 4.0], "vcmax25": [45.0, 50.0], "wood_density": [0.6, 0.7]}}
     base = RunConfig(main, pft)
     ps = [Param("g1", "pft", "pft.stomatal_g1", 1.5, 6.0, "log", pft=2),
-          Param("z0", "main", "aerodynamics.z0m_ratio", 0.05, 0.2)]
+          Param("z0", "main", "aerodynamics.soil_rough", 0.05, 0.2)]
     w = trials.Window("w1", dt.datetime(2016, 3, 5), 10, "cal")
     tdir = trials.build_trial(base, ps, [5.0, 0.1], w, "/x/state.nc", tmp_path)
     m = load_toml(tdir / "main.toml")
     q = load_toml(tdir / "pft.toml")
     assert q["pft"]["stomatal_g1"] == [3.0, 5.0]
-    assert m["aerodynamics"]["z0m_ratio"] == 0.1
+    assert m["aerodynamics"]["soil_rough"] == 0.1
     assert m["run"]["start_time"] == "2016-03-05 00:00:00" and m["run"]["end_time"] == "2016-03-15 00:00:00"
     assert m["init"]["init_mode"] == 2 and m["init"]["restart_file"] == "/x/state.nc"
     assert m["init"]["reacclimate_traits"] is True and m["run"]["slow_on"] is False
@@ -129,8 +168,20 @@ def test_build_trial_sets_keys(tmp_path):
     # the same values are the same trial; others are another
     assert trials.build_trial(base, ps, [5.0, 0.1], w, "/x/state.nc", tmp_path) == tdir
     assert trials.build_trial(base, ps, [5.0, 0.11], w, "/x/state.nc", tmp_path) != tdir
+    # another build of the model is another trial: a rebuilt model never reuses an old run
+    assert trials.build_trial(base, ps, [5.0, 0.1], w, "/x/state.nc", tmp_path, model="a") != \
+        trials.build_trial(base, ps, [5.0, 0.1], w, "/x/state.nc", tmp_path, model="b")
     assert base.get("pft.stomatal_g1", file="pft") == [3.0, 4.0]      # the base is not changed
     assert trials.timeout_for(10, 30.0) == 300.0 and trials.timeout_for(1, 30.0) == 300.0   # at least ten days' worth
+
+
+def test_the_model_identity_follows_the_compiled_code(tmp_path):
+    exe = tmp_path / "edmore"
+    exe.write_bytes(b"one build")
+    other = tmp_path / "edmore-rebuilt"
+    other.write_bytes(b"another build")
+    assert trials.model_identity(str(exe)) != trials.model_identity(str(other))
+    assert trials.model_identity(str(exe)) == trials.model_identity(str(exe))
 
 
 def test_a_run_takes_threads_by_its_length():
@@ -181,6 +232,16 @@ def test_a_queue_worker_counts_threads_against_its_slots(tmp_path):
         q.close()
         node.join(timeout=30)
     assert not node.is_alive()
+
+
+def test_a_queue_with_no_workers_stops_the_driver(tmp_path):
+    """A queue nobody serves is reported after the longest timeout plus the grace, not waited on forever."""
+    q = workers.QueueWorkers(tmp_path / "queue", poll=0.01, grace=0.2)
+    tasks = timed_tasks(tmp_path, 2, 1)
+    for t in tasks:
+        t.timeout = 0.1
+    with pytest.raises(RuntimeError, match="workers are gone"):
+        q.run(tasks)
 
 
 def test_command_runs_the_python_api_or_an_executable():
@@ -244,6 +305,56 @@ def test_kappa_is_an_observation_key_never_written_to_a_run():
     jv = Param("jv", "pft", "pft.jmax_vcmax_ratio", 1.4, 2.2, shape=True)
     with pytest.raises(ValueError, match="shape key"):
         select([kappa, jv], {"keys": ["kappa", "jv"]}, {})
+
+
+def test_a_fitted_leaf_angle_carries_its_interception(tmp_path):
+    """A trial and the calibrated file compute the interception again from the leaf angle they set
+    (pft_traits.DERIVED), on that PFT only, and keep the file's when no angle moves."""
+    intercept_k = trials.pft_traits.intercept_k
+    text = ("[pft]\nstomatal_g1 = [3.0, 3.0]\nleaf_angle_mean = [45.0, 45.0]\nleaf_angle_std = [20.0, 20.0]\n"
+            "leaf_clumping = [0.8, 0.8]\nleaf_intercept_k = [0.5, 0.5]\n")
+    base = RunConfig({"run": {}}, tomllib.loads(text))
+    angle = Param("leaf_angle_mean", "pft", "pft.leaf_angle_mean", 10.0, 80.0, pft=2, default=45.0)
+    g1 = Param("g1", "pft", "pft.stomatal_g1", 1.5, 6.0, "log", pft=1, default=3.0)
+    k = trials.with_keys(base, [g1, angle], [4.0, 30.0]).pft["pft"]["leaf_intercept_k"]
+    assert k[0] == 0.5 and k[1] == pytest.approx(intercept_k(30.0, 20.0, 0.8), rel=1e-15)
+    assert trials.with_keys(base, [g1], [4.0]).pft["pft"]["leaf_intercept_k"] == [0.5, 0.5]
+    (tmp_path / "pft.toml").write_text(text)
+    (tmp_path / "main.toml").write_text("[fast]\ncanopy_water_on = true\n")
+    cal = SimpleNamespace(main_path=tmp_path / "main.toml", pft_path=tmp_path / "pft.toml", kattge_knorr={},
+                          kattge_knorr_replaced={}, overrides={}, settings={"calibrated": {}}, variant="", base=base)
+    calibrated_files.write(cal, [g1, angle], [4.0, 30.0], tmp_path)
+    out = (tmp_path / "pft_parameters_calibrated.toml").read_text()
+    k = tomllib.loads(out)["pft"]["leaf_intercept_k"]
+    assert k[0] == 0.5 and k[1] == pytest.approx(intercept_k(30.0, 20.0, 0.8), rel=1e-5)
+    assert re.search(r"pft\.leaf_intercept_k \(PFT 2\) +0\.\d+  \(0\.5\)  DERIVED", out)
+
+
+def test_a_group_key_sets_each_of_its_pfts(tmp_path):
+    """A group's key sets every PFT of the group, its factor times each base value (a log key) or added
+    to it (a linear key), in a trial and in the calibrated file; the other PFTs keep the file's, and a
+    grouped leaf angle carries each PFT's interception."""
+    intercept_k = trials.pft_traits.intercept_k
+    text = ("[pft]\nvcmax25 = [60.0, 40.0, 80.0]\nleaf_angle_mean = [40.0, 50.0, 60.0]\n"
+            "leaf_angle_std = [20.0, 20.0, 20.0]\nleaf_clumping = [0.8, 0.8, 0.8]\nleaf_intercept_k = [0.5, 0.5, 0.5]\n")
+    base = RunConfig({"run": {}}, tomllib.loads(text))
+    v = Param("vcmax25_pft1+3", "pft", "pft.vcmax25", 0.1, 2.0, "log", default=1.0, members=((1, 60.0), (3, 80.0)))
+    a = Param("leaf_angle_mean_pft1+3", "pft", "pft.leaf_angle_mean", -30.0, 20.0, default=0.0,
+              members=((1, 40.0), (3, 60.0)))
+    pft = trials.with_keys(base, [v, a], [0.5, -10.0]).pft["pft"]
+    assert pft["vcmax25"] == [30.0, 40.0, 40.0] and pft["leaf_angle_mean"] == [30.0, 50.0, 50.0]
+    assert pft["leaf_intercept_k"][1] == 0.5
+    assert pft["leaf_intercept_k"][0] == pytest.approx(intercept_k(30.0, 20.0, 0.8), rel=1e-15)
+    assert pft["leaf_intercept_k"][2] == pytest.approx(intercept_k(50.0, 20.0, 0.8), rel=1e-15)
+    (tmp_path / "pft.toml").write_text(text)
+    (tmp_path / "main.toml").write_text("[fast]\ncanopy_water_on = true\n")
+    cal = SimpleNamespace(main_path=tmp_path / "main.toml", pft_path=tmp_path / "pft.toml", kattge_knorr={},
+                          kattge_knorr_replaced={}, overrides={}, settings={"calibrated": {}}, variant="",
+                          base=base)
+    calibrated_files.write(cal, [v, a], [0.5, -10.0], tmp_path)
+    out = (tmp_path / "pft_parameters_calibrated.toml").read_text()
+    assert tomllib.loads(out)["pft"]["vcmax25"] == [30.0, 40.0, 40.0]
+    assert re.search(r"pft\.vcmax25 +30  \(60\)", out) and re.search(r"pft\.vcmax25 \(PFT 3\) +40  \(80\)", out)
 
 
 # ----- the observation models ----------------------------------------------------------------------
@@ -593,7 +704,9 @@ def test_each_target_gets_its_u_star_rule():
     out, rep = data_rules.resolve_ustar({"gpp": {"on": True, "ustar_min": "diagnostic"}}, obs.iloc[:300], 0.4, USTAR, 10.0, 0.0)
     assert out["gpp"]["ustar_min"] is None and "too few" in rep["gpp"]["reason"]
     idx = pd.DatetimeIndex(["2016-05-01", "2017-05-01", "2018-05-01"])
-    assert data_rules.threshold_at(idx, {2016: 0.35, 2017: 0.45}).tolist() == [0.35, 0.45, 0.4]   # a missing year: the median
+    assert data_rules.threshold_at(idx, {2016: 0.35, 2017: 0.45, 2018: 0.4}).tolist() == [0.35, 0.45, 0.4]
+    with pytest.raises(ValueError, match=r"no value for the years \[2018\]"):
+        data_rules.threshold_at(idx, {2016: 0.35, 2017: 0.45})
     with pytest.raises(ValueError, match="provider"):
         data_rules.resolve_ustar({"gpp": {"on": True, "ustar_min": "provider"}}, obs, None, USTAR, 10.0, 0.0)
     with pytest.raises(ValueError, match="must be a number"):
@@ -607,10 +720,10 @@ def test_keys_whose_process_the_data_never_sample_are_fixed():
     w = trials.Window("w", dt.datetime(2016, 1, 1), 2, "cal")
     cov = data_rules.process_coverage({"w": rows(obs.index, obs, only(le={"sigma_abs": 10.0}))}, obs, [w], 10.0)
     assert cov["wet_canopy"] == 2 and cov["night"] == 0 and cov["drought"] == 0
-    film = Param("film", "pft", "pft.leaf_surf_water_max", 0.05, 0.3, process="wet_canopy")
+    surf_water = Param("surf_water", "pft", "pft.leaf_surf_water_max", 0.05, 0.3, process="wet_canopy")
     sref = Param("sref", "pft", "pft.wstress_sref_stomata", 0.5, 5.0, process="drought")
     g1 = Param("g1", "pft", "pft.stomatal_g1", 1.5, 8.0)
-    fixed = data_rules.fix_by_coverage([film, sref, g1], cov, 2)
+    fixed = data_rules.fix_by_coverage([surf_water, sref, g1], cov, 2)
     assert set(fixed) == {"sref"} and "drought" in fixed["sref"]
 
 
@@ -637,6 +750,20 @@ def test_windows_one_per_slot_with_validation_in_another_year():
     chosen, _ = data_rules.select_windows(scores, wcfg, [5, 6, 7, 8, 9], obs.index[0] + pd.Timedelta(days=400))
     assert chosen and all(5 <= c[1].month <= 9 and c[1].year == 2016 for c in chosen)
     assert not [c for c in chosen if c[2] == "val"]
+    #----- [windows].months need not be contiguous (a mixed stand's leaf-off months): no day of a window
+    #      falls in a month left out
+    months = [4, 6, 7, 8, 9, 11]
+    chosen, _ = data_rules.select_windows(scores, wcfg, months, obs.index[0])
+    spans = [pd.date_range(c[1], periods=10, freq="D") for c in chosen]
+    assert {4, 11} <= {c[1].month for c in chosen} and all(set(s.month) <= set(months) for s in spans)
+    #----- [windows].exclude: no window touches an excluded span; its slot takes the next best
+    first = chosen[0]
+    span = {"start": str((first[1] + pd.Timedelta(days=9)).date()), "end": str((first[1] + pd.Timedelta(days=9)).date()),
+            "reason": "the model's own snow"}
+    again, _ = data_rules.select_windows(scores, {**wcfg, "exclude": [span]}, months, obs.index[0])
+    lo = pd.Timestamp(span["start"])
+    assert all(c[1] > lo or c[1] + pd.Timedelta(days=9) < lo for c in again)
+    assert len(again) == len(chosen) and first not in again
 
 
 def test_seasonal_runs_end_at_the_deepest_water_deficit():
@@ -653,7 +780,22 @@ def test_seasonal_runs_end_at_the_deepest_water_deficit():
     assert {y["year"]: y["usable"] for y in rep["years"]} == {2015: False, 2016: True, 2017: False}
     runs, rep = data_rules.seasonal_runs(deficit, {"days": 120, "max_runs": 2, "min_deficit_mm": 1000.0},
                                          list(range(1, 13)), pd.Timestamp("2015-01-01"), scores, 0.5)
-    assert runs == [] and "drought keys are fixed" in rep["note"]
+    assert runs == [] and "drought keys are fixed" in rep["note"] and "deficit under 1000 mm" in rep["note"]
+    #----- a run longer than the leaf-on season says so
+    runs, rep = data_rules.seasonal_runs(deficit, {"days": 120, "max_runs": 2, "min_deficit_mm": 100.0},
+                                         [2, 3, 4], pd.Timestamp("2015-01-01"), scores, 0.5)
+    assert runs == [] and "outside the leaf-on months" in rep["note"]
+
+
+def test_a_seasonal_run_counts_the_fluxes_it_is_scored_on():
+    """GPP measured on few records drags a window's coverage down, not an LE-only run's."""
+    idx = pd.date_range("2016-06-01", "2016-06-10 23:00", freq="1h")
+    sw = np.clip(800 * np.sin(np.pi * (idx.hour.to_numpy() - 6) / 12), 0, None)
+    obs = pd.DataFrame({"sw_in": sw, "h": 1.0, "le": 1.0, "gpp": np.where(idx.hour % 3 == 0, 1.0, np.nan)}, index=idx)
+    forcing = pd.Series(True, index=idx)
+    three = data_rules.day_scores(obs, forcing, 10.0, 0.0)
+    le = data_rules.day_scores(obs, forcing, 10.0, 0.0, targets=["le"])
+    assert three.mean() < 0.5 and le.mean() == pytest.approx(1.0)
 
 
 def test_priestley_taylor_and_the_range_coverage():
@@ -664,7 +806,7 @@ def test_priestley_taylor_and_the_range_coverage():
 
 
 # ----- the calibration's settings against calibration_reference.toml ----------------------------------
-BCI = Path(__file__).resolve().parents[3] / "examples/example04_column_biophysics/calibration.toml"
+BCI = Path(__file__).resolve().parents[3] / "examples/example04_column_biophysics/sites/bci/calibration.toml"
 MINIMAL = {"base": {"main": "m.toml", "parameters": "r.toml"}, "tower": {"site": "site.toml"}}
 
 
@@ -718,7 +860,6 @@ def test_settings_refuse_unknown_and_missing_keys():
 def test_every_setting_the_tool_reads_is_documented():
     """Each setting the tool reads from a table of the calibration is in calibration_reference.toml
     (so the reference can neither miss a setting nor document a dead one)."""
-    import re
     ref = settings.reference()
     here = Path(calibrate_fast.__file__).parent
     src = "".join((here / f).read_text() for f in ("calibrate_fast.py", "calibration.py", "uncertainty.py"))
@@ -743,9 +884,9 @@ def test_set_toml_text_keeps_comments():
     assert "stomatal_g1 = [4.25]   # Medlyn" in t
     t = calibrated_files.set_toml_text(t, "pft.leaf_pi0", -1.8, index=0)
     assert tomllib.loads(t)["pft"]["leaf_pi0"] == [-1.8]
-    t = calibrated_files.set_toml_text(t, "aerodynamics.z0m_ratio", 0.1)
+    t = calibrated_files.set_toml_text(t, "aerodynamics.soil_rough", 0.1)
     d = tomllib.loads(t)
-    assert d["aerodynamics"]["z0m_ratio"] == 0.1 and d["camac"]["x"] == 1 and d["pft"]["vcmax25"] == [45.0]
+    assert d["aerodynamics"]["soil_rough"] == 0.1 and d["camac"]["x"] == 1 and d["pft"]["vcmax25"] == [45.0]
 
 
 # ----- the fit on a synthetic linear model -----------------------------------------------------
@@ -813,6 +954,10 @@ def test_the_triage_fixes_dead_uninformed_and_collinear_keys():
     A[:, 1] = A[:, 0] * 1.001 + 1e-4
     keep, rep = fit.triage(fk, A, smooth, one_target(A.shape[0]))
     assert "collinear" in rep["fixed"][[n for n in ("p0", "p1") if n in rep["fixed"]][0]]
+    #----- each informed alone, neither with the other free
+    assert rep["sigma_ratio_alone"]["p0"] < 0.1 < rep["sigma_ratio"]["p0"] / 5
+    keep, rep = fit.triage(fk, A, smooth, one_target(A.shape[0]), uninformed_sd_ratio=0.05, max_correlation=1.0)
+    assert "the other keys held" in rep["fixed"]["p0"]
 
 
 def test_broyden_reaches_a_nonlinear_minimum_with_fewer_trials():
@@ -898,6 +1043,10 @@ def test_the_declared_alternatives():
     assert uncertainty.alternative_inputs(cal, "gpp_ustar")[0] is None
     cal.data.closure["shares"]["h"] = None                                         # the fit already used Bowen
     assert uncertainty.alternative_inputs(cal, "closure")[0] is None
+    cal.data.closure["shares"]["h"] = 0.0                                          # shares = "none": no closure factor
+    cal.data.obs = obs.drop(columns="closure_f")
+    ts, o, what = uncertainty.alternative_inputs(cal, "closure")
+    assert ts is None and "as measured" in what
 
 
 def test_the_validation_verdict():
@@ -966,22 +1115,118 @@ def test_select_follows_the_calibration():
         select(registry(), {}, {"a": {"width": 1}})
 
 
+def test_select_fits_several_pfts():
+    def registry():
+        return [Param("v", "pft", "pft.vcmax25", 5, 150, "log", pft=1, state="fit", default=50.0),
+                Param("g1", "pft", "pft.stomatal_g1", 0.5, 15.0, "log", pft=1, state="fit", default=3.0,
+                      meta={"deciduous_broadleaf": {"centre": 4.45, "log_sd": 0.35},
+                            "needleleaf": {"centre": 2.35, "log_sd": 0.35}}),
+                Param("z", "main", "x.z0m_ratio", 0.02, 0.2, state="fit", default=0.1)]
+    two = {"pfts": [1, 2], "plant_types": ["deciduous_broadleaf", "needleleaf"]}
+    ps = {p.name: p for p in select(registry(), two, {})}
+    assert list(ps) == ["v", "v_pft2", "g1", "g1_pft2", "z"]                 # site keys once
+    assert (ps["v"].pft, ps["v_pft2"].pft, ps["z"].pft) == (1, 2, None)
+    assert ps["g1"].centre == 4.45 and ps["g1_pft2"].centre == 2.35            # each PFT its type's prior
+    assert ps["v_pft2"].base == "v" and ps["v_pft2"].key == "pft.vcmax25"
+    # a registry name means every PFT's copy, a suffixed name one PFT's
+    assert [p.name for p in select(registry(), {**two, "keys": ["v_pft2", "z"]}, {})] == ["v_pft2", "z"]
+    assert [p.name for p in select(registry(), {**two, "remove": ["g1"]}, {})] == ["v", "v_pft2", "z"]
+    # PFT 1's copy takes the registry's name, and _pft1 means it alone
+    assert [p.name for p in select(registry(), {**two, "remove": ["g1_pft1", "v_pft2"]}, {})] == ["v", "g1_pft2", "z"]
+    assert [p.name for p in select(registry(), {**two, "keys": ["v_pft1"]}, {})] == ["v"]
+    ps = {p.name: p for p in select(registry(), two, {"v_pft1": {"centre": 70.0}})}
+    assert ps["v"].centre == 70.0 and ps["v_pft2"].centre == 50.0
+    ps = {p.name: p for p in select(registry(), two, {"v": {"centre": 60.0, "log_sd": 0.3},
+                                                      "v_pft2": {"centre": 40.0}})}
+    assert ps["v"].centre == 60.0 and ps["v_pft2"].centre == 40.0 and ps["v_pft2"].prior["log_sd"] == 0.3
+    # one PFT by default; the same plant type for every PFT when plant_types is left out
+    assert [p.name for p in select(registry(), {}, {})] == ["v", "g1", "z"]
+    ps = {p.name: p for p in select(registry(), {"pfts": [1, 2], "plant_type": "needleleaf"}, {})}
+    assert ps["g1"].centre == ps["g1_pft2"].centre == 2.35
+    for bad in ({"pfts": [1, 1]}, {"pfts": [0]}, {"pfts": [1, 2], "plant_types": ["needleleaf"]}):
+        with pytest.raises(ValueError):
+            select(registry(), bad, {})
+    with pytest.raises(ValueError, match="not in the registry"):
+        select(registry(), {"keys": ["v_pft2"]}, {})                           # PFT 2 is not fitted
+    # the schema takes the optional [fit] settings, and gives them no default
+    base = {"base": {"main": "a", "parameters": "b"}, "tower": {"site": "c"}}
+    s = settings.complete({**base, "fit": {**two, "keys": ["v"]}})
+    assert s["fit"]["pfts"] == [1, 2] and s["fit"]["keys"] == ["v"]
+    assert not {"keys", "add", "remove", "pfts", "plant_types"} & set(settings.complete(base)["fit"])
+
+
+def test_a_group_fits_one_factor_on_its_pfts():
+    """[fit].groups makes each group's copies of a per-PFT key one key, in the place of the first's: a
+    factor on the PFTs' base values whose range keeps each inside its own and whose prior is theirs
+    combined (in log value for a log key, in value for a linear key: the precision-weighted centre and
+    the mean precision, so identical priors give the same prior)."""
+    def registry():
+        return [Param("v", "pft", "pft.vcmax25", 5, 150, "log", pft=1, state="fit", prior={"log_sd": 0.5}),
+                Param("a", "pft", "pft.leaf_angle_mean", 10.0, 80.0, pft=1, state="fit", prior={"sd": 10.0}),
+                Param("z", "main", "x.z0m_ratio", 0.02, 0.2, state="fit", default=0.1)]
+    base = {"v": [50.0, 30.0, 80.0], "a": [40.0, 50.0, 60.0]}
+    by_key = {"pft.vcmax25": base["v"], "pft.leaf_angle_mean": base["a"]}
+    fs = {"pfts": [1, 2, 3], "groups": [[1, 3]]}
+    priors_ = {"v": {"centre": 60.0, "log_sd": 0.3}, "v_pft3": {"centre": 80.0, "log_sd": 0.4}}
+
+    def keys(fit_settings=fs, pr=priors_):
+        ks = set_defaults(select(registry(), fit_settings, pr), lambda key, file, pft: by_key[key][pft - 1])
+        return group(ks, fit_settings)
+    ps = {p.name: p for p in keys()}
+    assert list(ps) == ["v_pft1+3", "v_pft2", "a_pft1+3", "a_pft2", "z"]
+    v, a = ps["v_pft1+3"], ps["a_pft1+3"]
+    assert v.members == ((1, 50.0), (3, 80.0)) and v.default == 1.0 and a.default == 0.0 and v.base == "v"
+    assert v.writes(0.5) == [(1, 25.0), (3, 40.0)] and a.writes(5.0) == [(1, 45.0), (3, 65.0)]
+    assert (v.lo, v.hi) == pytest.approx((0.1, 150.0 / 80.0)) and (a.lo, a.hi) == pytest.approx((-30.0, 20.0))
+    w1, w3 = 1 / 0.3 ** 2, 1 / 0.4 ** 2                      # PFT 1 says log(60/50), PFT 3 log(80/80) = 0
+    assert math.log(v.centre) == pytest.approx(w1 * math.log(1.2) / (w1 + w3), rel=1e-12)
+    assert v.prior["log_sd"] == pytest.approx(((w1 + w3) / 2) ** -0.5, rel=1e-12)
+    assert a.centre == pytest.approx(0.0, abs=1e-12) and a.prior["sd"] == pytest.approx(10.0, rel=1e-12)
+    assert ps["v_pft2"].members == () and ps["v_pft2"].writes(35.0) == [(2, 35.0)]
+    # no groups: the keys as they were
+    assert [p.name for p in keys({"pfts": [1, 2, 3]})] == ["v", "v_pft2", "v_pft3", "a", "a_pft2", "a_pft3", "z"]
+    # a group fits a key on all its PFTs or on none
+    assert [p.name for p in keys({**fs, "remove": ["a"]})] == ["v_pft1+3", "v_pft2", "z"]
+    assert [p.name for p in keys({**fs, "remove": ["v_pft1", "v_pft3"]})] == ["v_pft2", "a_pft1+3", "a_pft2", "z"]
+    with pytest.raises(ValueError, match="all its PFTs or on none"):
+        keys({**fs, "remove": ["v_pft3"]}, {"v": priors_["v"]})
+    for bad in ([[1]], [[1, 2], [2, 3]], [[1, 4]]):
+        with pytest.raises(ValueError, match="groups"):
+            keys({**fs, "groups": bad})
+    # the schema takes groups as an optional [fit] setting
+    s = settings.complete({"base": {"main": "a", "parameters": "b"}, "tower": {"site": "c"}, "fit": fs})
+    assert s["fit"]["groups"] == [[1, 3]]
+
+
+def test_the_report_lists_a_group_and_the_sd_ratio_alone(tmp_path):
+    iv = {"map": 0.5, "i68": [0.4, 0.6], "prior_centre": 1.0, "sigma_ratio": 0.95, "sigma_ratio_alone": 0.2}
+    kt = {"kind": "trait", "scope": "plant_type", "z": -1.4, "near_bound": None, "prior_source": "s"}
+    rep = {"config": "site/calibration.toml", "intervals": {"v_pft1+3": iv}, "key_table": {"v_pft1+3": kt},
+           "groups": {"v_pft1+3": {"pfts": [1, 3], "transform": "log", "base_values": [60.0, 80.0],
+                                   "map_values": [30.0, 40.0]}}}
+    report.write_report(rep, tmp_path / "report.md")
+    text = (tmp_path / "report.md").read_text()
+    assert "| v_pft1+3 | trait | plant_type | 0.5 | 0.4-0.6 | 1 | -1.40 | 0.95 | 0.20 |" in text
+    assert "v_pft1+3: one factor on PFTs 1, 3 (their base values times the MAP): PFT 1 60 -> 30, PFT 3 80 -> 40" in text
+
+
 def test_the_registry():
     ps = {p.name: p for p in load(REGISTRY)}
     assert ps["theta_j"].state == "fixed" and ps["phi_psii"].state == "fixed" and ps["ea_vcmax"].state == "optional"
     assert ps["leaf_clumping"].state == "fixed" and ps["ds_jmax"].state == "fixed"
-    assert all(ps[k].state == "optional" for k in ("leaf_width", "dsl_dmax", "d_ratio", "leaf_transmit_nir",
-                                                   "leaf_reflect_vis", "leaf_transmit_vis"))
+    assert all(ps[k].state == "optional" for k in ("leaf_width", "dsl_dmax", "leaf_transmit_nir",
+                                                   "leaf_reflect_vis", "leaf_transmit_vis", "litter_area_per_mass"))
     assert ps["kappa"].state == "fit" and ps["kappa"].file == "obs"
     assert {n for n, p in ps.items() if p.shape} == {"theta_j", "jmax_vcmax_ratio", "phi_psii", "ds_vcmax", "ds_jmax",
                                                       "ea_vcmax", "ea_jmax"}
     assert ps["rd_vcmax_ratio"].state == "fixed" and ps["stomatal_g1"].prior["centre"] == "eeo"
     assert ps["stomatal_g1"].meta["tropical_evergreen_broadleaf"]["centre"] == 3.77
-    assert {p.kind for p in ps.values()} <= {"trait", "effective", "observation"} and ps["z0m_ratio"].kind == "effective"
+    assert {p.kind for p in ps.values()} <= {"trait", "effective", "observation"} and ps["drag_coefficient"].kind == "effective"
     assert {n for n, p in ps.items() if p.fixed_at} == {"jmax_vcmax_ratio", "ds_vcmax", "ds_jmax"}
     assert all(p.prior.get("sd") or p.prior.get("log_sd") for p in ps.values() if p.state == "fit")   # bounds apart
     assert all(p.reason for p in ps.values() if p.state in ("fixed", "optional") and p.name not in ("ea_vcmax", "ea_jmax", "root_beta"))
-    assert ps["intercept_k"].state == "optional" and ps["intercept_k"].process == "wet_canopy"
+    assert ps["leaf_surf_water_max"].state == "fixed" and ps["leaf_surf_water_max"].process == "wet_canopy"
+    assert not set(ps) & {k.split(".")[1] for k, _, _ in trials.pft_traits.DERIVED}   # derived, never fitted
 
 
 def test_kinds_scopes_and_plant_type_priors():
@@ -1004,7 +1249,7 @@ def test_kattge_knorr_and_the_least_cost_g1():
     kk = priors.kattge_knorr(25.5)
     assert kk["pft.jmax_vcmax_ratio"] == pytest.approx(1.6975) and kk["leaf_physiology.ds_vcmax"] == pytest.approx(641.105)
     assert kk["leaf_physiology.ds_jmax"] == pytest.approx(640.575) and priors.viscosity_ratio(298.15) == pytest.approx(1.0)
-    clim = {"t_day_k": 299.4, "p_day_pa": 99300.0, "vpd_day_pa": 530.0, "par_day": 840.0}
+    clim = {"t_day_k": 299.4, "p_day_pa": 99300.0, "vpd_day_pa": 530.0, "e_day_pa": 2870.0, "par_day": 840.0}
     g1 = priors.eeo_g1(dict(priors.LEAF_DEFAULTS), clim)
     assert 2.6 < g1 < 3.0                                           # a tropical lowland climate: ~2.8
     hot = priors.eeo_g1(dict(priors.LEAF_DEFAULTS), {**clim, "t_day_k": 308.0})
@@ -1016,6 +1261,8 @@ def test_co2_from_the_run_setting(tmp_path):
     main = tmp_path / "main.toml"
     base = RunConfig({"forcing": {"co2_source": "file", "co2_file": "co2.txt"}}, {"pft": {}}, path=main)
     assert priors.co2_ppm(base, [2015, 2016]) == 401.0
+    assert priors.co2_ppm(base, [2017, 2020]) == 404.0           # past the file's end the end value holds, as in the model
+    assert priors.co2_ppm(base, [2010, 2016]) == 401.0           # and before its start the first value
     base = RunConfig({"forcing": {"co2_source": "const", "co2_const": 390.0}}, {"pft": {}}, path=main)
     assert priors.co2_ppm(base, [2015]) == 390.0
 
@@ -1023,7 +1270,7 @@ def test_co2_from_the_run_setting(tmp_path):
 @pytest.mark.skipif(not os.environ.get("EDMORE_LIB"), reason="the EEO vcmax25 uses ED-MORE's own leaf (libedmore.so)")
 def test_the_coordination_vcmax25_balances_the_two_rates():
     lp = dict(priors.LEAF_DEFAULTS)
-    clim = {"t_day_k": 299.4, "p_day_pa": 99300.0, "vpd_day_pa": 530.0, "par_day": 840.0}
+    clim = {"t_day_k": 299.4, "p_day_pa": 99300.0, "vpd_day_pa": 530.0, "e_day_pa": 2870.0, "par_day": 840.0}
     pft = {"theta_j": 0.7, "jmax_vcmax_ratio": 1.7}
     v25 = priors.eeo_vcmax25(lp, pft, clim, 400.0)
     assert 20.0 < v25 < 80.0
@@ -1034,14 +1281,125 @@ def test_the_coordination_vcmax25_balances_the_two_rates():
 @pytest.mark.skipif(not os.environ.get("EDMORE_LIB"), reason="compares with ED-MORE's own leaf kinetics (libedmore.so)")
 def test_the_priors_kinetics_are_the_leafs():
     # The least-cost g1 needs no library, so priors.kinetics computes the kinetics itself, as partial
-    # pressures; they must be the leaf kernel's at any pressure (Gamma* as a mole fraction does not
-    # depend on it: docs/science/leaf_gas_exchange.md eq. (3)).
+    # pressures on the dry air's pressure P - e; they must be the leaf kernel's at any pressure and
+    # humidity (Gamma* as a mole fraction does not depend on them: docs/science/leaf_gas_exchange.md
+    # eq. (3)). The kernel reads e off the leaf temperature and VPD, e = e_sat(T) - VPD.
     from edmore.plant import leaf
-    for p_pa in (99300.0, 70000.0):
-        k = priors.kinetics(dict(priors.LEAF_DEFAULTS), 303.15, p_pa)
-        m = leaf.rubisco_kinetics(leaf.c3_params(), 303.15, p_pa)
-        to_mf = 1.0e6 / p_pa
+    for p_pa, vpd in ((99300.0, 530.0), (70000.0, 2500.0)):
+        p_dry = p_pa - (priors.sat_vapor_pressure(303.15) - vpd)
+        k = priors.kinetics(dict(priors.LEAF_DEFAULTS), 303.15, p_dry)
+        m = leaf.rubisco_kinetics(leaf.c3_params(), 303.15, p_pa, vpd=vpd)
+        to_mf = 1.0e6 / p_dry
         assert k["gstar"] * to_mf == pytest.approx(m.gstar, rel=1e-10)
         assert k["kc"] * to_mf == pytest.approx(m.kc, rel=1e-10)
         assert k["ko"] * to_mf == pytest.approx(m.ko, rel=1e-10)
         assert k["o2"] * to_mf == pytest.approx(m.o2, rel=1e-12)
+
+
+def test_a_chain_runs_the_leaves_only_of_a_frozen_stand():
+    """A chain runs the slow tier (phenology) when the base config freezes the stand, and is frozen
+    like a trial otherwise."""
+    import chains
+    from edmore.config import RunConfig
+
+    def cfg(main):
+        return RunConfig(main, {"pft": {"wood_density": [0.5]}})
+    assert chains.leaves_follow(cfg({"demography": {"demography_on": False}}))
+    assert not chains.leaves_follow(cfg({"demography": {"demography_on": True}}))
+    assert not chains.leaves_follow(cfg({}))                                         # demography on by default
+    assert not chains.leaves_follow(cfg({"demography": {"demography_on": False}, "run": {"slow_on": False}}))
+
+
+def test_the_calibrated_config_of_a_restart_reacclimates_its_traits(tmp_path):
+    """A base config that restarts from a state file writes a calibrated config that re-acclimates
+    the cohorts' traits to the fitted values, as the trials do; a census base does not need it."""
+    import types
+    from edmore.config import RunConfig
+
+    def written(init):
+        main = tmp_path / "main.toml"
+        main.write_text("[init]\n" + "".join(f"{k} = {v}\n" for k, v in init.items()))
+        pft = tmp_path / "pft.toml"
+        pft.write_text("[pft]\nwood_density = [0.5]\n")
+        cal = types.SimpleNamespace(main_path=main, pft_path=pft, kattge_knorr={}, kattge_knorr_replaced={},
+                                    overrides={}, settings={"calibrated": {}}, variant=None,
+                                    base=RunConfig({"init": init}, {"pft": {"wood_density": [0.5]}}))
+        out = tmp_path / "out"
+        out.mkdir(exist_ok=True)
+        calibrated_files.write(cal, [], [], out)
+        return (out / "ed_config_calibrated.toml").read_text()
+    assert "reacclimate_traits = true" in written({"init_mode": 2, "restart_file": '"s.nc"'})
+    assert "reacclimate_traits" not in written({"init_mode": 1})
+
+
+def test_a_chain_from_a_state_file_starts_at_the_state(tmp_path):
+    """A base config that restarts from a state file starts its chain at its own start, the state's date
+    (a restart continues from its state's time), and keeps the restart; a census base starts the chain
+    chain_lead_days before the window. A window before the state's date stops."""
+    import datetime as dt
+    import tomllib
+    import chains
+    from edmore.config import RunConfig
+    from trials import TrialError, Window
+
+    seen = []
+
+    class Workers:
+        def run(self, tasks):
+            t = tasks[0]
+            main = tomllib.loads((Path(t.cwd) / "main.toml").read_text())
+            seen.append(main)
+            out = Path(t.cwd) / "out"
+            start = dt.datetime.fromisoformat(main["run"]["end_time"])
+            (out / f"c-S-{start:%Y%m%d%H%M%S}.nc").write_text("")
+            return {t.id: ("ok",)}
+
+    runner = tmp_path / "edmore"                          # the chains' names hash the model's build
+    runner.write_bytes(b"a build")
+    runner = str(runner)
+    pft = {"pft": {"wood_density": [0.5]}}
+    window = Window("w", dt.datetime(2021, 6, 14), 10, "cal")
+    state = RunConfig({"run": {"start_time": "2019-01-02 00:00:00"},
+                       "init": {"init_mode": 2, "restart_file": "spinup.nc"}}, pft)
+    assert chains.restart_start(state) == dt.datetime(2019, 1, 2)
+    chains.run_chain(window, 365, state, [], [], tmp_path / "a", Workers(), runner, {}, 30.0)
+    assert seen[-1]["run"]["start_time"] == "2019-01-02 00:00:00"
+    assert seen[-1]["init"]["init_mode"] == 2 and seen[-1]["init"]["restart_file"] == "spinup.nc"
+
+    census = RunConfig({"run": {"start_time": "2019-01-02 00:00:00"}, "init": {"init_mode": 1}}, pft)
+    assert chains.restart_start(census) is None
+    chains.run_chain(window, 365, census, [], [], tmp_path / "b", Workers(), runner, {}, 30.0)
+    assert seen[-1]["run"]["start_time"] == "2020-06-14 00:00:00" and seen[-1]["init"]["init_mode"] == 1
+
+    early = Window("e", dt.datetime(2018, 6, 14), 10, "cal")
+    with pytest.raises(TrialError):
+        chains.run_chain(early, 365, state, [], [], tmp_path / "c", Workers(), runner, {}, 30.0)
+
+
+def test_growth_climate_reads_any_humidity_variable(tmp_path):
+    """The least-cost prior's growing-season VPD is the same whether the forcing file carries RHair, Tdew or Qair."""
+    from edmore import forcing
+    from tower_conversions import dewpoint_to_specific_humidity, sat_vapor_pressure
+    t = np.arange(np.datetime64("2001-06-01"), np.datetime64("2001-06-04"), np.timedelta64(1, "h"))
+    hour = (t - t.astype("datetime64[D]")).astype("timedelta64[h]").astype(int).astype(float)
+    n = len(t)
+    tair = (293.0 + 5.0 * np.sin(np.pi * (hour - 9) / 12))[:, None]
+    base = {"Tair": tair, "PSurf": np.full((n, 1), 1.0e5), "Wind": np.full((n, 1), 2.5), "Rainf": np.zeros((n, 1)),
+            "SWdown": np.clip(900 * np.sin(np.pi * (hour - 6) / 12), 0, None)[:, None],
+            "LWdown": np.full((n, 1), 380.0)}
+    attrs = {"title": "humidity test", "source": "synthetic", "timestep_seconds": 3600, "avg_convention": "begin",
+             "sw_input_kind": "total", "wind_meas_height_m": 10.0}
+    tdew = np.full((n, 1), 285.0)
+    humidity = {"Tdew": tdew,
+                "Qair": dewpoint_to_specific_humidity(tdew, base["PSurf"]),
+                "RHair": sat_vapor_pressure(tdew) / sat_vapor_pressure(tair)}
+    vpd = {}
+    for name, values in humidity.items():
+        path = tmp_path / f"{name}.nc"
+        forcing.write_forcing_file(path, t, [(42.4, -76.5, 300.0)], {**base, name: values}, attrs)
+        vpd[name] = priors.growth_climate(str(path), 1, [6])["vpd_day_pa"]
+    assert vpd["Tdew"] == pytest.approx(vpd["Qair"], rel=1e-6)      # the file stores float32
+    assert vpd["Tdew"] == pytest.approx(vpd["RHair"], rel=1e-5)
+    with pytest.raises(ValueError, match="carries exactly one of"):
+        forcing.write_forcing_file(tmp_path / "two.nc", t, [(42.4, -76.5, 300.0)],
+                                   {**base, "Tdew": tdew, "RHair": humidity["RHair"]}, attrs)

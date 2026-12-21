@@ -103,6 +103,13 @@ invisible to an ifx dev build:
   ALLOCATE of a garbage size, and a small program using the same pattern is an internal compiler
   error. Assign a default-initialised local that is never written, or reset through an
   `intent(out)` dummy.
+- **Do not rely on the start-up's underflow mode.** A number below the smallest normal real is
+  kept as a denormal (gradual underflow) or turned into zero (abrupt), and the start-up of an
+  ifx executable and a Python process loading `libedmore.so` differ. The model sets abrupt
+  underflow itself (`ed_float_mode`) at the executable's start, at each call into the library that
+  computes, and at the start of each unit of work of a parallel loop, because the mode belongs to
+  a thread. Code that needs it elsewhere calls `use_abrupt_underflow` rather than a compiler flag;
+  a divide-by-zero guard is not a substitute, since a vanishing number is zero in every run.
 
 ## Build kinds
 
@@ -151,9 +158,9 @@ older CPU: build with `-DED_CPU_TARGET=` (empty) for a portable one, or `host` f
 build on. Use ifx: gfortran's production build is only 4–8 % faster than ifx dev. IPO and the CPU
 target are offered for ifx and gfortran; nvfortran builds debug and dev.
 
-**production builds `edmore` and `libedmore.so`, not the tests.** Under IPO each of the 47 test
-programs is a whole-program link of its own, and several tests assert results to the last bit, which
-a production build moves at round-off. With `-DED_BUILD_TESTS=ON`, 4 tests fail with ifx and 2 with
+**production builds `edmore` and `libedmore.so`, not the tests.** Under IPO each test
+program is a whole-program link of its own, and several tests assert results to the last bit, which
+a production build moves at round-off. With `-DED_BUILD_TESTS=ON`, some tests fail with ifx and with
 gfortran ([The suite runs on dev](#the-suite-runs-on-dev)). Run the suite on dev. For the same
 reason `edmore.model` and `edmore` agree to round-off on a production build, not bit for bit: each
 is optimised as a whole program of its own.
@@ -168,14 +175,19 @@ an edit to one file takes ~35 s to rebuild instead of ~4 s, and rebuilding the t
 most of the gain at 20 threads, none of the relink.
 
 **profile** is dev with `-g`, which VTune and perf read; gprof also needs `-pg`
-(`cmake --preset profile -DCMAKE_Fortran_FLAGS="-g -pg"`). **debug** is many times slower and prints
-one harmless `arg_temp_created` remark per netCDF call; prefer dev when the output layer is what you
-are exercising.
+(`cmake --preset profile -DCMAKE_Fortran_FLAGS="-g -pg"`). **debug** is many times slower; it traps
+invalid, divide-by-zero and overflow floating-point operations (ifx `-fpe0`, gfortran
+`-ffpe-trap=invalid,zero,overflow`), so the model must not make one in normal operation. Its ifx flags
+check everything but `arg_temp_created`: those warnings (an array temporary passed as an argument, at
+every netCDF call and wherever an expression is an actual argument) each print a traceback, filled a
+Toolik run's log at about 60 MB a minute, and, raised in one OpenMP thread while another thread reported a
+trapped error, corrupted the Intel Fortran runtime's diagnostics: the run died of a segmentation fault
+or "stack smashing detected" in the runtime's traceback rather than with the error's own message.
 
 ## Parallel builds
 
-**Host threading** is compiled in by default; a run asks for it. A site run threads its patches, a
-region run its polygons (`docs/configuration.md`, "Regional runs"):
+**Host threading** is compiled in by default; a run asks for it. A run threads its polygons and every
+polygon's patches (`docs/configuration.md`, "Regional runs"):
 
 ```bash
 FC=ifx cmake --preset dev
@@ -220,6 +232,9 @@ of two runs:
 
 - **The patches are the parallel axis,** so a site run gains while it has more patches than
   threads: at BCI 16 threads run 8× faster than one, and 32 only 20 % faster than 16.
+- **The cohorts are not threaded.** A patch's cohort kernels are too small to pay for a thread team:
+  threading over cohorts was measured at 1.08× per patch at most, against 6.5× from patch threads on
+  8 cores.
 - **No routine passes a procedure as an argument.** ifx allocates a lock-guarded record on every
   call of a routine that hands one of its contained functions to another routine, so the threads
   queue on it: two such routines in the fast loop are enough to make 8 and 16 threads slower than 4
@@ -291,18 +306,18 @@ the shared fixtures in `test/support/`, the CMake checks in `test/checks/` and t
 `test/CMakeLists.txt` registers every test through `ed_add_test` and builds the test programs in
 `<build>/test/`. Each test carries one label:
 
-| Label | What it holds | Tests (dev) | Time (dev, one core) |
-|---|---|---|---|
-| `unit` | each module's test, and `edmore`'s refusals (`*_refused`, `main_failure_finalizes`) | 67 | 15 s |
-| `integration` | whole runs: `sites`, `region`, `fast_driver`, `c_api_run`, `restart_exact`, `output_closure` | 6 | 48 s |
-| `lint` | the repository's checks, one test each and named after the check (`kernels_patch_only`, `clamps_named`, `no_issue_refs`, ...), and the CMake checks of the source tree and the shipped files (`no_procedure_arguments`, `config_keys_listed`, `io_config_example`), and the Python package's copies of the licence files (`license_copy`, `notice_copy`) | 17 | 4 s |
-| `python` | the pytest suites of the Python package (`python_api`, when `libedmore.so` is built) and of the tools (`prepare_flux_tower`, `prepare_census`, `pft_traits`, `calibrate_fast`) | 5 | 45 s |
-| `long` | opt-in: example 05's Palo Verde inventory and its 150-year regrowth | 2 | 34 min on 12 threads |
+| Label | What it holds |
+|---|---|
+| `unit` | each module's test, and `edmore`'s refusals (`*_refused`, `main_failure_finalizes`) |
+| `integration` | whole runs: `sites`, `region`, `fast_driver`, `c_api_run`, `restart_exact`, `output_files`, `example_configs_load` |
+| `lint` | the repository's checks, one test each and named after the check (`kernels_patch_only`, `clamps_named`, `no_issue_refs`, ...), and the CMake checks of the source tree and the shipped files (`no_procedure_arguments`, `config_keys_listed`, `io_config_example`), and the Python package's copies of the licence files (`license_copy`, `notice_copy`) |
+| `python` | the pytest suites of the Python package (`python_api`, when `libedmore.so` is built) and of the tools (`prepare_flux_tower`, `prepare_era5`, `prepare_census`, `pft_traits`, `calibrate_fast`, `calibrate_phenology`) |
+| `long` | opt-in: example 05's Palo Verde inventory and its 150-year regrowth |
 
-A debug build has 93 tests: no `python_api` (it builds no `libedmore.so`), and no
+A debug build lacks two tests: `python_api` (it builds no `libedmore.so`) and
 `soil_nan_layer_refused` (it traps the NaN that case feeds the loader). Each pytest suite needs a
 Python that imports what it uses: numpy, netCDF4 and pytest, with pandas for the tower and census
-tools and scipy for `calibrate_fast`; configure names any suite it leaves out.
+tools and scipy for `calibrate_fast` and `calibrate_phenology`; configure names any suite it leaves out.
 A `-L` takes a regular expression, so `-L 'unit|lint'` runs both.
 
 **The long tests are opt-in**, and the runs to make before merging a change to the physics or to the
@@ -328,12 +343,12 @@ environment.
 
 ### The suite runs on dev
 
-**Run the suite on a dev build** (or debug); dev passes all 95 tests with ifx and with gfortran.
+**Run the suite on a dev build** (or debug); dev passes every test with ifx and with gfortran.
 Several tests compare two computations of the same number bit for bit, or within a few units in the
 last place, and that holds only when both are compiled the same way. dev compiles each file on its
 own at `-O2`, for any x86-64 CPU. production optimises across files (IPO) and generates AVX-512 code,
 so the two sides of such a check can be compiled differently and part in the last bits. Built with
-`-DED_BUILD_TESTS=ON`, production fails 3 tests with ifx and 1 with gfortran (GCC 11.5):
+`-DED_BUILD_TESTS=ON`, production fails the tests below (ifx, and gfortran 11.5):
 
 | Test | Compiler | The check that fails | Production's value | Tolerance | Cause |
 |---|---|---|---|---|---|

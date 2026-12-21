@@ -125,7 +125,8 @@ class Calibration:
     def keys(self):
         """The keys this fit moves, with their priors (the calibration's [priors] over the registry's;
         the climate's EEO centres; kappa's sd from the provider's two partitionings unless set) and
-        their defaults. Needs load_data and the base run's parameter record."""
+        their defaults, then each [fit].groups group's copies of a key made one (parameters.group). Needs
+        load_data and the base run's parameter record."""
         try:
             keys = parameters.select(self.registry(), self.fit_settings, self.settings["priors"])
         except ValueError as e:
@@ -138,13 +139,30 @@ class Calibration:
                                                           "partitionings (RECO against RECO_DT)"}
                 p.prior.pop("log_sd", None)
         self.data.climate_priors = self.climate_priors(keys)
-        return parameters.set_defaults(keys, lambda key, file, pft: self.setting(key, None, file, pft))
+        keys = parameters.set_defaults(keys, lambda key, file, pft: self.setting(key, None, file, pft))
+        self.list_defaulted_pft_keys(keys)
+        try:
+            return parameters.group(keys, self.fit_settings)
+        except ValueError as e:
+            raise SystemExit(str(e))
+
+    def list_defaulted_pft_keys(self, keys):
+        """Write into the base PFT file each fitted per-PFT key it leaves out, at the model's value for
+        every PFT (the record's PFT table), so a trial can set one PFT's element and keep the others'."""
+        for p in keys:
+            if p.file != "pft" or self.base.get(p.key, "pft") is not None:
+                continue
+            hits = [self.record.get(("pft", p.key, i)) for i in range(1, self.base.n_pft + 1)]
+            if all(h is not None for h in hits):
+                self.base.set(p.key, [h[1] for h in hits], file="pft")
 
     def climate_priors(self, keys):
         """The priors from the site's climate (priors.py): the Kattge & Knorr shape keys set in the
-        base config (so in every trial and chain), and the EEO centres of stomatal_g1 and vcmax25."""
+        base config (so in every trial and chain), on every fitted PFT, and the EEO centres of stomatal_g1
+        and vcmax25."""
         fitted = {p.name for p in keys}
-        need_kk = [p for p in self.registry() if p.fixed_at == "kattge_knorr" and p.name not in fitted]
+        need_kk = [p for p in parameters.candidates(self.registry(), self.fit_settings)
+                   if p.fixed_at == "kattge_knorr" and p.name not in fitted]
         eeo = [p for p in keys if p.prior.get("centre") == "eeo"]
         if not need_kk and not eeo:
             return None
@@ -173,10 +191,10 @@ class Calibration:
                     v = priors.eeo_vcmax25(lp, pft, clim, ca, str(self.setting("leaf_physiology.temp_response_form", "peaked")))
                 p.prior = {**p.prior, "centre": float(v), "source": "EEO: " + p.prior.get("source", "")}
                 entry = {"eeo": float(v)}
-                meta = p.meta.get(self.fit_settings["plant_type"])
+                meta = p.meta.get(p.plant_type)
                 if meta:
                     sd = meta.get("log_sd") or (meta.get("sd", 0.0) / meta["centre"])
-                    entry["meta"] = meta
+                    entry["meta"], entry["plant_type"] = meta, p.plant_type
                     entry["meta_apart_sd"] = float(abs(math.log(v / meta["centre"])) / sd) if sd else None
                 out.setdefault("eeo", {})[p.name] = entry
         return out
@@ -220,7 +238,8 @@ class Calibration:
         scores = data_rules.day_scores(obs, observed, self.daytime_sw, self.utc_offset_h)
         windows = {"source": "the calibration's list"}
         if not self.windows:
-            chosen, windows = data_rules.select_windows(scores, s["windows"], self.site.leaf_on_months, first)
+            months = s["windows"]["months"] or self.site.leaf_on_months
+            chosen, windows = data_rules.select_windows(scores, s["windows"], months, first)
             windows["source"] = "the rule (data_rules.select_windows)"
             self.windows = [Window(n, start, int(s["windows"]["days"]), role) for n, start, role in chosen]
             if not any(w.role == "cal" for w in self.windows):
@@ -228,8 +247,11 @@ class Calibration:
         deficit = data_rules.water_deficit(data_rules.forcing_daily(self.forcing, self.forcing_grid))
         seasonal = {"source": "the calibration's list"}
         if not self.seasonal_runs and int(s["seasonal_runs"]["max_runs"]) > 0:
+            #----- a run's coverage counts the fluxes it is scored on (LE), not a window's three
+            run_scores = data_rules.day_scores(obs, observed, self.daytime_sw, self.utc_offset_h,
+                                               targets=s["seasonal_runs"]["targets"])
             runs, seasonal = data_rules.seasonal_runs(deficit, s["seasonal_runs"], self.site.leaf_on_months, first,
-                                                      scores, float(s["windows"]["min_coverage"]))
+                                                      run_scores, float(s["windows"]["min_coverage"]))
             self.seasonal_runs = [Window(n, start, days, "seasonal") for n, start, days in runs]
         self.data = Data(obs=obs, forcing_observed=observed, sun_elevation=sun, reader=reader, ustar=ustar,
                          closure=closure, sigma=sigma, windows=windows, seasonal=seasonal, deficit=deficit,

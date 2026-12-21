@@ -17,13 +17,15 @@ src/
 ├── share/         uses nothing outside itself; every layer may use it: kinds,
 │   │              constants, numerics (clamps, means, the conservation test),
 │   │              linear algebra (Thomas sweep, dense LU, arrowhead solve,
-│   │              matrix exponential), calendar time and the sun's
-│   │              position, budget checks
+│   │              matrix exponential), the calendar, budget checks, the
+│   │              floating-point mode
 │   └── functions/ stateless constitutive laws, one module per domain:
 │                  allometry, plant hydraulics, soil hydraulics,
 │                  thermodynamics (moist air and its lapse, with the
-│                  temperature response of enzyme rates), canopy optics,
-│                  the radiation above the canopy
+│                  temperature response of enzyme rates), the ground's
+│                  surface layers, canopy optics, the wind through a
+│                  canopy, the sun's position, the radiation above the
+│                  canopy
 │
 │  ── CONFIGURATION ──────────────────── the run's inputs: ed_config
 ├── config/        ed_config_t (one field per key) and the routines that
@@ -33,19 +35,25 @@ src/
 │   │              and their values
 │   └── params/    the run's parameters, one leaf per TOML block: the types
 │                  and codes a kernel imports without ed_config (the PFT
-│                  table, the soil, forcing, output, the fast loop, snow and
-│                  aerodynamics, leaf, soil carbon, demography, trait
-│                  dynamics, sites, region, maps)
+│                  table, the soil, the ground's surface layers, forcing,
+│                  output, the fast loop, aerodynamics, leaf, soil carbon,
+│                  demography, trait dynamics, sites, region, maps)
 │
 │  ── STATE, one file per level of the hierarchy, each in sections ────────────
-├── state/         ed_cohort_state_vars: the flat cohort structure-of-arrays
+├── state/         state_fields.toml: every cohort and patch field, once;
+│                  ed_cohort_state_vars: the flat cohort structure-of-arrays
 │                  and its lockstep; ed_patch_state_vars: one patch's stores
 │                  (canopy air, snow, soil water and heat, soil carbon), their
 │                  blends, and the patch block with its CSR map;
 │                  ed_site_state_vars: the site block;
 │                  ed_polygon_state_vars: polygon_t; ed_diag_vars: the
 │                  diagnostic accumulators; ed_state_defaults: the values
-│                  a field holds before it has a real one
+│                  a field holds before it has a real one; ed_state_coupling:
+│                  what crosses a boundary between the tiers and the steps
+│                  (owed amounts, deferred flags) and the rules for each;
+│                  ed_state_reduce: the spatial reductions of the stand (cohort
+│                  to patch, polygon, PFT and size class; patch to polygon
+│                  and site) and the polygon totals
 │
 │  ── PROCESSES, timescale first ──────────────────────────────────────────────
 ├── fast_dynamics/       sub-daily, one dt_fast per step
@@ -112,7 +120,7 @@ library building standalone, keeps the kernels eligible for OpenMP `target` offl
 property worth holding, though offload is not a speedup and has no build option — see
 [`docs/building.md`](../docs/building.md), "Parallel builds"), and lets a
 test link one kernel library alone. It is checked on every ctest run, by `kernels_patch_only`
-(`scripts/lint/check_kernel_state.py`), because the library boundary cannot hold it: every module
+(`scripts/lint/check_kernels_patch_only.py`), because the library boundary cannot hold it: every module
 file goes to one shared directory, so any file can use any built module. **If a new routine needs
 `polygon_t`, it is driver code**, and it belongs in a `driver/` folder. The integrator
 (`fast_dynamics/integrator`), which steps one patch, holds to the same rule with one addition, the
@@ -140,13 +148,13 @@ kernel's own argument records are not parameters in this sense: they live with t
 named by role. `<process>_env_t` is what a kernel reads that changes during the run (`leaf_env_t`,
 `cas_env_t`); `<process>_args_t` is what it reads that is fixed for the run or the slow step, which a
 driver fills from the parameters (`aero_args_t`); `<process>_out_t` is what it returns
-(`rad_out_t`, `snow_out_t`). `_state_t` is prognostic state: the stores in `state/`, and the
+(`rad_out_t`, `water_stage_out_t`). `_state_t` is prognostic state: the stores in `state/`, and the
 per-cohort state a kernel reads and writes back (`pheno_state_t`).
 
 **4. Laws and operators do not touch.** The demographic laws decide: they are a process module,
 `slow_dynamics/processes/ed_demography`. `ed_slow_update` applies what it is given (the commit,
-recruitment, disturbance, fusion and fission): it takes rate and decision **arrays** as arguments
-and never uses a process module (`kernels_patch_only` checks this too). `ed_slow_dynamics` is the
+recruitment and disturbance; `ed_slow_restructure_cohorts` and `_patches` the fusion and fission):
+it takes rate and decision **arrays** as arguments and never uses a process module (`kernels_patch_only` checks this too). `ed_slow_dynamics` is the
 one place a rate meets its application. The C API's `apply_rates` path, which feeds externally
 computed rates through the same update routines, is the standing test that the separation holds.
 
@@ -171,16 +179,16 @@ the last column is its `target_link_libraries` edges.
 | `ed_init` | `io/init/` | `ed_slow`, `ed_config`, `ed_netcdf_c` |
 | `ed_stepper` | `main/ed_stepper` | `ed_fast`, `ed_slow` |
 | `ed_model` (interface) | the coupled model, as one name | `ed_stepper`, `ed_fast`, `ed_slow`, `ed_init` |
-| `ed_output_stream` | `io/output/ed_output_stream`, the writer | `ed_netcdf_c`, `ed_output` |
+| `ed_output_stream` | `io/output/ed_output_stream`, the writer, and `ed_output_state`, the output's part of the state file | `ed_netcdf_c`, `ed_output` |
 | `ed_run` | `main/ed_polygon`, `main/ed_region` | `ed_model`, `ed_maps`, `ed_output_stream` |
-| `edmore` (program) | `main/edmore` | `ed_run` |
+| `edmore` (program) | `main/ed_main` | `ed_run` |
 | `ed_c_api` (objects) | `c_api/` | `ed_run` |
 | `ed_py` (`libedmore.so`) | the `ed_c_api` objects | `ed_run` |
 
 `ed_c_api` is built with the tests or with `-DED_BUILD_PYLIB=ON`; `ed_py` only with the option.
 
 `ed_output` carries no netCDF. The netCDF-free half of the output subsystem (the registry, the file
-set's setup, the extract, the reductions, the temporal integrators) is a separate target from the
+set's setup, the extract, the temporal integrators) is a separate target from the
 writer, `ed_output_stream`, so the stepper can tick the integrators without pulling in a C
 dependency. The fast loop links `ed_output` because it stages the FAST tier's sub-step samples in a
 polygon's output buffers.
@@ -191,8 +199,8 @@ polygon's output buffers.
 |---|---|
 | a soil, canopy or plant process | `fast_dynamics/processes/ed_<process>.f90` or `slow_dynamics/processes/ed_<process>.f90`, by the **cadence of its caller** |
 | a per-patch store the kernels and the patch block share | `state/ed_patch_state_vars.f90`: its type, its blend, and its section of `patch_block` |
-| a per-cohort field | `state/ed_cohort_state_vars.f90`: its section of `cohort_block` and of each lockstep list — and every creation site, the fusion policy, and, if it persists, the state file (`io/init/ed_init_restart.f90`: three adjacent lines in its cohort section) |
-| a per-patch field | `state/ed_patch_state_vars.f90`: its section of `patch_block` and of each patch list, and `blend_patch_stores` if it is a store (fusion and a new treefall gap both blend through it), else `fuse_patch_into` and the gap in `apply_patch_disturbance`; and, if it persists, the state file's patch section |
+| a per-cohort field | `state/state_fields.toml`: one entry in its `[[cohort]]` section (type, unset value, whether the state file keeps it), then `python3 scripts/lint/check_state_fields.py --write` writes it into `cohort_block`, each lockstep routine and the state file's cohort variables — and by hand every creation site and the fusion policy |
+| a per-patch field | `state/state_fields.toml`: one entry in its `[[patch]]` section, then the same `--write` writes it into `patch_block` and each patch list; by hand `blend_patch_stores` if it is a store (fusion and a new treefall gap both blend through it), else `fuse_patch_into` and the gap in `apply_patch_disturbance`; and, if it persists, the state file's patch section |
 | a stateless constitutive curve: a physical or biological law with parameters | `share/functions/` |
 | a model-independent tool every layer needs (numerics, calendar, checks) | `share/`, if it uses nothing outside `share/` |
 | a TOML block | a leaf in `config/params/`, so `ed_config` can carry it with no back-edge; its keys in `ed_config_main.toml`, its checks in `config/ed_config_check.f90` |
@@ -210,12 +218,14 @@ These are the things that break quietly if you do not know them.
 - **State is a flat, site-wide structure of arrays.** Every cohort of the whole site lives in one
   contiguous set of 1-D arrays, with patch membership as a CSR map. The dominant daily kernels are
   a single unit-stride sweep.
-- **One centralized lockstep reorder.** When you add a per-cohort field, add it to its section of
-  `cohort_block` and of each lockstep routine (allocate, free, grow, move, reorder, copy) in
-  `state/ed_cohort_state_vars.f90` — the one file that lists every cohort field, every list in
-  the same section order. A field that persists across a restart is defined, written and read in
-  the same section of the state file (`io/init/ed_init_restart.f90`). This is the structural
-  fix for ED2's "forgot to reallocate one array" class of bug. Patch fields work the same way in `state/ed_patch_state_vars.f90`, whose
+- **One field list, one centralized lockstep reorder.** Every per-cohort and per-patch field is
+  listed once, in `state/state_fields.toml`. `scripts/lint/check_state_fields.py --write` writes
+  the type's components and each lockstep routine (allocate, free, grow, move, reorder, copy)
+  from it into `state/ed_cohort_state_vars.f90` and `state/ed_patch_state_vars.f90`, and the
+  cohort variables the state file defines, writes and reads into `io/init/ed_init_restart.f90`,
+  as plain Fortran between `GENERATED` markers; the lint fails when the files and the table
+  differ. A reorder copies only the slots from the first to the last whose place changes, so a
+  day whose order holds copies nothing. This is the structural fix for ED2's "forgot to reallocate one array" class of bug.
   `reorder_patch_block` is what `sort_patches` and `patch_compact` call.
 - **Persistent identity.** Every cohort and patch is stamped with a monotonic `global_id` at
   creation and carries it, in lockstep, through every sort, fusion and compaction. Ids are never
