@@ -595,6 +595,21 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   storm hour 327 to 488); yearly means move by 0.2 W/m2 or less (LE -0.21, H +0.12), GPP by -0.13 %.
   Costs and the dependence on `dt_fast`: `vegetation_energy_dynamics.md`, "The longwave is held over
   the step". (#134)
+- The iterative solves stop where what reads them needs them to, and start nearer their answer. In the
+  soil-plant water network, the head of a face between two materials starts from the one the last
+  evaluation found at that face, and each step starts afresh. Its two halves' flows need agree only to
+  a millionth, not 1e-10, because the face's flow folds in one more Newton step, so its error is second
+  order in that mismatch. The pond's own balance is solved by Newton first: an empty pond's balance is a
+  line in its head, solved in one step, where the bracket search's smallest step overshot it. Results
+  move within the solvers' tolerances. At BCI (one year) the annual means of H, LE, net radiation, GPP,
+  NEE, ET, runoff, upwelling longwave, canopy-air temperature and LAI move by less than 1e-6 relative.
+  In region 06 over January and February, GPP, ET and runoff move by less than 3e-6. At Toolik, outside
+  the snowmelt days, whose state flips under round-off, they move by less than 3e-4 relative (H, whose
+  mean is near zero, by 3e-4 W/m2). The water network's thread time falls by 5 % at BCI, 15 % in region
+  06 and 28 % at Toolik, and the fast step's by 2 %, 4 % and 13 %. With a texture per soil layer (BCI,
+  seven layers), fast nodes' own balances were left unsolved 6.9 million times in a year and the water
+  network took 91 % of the fast step. With each face started from its last head it takes 46 %, the
+  unsolved balances fall to 28,000, and the year runs 4.3 times faster.
 
 ### Added
 
