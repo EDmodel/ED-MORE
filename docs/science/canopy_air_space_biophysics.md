@@ -158,7 +158,7 @@ the snow sublimation, to the source before the box is stepped.
 
 The box has two forms, one for each integrator. `cas_box_step_implicit` is the backward-Euler box
 commit of each ESDIRK2 stage (`ed_fast_integ_stage`); `cas_box_time_deriv` is the explicit
-right-hand side the RK45 stepper integrates (`surface_derivs`, `ed_fast_integ_derivs`). Both take one
+right-hand side the RK45 stepper integrates (`canopy_air_tendency`, `ed_fast_integ_derivs`). Both take one
 record, `cas_env_t`, with the pre-assembled sources and the dry-air mass, conductances and atmospheric
 boundary conditions. Any scheme-specific adjustment is folded into the source by the driver, so the box
 math is shared by both schemes.

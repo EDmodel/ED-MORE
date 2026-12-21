@@ -59,6 +59,15 @@ module ed_fast_integ_water_derivs
    !--- The most stores that evaporate: every porous layer and the top soil layer.
    integer(ik), parameter :: N_EVAP_MAX = N_POROUS + 1_ik
 
+   !---~---
+   !   A core node's Kirchhoff state at its own head (node_kirchhoff): Phi [m2/s], dPhi/dh [m/s],
+   ! K [m/s] and dK/dh [1/s]. A network's evaluation reads each node's once and hands it to the
+   ! face above the node and the face below it (kirchhoff_face).
+   !---~---
+   type :: kirchhoff_point_t
+      real(wp) :: phi, dphi, k, dk
+   end type kirchhoff_point_t
+
 contains
 
    !---~---
@@ -192,6 +201,7 @@ contains
       real(wp) :: psi_w, dpsi_w, u_sum, dqb_sum, du_dpsi(profile%n_active), du_dk(profile%n_active)
       integer(ik) :: m
       logical  :: is_cut(size(tau_soil))
+      type(kirchhoff_point_t) :: own(size(tau_soil))   ! each core node's at its own head; the pond's unread
 
       nsl   = profile%n_active
       n_porous = drive%porous%n
@@ -235,12 +245,21 @@ contains
          end associate
       end do
 
-      !--- Down the chain: the pond to the top node, through the porous layers, between soil layers.
+      !---~---
+      !   Down the chain: the pond to the top node, through the porous layers, between soil layers.
+      ! Each porous and soil node's Kirchhoff state at its own head is read once, for the face above
+      ! it and the face below it; the pond has none.
+      !---~---
+      own(POND) = kirchhoff_point_t(0.0_wp, 0.0_wp, 0.0_wp, 0.0_wp)
+      do c = POND + 1_ik, nsoil
+         call node_kirchhoff(profile, drive, c, ev%psi_soil(c) / grav_head, own(c)%phi, own(c)%dphi, own(c)%k,      &
+                             own(c)%dk)
+      end do
       ev%face = 0.0_wp
       do c = 1_ik, nsoil - 1_ik
          ca = c
          cb = c + 1_ik
-         call kirchhoff_face(profile, drive, c, ev%psi_soil(ca), ev%psi_soil(cb), q, dq_pa, dq_pb)
+         call kirchhoff_face(profile, drive, c, ev%psi_soil(ca), ev%psi_soil(cb), q, dq_pa, dq_pb, own(ca), own(cb))
          dqa = dq_pa * ev%dpsi_soil(ca)
          dqb = dq_pb * ev%dpsi_soil(cb)
          ev%face_dqa(c) = dqa
@@ -406,12 +425,18 @@ contains
    !     half conducts 1e16 times the other (a frozen litter over a thawed soil), the face's head
    !     to round-off still leaves the conducting half's flow off by more than the whole flow.
    !---~---
-   pure subroutine kirchhoff_face(profile, drive, c, psi_a, psi_b, q, dq_pa, dq_pb)
+   pure subroutine kirchhoff_face(profile, drive, c, psi_a, psi_b, q, dq_pa, dq_pb, own_a, own_b)
       type(soil_profile_t), intent(in)  :: profile
       type(water_drive_t),  intent(in)  :: drive
       integer(ik),          intent(in)  :: c
       real(wp),             intent(in)  :: psi_a, psi_b            ! [MPa] the upper and lower nodes'
       real(wp),             intent(out) :: q, dq_pa, dq_pb
+      !---~---
+      !   The upper and lower nodes' Kirchhoff states at their own heads, if the caller has them (a
+      ! network's evaluation reads each node's once for both of its faces); else they are read
+      ! here. The pond's is not used.
+      !---~---
+      type(kirchhoff_point_t), optional, intent(in) :: own_a, own_b
       real(wp)    :: ha, hb, hp, l_a, l_b, ll, f, fn, lo, hi, g, dg, ga, gb, qa, qb, aa, af, bf, bb, dq_ha, dq_hb
       real(wp)    :: pa, dpa, ka, dka, pb, dpb, kb, dkb, paf, dpaf, kaf, dkaf, pbf, dpbf, kbf, dkbf
       real(wp)    :: gr, gr_u, gr_l, gra, gra_u, gra_l, grb, grb_u, grb_l
@@ -421,7 +446,7 @@ contains
       call half_cells(profile, drive, c, l_a, l_b)
       if (c == POND) then
          !--- The pond: the top node's half-cell from the pond's head, at zero head below it (the slack).
-         call node_kirchhoff(profile, drive, c + 1_ik, hb, pb, dpb, kb, dkb)
+         call own_state(c + 1_ik, hb, own_b, pb, dpb, kb, dkb)
          hp = ha
          if (ha < 0.0_wp) hp = 0.0_wp
          call node_kirchhoff(profile, drive, c + 1_ik, hp, pa, dpa, ka, dka)
@@ -431,9 +456,13 @@ contains
          dq_hb = -dpb / l_b + gr_l
          if (hp /= ha) q = q + dq_ha * ha                     ! the line at zero head, carried on below it
       else if (same_material(profile, drive, c)) then
-         !--- One material: one path over both halves.
-         call node_kirchhoff(profile, drive, c, ha, pa, dpa, ka, dka)
-         call node_kirchhoff(profile, drive, c, hb, pb, dpb, kb, dkb)
+         !--- One material: one path over both halves, so the lower node's state at its head is this material's.
+         call own_state(c, ha, own_a, pa, dpa, ka, dka)
+         if (present(own_b)) then
+            call own_state(c + 1_ik, hb, own_b, pb, dpb, kb, dkb)
+         else
+            call node_kirchhoff(profile, drive, c, hb, pb, dpb, kb, dkb)
+         end if
          ll = l_a + l_b
          call half_gravity(profile, drive, c, ha, hb, ll, pa, dpa, dka, gr, gr_u, gr_l)
          q     = (pa - pb) / ll + gr
@@ -448,8 +477,8 @@ contains
          ! conductivities, kept in the bracket, which each evaluation narrows; a step that leaves it
          ! halves it, geometrically in |h| where the heads are far below zero.
          !---~---
-         call node_kirchhoff(profile, drive, c, ha, pa, dpa, ka, dka)
-         call node_kirchhoff(profile, drive, c + 1_ik, hb, pb, dpb, kb, dkb)
+         call own_state(c, ha, own_a, pa, dpa, ka, dka)
+         call own_state(c + 1_ik, hb, own_b, pb, dpb, kb, dkb)
          lo = min(ha, hb - l_b)
          hi = max(ha + l_a, hb)
          ga = ka / l_a
@@ -493,6 +522,22 @@ contains
       q     = rho_h2o * q
       dq_pa = rho_h2o * dq_ha / grav_head
       dq_pb = rho_h2o * dq_hb / grav_head
+   contains
+      !--- Node n's Kirchhoff state at its own head h: the caller's (own), if given, else read here.
+      pure subroutine own_state(n, h, own, phi, dphi, k, dk)
+         integer(ik),                       intent(in)  :: n
+         real(wp),                          intent(in)  :: h
+         type(kirchhoff_point_t), optional, intent(in)  :: own
+         real(wp),                          intent(out) :: phi, dphi, k, dk
+         if (present(own)) then
+            phi  = own%phi
+            dphi = own%dphi
+            k    = own%k
+            dk   = own%dk
+         else
+            call node_kirchhoff(profile, drive, n, h, phi, dphi, k, dk)
+         end if
+      end subroutine own_state
    end subroutine kirchhoff_face
 
    !---~---
@@ -775,6 +820,8 @@ contains
       real(wp) :: vp(N_EVAP_MAX), vdp(N_EVAP_MAX), vw(N_EVAP_MAX), vdw(N_EVAP_MAX), kdum, dkdum
       real(wp) :: e_vap(N_EVAP_MAX), de_vap(N_EVAP_MAX, N_EVAP_MAX)
       integer(ik) :: nsl, soff, nsoil, k, i, m, j
+      type(kirchhoff_point_t) :: own_c, own_n   ! node c's and a neighbour's Kirchhoff state at its own head
+      logical  :: above_on, below_on            ! the faces to the node above and below carry flow
       nsl   = profile%n_active
       soff  = 1_ik + drive%porous%n
       nsoil = soff + nsl
@@ -783,26 +830,39 @@ contains
       dinflow = 0.0_wp
       d_up    = 0.0_wp
       d_down  = 0.0_wp
-      !--- The faces to the neighbours, held at their unknowns: (potential, its slope, water, its slope, K, its slope).
-      if (c > 1_ik) then
-         if (.not. (cut(c) .or. cut(c - 1_ik))) then
-            call core_node_relations(profile, drive, c - 1_ik, tau_soil(c - 1_ik), above(1), above(2), above(3),     &
-                                     above(4), above(5), above(6))
-            call kirchhoff_face(profile, drive, c - 1_ik, above(1), psi, q, dq_pa, dq_pb)
-            inflow  = inflow + q
-            dinflow = dinflow + dq_pb * dpsi
-            d_up    = -dq_pa * above(2)
-         end if
+      !---~---
+      !   The faces to the neighbours, held at their unknowns: (potential, its slope, water, its
+      ! slope, K, its slope), and each node's Kirchhoff state at its own head, node c's read once
+      ! for both of its faces (the pond has none).
+      !---~---
+      above_on = .false.
+      below_on = .false.
+      if (c > 1_ik) above_on = .not. (cut(c) .or. cut(c - 1_ik))
+      if (c < nsoil) below_on = .not. (cut(c) .or. cut(c + 1_ik))
+      own_c = kirchhoff_point_t(0.0_wp, 0.0_wp, 0.0_wp, 0.0_wp)
+      own_n = own_c
+      if (c > POND .and. (above_on .or. below_on))                                                               &
+         call node_kirchhoff(profile, drive, c, psi / grav_head, own_c%phi, own_c%dphi, own_c%k, own_c%dk)
+      if (above_on) then
+         call core_node_relations(profile, drive, c - 1_ik, tau_soil(c - 1_ik), above(1), above(2), above(3),        &
+                                  above(4), above(5), above(6))
+         if (c - 1_ik > POND)                                                                                      &
+            call node_kirchhoff(profile, drive, c - 1_ik, above(1) / grav_head, own_n%phi, own_n%dphi, own_n%k,     &
+                                own_n%dk)
+         call kirchhoff_face(profile, drive, c - 1_ik, above(1), psi, q, dq_pa, dq_pb, own_n, own_c)
+         inflow  = inflow + q
+         dinflow = dinflow + dq_pb * dpsi
+         d_up    = -dq_pa * above(2)
       end if
-      if (c < nsoil) then
-         if (.not. (cut(c) .or. cut(c + 1_ik))) then
-            call core_node_relations(profile, drive, c + 1_ik, tau_soil(c + 1_ik), below(1), below(2), below(3),     &
-                                     below(4), below(5), below(6))
-            call kirchhoff_face(profile, drive, c, psi, below(1), q, dq_pa, dq_pb)
-            inflow  = inflow - q
-            dinflow = dinflow - dq_pa * dpsi
-            d_down  = dq_pb * below(2)
-         end if
+      if (below_on) then
+         call core_node_relations(profile, drive, c + 1_ik, tau_soil(c + 1_ik), below(1), below(2), below(3),        &
+                                  below(4), below(5), below(6))
+         call node_kirchhoff(profile, drive, c + 1_ik, below(1) / grav_head, own_n%phi, own_n%dphi, own_n%k,         &
+                             own_n%dk)
+         call kirchhoff_face(profile, drive, c, psi, below(1), q, dq_pa, dq_pb, own_c, own_n)
+         inflow  = inflow - q
+         dinflow = dinflow - dq_pa * dpsi
+         d_down  = dq_pb * below(2)
       end if
       dsrc = 0.0_wp
       call node_sources(profile, soil, drive, c, psi, dpsi, kc, dkc, inflow, dsrc, qbot)

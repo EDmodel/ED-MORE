@@ -982,6 +982,20 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   time (starting its polygon, mostly the census read, fell from 13 to 1.3 s; the daily slow step from
   3.0 to 2.2 s); example 06's region 06 over January and February 9 % less CPU and 8 % less wall time;
   a 10-day BCI run on one thread 8–10 % less. (#137)
+- Work the fast step, the slow step and the output did twice is done once. The water network keeps
+  its start's evaluation when no node's own solve moved a node, finds the woods' potentials only where a
+  soil layer's own solve reads them, and reads each node's Kirchhoff state at its own head once per
+  evaluation. The start-of-step transpiration demand solves the leaves alone, without the wood, whose
+  result nothing read. The surface-layer solve keeps the sweep it settled on. The march keeps one vapour
+  export (the whole-water ledger's was a copy of it), computes the canopy-air box tendencies only for
+  RK45, which reads them, and has one routine each for the stage Newton's residual, the ground's net
+  all-wave radiation and a ground node's vapour curve where its balance ends. A tower's pre-pass gathers
+  each patch's canopy alone, and a patch-fusion pass that fused none leaves the stand as it is. The output
+  reads a variable once per step for all of its daily, monthly and annual tiers, with the cohorts'
+  weights and their slots in the month's order found once per step, and the cohort and patch diagnostic
+  blocks share one lifecycle. Bit for bit. BCI's year on 40 threads takes 7 % less CPU and 5 % less wall
+  time; example 06's region 06 over January and February 7 % less CPU and 5 % less wall time; a 10-day
+  BCI run on one thread 9 % less. (#138)
 - The heat through the soil column's bottom (`mean_heat_bottom_py`), the throughfall (`mean_throughfall_py`) and
   the ecosystem and autotrophic respiration (`mean_reco_py`, `mean_raut_py`) are summed from the fluxes that make
   them, not formed as a budget's remainder: the bottom face's heat as the soil heat booked it, the rain and snow

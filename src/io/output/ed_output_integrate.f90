@@ -15,7 +15,7 @@ module ed_output_integrate
                                    pending_record_t, record_queue_t, AGG_MEAN, AGG_RATE, AGG_LAST, AGG_TMEAN,     &
                                    DIM_SCALAR, DIM_COHORT, DIM_PATCH,                                             &
                                    DIM_SOIL, DIM_SOIL_PATCH, slab_col, slab_var
-   use ed_state_reduce,     only : MISSING_VALUE, N_WEIGHT
+   use ed_state_reduce,     only : MISSING_VALUE, N_WEIGHT, cohort_weights
    use ed_polygon_state_vars, only : polygon_t
    use ed_constants,     only : n_soil_layer_max
    use ed_diag_vars,          only : N_CO_FAST_ROWS
@@ -28,7 +28,7 @@ module ed_output_integrate
    public :: alloc_integ_buffer, reset_buffer, integrate_scalar, integrate_slab
    public :: normalize_scalar, normalize_slab
    public :: output_tick, output_integrate, output_integrate_fast, close_tier
-   public :: write_order, find_ids, queue_pending
+   public :: write_order, find_ids, month_slots, queue_pending
 
 contains
 
@@ -46,9 +46,22 @@ contains
       type(calendar_step_t),  intent(in)    :: step
       real(wp),               intent(in)    :: dt_slow, dt_fast   ! [s] the slow step, a fast sub-step
       integer(ik) :: isub
+      integer(ik) :: at_staged(max(bufs%fast_n_cohort, 1_ik))   ! each staged cohort's slot in the month's order
+      integer(ik) :: at_live(max(poly%cohort%n, 1_ik))          ! each live cohort's
+      !---~---
+      !   The staged cohorts' slots and the live stand's, found once for all the sub-steps: neither
+      ! the staging nor the stand changes within the step. The staged cohorts are placed first,
+      ! as the first sub-step folded meets them.
+      !---~---
+      at_staged = 0_ik
+      at_live   = 0_ik
+      if (files%cohort_axis .and. bufs%fast_ready .and. (files%reg%nidx(TIER_FAST) > 0_ik .or. files%diel_live)) then
+         call month_slots(files, bufs, bufs%fast_cohort_id(1:bufs%fast_n_cohort), at_staged)
+         call month_slots(files, bufs, poly%cohort%global_id(1:poly%cohort%n), at_live)
+      end if
       if (bufs%fast_ready .and. files%reg%nidx(TIER_FAST) > 0_ik) then
          do isub = 1_ik, bufs%n_fast_sub
-            call output_integrate_fast(files, bufs, isub, dt_fast, poly)
+            call output_integrate_fast(files, bufs, isub, dt_fast, at_staged, poly, at_live)
             bufs%fast_step_total = bufs%fast_step_total + 1_ik
             if (mod(bufs%fast_step_total, max(files%fast_interval_steps, 1_ik)) == 0_ik)          &
                call close_tier(files, bufs, TIER_FAST)
@@ -60,7 +73,7 @@ contains
       !---~---
       if (bufs%fast_ready .and. files%diel_live) then
          do isub = 1_ik, bufs%n_fast_sub
-            call output_integrate_diel(files, bufs, poly, isub, dt_fast)
+            call output_integrate_diel(files, bufs, poly, isub, dt_fast, at_staged)
          end do
       end if
       call output_integrate(files, bufs, poly, step%start, dt_slow, step%new_day, step%new_month,     &
@@ -286,12 +299,14 @@ contains
       type(ed_time_t),        intent(in)    :: prev          ! the start of the step just taken
       real(wp),               intent(in)    :: dt
       logical,                intent(in)    :: is_new_day, is_new_month, is_new_year  ! its end left prev's period
-      integer(ik) :: t, j, k, n_out, nc
+      integer(ik) :: t, k, n_out, nc
       real(wp)    :: scal
       real(wp)    :: slab(max(files%max_slab, 1_ik))
       logical     :: vslab(max(files%max_slab, 1_ik))
       integer(ik) :: at_live(max(poly%cohort%n, 1_ik))    ! each live cohort's slot in the month's order
       integer(ik) :: at_staged(max(bufs%fast_n_cohort, 1_ik))
+      real(wp)    :: w_live(max(poly%cohort%n, 1_ik), N_WEIGHT)   ! the live cohorts' weights, each kind
+      logical     :: on_tier(files%reg%nvar)                      ! the variable is on a daily, monthly or annual tier
       if (.not. files%enabled) return
       !---~---
       !   The cohort and patch slabs are output.cohort_max and patch_max long. Stop at the step the
@@ -312,20 +327,28 @@ contains
          bufs%n_end = nc
       end if
       !---~---
-      !   Fold the step into the daily, monthly and annual tiers. The FAST tier is fed from the
-      ! staged sub-steps (output_integrate_fast).
+      !   Fold the step into the daily, monthly and annual tiers. A variable on several of them
+      ! is read once, with the live cohorts' weights formed once for all the step's variables,
+      ! and folded into each. The FAST tier is fed from the staged sub-steps
+      ! (output_integrate_fast).
       !---~---
+      on_tier = .false.
       do t = TIER_DAILY, N_FREQ
          if (files%reg%nidx(t) == 0_ik) cycle
+         on_tier(files%reg%idx_freq(1:files%reg%nidx(t), t)) = .true.
          if (.not. bufs%has_data(t)) bufs%t_open(t) = prev
-         do j = 1_ik, files%reg%nidx(t)
-            k = files%reg%idx_freq(j, t)
-            if (files%reg%var(k)%diel) cycle               ! folded from the sub-steps (output_integrate_diel)
-            if (files%reg%var(k)%snap_staged) then
-               call staged_snapshot(bufs, poly, files%reg%var(k), scal, slab, vslab, n_out)
-            else
-               call extract_variable(poly, bufs%diag, files%reg%var(k), scal, slab, vslab, n_out)
-            end if
+      end do
+      call cohort_weights(poly, w_live)
+      do k = 1_ik, files%reg%nvar
+         if (.not. on_tier(k)) cycle
+         if (files%reg%var(k)%diel) cycle                  ! folded from the sub-steps (output_integrate_diel)
+         if (files%reg%var(k)%snap_staged) then
+            call staged_snapshot(bufs, poly, files%reg%var(k), scal, slab, vslab, n_out)
+         else
+            call extract_variable(poly, bufs%diag, files%reg%var(k), scal, slab, vslab, n_out, cohort_w=w_live)
+         end if
+         do t = TIER_DAILY, N_FREQ
+            if (.not. bufs%buf(k,t)%active) cycle
             if (files%reg%var(k)%dim == DIM_SCALAR) then
                call integrate_scalar(bufs%buf(k,t), scal, dt)
             else if (files%reg%var(k)%dim == DIM_COHORT) then
@@ -338,6 +361,9 @@ contains
                call integrate_slab(bufs%buf(k,t), slab, n_out, dt, vslab)
             end if
          end do
+      end do
+      do t = TIER_DAILY, N_FREQ
+         if (files%reg%nidx(t) == 0_ik) cycle
          bufs%has_data(t) = .true.
          bufs%t_last(t) = time_advance_seconds(prev, dt)
       end do
@@ -577,19 +603,21 @@ contains
    ! the buffers' staging, never the polygon's live state (the end of the slow step by now),
    ! but for the axes' bookkeeping, which the slow step leaves as it was but for the order,
    ! and which is folded by cohort id like every cohort value (`poly`; without it, not read).
+   ! The cohorts' slots in the month's order are the caller's (month_slots), found once for
+   ! all the step's sub-steps.
    !---~---
-   subroutine output_integrate_fast(files, bufs, isub, dt, poly)
+   subroutine output_integrate_fast(files, bufs, isub, dt, at_staged, poly, at_live)
       type(output_files_t),   intent(in)    :: files
       type(output_buffers_t), intent(inout) :: bufs
       integer(ik),            intent(in)    :: isub
       real(wp),               intent(in)    :: dt
+      integer(ik),            intent(in)    :: at_staged(:)   ! each staged cohort's slot in the month's order
       type(polygon_t), optional, intent(in) :: poly
+      integer(ik),     optional, intent(in) :: at_live(:)     ! with poly: each live cohort's (the bookkeeping)
       integer(ik) :: j, k, n
       real(wp)    :: scal
       real(wp)    :: slab(max(files%max_slab, 1_ik))
       logical     :: valid(max(files%max_slab, 1_ik))
-      integer(ik) :: at_staged(max(bufs%fast_n_cohort, 1_ik))   ! each staged cohort's slot in the month's order
-      integer(ik), allocatable :: at_live(:)                    ! each live cohort's (the bookkeeping)
       if (.not. files%enabled) return
       if (files%reg%nidx(TIER_FAST) == 0_ik) return
       !---~---
@@ -600,13 +628,6 @@ contains
          call cap_exceeded('cohort', bufs%fast_n_cohort, files%cohort_max)
       if (files%patch_axis .and. bufs%fast_n_patch > files%patch_max)                              &
          call cap_exceeded('patch', bufs%fast_n_patch, files%patch_max)
-      if (files%cohort_axis) then
-         call month_slots(files, bufs, bufs%fast_cohort_id(1:bufs%fast_n_cohort), at_staged)
-         if (present(poly)) then
-            allocate(at_live(max(poly%cohort%n, 1_ik)))
-            call month_slots(files, bufs, poly%cohort%global_id(1:poly%cohort%n), at_live)
-         end if
-      end if
       if (.not. bufs%has_data(TIER_FAST)) bufs%t_open(TIER_FAST) = bufs%fast_time(isub)
       do j = 1_ik, files%reg%nidx(TIER_FAST)
          k = files%reg%idx_freq(j, TIER_FAST)
@@ -636,23 +657,22 @@ contains
    !---~---
    !   Fold one staged sub-step (isub) into its bin of the coarse tiers' mean diel cycles (the
    ! bin of the hour the sub-step starts in), each read from the staging as the F tier reads
-   ! it, a cohort value into its cohort's slot of the month.
+   ! it, a cohort value into its cohort's slot of the month (at_staged, output_tick's).
    !---~---
-   subroutine output_integrate_diel(files, bufs, poly, isub, dt)
+   subroutine output_integrate_diel(files, bufs, poly, isub, dt, at_staged)
       type(output_files_t),   intent(in)    :: files
       type(output_buffers_t), intent(inout) :: bufs
       type(polygon_t),        intent(in)    :: poly
       integer(ik),            intent(in)    :: isub
       real(wp),               intent(in)    :: dt
+      integer(ik),            intent(in)    :: at_staged(:)   ! each staged cohort's slot in the month's order
       integer(ik) :: t, j, k, n, i, bin
       real(wp)    :: scal
       real(wp)    :: slab(max(files%max_slab, 1_ik))
       logical     :: valid(max(files%max_slab, 1_ik))
       real(wp)    :: xm(max(files%cohort_max, 1_ik))
       logical     :: vm(max(files%cohort_max, 1_ik))
-      integer(ik) :: at_staged(max(bufs%fast_n_cohort, 1_ik))   ! each staged cohort's slot in the month's order
       if (.not. files%enabled) return
-      if (files%cohort_axis) call month_slots(files, bufs, bufs%fast_cohort_id(1:bufs%fast_n_cohort), at_staged)
       bin = bufs%fast_time(isub)%hour / (24_ik / files%n_diel) + 1_ik
       do t = TIER_DAILY, N_FREQ
          do j = 1_ik, files%reg%nidx(t)

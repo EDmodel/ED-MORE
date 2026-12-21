@@ -12,7 +12,7 @@ module ed_fast_diag
    use ed_therm_lib,            only : specific_humidity_to_vpd, mixing_ratio_to_specific_humidity
    use ed_calendar,             only : ed_time_t, time_advance_seconds
    use ed_output_types,         only : output_buffers_t
-   use ed_state_reduce,         only : W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB, N_WEIGHT
+   use ed_state_reduce,         only : cohort_weights, N_WEIGHT
    use ed_diag_vars,            only : N_CO_FAST_ROWS, N_PA_ROWS, patch_diag_block, polygon_diag_block, PA_LE, PA_H, &
                                        PA_RNET, PA_SW_GROUND,                                                    &
                                        PA_LW_GROUND, PA_SW_IN_VIS, PA_SW_IN_NIR, PA_SW_UP_VIS, PA_SW_UP_NIR,     &
@@ -35,7 +35,7 @@ module ed_fast_diag
                                        PA_Z_CAS_TOP, PY_SW_IN, PY_PRECIP, PY_TAIR, PY_QAIR, PY_PSURF, PY_WIND,   &
                                        PY_LWDOWN, PY_PAR_BEAM, PY_PAR_DIFFUSE, PY_NIR_BEAM, PY_NIR_DIFFUSE,      &
                                        PY_SNOWFALL, PY_CO2, PY_COSZ, PY_RHO_AIR, PY_RAINF, N_PY_ROWS,            &
-                                       expand_cohort_diag, expand_patch_diag, site_diag_block, SI_SW_IN,         &
+                                       expand_diag_block, site_diag_block, SI_SW_IN,                            &
                                        SI_PAR_BEAM, SI_NIR_BEAM, SI_LWDOWN, SI_TAIR, SI_QAIR, SI_PSURF,          &
                                        SI_RHO_AIR, N_SI_ROWS
    use ed_met_types,            only : met_forcing_t
@@ -67,11 +67,11 @@ contains
       integer(ik) :: ip, is, isub, ks, nl, npatch, nc
       npatch = poly%patch%n
       if (poly%cohort%diag%active) then
-         call expand_cohort_diag(poly%cohort%diag, max(poly%cohort%n, 1_ik))
+         call expand_diag_block(poly%cohort%diag, max(poly%cohort%n, 1_ik))
          poly%cohort%diag%n = poly%cohort%n
       end if
       if (poly%patch%diag%active) then
-         call expand_patch_diag(poly%patch%diag, max(npatch, 1_ik))
+         call expand_diag_block(poly%patch%diag, max(npatch, 1_ik))
          poly%patch%diag%n = npatch
       end if
       if (.not. do_fast) return
@@ -103,10 +103,7 @@ contains
       nc = poly%cohort%n
       if (nc > 0_ik) then
          out_bufs%fast_cohort_id(1:nc)                = poly%cohort%global_id(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_NPLANT)     = poly%cohort%nplant(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_LEAF_AREA)  = poly%cohort%nplant(1:nc) * poly%cohort%leaf_area(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_BASAL_AREA) = poly%cohort%nplant(1:nc) * poly%cohort%basal_area(1:nc)
-         out_bufs%fast_cohort_w(1:nc, W_AGB)        = poly%cohort%nplant(1:nc) * poly%cohort%agb(1:nc)
+         call cohort_weights(poly, out_bufs%fast_cohort_w(1:nc, :))
       end if
       out_bufs%fast_site = 0.0_wp
       out_bufs%fast_soil_temp = 0.0_wp

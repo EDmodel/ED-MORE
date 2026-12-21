@@ -555,8 +555,9 @@ contains
       integer(ik),         intent(out) :: n_out
       real(wp), optional,  intent(in)  :: cohort_x(:)   ! a cohort field to reduce in place of the live one
                                                         ! (a staged sub-step's row, for a snapshot)
-      real(wp), optional,  intent(in)  :: cohort_w(:,:) ! with cohort_x: the weights the fast loop used
-                                                        ! (cohort, W_NPLANT:W_AGB), in the live order
+      real(wp), optional,  intent(in)  :: cohort_w(:,:) ! the cohorts' weights (cohort, W_NPLANT:W_AGB), in the
+                                                        ! live order: with cohort_x the fast loop's, else the
+                                                        ! stand's formed once per step (cohort_weights)
       real(wp), optional,  intent(in)  :: soil_theta(:,:), soil_fliq(:,:)   ! a staged sub-step's soil columns
                                                         ! (n_soil_layer_max, patch), in place of the live ones
       real(wp)    :: x(max(poly%cohort%n, poly%patch%n, 1_ik))

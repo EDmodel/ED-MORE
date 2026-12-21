@@ -441,6 +441,7 @@ contains
       logical  :: at_once(water%nsoil)     ! each core node that relaxes at once (classify_fast)
       logical  :: ok, cut_new(water%nsoil), taken
       logical  :: chopped                  ! chop_at_kinks shortened the step
+      real(wp) :: start_soil(water%nsoil)  ! the core nodes' unknowns before their own solves at the start
 
       converged = .false.
       iters = 0_ik
@@ -469,10 +470,21 @@ contains
       cut  = cut .or. held_out
       fast = fast .and. .not. cut
       call fast_blocks(t_relax, at_once, fast)
+      !---~---
+      !   The eliminated and detached nodes' own solves, then the network again where they moved it.
+      ! The start's evaluation already is the network at these unknowns when no node is detached (it
+      ! joined every face) and no own solve moved its node (an empty pond that starts at its slack
+      ! already balances), so it stands.
+      !---~---
       if (any(fast) .or. any(cut)) then
-         water%start_ready = .false.
-         call evaluate(tau_soil, tau_coh, i_sol)
-         call count_evaluation(counts, SC_WATER_EVAL_CLASS, profile, drive, water%nsoil)
+         start_soil = tau_soil
+         call solve_own_balances(tau_soil, tau_coh)
+         if (any(cut) .or. any(tau_soil /= start_soil)) then
+            water%start_ready = .false.
+            call water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, water%ev(i_sol), water%sys,     &
+                              .true., cut)
+            call count_evaluation(counts, SC_WATER_EVAL_CLASS, profile, drive, water%nsoil)
+         end if
       end if
       call water_residual(water%state, h, water%ev(i_sol), atol, scale_soil, scale_coh, res_soil, res_coh,      &
                           merit, worst, worst_at, cut)
@@ -637,11 +649,24 @@ contains
       subroutine evaluate(ts, tc, i_ev)
          real(wp),    intent(inout) :: ts(:), tc(:,:)
          integer(ik), intent(in)    :: i_ev
+         call solve_own_balances(ts, tc)
+         call water_derivs(static, profile, soil, hyd, drive, ts, tc, water%ev(i_ev), water%sys, .true., cut)
+      end subroutine evaluate
+
+      !---~---
+      !   evaluate's first part: each detached node's own solve and each block of eliminated nodes',
+      ! the others held. Only a soil layer's own balance reads the woods' potentials (its roots'
+      ! uptake), not the pond's or a porous layer's, so they are found only where one is solved.
+      !---~---
+      subroutine solve_own_balances(ts, tc)
+         real(wp),    intent(inout) :: ts(:)
+         real(wp),    intent(in)    :: tc(:,:)
          real(wp)    :: psi_wood(water%ncoh), node_tol(water%nsoil)
          integer(ik) :: c, c2
          logical     :: solved, swept
          if (any(fast) .or. any(cut)) then
-            call wood_potentials(static, hyd, tc, psi_wood)
+            c = 2_ik + drive%porous%n                ! the top soil layer
+            if (any(fast(c:)) .or. any(cut(c:))) call wood_potentials(static, hyd, tc, psi_wood)
             node_tol = NODE_SOLVE_SHARE * NEWTON_TOL * atol * scale_soil / h
             c = 1_ik
             do while (c <= water%nsoil)
@@ -668,8 +693,7 @@ contains
                end if
             end do
          end if
-         call water_derivs(static, profile, soil, hyd, drive, ts, tc, water%ev(i_ev), water%sys, .true., cut)
-      end subroutine evaluate
+      end subroutine solve_own_balances
 
    end subroutine water_newton_substep
 

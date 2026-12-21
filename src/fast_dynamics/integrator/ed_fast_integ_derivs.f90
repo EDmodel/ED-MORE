@@ -33,7 +33,7 @@ module ed_fast_integ_derivs
    implicit none
    private
 
-   public :: surface_derivs, canopy_demand, march_derivs, cas_conductances, canopy_air_bflux
+   public :: surface_derivs, canopy_demand, march_derivs, cas_conductances, canopy_air_bflux, canopy_air_tendency
 
 contains
 
@@ -85,10 +85,10 @@ contains
 
    !---~---
    !   surface_derivs -- the CAS surface-block RHS (leaf/wood energy balance + the ground's surface
-   ! exchange + the three CAS twins), side-effect-free. Every tissue's turbulent flux is linearized
-   ! about the current tcas, and its net longwave is held over the step
-   ! (docs/science/vegetation_energy_dynamics.md eqs. (1)-(2)); the twins' tendencies are
-   ! docs/science/canopy_air_space_biophysics.md eq. (1).
+   ! exchange + the sources of the three CAS twins), side-effect-free. Every tissue's turbulent flux
+   ! is linearized about the current tcas, and its net longwave is held over the step
+   ! (docs/science/vegetation_energy_dynamics.md eqs. (1)-(2)); the twins' tendencies from these
+   ! sources (docs/science/canopy_air_space_biophysics.md eq. (1)) are canopy_air_tendency's.
    !---~---
    pure subroutine surface_derivs(y, cas, tissue, veg_surface, ground, t_ground, n, f, counts)
       type(surface_state_t),        intent(in)  :: y
@@ -108,8 +108,6 @@ contains
       real(wp)    :: tcas, qcas, qsat_c
       real(wp)    :: coh_h, coh_qw, coh_transp, coh_rnet, coh_surface_evap   ! the canopy's, into the canopy air
       type(surface_env_t) :: senv      ! the ground surface's surroundings at this evaluation
-      real(wp)    :: gah_l, gaw_l, gac_l      ! the conductances this evaluation uses
-      type(cas_env_t) :: cas_env
       integer(ik) :: k, n_sweep
 
       call canopy_tissue_part(y, cas, tissue, veg_surface, n, f, tcas, qcas, qsat_c, coh_h, coh_qw, coh_transp,       &
@@ -153,32 +151,41 @@ contains
                             f%cond, f%cond_enth)
       f%src_vap  = f%src_vap  - f%cond
       f%src_enth = f%src_enth - f%cond_enth
-
-      !---~---
-      !   CAS box tendencies (shared kernel; the condensation adjustment above is folded into
-      ! src_enth/src_vap, so the box math is scheme-agnostic).
-      !---~---
-      cas_env = cas%box
-      cas_env%surface_enthalpy_source = f%src_enth
-      cas_env%surface_vapor_source    = f%src_vap
-      cas_env%biotic_co2_source       = cas%nee_biotic
-      !---~---
-      !   The CAS <-> atmosphere conductances follow the live canopy-air state: RK45 re-solves them
-      ! here. ESDIRK2 arrives with mo_live cleared on its stage copy, having solved once for the
-      ! stage, so its Newton's residual evaluations reuse that value.
-      !---~---
-      call cas_conductances(cas, y%cas_enthalpy, y%cas_mixr, gah_l, gaw_l, gac_l, counts)
-      cas_env%atm_conductance_enthalpy = gah_l
-      cas_env%atm_conductance_vapor    = gaw_l
-      cas_env%atm_conductance_co2      = gac_l
-      call cas_box_time_deriv(y%cas_enthalpy, y%cas_mixr, y%cas_co2, cas_env,                 &
-                                 f%d_cas_enthalpy, f%d_cas_mixr, f%d_cas_co2)
    end subroutine surface_derivs
 
    !---~---
-   !   The canopy's demand at one canopy-air state: each cohort's wood and leaf energy balance, its
-   ! transpiration and its surface water's evaporation, without the ground, whose exchange the
-   ! tissues' does not depend on (surface_derivs is this and the ground and the canopy air).
+   !   The canopy air's box tendencies at one state, from a surface evaluation's sources there
+   ! (surface_derivs'; the condensation is folded into them, so the box math is scheme-agnostic),
+   ! by the shared box kernel, and the conductances to the atmosphere it used, which follow the
+   ! live canopy-air state (cas_conductances). The explicit march's: ESDIRK2's stage commits its
+   ! box from the Newton's solution instead (cas_box_commit).
+   !---~---
+   pure subroutine canopy_air_tendency(y, cas, surf_tend, d_enthalpy, d_mixr, d_co2, g_atm_heat, g_atm_vapour,    &
+                                       g_atm_co2, counts)
+      type(surface_state_t), intent(in)  :: y
+      type(cas_boundary_t),  intent(in)  :: cas
+      type(surface_tend_t),  intent(in)  :: surf_tend
+      real(wp),              intent(out) :: d_enthalpy, d_mixr, d_co2   ! [J/kg/s], [kg/kg/s] per kg of dry air, [umol/mol/s]
+      real(wp),              intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2   ! the conductances used
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the surface layer's re-solve (ed_numerics_diagnostics)
+      type(cas_env_t) :: cas_env
+      cas_env = cas%box
+      cas_env%surface_enthalpy_source = surf_tend%src_enth
+      cas_env%surface_vapor_source    = surf_tend%src_vap
+      cas_env%biotic_co2_source       = cas%nee_biotic
+      call cas_conductances(cas, y%cas_enthalpy, y%cas_mixr, g_atm_heat, g_atm_vapour, g_atm_co2, counts)
+      cas_env%atm_conductance_enthalpy = g_atm_heat
+      cas_env%atm_conductance_vapor    = g_atm_vapour
+      cas_env%atm_conductance_co2      = g_atm_co2
+      call cas_box_time_deriv(y%cas_enthalpy, y%cas_mixr, y%cas_co2, cas_env, d_enthalpy, d_mixr, d_co2)
+   end subroutine canopy_air_tendency
+
+   !---~---
+   !   The canopy's demand at one canopy-air state: each cohort's leaf energy balance, its
+   ! transpiration and its surface water's evaporation, without the wood and the ground, which a
+   ! leaf's balance does not read (surface_derivs is the leaves, the wood, the ground and the
+   ! canopy air). Of the record it fills, the leaves' members are the result; each wood is left at
+   ! its start-of-step temperature, exchanging nothing.
    !---~---
    pure subroutine canopy_demand(y, cas, tissue, veg_surface, n, f, counts)
       type(surface_state_t),    intent(in)    :: y
@@ -190,7 +197,7 @@ contains
       type(solver_counts_t), optional, intent(inout) :: counts  ! the tissue sweep's work (ed_numerics_diagnostics)
       real(wp) :: tcas, qcas, qsat_c, coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet
       call canopy_tissue_part(y, cas, tissue, veg_surface, n, f, tcas, qcas, qsat_c, coh_h, coh_qw, coh_transp,       &
-                              coh_surface_evap, coh_rnet, counts)
+                              coh_surface_evap, coh_rnet, counts, leaf_only=.true.)
    end subroutine canopy_demand
 
    !---~---
@@ -201,7 +208,7 @@ contains
    ! tissues saw, and the canopy's sums.
    !---~---
    pure subroutine canopy_tissue_part(y, cas, tissue, veg_surface, n, f, tcas, qcas, qsat_c, coh_h, coh_qw,       &
-                                      coh_transp, coh_surface_evap, coh_rnet, counts)
+                                      coh_transp, coh_surface_evap, coh_rnet, counts, leaf_only)
       type(surface_state_t),    intent(in)    :: y
       type(cas_boundary_t),     intent(in)    :: cas
       type(plant_energy_env_t), intent(in)    :: tissue
@@ -211,6 +218,7 @@ contains
       real(wp),                 intent(out)   :: tcas, qcas, qsat_c                    ! [K], [kg/kg], [kg/kg]
       real(wp),                 intent(out)   :: coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet
       type(solver_counts_t), optional, intent(inout) :: counts
+      logical,               optional, intent(in)    :: leaf_only   ! the leaves alone (canopy_tissue_energy)
       real(wp) :: dqdt, qsat_i, dqdt_i
       call ensure_surface_tend(f, n)
       tcas   = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_mixr)
@@ -227,7 +235,7 @@ contains
       call canopy_tissue_energy(tissue, veg_surface, tcas, qcas, qsat_c, dqdt, qsat_i, dqdt_i, cas%rho, n,            &
                                 f%leaf_temp, f%wood_temp, f%leaf_latent, f%wood_latent, f%transp_c,                  &
                                 f%leaf_surface_evap, f%wood_surface_evap, coh_h, coh_qw, coh_transp, coh_surface_evap, &
-                                coh_rnet, film_cut=f%film_cut, counts=counts)
+                                coh_rnet, film_cut=f%film_cut, counts=counts, leaf_only=leaf_only)
    end subroutine canopy_tissue_part
 
    !---~---
@@ -287,7 +295,6 @@ contains
       bf%soil_wat_out  = 0.0_wp
       bf%whole_enth_out = g_atm_heat*(cas_enthalpy - frozen%cas%box%atm_enthalpy)
       bf%whole_wat_in  = 0.0_wp
-      bf%whole_wat_out = g_atm_vapour*(cas_mixr - frozen%cas%box%atm_mixing_ratio)
       bf%whole_cond    = surf_tend%cond                  ! put in the water layer, not lost
       bf%whole_cond_enth = surf_tend%cond_enth           ! exactly what surface_derivs debited from the CAS
       bf%stores        = surf_tend%stores
@@ -352,9 +359,8 @@ contains
       y_stage%cas_co2 = y%cas_co2
       call surface_derivs(y_stage, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground,                 &
                           t_ground, n, surf_tend, counts)
-      f%d_cas_enthalpy = surf_tend%d_cas_enthalpy
-      f%d_cas_mixr = surf_tend%d_cas_mixr
-      f%d_cas_co2 = surf_tend%d_cas_co2
+      call canopy_air_tendency(y_stage, frozen%cas, surf_tend, f%d_cas_enthalpy, f%d_cas_mixr, f%d_cas_co2,        &
+                               f%g_atm_heat, f%g_atm_vapour, f%g_atm_co2, counts)
       f%g_top = surf_tend%g_top
       f%leaf_temp(1:n) = surf_tend%leaf_temp(1:n)
 

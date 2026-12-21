@@ -36,7 +36,7 @@ module ed_state_reduce
 
    !--- The generic API (stage 3).
    public :: MISSING_VALUE, N_WEIGHT
-   public :: W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB
+   public :: W_NONE, W_NPLANT, W_LEAF_AREA, W_BASAL_AREA, W_AGB, cohort_weights
    public :: reduce_cohort_to_polygon, reduce_cohort_to_patch
    public :: reduce_cohort_to_pft, reduce_cohort_to_size
    public :: reduce_patch_to_polygon, reduce_patch_columns_to_sites, gather_patch_columns
@@ -69,9 +69,19 @@ contains
       if (n <= 0_ik) return
       if (present(w_given) .and. wkind /= W_NONE) then
          w(1:n) = w_given(1:n, wkind)
-         where (x(1:n) == MISSING_VALUE) w(1:n) = 0.0_wp
-         return
+      else
+         call stand_weight(poly, wkind, w)
       end if
+      where (x(1:n) == MISSING_VALUE) w(1:n) = 0.0_wp
+   end subroutine cohort_weight
+
+   !--- The live stand's weight of one kind, w(1:n) for its n cohorts (W_NONE: 1).
+   pure subroutine stand_weight(poly, wkind, w)
+      type(polygon_t), intent(in)    :: poly
+      integer(ik),     intent(in)    :: wkind
+      real(wp),        intent(inout) :: w(:)
+      integer(ik) :: n
+      n = poly%cohort%n
       select case (wkind)
       case (W_NPLANT)
          w(1:n) = poly%cohort%nplant(1:n)
@@ -84,8 +94,21 @@ contains
       case default
          w(1:n) = 1.0_wp                       ! W_NONE
       end select
-      where (x(1:n) == MISSING_VALUE) w(1:n) = 0.0_wp
-   end subroutine cohort_weight
+   end subroutine stand_weight
+
+   !---~---
+   !   Every weighted kind of the live stand at once, w(cohort, W_NPLANT:W_AGB): the fast loop
+   ! stages them for its sub-steps, and the output forms them once per step for all of the
+   ! step's variables (w_given), rather than once per variable.
+   !---~---
+   pure subroutine cohort_weights(poly, w)
+      type(polygon_t), intent(in)    :: poly
+      real(wp),        intent(inout) :: w(:,:)   ! (cohort, W_NPLANT:W_AGB)
+      integer(ik) :: wkind
+      do wkind = W_NPLANT, W_AGB
+         call stand_weight(poly, wkind, w(:, wkind))
+      end do
+   end subroutine cohort_weights
 
    !--- cohort -> polygon
 

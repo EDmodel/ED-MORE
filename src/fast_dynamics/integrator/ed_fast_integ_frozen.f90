@@ -822,8 +822,8 @@ contains
    !   transpiration_demand -- the start-of-step surface solve, at the state^n canopy air: each
    ! cohort's transpiration demand on the water network (docs/science/soil_plant_water.md §4).
    ! It takes the canopy air's exchange the pre-pass solved at that same state, so the
-   ! surface layer is not solved again, and the ground is not solved at all: the tissues'
-   ! exchange does not depend on it (canopy_demand).
+   ! surface layer is not solved again, and neither the wood nor the ground is solved at all: the
+   ! leaves' exchange does not depend on them (canopy_demand).
    ! The leaf is credited the liquid enthalpy of the sapflow that replaces its transpiration,
    ! as the stages will, estimated as if the sapflow matched it, and the surface is solved again.
    !---~---
