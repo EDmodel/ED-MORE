@@ -5,7 +5,7 @@ seasonally dry tropical forests of Central America with four plant functional ty
 density and hydraulic traits: deciduous with soft wood (Ds), deciduous (D), brevi-deciduous (BD) and
 evergreen (E). This example tries the same with ED-MORE. One parameter set for the four PFTs, set at Palo
 Verde (Costa Rica) in [example 05](../example05_forest_regeneration/README.md), regrows a forest from bare
-ground in 953 cells of their box, run as ten ED-MORE region runs. The last ten years are set against MODIS
+ground in 953 cells of their box, run as nine ED-MORE region runs. The last ten years are set against MODIS
 leaf area, and the same runs give the region's productivity, biomass, canopy height, tree density, water
 use and regrowth ([Additional results](#additional-results)).
 
@@ -20,8 +20,8 @@ composite is the mean of the cell's 500 m pixels that pass the QC filter and a 3
 and counts when at least a quarter of the pixels do. A year counts with at least six such months, a cell
 with at least three such years; 16 cells have fewer (all in southern Nicaragua, Costa Rica and Panama)
 and are blank in the MODIS row. Each simulated cell is drawn as the 0.3° block (3 × 3 ERA5-Land cells) it stands for; grey is
-land with no simulated cell. The leaf cover follows the rainfall as MODIS's does (r = 0.68 across
-cells); the peak leaf area is too high and too even (median 7.1 against 5.4, r = 0.03).
+land with no simulated cell. The leaf cover follows the rainfall as MODIS's does (r = 0.69 across
+cells); the peak leaf area is too high and too even (median 7.1 against 5.4, r = 0.02).
 
 ## The regional run
 
@@ -34,41 +34,46 @@ into 3 × 3-cell blocks from its south-west corner. In each block the cell with 
 the northern and then the eastern. A candidate must be a cell ED-MORE can run: valid forcing in the archive
 and a value in every map the run reads. **953 cells**, written as a 0/1 mask on the forcing grid.
 
-**The regions.** The cells run as ten region runs, each a box of the mask on a machine of its own: eight
-on nodes of 40 cores, two on 96 threads of a 128-core node. The boxes balance the cells' cost, not their
-counts: a wet cell grows many more cohorts and costs up to fifty times a dry one, so a box holds from 41
-cells (southern Panama) to 190 (Mexico north of 16.5° N). The boxes were cut by `--cost cell_hours.csv`, with
-the two larger nodes' regions given about twice the cost of the others.
+**The regions.** The cells run as nine region runs, each a box of the mask on a machine of its own: seven
+on nodes of 40 cores, two on nodes of 128 threads (two to a core). The boxes balance the cells' cost, not
+their counts: a wet cell grows many more cohorts and costs up to fourteen times a dry one, so a box holds
+from 41 cells (Panama) to 279 (Mexico north of 16.4° N and west of 92° W). The boxes were cut by
+`--cost cell_cost.csv`, with the two larger nodes' regions given 2.7 times the cost of the others.
 
 ### How the cells are split
 
 [`run_regions.py`](run_regions.py) halves the cells along the longer side of their box, again and again,
-until there is one box per region. Three things decide where it cuts.
+until there is one box per region, each cut where the cost's running sum reaches the first half's share.
+Three things decide where it cuts.
 
-- **A cell's cost follows its rainfall.** The stand a cell grows sets its cost, and the rain sets the stand:
-  a dry cell holds a sparse, low stand of few cohorts, a wet one a closed forest, and above about 3,000 mm
-  more rain adds little. `--cost rain` estimates each cell's cost from its mean annual rainfall
-  (`cell_rain.csv`, ERA5-Land 2003–2022, as `summarize_regions.py` computes it) with a saturating curve,
-  cost ∝ P^3.7 / (P^3.7 + 1500^3.7) with P in mm a year: half the wettest cell's cost at 1,500 mm, 17 times
-  as much at 3,000 mm as at 700 mm. The curve is fitted to the hours each cell took in an earlier run
-  (r² = 0.73), so it needs no run of its own. Once a run exists, its own hours per cell (`--cost` with a
-  CSV, here `cell_hours.csv`) are the better guide: rain misses what soil depth and the water table do.
+- **A cell's cost follows its stand.** The time a cell takes is its stand's, and the rain sets the stand:
+  a dry cell holds a sparse, low stand of few cohorts, a wet one a closed forest of many. `cell_cost.csv`
+  (columns `lat, lon, cost`; a cell it lacks costs the median) gives each cell's hours on a 40-core node for
+  the 150 years. They come from a law fitted to 30 one-year runs of an earlier run's ten regions, started
+  from their 1896, 1946 and 1996 states on 40 threads: a region's busy thread-seconds per simulated year are
+  0.164 per cohort, 0.101 more per cohort times the rain's wetness P^3.7 / (P^3.7 + 1500^3.7) with P in mm a
+  year, and 12.3 per cell (rms 5.4 %, at most 12.5 % off). Each cell's cost is the law summed over the cell's
+  cohort count at that run's saved dates, 1896–2021, from the bare start: 3,935 hours in all, 0.62 to 8.84
+  per cell (median 4.23). By it, the earlier run's regions' shares of the whole run's time come out within
+  12 % (rms 5 %), where the hours each cell took in the v0.4 run gave 22 % (rms 9 %). Without a cost file,
+  `--cost rain` estimates each cell's cost from its mean annual rainfall (`cell_rain.csv`, ERA5-Land
+  2003–2022, as `summarize_regions.py` computes it) with a saturating curve fitted to `cell_cost.csv`,
+  cost ∝ P^2.5 / (P^2.5 + 1850^2.5): half the wettest cell's cost at 1,850 mm, 9.5 times as much at 3,000 mm
+  as at 700 mm. It is the coarser guide (20 %, rms 12 %): rain misses what soil depth and the water table do.
 - **Each region's share follows its machine.** A region gets a share of the summed cost in proportion to
-  its threads, or to `--share` where threads are not equal (two to a core).
-- **The last cut balances time, not cost.** One thread steps one cell through a day, the threads take the
-  cells costliest first, and the day ends when the last cell does. A region is therefore never faster than
-  its costliest cell, and with about as many cells as threads the wait is long: 43 equal cells on 40
-  threads take two cells' time, with half the threads idle half the day, where the summed cost promises
-  1.08. The last halving, into two regions, is cut where the slower of the two takes the least time by
-  this count. `run_regions.py` prints each region's cells, cost and the share of its threads that count
-  keeps busy.
+  its threads, or to `--share` where threads are not equal: here 1 for a 40-core node and 2.7 for a node of
+  128 threads two to a core, the speed measured on region 06's cells over two months.
+- **A region's threads share its cells.** The threads step all its polygons' patches together, so a
+  region's time is its summed cost over its node's speed, however few cells it has. Where the speeds
+  differ, the cuts fall elsewhere for each order of the regions in the halving, and one order can leave a
+  slow region a whole extra row of cells; `run_regions.py` tries every order that puts a different speed
+  somewhere (up to 5,000) and keeps the split whose slowest region is fastest. It prints each region's
+  cells, its share of the cost and its time against the balance.
 
-What follows for choosing the regions: a region's month takes as long as its costliest cell, however many
-threads it has, once it has about as many threads as cells. Measured on the wettest region (43 cells of
-closed forest on 40 threads, two months), the month's wall time was exactly its costliest cell's, the count
-above predicted it to within 1 %, the threads were 77 % busy, and 43 or 86 threads were no faster than 40.
-More, smaller regions therefore stop paying once each has a cell or two per thread; a region with several
-cells per thread keeps its threads busy.
+What follows for choosing the regions: their count sets only how many machines share the run. A region of
+41 cells on 40 threads keeps its threads as busy as one of 124 (39.8 of 40, [Speed and
+resources](#speed-and-resources)), so more, smaller regions finish sooner as long as each machine gets
+its share of the cost.
 
 **Each cell** runs example 05's Palo Verde configuration, with its own location's inputs:
 
@@ -96,14 +101,14 @@ environment: `ERA5LAND_ARCHIVE`, `ED_SOIL_MAPS`, `CHAVE_E_MAP`, and `MODIS_LAI_C
 pipeline's code.
 
 1. `python make_cell_mask.py` — the 953 cells: `output/cell_mask.nc` and `output/cells.csv`.
-2. `python run_regions.py --regions 10 --threads 40 --cost cell_hours.csv --edmore
-   ../../build-production/edmore --submit "sbatch --exclusive"` — writes the PFT file and one config
-   per region (`output/region01/config.toml`, ...) and submits each region as a batch job of its own,
-   on the production build; without `--submit` they run here, one after another. `--cost`
-   balances the regions by each cell's cost, here `cell_hours.csv`: the hours each cell took to run the
-   150 years alone on one core in an earlier run (columns `lat, lon, cost`; a cell it lacks costs the
-   median). `--cost rain` estimates the cost from each cell's rainfall where no earlier run exists
-   ([How the cells are split](#how-the-cells-are-split)). Without it the regions get equal counts. `--threads` takes one value for every region or one per
+2. `python run_regions.py --regions 9 --threads 40 40 40 40 40 40 40 128 128 --share 1 1 1 1 1 1 1 2.7 2.7
+   --cost cell_cost.csv --edmore ../../build-production/edmore --submit "sbatch --exclusive"` — writes the
+   PFT file and one config per region (`output/region01/config.toml`, ...) and submits each region as a
+   batch job of its own, on the production build; without `--submit` they run here, one after another.
+   `--cost` balances the regions by each cell's cost, here `cell_cost.csv`: the hours each cell takes to
+   run the 150 years on a 40-core node, from its stand in an earlier run (columns `lat, lon, cost`; a cell
+   it lacks costs the median). `--cost rain` estimates the cost from each cell's rainfall where no cost
+   file exists ([How the cells are split](#how-the-cells-are-split)). Without it the regions get equal counts. `--threads` takes one value for every region or one per
    region, for nodes of different core counts: each region's share of the cost then follows its threads. `--submit`
    likewise takes one batch command or one per region (nodes in different partitions, or part of a shared node
    beside whole ones), and `--share` sets each region's share of the cost where it should not follow the threads:
@@ -114,50 +119,50 @@ pipeline's code.
 4. `python modis_monthly_lai.py --workers 9` (GDAL environment) — MODIS monthly LAI at the cells.
 5. `python plot_regional.py` — the five figures.
 
-**Thread stack.** A region steps each polygon on an OpenMP worker thread, and a worker thread's stack is
+**Thread stack.** A region steps its polygons' patches on OpenMP worker threads, and a worker thread's stack is
 `OMP_STACKSIZE` — 4 MB by default with ifx — not the process's (which a site run uses). A grown stand's
 automatic arrays overflow 4 MB after a few decades of regrowth, and the run dies with a segmentation
 fault. `run_regions.py` sets `OMP_STACKSIZE=512M` for every region (`--stack`); it only reserves address
 space, and a thread uses what it touches. When running `edmore` on a region by hand, export it first;
 ED-MORE warns at a region's open when it is not set.
 
-**Restarts.** Each region writes a state file every 5 years (`<region>-S-<date>.nc`). To resume a region
-from one, set `[init] init_mode = 2` and `restart_file` to it, and give `[output]` a new `prefix` and
-`state_file_prefix`, so the original monthly file is kept; `summarize_regions.py` joins a region's monthly
-files by month, a later-starting file's months taking precedence. The ten regions here ran in two legs, the
-first stopped after a state save (between 1931 and 1956) and the second resumed from that state to May 2021
-on the same node type or a larger one; each region's first leg is kept as `<region>-first-M.nc`. A restart
-from a state file by this build gives the same stand to within round-off growth: the regional means
-differ by under 0.02 % five years on, where a continuous run would repeat the months exactly.
+**Restarts.** Each region writes a state file every 25 years and at the end (`<region>-S-<date>.nc`). To
+resume a region from one, set `[init] init_mode = 2` and `restart_file` to it, and give `[output]` a new
+`prefix` and `state_file_prefix`, so the original monthly file is kept; `summarize_regions.py` joins a
+region's monthly files by month, a later-starting file's months taking precedence. The nine regions here
+ran in one leg, from bare ground to May 2021. In an earlier run of this example, in two legs, a restart from
+a state file gave the same stand to within round-off growth: the regional means differed by under 0.02 %
+five years on, where a continuous run would repeat the months exactly.
 
 ## Speed and resources
 
 Each region ran alone on a node, with the production build, as OpenMP threads (`OMP_PLACES=threads`,
-`OMP_PROC_BIND=close`, `OMP_STACKSIZE=512M`): eight on a node of two 20-core Intel Xeon Gold 6230 (2.1 GHz,
-up to 3.9 GHz) and 125 GB of memory, one thread per core, and two on 96 threads of a 128-core node
-(two threads to a core). The run was in two legs, the second resumed from a state file
-([Restarts](#running-it)); regions 06 and 07 resumed on 44 threads and regions 09 and 10 on 64.
+`OMP_PROC_BIND=close`, `OMP_STACKSIZE=512M`), in one leg: seven on a node of two 20-core Intel Xeon Gold
+6230 (2.1 GHz, up to 3.9 GHz) and 125 GB of memory, one thread per core, and two on the 128 threads of a
+node of two 32-core Intel Xeon Gold 6430 (two threads to a core), which stepped region 06's cells 2.7 times
+as fast as a 40-core node. Predicted is a region's time by its cost, against the balance; measured, against
+the nine regions' mean.
 
-| Region | Cells | Threads: first / second leg | Wall time: first + second leg | Peak memory |
-|---|---|---|---|---|
-| region01 | 77 | 40 / 40 | 8.6 + 15.3 h | 1.4 GB |
-| region02 | 60 | 40 / 40 | 8.7 + 11.0 h | 1.4 GB |
-| region03 | 190 | 40 / 40 | 9.4 + 28.2 h | 1.8 GB |
-| region04 | 69 | 40 / 40 | 8.7 + 12.8 h | 1.5 GB |
-| region05 | 126 | 40 / 40 | 8.4 + 11.3 h | 1.5 GB |
-| region06 | 43 | 40 / 44 | 8.3 + 18.0 h | 1.3 GB |
-| region07 | 41 | 40 / 44 | 9.0 + 12.8 h | 1.3 GB |
-| region08 | 54 | 40 / 40 | 8.3 + 9.5 h | 1.3 GB |
-| region09 | 130 | 96 / 64 | 8.3 + 12.3 h | 3.0 GB |
-| region10 | 163 | 96 / 64 | 8.3 + 13.5 h | 3.2 GB |
+| Region | Cells | Threads | Share of the cost | Time, predicted / measured | Wall time | Peak memory |
+|---|---|---|---|---|---|---|
+| region01 | 69 | 40 | 8.2 % | 1.01 / 1.09 | 8.6 h | 1.4 GB |
+| region02 | 59 | 40 | 8.0 % | 0.99 / 1.03 | 8.2 h | 1.3 GB |
+| region03 | 279 | 128 | 22.1 % | 1.02 / 0.93 | 7.4 h | 3.2 GB |
+| region04 | 124 | 40 | 8.2 % | 1.02 / 1.02 | 8.2 h | 1.6 GB |
+| region05 | 42 | 40 | 8.1 % | 1.00 / 1.09 | 8.7 h | 1.2 GB |
+| region06 | 41 | 40 | 8.0 % | 0.99 / 1.02 | 8.1 h | 1.2 GB |
+| region07 | 53 | 40 | 7.9 % | 0.99 / 0.93 | 7.4 h | 1.2 GB |
+| region08 | 182 | 128 | 22.1 % | 1.01 / 0.99 | 7.9 h | 4.3 GB |
+| region09 | 104 | 40 | 7.4 % | 0.92 / 0.91 | 7.3 h | 1.6 GB |
 
-The ten regions held their threads for 10,900 core-hours (3,230 for the eight regions of the last release,
-for the same cells). A region's threads take its polygons costliest first, and every month ends when its
-slowest polygon does, so a box of few, costly polygons keeps few of its threads busy: in the second leg, from
-the CPU time Slurm recorded, 18 to 28 of 40 threads were busy on the 40-thread nodes, and 44 and 48 on the 64
-threads of regions 09 and 10. Memory grows with the stands, to about 1.5 GB per 40-thread region at the end;
-the virtual size is the threads' reserved stacks. A region's state file is about 60–120 MB, and its monthly
-output 10–35 MB per leg.
+The slowest region took 8.7 h and the mean 8.0 h: the regions came within 9 % of their mean, where the cost
+predicted 2 % for all but region09, and the two 128-thread nodes ran a little faster than 2.7 times a
+40-core one. The nine regions held 3,235 core-hours (4,212 thread-hours, the 128-thread nodes counting both
+threads of a core): about 10,900 for an earlier run of the v0.5 code in ten regions and two legs, 18–37 h a
+region, and 3,230 for the eight regions of the last release, for the same cells. A region's threads share its polygons' patches, so they stay busy: from the CPU time Slurm
+recorded, 39.8 of 40 threads were busy on the 40-core nodes and 127 of 128 on the others. Memory grows with
+the stands, to 1.2–4.3 GB per region at the end; the virtual size is the threads' reserved stacks. A
+region's state file is about 55–185 MB, and its monthly output 11–78 MB.
 
 ## Additional results
 
@@ -168,17 +173,17 @@ stems), (c) canopy height (the tallest cohort) and (d) wood density, the PFTs' w
 From the driest tenth of the cells (below 800 mm of rain a year) to the wettest (above 3,100 mm), GPP
 more than doubles (2.0 to 4.6 kgC m⁻² yr⁻¹) and the canopy grows from about 12 to 46 m, while AGB levels
 off at about 200 Mg ha⁻¹ above 1,500 mm. Brevi-deciduous trees hold most of the biomass in half of the
-cells, and wood density falls with rainfall (0.72 to 0.53 g cm⁻³) as the soft-wooded Ds gains a share
-(3 % of the AGB in the driest tenth, 56 % in the wettest).
+cells, and wood density falls with rainfall (0.72 to 0.54 g cm⁻³) as the soft-wooded Ds gains a share
+(3 % of the AGB in the driest tenth, 55 % in the wettest).
 
 ![Trees at least 1 cm and at least 10 cm in diameter across the region](regional_tree_density.png)
 
 The last ten years: (a) trees at least 1 cm in diameter per hectare (log scale) and (b) trees at least
-10 cm. Small stems dominate the counts: a cell holds a median 15,500 stems ≥ 1 cm per hectare and 610
-≥ 10 cm, about 25 to 1. The dry cells hold the most small stems (a median 33,300 ha⁻¹ in the driest
-tenth against 10,300 in the wettest): the 76 cells above 50,000 ha⁻¹ are dense, low stands (a median 14
+10 cm. Small stems dominate the counts: a cell holds a median 15,600 stems ≥ 1 cm per hectare and 610
+≥ 10 cm, about 25 to 1. The dry cells hold the most small stems (a median 32,900 ha⁻¹ in the driest
+tenth against 10,400 in the wettest): the 76 cells above 50,000 ha⁻¹ are dense, low stands (a median 15
 m tall, 900 mm of rain), most in the north of the box. Trees ≥ 10 cm vary little with rainfall (medians
-580 and 530 ha⁻¹) and are fewest, below 200 ha⁻¹, in 32 dry cells.
+570 and 520 ha⁻¹) and are fewest, below 200 ha⁻¹, in 28 dry cells.
 
 ![AGB regrowth trajectories and biomass after 20 years against rainfall](regional_regrowth.png)
 
@@ -186,7 +191,7 @@ m tall, 900 mm of rain), most in the north of the box. Trees ≥ 10 cm vary litt
 2003–2022). (b) AGB after 20 years against rainfall, with the 45 Neotropical chronosequences of Poorter
 et al. (2016, *Nature* 530: 211–214; trees ≥ 5 cm in diameter) as open circles. Wet cells regrow fastest,
 and nearly every cell (96 %) is still gaining after 150 years. ED-MORE is within the range of the dry
-chronosequences but reaches about half the observed biomass from 1,200 mm up (median 74 against 141 Mg
+chronosequences but reaches about half the observed biomass from 1,200 mm up (median 76 against 141 Mg
 ha⁻¹); the diameter-growth caps, set for Palo Verde's old stand, probably hold the young trees back. The
 few lines that start high are the hottest, driest cells, where a 1.5 m recruit on Chave's curve is up to
 3.6 cm in diameter.
@@ -194,11 +199,11 @@ few lines that start high are the hottest, driest cells, where a 1.5 m recruit o
 ![Evapotranspiration and runoff across the region](regional_water.png)
 
 The last ten years: (a) evapotranspiration and (b) runoff, the pond's spill plus the drainage through
-the soil column's bottom, in mm a year. A cell evaporates a median 70 % of its rain (1,070 mm) and loses
-31 % as runoff (500 mm). ET rises with rainfall, from 660 mm in the driest tenth to 1,370 mm in the
-wettest, but takes a falling share of it (94 % to 37 %); runoff follows the rain (r = 0.97), from 60 mm
-to 2,130 mm, and is highest in southern Costa Rica and western Panama (up to 6,400 mm). On the 61 cells
+the soil column's bottom, in mm a year. A cell evaporates a median 68 % of its rain (1,040 mm) and loses
+33 % as runoff (530 mm). ET rises with rainfall, from 660 mm in the driest tenth to 1,300 mm in the
+wettest, but takes a falling share of it (93 % to 35 %); runoff follows the rain (r = 0.97), from 60 mm
+to 2,200 mm, and is highest in southern Costa Rica and western Panama (up to 6,500 mm). On the 61 cells
 over an aquifer the bottom boundary feeds the column in the dry season, and their ET is higher (median
-1,380 mm). Red marks the 20 of them where more water rose from the water table than drained to it over the
+1,350 mm). Red marks the 18 of them where more water rose from the water table than drained to it over the
 decade (western Cuba, the Tabasco lowlands and the Yucatán's coast): dry sites over shallow groundwater,
 which the aquifer keeps leafy through the dry season.
