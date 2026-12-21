@@ -4,7 +4,9 @@
 ! one state, free of side effects (docs/science/soil_plant_water.md §1-§2):
 !   * set_water_state / unknowns_from_water -- the network's state from the model's, and the
 !     unknowns it solves for;
-!   * water_derivs -- the flows, inflows and Jacobian at one state;
+!   * water_derivs -- the flows, inflows and Jacobian at one state, in three parts: the core's
+!     (core_derivs), each cohort's at the core's state (cohort_derivs), and each cohort's uptake
+!     out of the core (cohort_into_core);
 !   * node_balance / core_node_relations / wood_potentials / pond_slack_head -- one node's
 !     balance, the water relations of the core nodes, and the wood's potentials;
 !   * kirchhoff_face -- a face's head between two materials.
@@ -22,7 +24,7 @@ module ed_fast_integ_water_derivs
    use ed_plant_hydr_lib,        only : tissue_water_relations, tissue_water_to_rwc, tissue_rwc_to_unknown, &
                                         tissue_psi_to_rwc
    use ed_plant_hydraulics,      only : supply_limited_transpiration, root_water_uptake_profile, &
-                                        xylem_sapflow_cohorts, root_water_uptake
+                                        xylem_sapflow, root_water_uptake
    use ed_soil_water,            only : bottom_flux, dry_layer_resistance, ground_vapour, &
                                         store_vapour_path, vapour_path_t
    use ed_linear_algebra,        only : arrowhead_system_t
@@ -34,6 +36,7 @@ module ed_fast_integ_water_derivs
    private
 
    public :: set_water_state, unknowns_from_water, water_derivs, node_balance, core_node_relations
+   public :: core_derivs, cohort_derivs, cohort_into_core
    public :: wood_potentials, pond_slack_head, kirchhoff_face, same_material
 
    !---~---
@@ -188,6 +191,9 @@ contains
    ! face it touches and its roots carry nothing, though each face's slopes are still kept (in
    ! ev's face_dqa and face_dqb, and root_link), so the solve can see when its links return. A
    ! two-material face's head starts from face_head's, where given, which then keeps the one found.
+   !   Its three parts are the core's flows (core_derivs), each cohort's at the core's state
+   ! (cohort_derivs) and each cohort's uptake out of the core (cohort_into_core); the water step's
+   ! Newton calls them apart to balance each cohort in between.
    !---~---
    subroutine water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, ev, sys, with_jacobian, cut,     &
                            face_head)
@@ -202,26 +208,46 @@ contains
       logical,                   intent(in)    :: with_jacobian
       logical,         optional, intent(in)    :: cut(:) ! (nsoil) nodes detached from the solve
       real(wp),        optional, intent(inout) :: face_head(:)   ! (nsoil) [m] (water_work_t's)
-      integer(ik) :: k, i, ca, cb, c, nsl, nsoil, n_porous, soff, nr
-      real(wp) :: q, dq_pa, dq_pb, dqa, dqb, u, s
-      real(wp) :: ds_w(static%n), ds_l(static%n)   ! each cohort's sapflow's slopes in its wood's and leaves' potentials
-      real(wp) :: du_wood(static%n)                 ! each cohort's uptake's slope in its wood's unknown
-      real(wp) :: psi_wood(static%n), psi_leaf(static%n)   ! [MPa] each cohort's wood and leaf potentials
-      real(wp) :: e, de, qbot, dsrc, e_vap(N_EVAP_MAX), de_vap(N_EVAP_MAX, N_EVAP_MAX)
-      real(wp) :: psi_w, dpsi_w, u_sum, dqb_sum, du_dpsi(profile%n_active), du_dk(profile%n_active)
-      integer(ik) :: m
-      logical  :: is_cut(size(tau_soil))
+      real(wp)    :: link(profile%n_active)   ! each rooted layer's link to the cohort (cohort_derivs)
+      logical     :: is_cut(size(tau_soil))
+      integer(ik) :: i
+      is_cut = .false.
+      if (present(cut)) is_cut = cut(1:size(tau_soil))
+      call core_derivs(profile, soil, drive, tau_soil, is_cut, ev, sys, with_jacobian, face_head)
+      do i = 1_ik, static%n
+         call cohort_derivs(static, profile, hyd, drive, i, tau_coh(:, i), is_cut, ev, sys, with_jacobian, link)
+         call cohort_into_core(static, profile, drive, i, is_cut, link, ev, sys, with_jacobian)
+      end do
+   end subroutine water_derivs
+
+   !---~---
+   !   core_derivs -- water_derivs's first part: the core's stores (the pond, the porous layers, the
+   ! soil layers) at their unknowns and every flow between them and out of them -- the faces down
+   ! the chain, the water reaching the pond, the drainage and the vapour -- into ev's core inflows
+   ! and, when asked, the core block of sys, the root links cleared. The cohorts' uptake is added
+   ! after (cohort_into_core).
+   !---~---
+   subroutine core_derivs(profile, soil, drive, tau_soil, is_cut, ev, sys, with_jacobian, face_head)
+      type(soil_profile_t),      intent(in)    :: profile
+      type(soil_params_t),       intent(in)    :: soil
+      type(water_drive_t),       intent(in)    :: drive
+      real(wp),                  intent(in)    :: tau_soil(:)
+      logical,                   intent(in)    :: is_cut(:)        ! (nsoil) nodes detached from the solve
+      type(water_tend_t),        intent(inout) :: ev
+      type(arrowhead_system_t),  intent(inout) :: sys
+      logical,                   intent(in)    :: with_jacobian
+      real(wp),        optional, intent(inout) :: face_head(:)    ! (nsoil) [m] (water_work_t's)
+      integer(ik) :: ca, cb, c, nsl, nsoil, n_porous, soff, m
+      real(wp) :: q, dq_pa, dq_pb, dqa, dqb, qbot, dsrc, e_vap(N_EVAP_MAX), de_vap(N_EVAP_MAX, N_EVAP_MAX)
       type(kirchhoff_point_t) :: own(size(tau_soil))   ! each core node's at its own head; the pond's unread
 
       nsl   = profile%n_active
       n_porous = drive%porous%n
       soff  = 1_ik + n_porous
       nsoil = soff + nsl
-      is_cut = .false.
-      if (present(cut)) is_cut = cut(1:nsoil)
 
       ev%inflow_soil = 0.0_wp
-      ev%inflow_coh = 0.0_wp
+      ev%root_link   = 0.0_wp
       !---~---
       !   The Jacobian's entries are written afresh: the core's band and the evaporating stores'
       ! block (nodes 2 .. soff + 1), which the flows add into, are cleared; every other entry an
@@ -243,16 +269,6 @@ contains
       do c = 1_ik, nsoil
          call core_node_relations(profile, drive, c, tau_soil(c), ev%psi_soil(c), ev%dpsi_soil(c), ev%water_soil(c), &
                                   ev%dwater_soil(c), ev%k_soil(c), ev%dk_soil(c))
-      end do
-      do i = 1_ik, static%n
-         associate (hp => hyd%pft(static%pft(i)))
-            call tissue_water_relations(hp%wood_curve, static%bwood_water(i), static%nplant(i), tau_coh(WOOD, i), &
-                                        ev%psi_coh(WOOD, i), ev%dpsi_coh(WOOD, i), ev%water_coh(WOOD, i),        &
-                                        ev%dwater_coh(WOOD, i))
-            call tissue_water_relations(hp%leaf_curve, static%bleaf(i), static%nplant(i), tau_coh(LEAF, i),       &
-                                        ev%psi_coh(LEAF, i), ev%dpsi_coh(LEAF, i), ev%water_coh(LEAF, i),        &
-                                        ev%dwater_coh(LEAF, i))
-         end associate
       end do
 
       !---~---
@@ -306,80 +322,6 @@ contains
       ev%inflow_soil(2:soff + 1_ik) = ev%inflow_soil(2:soff + 1_ik) - e_vap(1:m)
       if (with_jacobian) sys%a(2:soff + 1_ik, 2:soff + 1_ik) = sys%a(2:soff + 1_ik, 2:soff + 1_ik) + de_vap(1:m, 1:m)
 
-      !---~---
-      !   Each cohort: uptake from its layers, sapflow to its leaves, and transpiration. The
-      ! cohort's uptake comes from its whole root profile at once, each layer's conductance
-      ! times its roots' contact with it (none once it freezes), down to its deepest rooted
-      ! layer (n_rooted): the layers below take nothing and carry no slopes. Its own sums are
-      ! kept in scalars over its layers and written once. The roots take nothing from the
-      ! porous layers, nor from a layer detached from the solve. The cohorts' sapflow is
-      ! computed for all of them together (xylem_sapflow_cohorts) between their uptake and
-      ! their transpiration.
-      !---~---
-      ev%root_link = 0.0_wp
-      do i = 1_ik, static%n
-         psi_w = ev%psi_coh(WOOD, i)
-         dpsi_w = ev%dpsi_coh(WOOD, i)
-         nr = min(static%n_rooted(i), nsl)
-         call root_water_uptake_profile(nr, static%g_rhizo(1:nr, i), drive%root_contact(1:nr),                       &
-                                        ev%k_soil(soff+1:soff+nr), ev%psi_soil(soff+1:soff+nr), profile%z_node(1:nr), &
-                                        psi_w, ev%uptake(1:nr, i), du_dpsi(1:nr), du_dk(1:nr))
-         ev%uptake(nr+1:nsl, i) = 0.0_wp
-         if (with_jacobian) then
-            sys%b(soff+nr+1:nsoil, i) = 0.0_wp
-            sys%c(soff+nr+1:nsoil, i) = 0.0_wp
-         end if
-         u_sum = 0.0_wp
-         dqb_sum = 0.0_wp
-         do k = 1_ik, nr
-            c = soff + k
-            ev%root_link(c) = max(ev%root_link(c), abs(du_dpsi(k) * ev%dpsi_soil(c) + du_dk(k) * ev%dk_soil(c)),   &
-                                  abs(du_dpsi(k) * dpsi_w))
-            if (is_cut(c)) ev%uptake(k, i) = 0.0_wp
-            if (static%g_rhizo(k, i) <= 0.0_wp .or. is_cut(c)) then
-               if (with_jacobian) then
-                  sys%b(c, i) = 0.0_wp
-                  sys%c(c, i) = 0.0_wp
-               end if
-               cycle
-            end if
-            u = ev%uptake(k, i)
-            ev%inflow_soil(c) = ev%inflow_soil(c) - u
-            u_sum = u_sum + u
-            if (with_jacobian) then
-               dqa = du_dpsi(k) * ev%dpsi_soil(c) + du_dk(k) * ev%dk_soil(c)
-               dqb = -du_dpsi(k) * dpsi_w
-               sys%a(c, c) = sys%a(c, c) + dqa
-               sys%b(c, i) = dqb
-               sys%c(c, i) = -dqa
-               dqb_sum = dqb_sum - dqb
-            end if
-         end do
-         ev%inflow_coh(WOOD, i) = ev%inflow_coh(WOOD, i) + u_sum
-         du_wood(i) = dqb_sum
-         psi_wood(i) = psi_w
-         psi_leaf(i) = ev%psi_coh(LEAF, i)
-      end do
-      call xylem_sapflow_cohorts(static%n, static%pft(1:static%n), hyd%pft, static%k_plant(1:static%n), psi_wood,     &
-                                 psi_leaf, static%crown_head(1:static%n), ev%sapflow(1:static%n), ds_w, ds_l)
-      do i = 1_ik, static%n
-         s = ev%sapflow(i)
-         ev%inflow_coh(WOOD, i) = ev%inflow_coh(WOOD, i) - s
-         ev%inflow_coh(LEAF, i) = ev%inflow_coh(LEAF, i) + s
-         call supply_limited_transpiration(drive%e_demand(i), tau_coh(LEAF, i), hyd%pft(static%pft(i))%rwc_close,   &
-                                           e, de)
-         ev%transp(i) = e
-         ev%inflow_coh(LEAF, i) = ev%inflow_coh(LEAF, i) - e
-         if (with_jacobian) then
-            dqa = ds_w(i) * ev%dpsi_coh(WOOD, i)
-            dqb = ds_l(i) * ev%dpsi_coh(LEAF, i)
-            sys%d(WOOD, WOOD, i) = du_wood(i) + dqa
-            sys%d(WOOD, LEAF, i) = dqb
-            sys%d(LEAF, WOOD, i) = -dqa
-            sys%d(LEAF, LEAF, i) = -dqb + de
-         end if
-      end do
-
    contains
 
       !---~---
@@ -398,7 +340,127 @@ contains
          sys%a(b, b) = sys%a(b, b) - dqb
       end subroutine add_soil_flow
 
-   end subroutine water_derivs
+   end subroutine core_derivs
+
+   !---~---
+   !   cohort_derivs -- cohort i's two stores at its unknowns tau (its wood's and its leaves'
+   ! relative water content), the core held at ev's state: each store's potential and water from
+   ! its curve, its uptake from its layers, its sapflow to its leaves and its transpiration, its
+   ! stores' net inflows, and, when asked, its block of sys (its rows and columns: the uptake's
+   ! slopes in each rooted layer's unknown and its wood's, the 2x2 block of its stores). It writes
+   ! cohort i's columns of ev and sys alone, and link, each rooted layer's link to it (the largest
+   ! slope of its uptake from that layer, in either end's unknown, whether or not the layer is
+   ! detached), so it can be evaluated again and again at one core state (the water step's own
+   ! solve of the cohort); cohort_into_core then takes its uptake out of the core.
+   !   The uptake comes from the cohort's whole root profile at once, each layer's conductance
+   ! times its roots' contact with it (none once it freezes), down to its deepest rooted layer
+   ! (n_rooted): the layers below take nothing and carry no slopes. The roots take nothing from
+   ! the porous layers, nor from a layer detached from the solve (is_cut).
+   !---~---
+   subroutine cohort_derivs(static, profile, hyd, drive, i, tau, is_cut, ev, sys, with_jacobian, link)
+      type(fast_static_state_t), intent(in)    :: static
+      type(soil_profile_t),      intent(in)    :: profile
+      type(hydraulics_table_t),  intent(in)    :: hyd
+      type(water_drive_t),       intent(in)    :: drive
+      integer(ik),               intent(in)    :: i
+      real(wp),                  intent(in)    :: tau(:)      ! (2) its wood's and leaves' unknowns
+      logical,                   intent(in)    :: is_cut(:)   ! (nsoil) nodes detached from the solve
+      type(water_tend_t),        intent(inout) :: ev
+      type(arrowhead_system_t),  intent(inout) :: sys
+      logical,                   intent(in)    :: with_jacobian
+      real(wp),                  intent(out)   :: link(:)     ! (nsl) [kg/m2/s per unit unknown]
+      integer(ik) :: k, c, nr, nsl, nsoil, soff
+      real(wp)    :: psi_w, dpsi_w, u_sum, du_wood, dqa, dqb, s, ds_w, ds_l, e, de
+      real(wp)    :: du_dpsi(profile%n_active), du_dk(profile%n_active)
+      nsl   = profile%n_active
+      soff  = 1_ik + drive%porous%n
+      nsoil = soff + nsl
+      nr    = min(static%n_rooted(i), nsl)
+      associate (hp => hyd%pft(static%pft(i)))
+         call tissue_water_relations(hp%wood_curve, static%bwood_water(i), static%nplant(i), tau(WOOD),           &
+                                     ev%psi_coh(WOOD, i), ev%dpsi_coh(WOOD, i), ev%water_coh(WOOD, i),           &
+                                     ev%dwater_coh(WOOD, i))
+         call tissue_water_relations(hp%leaf_curve, static%bleaf(i), static%nplant(i), tau(LEAF),                 &
+                                     ev%psi_coh(LEAF, i), ev%dpsi_coh(LEAF, i), ev%water_coh(LEAF, i),           &
+                                     ev%dwater_coh(LEAF, i))
+         psi_w  = ev%psi_coh(WOOD, i)
+         dpsi_w = ev%dpsi_coh(WOOD, i)
+         !--- Uptake from its layers; its sums kept in scalars over its layers and written once.
+         call root_water_uptake_profile(nr, static%g_rhizo(1:nr, i), drive%root_contact(1:nr),                       &
+                                        ev%k_soil(soff+1:soff+nr), ev%psi_soil(soff+1:soff+nr), profile%z_node(1:nr), &
+                                        psi_w, ev%uptake(1:nr, i), du_dpsi(1:nr), du_dk(1:nr))
+         ev%uptake(nr+1:nsl, i) = 0.0_wp
+         link(nr+1:nsl) = 0.0_wp
+         if (with_jacobian) then
+            sys%b(soff+nr+1:nsoil, i) = 0.0_wp
+            sys%c(soff+nr+1:nsoil, i) = 0.0_wp
+         end if
+         u_sum   = 0.0_wp
+         du_wood = 0.0_wp
+         do k = 1_ik, nr
+            c = soff + k
+            link(k) = max(abs(du_dpsi(k) * ev%dpsi_soil(c) + du_dk(k) * ev%dk_soil(c)), abs(du_dpsi(k) * dpsi_w))
+            if (is_cut(c)) ev%uptake(k, i) = 0.0_wp
+            if (static%g_rhizo(k, i) <= 0.0_wp .or. is_cut(c)) then
+               if (with_jacobian) then
+                  sys%b(c, i) = 0.0_wp
+                  sys%c(c, i) = 0.0_wp
+               end if
+               cycle
+            end if
+            u_sum = u_sum + ev%uptake(k, i)
+            if (with_jacobian) then
+               dqa = du_dpsi(k) * ev%dpsi_soil(c) + du_dk(k) * ev%dk_soil(c)
+               dqb = -du_dpsi(k) * dpsi_w
+               sys%b(c, i) = dqb
+               sys%c(c, i) = -dqa
+               du_wood = du_wood - dqb
+            end if
+         end do
+         !--- Sapflow to its leaves, and their transpiration.
+         call xylem_sapflow(static%k_plant(i), psi_w, ev%psi_coh(LEAF, i), static%crown_head(i), hp%wood_psi50,       &
+                            hp%wood_kexp, hp%vuln_table, s, ds_w, ds_l)
+         call supply_limited_transpiration(drive%e_demand(i), tau(LEAF), hp%rwc_close, e, de)
+      end associate
+      ev%sapflow(i) = s
+      ev%transp(i)  = e
+      ev%inflow_coh(WOOD, i) = u_sum - s
+      ev%inflow_coh(LEAF, i) = s - e
+      if (with_jacobian) then
+         dqa = ds_w * ev%dpsi_coh(WOOD, i)
+         dqb = ds_l * ev%dpsi_coh(LEAF, i)
+         sys%d(WOOD, WOOD, i) = du_wood + dqa
+         sys%d(WOOD, LEAF, i) = dqb
+         sys%d(LEAF, WOOD, i) = -dqa
+         sys%d(LEAF, LEAF, i) = -dqb + de
+      end if
+   end subroutine cohort_derivs
+
+   !---~---
+   !   cohort_into_core -- water_derivs's last part, for cohort i as cohort_derivs left it: its uptake
+   ! out of each layer it roots in, with the uptake's slope in that layer's own unknown, and each
+   ! layer's root link, the largest over its cohorts (link).
+   !---~---
+   subroutine cohort_into_core(static, profile, drive, i, is_cut, link, ev, sys, with_jacobian)
+      type(fast_static_state_t), intent(in)    :: static
+      type(soil_profile_t),      intent(in)    :: profile
+      type(water_drive_t),       intent(in)    :: drive
+      integer(ik),               intent(in)    :: i
+      logical,                   intent(in)    :: is_cut(:)   ! (nsoil)
+      real(wp),                  intent(in)    :: link(:)     ! (nsl) cohort_derivs's
+      type(water_tend_t),        intent(inout) :: ev
+      type(arrowhead_system_t),  intent(inout) :: sys
+      logical,                   intent(in)    :: with_jacobian
+      integer(ik) :: k, c, soff
+      soff = 1_ik + drive%porous%n
+      do k = 1_ik, min(static%n_rooted(i), profile%n_active)
+         c = soff + k
+         ev%root_link(c) = max(ev%root_link(c), link(k))
+         if (static%g_rhizo(k, i) <= 0.0_wp .or. is_cut(c)) cycle
+         ev%inflow_soil(c) = ev%inflow_soil(c) - ev%uptake(k, i)
+         if (with_jacobian) sys%a(c, c) = sys%a(c, c) - sys%c(c, i)
+      end do
+   end subroutine cohort_into_core
 
    !---~---
    !   Core node c's potential, water and conductivity at its unknown, with their slopes: the

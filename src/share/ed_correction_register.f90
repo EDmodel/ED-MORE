@@ -38,7 +38,7 @@ module ed_correction_register
    integer(ik), parameter :: FIX_LITTER_SPILL   = 9_ik    ! porous-layer water above saturation, to the water layer
    integer(ik), parameter :: FIX_POND_SPILL     = 10_ik   ! pond water above capacity, to runoff
    integer(ik), parameter :: FIX_NODE_SNAP      = 11_ik   ! fast core nodes set to their curves, the slack to a neighbour
-   integer(ik), parameter :: FIX_LEAF_SNAP      = 12_ik   ! fast leaves set to their curve, the slack to their wood
+   integer(ik), parameter :: FIX_LEAF_SNAP      = 12_ik   ! leaves set to their curve, the slack to their wood
    integer(ik), parameter :: FIX_THIN_SNOW      = 13_ik   ! a thin pack made a film at the temperature it lies on
    integer(ik), parameter :: FIX_POND_DRAIN     = 14_ik   ! the pond's face cut to what the pond holds
    !--- Bound.
@@ -62,7 +62,7 @@ module ed_correction_register
       'held latent fluxes', 'plant water re-integrated', 'soil water set to the network''s',               &
       'owed growth respiration', 'owed shed water', 'canopy-air condensation', 'canopy drip',              &
       'canopy snow unload', 'porous-layer spill', 'pond spill', 'fast node set to its curve',              &
-      'fast leaves set to their curve', 'thin water layer as a film', 'pond drain cut',                    &
+      'leaves set to their curve', 'thin water layer as a film', 'pond drain cut',                         &
       'surface-water supply limit', 'transpiration supply limit', 'aerodynamic floors and caps',           &
       'stomatal floors',                                                                                   &
       'negative water read as zero', 'surface-water round-off clamp', 'water network held still',          &

@@ -37,6 +37,8 @@ module ed_solve_counts
              SC_BACKTRACK_SOIL, SC_BACKTRACK_WOOD, SC_BACKTRACK_LEAF
    !--- The march, and the exact skips.
    public :: SC_MARCH_TRIAL, SC_MARCH_REJECT_ERROR, SC_MARCH_REJECT_NONFINITE, SC_RADIATION_SKIP
+   !--- The water network's cohorts, each balanced inside an evaluation.
+   public :: SC_COHORT_SOLVE, SC_COHORT_NEWTON, SC_COHORT_EVAL, SC_COHORT_UNSOLVED
 
    integer(ik), parameter :: SC_FAST_STEP              = 1_ik    ! patch fast steps
    integer(ik), parameter :: SC_COHORT_STEP            = 2_ik    ! cohorts times fast steps
@@ -91,7 +93,11 @@ module ed_solve_counts
    integer(ik), parameter :: SC_MARCH_REJECT_ERROR     = 51_ik   ! ... rejected: error above tolerance
    integer(ik), parameter :: SC_MARCH_REJECT_NONFINITE = 52_ik   ! ... rejected: error not a number
    integer(ik), parameter :: SC_RADIATION_SKIP         = 53_ik   ! radiation bands skipped: no light and no emission
-   integer(ik), parameter :: N_SOLVE                   = 53_ik
+   integer(ik), parameter :: SC_COHORT_SOLVE           = 54_ik   ! cohorts balanced inside a water evaluation
+   integer(ik), parameter :: SC_COHORT_NEWTON          = 55_ik   ! ... their Newton steps
+   integer(ik), parameter :: SC_COHORT_EVAL            = 56_ik   ! ... their evaluations, the first and backtracks included
+   integer(ik), parameter :: SC_COHORT_UNSOLVED        = 57_ik   ! ... left unbalanced, for the network's Newton
+   integer(ik), parameter :: N_SOLVE                   = 57_ik
 
    character(len=40), parameter :: SOLVE_NAME(N_SOLVE) = [character(len=40) ::                            &
       'fast steps', 'cohort steps',                                                                          &
@@ -109,7 +115,8 @@ module ed_solve_counts
       'water rejections: Newton failed', '  node held out', '  error',                                       &
       'water steps shortened by a store bound', 'water steps backtracked', '  behind it: pond',              &
       '  behind it: porous layer', '  behind it: soil layer', '  behind it: wood', '  behind it: leaves',     &
-      'march sub-steps tried', '  rejected: error', '  rejected: not finite', 'radiation bands skipped (dark)']
+      'march sub-steps tried', '  rejected: error', '  rejected: not finite', 'radiation bands skipped (dark)',  &
+      'water cohort balances', '  Newton steps', '  evaluations', '  left unbalanced']
 
    type :: solve_counts_t
       integer(lk) :: n(N_SOLVE) = 0_lk

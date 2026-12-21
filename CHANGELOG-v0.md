@@ -623,6 +623,27 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   days by less than 3e-5, except H and NEE, whose means are near zero (H by 5e-4 W/m2, NEE by 2.3e-4
   relative). The fast step's thread time falls by a further 7 % at BCI, 5 % in region 06 and 23 % at
   Toolik.
+- The soil-plant water network balances each cohort on its own inside every trial of its Newton.
+  Newton moves the pond, the porous layers and the soil layers; at each trial step, each cohort's wood
+  and leaf balances, storage included, are solved together with the soil held, by a two-unknown Newton
+  that starts from the network step's linear prediction for the cohort. The network's matrix at the
+  balanced cohorts is the Jacobian of the soil's balances with the cohorts solved, so the answer is
+  still the whole network's implicit Euler balance, to the same tolerances, and every cohort store
+  stays in the error estimate. The woods' balances, behind most of the steps Newton's line search
+  shortened, no longer turn it back: its backtracks fall from 1.7 to 0.7 per fast step at BCI and from
+  17 to 3.7 at Toolik. The fast-leaf class is gone: every cohort's leaves take their curve's water at a
+  sub-step's commit, their wood absorbing the slack (the numerics register's "leaves set to their
+  curve", formerly "fast leaves set to their curve"), and the solve counts report the cohorts' own
+  solves. The batch that took every cohort's sapflow together is removed; each cohort's is its own.
+  Results move within the solvers' tolerances. At BCI (one year) the annual means of H, LE, net
+  radiation, GPP, NEE, ET, runoff, upwelling longwave, canopy-air temperature, soil water and LAI move
+  by less than 2e-7 relative, as they do with a texture per soil layer. In region 06 over January and
+  February, GPP moves by 2e-5 and ET and runoff by less than 4e-6. At Toolik, outside the snowmelt days,
+  NEE moves by 2e-4 relative, H (whose mean is near zero) by 2e-4 W/m2 and the others by less than
+  2e-5. The water network's thread time falls by 1 % at BCI, 17 % with a texture per BCI soil layer,
+  14 % in Palo Verde's inventory, 31 % in region 06 and 59 % at Toolik. Wall time falls by 3 % on
+  BCI's ten wet days on one thread, 8 % in region 06 over January and February and 6 % to September,
+  and 27 % at Toolik; over BCI's year on 40 threads it is unchanged.
 
 ### Added
 
