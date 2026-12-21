@@ -1030,7 +1030,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   the fast step copies. Bit for bit. BCI's year on 40 threads takes 21 % less CPU and 37 % less wall
   time (starting its polygon, mostly the census read, fell from 13 to 1.3 s; the daily slow step from
   3.0 to 2.2 s); example 06's region 06 over January and February 9 % less CPU and 8 % less wall time;
-  a 10-day BCI run on one thread 8–10 % less.
+  a 10-day BCI run on one thread 8–10 % less. (#137)
 - Work the fast step, the slow step and the output did twice is done once. The water network keeps
   its start's evaluation when no node's own solve moved a node, finds the woods' potentials only where a
   soil layer's own solve reads them, and reads each node's Kirchhoff state at its own head once per
