@@ -81,7 +81,7 @@ program test_fast_driver
    use ed_therm_lib,             only : temp_to_internal_energy
    use ed_stepper,               only : advance_one_step, run_ledgers_t
    use ed_test_support, only : banner, build_test_config, check, check_close
-   use ed_time,                  only : ed_time_t, time_advance_seconds
+   use ed_calendar,              only : ed_time_t, time_advance_seconds
    use ed_forcing_params,        only : MET_BACKEND_DEFAULT, METAVG_END, HEIGHT_ABOVE_GROUND, HEIGHT_ABOVE_ZERO_PLANE, &
                                         WIND_EXPOSURE_LOCAL
    use ed_radiation_lib,         only : SWPART_CLEARIDX

@@ -16,7 +16,7 @@ a file and always recomputed. CO₂ is prescribed on its own, not read from the 
 The `ed_met` library links the config leaf and the netCDF C bindings (`ed_netcdf_c`) and nothing
 else: no state, no demography, no kernels. A prescribed driver sits low in the dependency graph
 because everything consumes it and it consumes nothing. The laws it applies (the sun, the shortwave
-partition, the humidity and lapse conversions) are in the shared libraries `ed_time`,
+partition, the humidity and lapse conversions) are in the shared libraries `ed_solar_geometry`,
 `ed_radiation_lib` and `ed_therm_lib`; `ed_met` only reads, brackets and calls them.
 
 ## 1. The forcing file
@@ -254,7 +254,7 @@ which keeps its direction.
 
 ## 4. Solar geometry: apparent solar time
 
-`ed_time%solar_cosz` expects **local apparent solar seconds** — it reads its time argument as a fraction
+`ed_solar_geometry%solar_cosz` expects **local apparent solar seconds** — it reads its time argument as a fraction
 of day with noon at 0.5. Every forcing file is stamped in UTC, so feeding clock seconds straight in would
 put solar noon at 00:00 UTC everywhere. One transform fixes it:
 
@@ -358,7 +358,7 @@ f = \left(\frac{r_0}{r}\right)^2 = 1 + 0.033\cos\frac{2\pi n}{365}
 (Duffie & Beckman 2013, §1.4): +3.3 % in early January, −3.3 % in early July, 1 on average over the year. $`n`$ is
 the UTC day of year of the record (of the instant, for the longwave synthesis and the slope), the day the
 declination of eq. (4) takes. Without $`f`$ the clearness index would be biased by up to 3 % with the season,
-a few hundredths in the diffuse fraction. `earth_sun_distance_factor` (`ed_time`) computes $`f`$ from the day of year and the caller passes it to the
+a few hundredths in the diffuse fraction. `earth_sun_distance_factor` (`ed_solar_geometry`) computes $`f`$ from the day of year and the caller passes it to the
 laws below: the clearness index, the Weiss–Norman bands $`S_{vis}`$ and $`S_{nir}`$, and the slope's solar constant. With `sw_partition = "passthrough"` the four streams are the file's own, and $`f`$ only enters
 the longwave synthesis's $`k_t`$.
 
@@ -1004,15 +1004,15 @@ each option requires are in the reference config `ed_config_main.toml` and in
 | Concept | Routine / file |
 |---|---|
 | interpolation, wind energy form | `ed_numerics`: `linear_interpolate`; `ed_met`: `interpolate_wind_energy` |
-| apparent solar time, zenith | `ed_time`: `solar_cosz_utc` over `solar_cosz`, with `utc_to_solar_seconds` and the private `equation_of_time`; the window mean `mean_solar_cosz`; `solar_declination`, `daylength` |
+| apparent solar time, zenith | `ed_solar_geometry`: `solar_cosz_utc` over `solar_cosz`, with `utc_to_solar_seconds` and the private `equation_of_time`; the window mean `mean_solar_cosz`; `solar_declination`, `daylength` |
 | SW disaggregation | `ed_met`: `cosz_reconstruct_factor`, `disaggregate_sw` |
-| Earth–Sun distance factor, §6 | `ed_time`: `earth_sun_distance_factor`, called by `ed_met` and `ed_fast_forcing` with the day of year |
+| Earth–Sun distance factor, §6 | `ed_solar_geometry`: `earth_sun_distance_factor`, called by `ed_met` and `ed_fast_forcing` with the day of year |
 | SW partition | `ed_radiation_lib`: `partition_shortwave`, `erbs_diffuse_fraction`, `logistic_diffuse_fraction`, `weiss_norman_partition` |
 | humidity, precip phase | `ed_therm_lib`: `sat_specific_humidity` (at the dewpoint), `rh_to_specific_humidity`, `vapor_pressure_to_specific_humidity`, `specific_humidity_to_vapor_pressure`, `precip_phase`, `wet_bulb_temperature`; `ed_met`: `record_specific_humidity` (each form, held to saturation) and the pressure it uses, `tq_height_pressure` |
 | longwave synthesis | `ed_radiation_lib`: `clearness_index`, `clear_sky_emissivity`, `synthesize_lwdown`; `ed_met`: `remember_clearness` (the night's $`k_t`$) |
 | the grid and its cells | `ed_met_grid`: `select_site_cell`, `select_box_cells`, `keep_cells`, `same_grid`, `great_circle_distance`, `nearest_grid_index`; the archive's grid, `ed_met_era5land`: `era5land_grid` |
 | terrain lapse (§8, Step 1) | the laws: `ed_therm_lib`: `lapse_air_temperature`, `lapse_pressure`, `moist_gas_constant`, `lapse_specific_humidity`; `ed_radiation_lib`: `lapse_longwave`; applied by `terrain_lapse` (`ed_met`) in `read_record` and `met_at_site` |
-| each site (§8) | `ed_met`: `met_at_site`, with `slope_incidence_cosz` (`ed_time`) and `slope_beam_factor` (`ed_radiation_lib`) |
+| each site (§8) | `ed_met`: `met_at_site`, with `slope_incidence_cosz` (`ed_solar_geometry`) and `slope_beam_factor` (`ed_radiation_lib`) |
 | canopy-air top (§8, Step 2) | `ed_met`: `cas_top_wind_factor`, `met_to_cas_top`; `ed_therm_lib`: `dry_adiabat_temperature`, `dry_adiabat_pressure`, `moist_gas_constant`; the patch's roughness and displacement from `canopy_flow_geometry` (`ed_canopy_aerodynamics`); called per patch by `patch_forcing` (`ed_fast_forcing`) |
 | the reference heights (§8) | `ed_met`: `declared_offset`, `forcing_reference`, `reference_floor_binds`, gathered once per patch day by `forcing_heights`; the site's mean displacement `site_mean_displacement` (`ed_fast_forcing`) |
 | the reader | `ed_met`: `met_open`, `met_cursor_init`, `met_prefetch`, `met_read_ahead`, `met_advance`, `met_instant`, `met_close`; the one ingest `read_record`, `assert_finite` |

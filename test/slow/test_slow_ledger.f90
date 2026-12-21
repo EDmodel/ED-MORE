@@ -220,7 +220,7 @@ program test_slow_ledger
    !---~---
    !   11. THE CLOSURE LEVEL ([run].slow_ledger_level = "closure") books a window's operators as
    ! one: the marks inside it leave it open, the soil-carbon mark closes it, and its residual is
-   ! what the stages level books for the same operators, phase by phase, summed.
+   ! what the phases level books for the same operators, phase by phase, summed.
    !---~---
    call check_closure_level()
 
@@ -236,34 +236,34 @@ contains
    ! carbon in that residual.
    !---~---
    subroutine check_closure_level()
-      type(slow_ledger_t) :: stages, closure
-      stages%active  = .true.
+      type(slow_ledger_t) :: phases, closure
+      phases%active  = .true.
       closure%active = .true.
       closure%closure_only = .true.
-      call slow_ledger_open(stages, poly, cfg)
+      call slow_ledger_open(phases, poly, cfg)
       call slow_ledger_open(closure, poly, cfg)
-      call slow_ledger_declare(stages,  carbon_in = 1.0_wp, energy_in = 3.0_wp)
+      call slow_ledger_declare(phases,  carbon_in = 1.0_wp, energy_in = 3.0_wp)
       call slow_ledger_declare(closure, carbon_in = 1.0_wp, energy_in = 3.0_wp)
-      call slow_ledger_mark(stages,  poly, cfg, SLOW_PHASE_GROW)
+      call slow_ledger_mark(phases,  poly, cfg, SLOW_PHASE_GROW)
       call slow_ledger_mark(closure, poly, cfg, SLOW_PHASE_GROW)
       call check(closure%pending .and. closure%n_mark(SLOW_PHASE_GROW) == 0_ik,                              &
                  'closure level: a mark inside the window leaves it open and books nothing')
-      call slow_ledger_declare(stages,  water_out = 2.0_wp)
+      call slow_ledger_declare(phases,  water_out = 2.0_wp)
       call slow_ledger_declare(closure, water_out = 2.0_wp)
-      call slow_ledger_mark(stages,  poly, cfg, SLOW_PHASE_ALLOCATE)
+      call slow_ledger_mark(phases,  poly, cfg, SLOW_PHASE_ALLOCATE)
       call slow_ledger_mark(closure, poly, cfg, SLOW_PHASE_ALLOCATE)
-      call slow_ledger_mark(stages,  poly, cfg, SLOW_PHASE_SOILC)
+      call slow_ledger_mark(phases,  poly, cfg, SLOW_PHASE_SOILC)
       call slow_ledger_mark(closure, poly, cfg, SLOW_PHASE_SOILC)
       call check(.not. closure%pending .and. closure%n_mark(SLOW_PHASE_CLOSURE) == 1_ik                     &
                  .and. closure%n_mark(SLOW_PHASE_SOILC) == 0_ik,                                              &
                  'closure level: the soil-carbon mark closes the window, booked as one')
       call check_close(closure%resid_sum(SLOW_PHASE_CLOSURE)%carbon,                                         &
-                       sum(stages%resid_sum(:)%carbon), 1.0e-12_wp, 'closure level: the window''s carbon residual')
+                       sum(phases%resid_sum(:)%carbon), 1.0e-12_wp, 'closure level: the window''s carbon residual')
       call check_close(closure%resid_sum(SLOW_PHASE_CLOSURE)%water,                                          &
-                       sum(stages%resid_sum(:)%water), 1.0e-12_wp, 'closure level: the window''s water residual')
+                       sum(phases%resid_sum(:)%water), 1.0e-12_wp, 'closure level: the window''s water residual')
       call check_close(closure%resid_sum(SLOW_PHASE_CLOSURE)%energy,                                         &
-                       sum(stages%resid_sum(:)%energy), 1.0e-12_wp, 'closure level: the window''s energy residual')
-      call check(stages%n_mark(SLOW_PHASE_CLOSURE) == 0_ik, 'stages level: the closure phase is never marked')
+                       sum(phases%resid_sum(:)%energy), 1.0e-12_wp, 'closure level: the window''s energy residual')
+      call check(phases%n_mark(SLOW_PHASE_CLOSURE) == 0_ik, 'phases level: the closure phase is never marked')
    end subroutine check_closure_level
 
    subroutine check_recruit_carbon_paid(growth_form, tag)

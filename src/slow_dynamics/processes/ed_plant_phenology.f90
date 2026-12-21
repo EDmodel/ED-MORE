@@ -16,7 +16,7 @@ module ed_plant_phenology
    use ed_kinds,            only : wp, ik
    use ed_constants,        only : yr_day
    use ed_numerics,         only : logistic, clamp01
-   use ed_time,             only : doy_effective
+   use ed_calendar,         only : doy_effective
    use ed_state_defaults,   only : is_unset_positive
    use ed_pft_params,       only : phenology_traits_t, CUE_TEMP, CUE_LIGHT, CUE_WATER
    implicit none

@@ -47,7 +47,7 @@ program test_state_file
    use ed_init_bare_ground,     only : init_bare_sites, add_cohort, finalize_init
    use ed_init_restart,         only : restart_file_t, restart_file_open, restart_file_write, restart_file_close, &
                                        read_restart_file, restart_file_slots
-   use ed_time,                 only : ed_time_t
+   use ed_calendar,             only : ed_time_t
    use ed_netcdf_c,             only : NC_NOERR, NC_NOWRITE, nc_open_f, nc_close, nc_inq_varid_f, nc_inq_dimlen,  &
                                        nc_get_vara_double, NC_DOUBLE, nc_def_dim_f, nc_def_var_f, nc_enddef,         &
                                        nc_put_vara_double, nc_inq_dimid, cstr, NC_GLOBAL

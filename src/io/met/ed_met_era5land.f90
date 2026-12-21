@@ -15,7 +15,7 @@ module ed_met_era5land
    use iso_c_binding,       only : c_int, c_size_t, c_double, c_float
    use ed_kinds,            only : wp, sp, ik
    use ed_constants,        only : day_sec
-   use ed_time,             only : ed_time_t, time_advance_seconds, seconds_between, seconds_into_day,    &
+   use ed_calendar,         only : ed_time_t, time_advance_seconds, seconds_between, seconds_into_day,    &
                                    time_to_string, days_in_month, time_units_base
    use ed_forcing_params,   only : MET_PATH_LEN, ARCHIVE_DT_SEC, forcing_params_t
    use ed_radiation_lib,    only : SWPART_PASSTHROUGH

@@ -413,7 +413,7 @@ contains
    !   check_surface_water -- each cohort's leaf and wood surface water at the step's end. Its
    ! evaporation is held to what it holds (supply_limit), so it ends non-negative up to round-off,
    ! which is set to zero (the one amount, below round-off, that this adds; clamped returns it for
-   ! the numerics register). A cohort below zero by more than round-off is a broken balance, and
+   ! the post-hoc adjustments). A cohort below zero by more than round-off is a broken balance, and
    ! the run stops with the cohort and its amounts.
    !---~---
    subroutine check_surface_water(leaf_water, wood_water, leaf_start, wood_start, leaf_caught, wood_caught, n,      &

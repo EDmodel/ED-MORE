@@ -10,7 +10,7 @@
 !---~---
 module ed_leaf_gas_exchange
    use ed_kinds,           only : wp, ik
-   use ed_solve_counts,    only : solve_counts_t, tally, SC_LEAF_SOLVE, SC_LEAF_CI_RESIDUAL, SC_LEAF_CLOSED_SKIP
+   use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_LEAF_SOLVE, SC_LEAF_CI_RESIDUAL, SC_LEAF_CLOSED_SKIP
    use ed_constants,       only : p_std, tiny_num, gsw_2_gsc, gbw_2_gbc, mol_2_umol, t_ref_photo
    use ed_leaf_params,     only : COLIM_QUADRATIC, SM_LEUNING, SM_KATUL
    use ed_pft_params,      only : PATH_C4
@@ -971,7 +971,7 @@ contains
       !---~---
       integer(ik), optional, intent(out) :: n_at_g0, n_vpd_floored, n_unconverged
       !--- The leaves solved, their Ci residuals, and the leaves whose shut stomata skipped the solve.
-      type(solve_counts_t), optional, intent(inout) :: counts
+      type(solver_counts_t), optional, intent(inout) :: counts
       type(leaf_structure_t), optional, intent(in) :: structure   ! the leaves as the day fixes them
       logical,     optional, intent(in)  :: exact_skips   ! solve_leaf_gas_exchange's exact_skip
       type(leaf_day_t)          :: d
