@@ -63,7 +63,6 @@ module ed_polygon
    !---~---
    type :: polygon_run_t
       character(len=40)   :: label = ''                   ! how messages name it ('' for a site run)
-      integer(ik)         :: patch_threads = 1_ik         ! the patch loop's threads ([run].n_threads, or 1)
       type(met_cursor_t)  :: met_cur                      ! set only if forcing_on
       type(run_ledgers_t) :: ledgers                      ! its conservation ledgers over the run
       !---~---
@@ -83,20 +82,17 @@ contains
 
    !---~---
    !   polygon_prepare -- the run record of a polygon whose start is complete
-   ! (init_polygon), on a freshly allocated record: its starting area, its patch threads,
-   ! its forcing cursor at the polygon's cell and location, and whether its slow ledger
-   ! books.
+   ! (init_polygon), on a freshly allocated record: its starting area, its forcing cursor at
+   ! the polygon's cell and location, and whether its slow ledger books.
    !---~---
-   subroutine polygon_prepare(cfg, met_src, cell, poly, run, patch_threads, verbose)
+   subroutine polygon_prepare(cfg, met_src, cell, poly, run, verbose)
       type(ed_config_t),   intent(in)    :: cfg
       type(met_source_t),  intent(in)    :: met_src
       integer(ik),         intent(in)    :: cell            ! the polygon's cell in the forcing source's list
       type(polygon_t),     intent(in)    :: poly
       type(polygon_run_t), intent(inout) :: run
-      integer(ik),         intent(in)    :: patch_threads   ! [run].n_threads for one polygon, 1 for a region's
       logical,             intent(in)    :: verbose
       run%area_start    = total_area(poly)
-      run%patch_threads = patch_threads
       if (cfg%fast_biophysics_on) then
          if (cfg%forcing%forcing_on) then
             call met_cursor_init(met_src, run%met_cur, cell, poly%latitude_deg, poly%longitude_deg,      &
@@ -116,8 +112,8 @@ contains
    ! in the order of processes), the output tick, the step's diagnostics zeroed and the
    ! restructuring a month boundary owes, and the state guard. The step's forcing is
    ! already loaded into `met_src`; closed output records are queued in the polygon's
-   ! buffers, `out_bufs`. `threads` is the fast loop's step data of the thread that runs
-   ! the step, kept over the run.
+   ! buffers, `out_bufs`. `threads` is the run's fast-loop records, one of each per thread,
+   ! kept over the run; the step's patches run as tasks of the calling team (ed_fast_dynamics).
    !---~---
    subroutine polygon_step(cfg, met_src, out_files, out_bufs, poly, run, threads, step, status)
       type(ed_config_t),      intent(in)    :: cfg
@@ -142,7 +138,7 @@ contains
       !---~---
       restructured = restructure_due(poly%deferred)
       call advance_one_step(poly, cfg, run%ledgers, threads, met_src=met_src, met_cur=run%met_cur,      &
-                            step_start=step%start, out_bufs=out_bufs, patch_threads=run%patch_threads)
+                            step_start=step%start, out_bufs=out_bufs)
       call warn_outgrown_sensor(cfg, run, label_of(run), time_to_string(step%start))
       if (restructured) then
          if (poly%patch%n > run%most_patches) then

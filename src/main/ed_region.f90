@@ -48,7 +48,7 @@ module ed_region
    use ed_slow_ledger,              only : slow_ledger_total_failures
    use ed_state_reduce,            only : reduce_cohort_to_polygon, W_BASAL_AREA, total_area, total_agb, total_lai,         &
                                            total_nplant
-   use ed_fast_dynamics,            only : fast_threads_t
+   use ed_fast_dynamics,            only : fast_threads_t, fast_threads_open, fast_threads_busy
    use ed_polygon,                  only : polygon_run_t, polygon_prepare, polygon_step, polygon_report,  &
                                            RUN_OK, RUN_FINISHED, RUN_ERR_NAN, RUN_ERR_AREA, RUN_ERR_BOUNDS
    use ed_output_types,             only : output_files_t, output_buffers_t
@@ -137,11 +137,11 @@ module ed_region
       integer(lk)           :: tick_open = 0_lk
       real(wp),    allocatable :: poly_seconds(:), thread_seconds(:)
       !---~---
-      !   The fast loop's step data, one per thread of the polygon loop, kept over the run: a
-      ! polygon's step takes its thread's, and a lone polygon's patch loop uses the first's
-      ! slots, one per thread (ed_fast_dynamics).
+      !   The fast loop's records, one of each per thread, kept over the run (ed_fast_dynamics): the
+      ! step data of the thread that runs a patch, whichever polygon's, and the window staging of
+      ! the thread that steps a polygon.
       !---~---
-      type(fast_threads_t), allocatable :: threads(:)
+      type(fast_threads_t)  :: threads
    end type ed_region_t
 
 contains
@@ -230,7 +230,7 @@ contains
       allocate(reg%cost(places%ncell), source=0.0_wp)
       allocate(reg%poly_seconds(places%ncell), source=0.0_wp)
       allocate(reg%thread_seconds(cfg%n_threads), source=0.0_wp)
-      allocate(reg%threads(cfg%n_threads))
+      call fast_threads_open(reg%threads, cfg%n_threads)
 
       if (reg%verbose) then
          write(*,'(a)') '==================== ED-MORE run ===================='
@@ -393,9 +393,8 @@ contains
 
    !---~---
    !   Each polygon at its place, from its start, on its own configuration: the run's, with its
-   ! cell's map inputs. Then what follows the start (polygon_prepare); one polygon gives its
-   ! patch loop the run's threads, a region gives them to its polygons. .false. when a
-   ! start's file cannot serve it.
+   ! cell's map inputs. Then what follows the start (polygon_prepare). .false. when a start's
+   ! file cannot serve it.
    !---~---
    logical function start_polygons(reg, places, ids, slot, inputs, have_maps) result(ok)
       type(ed_region_t),   intent(inout) :: reg
@@ -456,9 +455,7 @@ contains
                            reg%now, started, ids(p), places%lat(p), places%lon(p), places%elevation(p),           &
                            site_cfg=site_cfg, site_area=site_area, restart=state)
          if (.not. started) return
-         call polygon_prepare(reg%cfg, reg%met_src, p, reg%poly(p), reg%run(p),                               &
-                              patch_threads=merge(reg%cfg%n_threads, 1_ik, n == 1_ik),                        &
-                              verbose=reg%verbose .and. n == 1_ik)
+         call polygon_prepare(reg%cfg, reg%met_src, p, reg%poly(p), reg%run(p), verbose=reg%verbose .and. n == 1_ik)
       end function start_polygon
    end function start_polygons
 
@@ -705,10 +702,12 @@ contains
 
    !---~---
    !   step_polygons -- the listed steps of every polygon, then the I/O phase. The polygons
-   ! run side by side on [run].n_threads threads, costliest first; they share only what
-   ! they read, so the results do not depend on the thread count. One polygon runs on the
-   ! calling thread and gives its patch loop the threads. A polygon that fails stops; the
-   ! others finish, the output is written, and the status returned is the first failure's.
+   ! run side by side on [run].n_threads threads, costliest first, and each polygon's patches
+   ! are tasks of the same threads (ed_fast_dynamics): a thread with no polygon left takes a
+   ! patch of one still running, so one polygon or many run on one code path. They share only
+   ! what they read, so the results do not depend on the thread count. A polygon that fails
+   ! stops; the others finish, the output is written, and the status returned is the first
+   ! failure's.
    !---~---
    subroutine step_polygons(reg, steps, status)
       type(ed_region_t),     intent(inout) :: reg
@@ -716,6 +715,9 @@ contains
       integer(ik),           intent(out)   :: status
       logical,     allocatable :: was_running(:)
       integer(ik), allocatable :: order(:), failed_step(:)
+      real(wp),    allocatable :: neg_cost(:)
+      real(wp),    allocatable :: task_seconds(:)   ! (thread) [s] patch windows run (fast_threads_busy)
+      real(wp)    :: loop_seconds                   ! [s] the polygon's patch loops' wall time, waits included
       integer(ik) :: nstep, s, p, k, st, npoly
       integer(ik) :: tick0, tick1, tick_rate, ahead0, ahead1, ahead_rate, ith
       integer(lk) :: lap, ahead_lap   ! [clock ticks] the timers' laps (0 with the report off)
@@ -741,23 +743,36 @@ contains
       ! of the order up front (ifx's runtime does), and the costliest polygons can then queue on
       ! one thread while the others finish early.
       !
+      !   A thread that has taken its last polygon waits at the loop's closing barrier, and there
+      ! runs the patch tasks of the polygons still stepping (ed_fast_dynamics); a thread stepping
+      ! a polygon runs that polygon's own while it waits for them.
+      !
       !   Meanwhile, when the run goes on past these steps, one thread reads the archive month
       ! the next steps read into the run's spare buffer (met_read_ahead), then joins the
       ! polygons; the next prefetch moves the month in. The read changes nothing the polygons
       ! read, and it ends before the loop's closing barrier, ahead of the I/O phase, so the
-      ! netCDF library is never called from two threads at once. One polygon gives every thread
-      ! to its patch loop, so it reads each month at its prefetch.
+      ! netCDF library is never called from two threads at once.
+      !
+      !   Before any month is measured (a start or a restart) the polygons with the most cohorts
+      ! go first. The order decides only which thread steps a polygon and when.
       !---~---
       read_ahead = cfg%fast_biophysics_on .and. cfg%forcing%forcing_on .and.                         &
-                   cfg%forcing%format == MET_BACKEND_ERA5LAND .and. npoly > 1_ik .and.              &
+                   cfg%forcing%format == MET_BACKEND_ERA5LAND .and. cfg%n_threads > 1_ik .and.      &
                    time_lt(last%end, cfg%end_time)
-      allocate(order(npoly), failed_step(npoly), was_running(npoly))
-      call ascending_order(-reg%cost, npoly, order)
+      allocate(order(npoly), failed_step(npoly), was_running(npoly), neg_cost(npoly))
+      if (any(reg%cost > 0.0_wp)) then
+         neg_cost = -reg%cost
+      else
+         do p = 1_ik, npoly
+            neg_cost(p) = -real(reg%poly(p)%cohort%n, wp)
+         end do
+      end if
+      call ascending_order(neg_cost, npoly, order)
       was_running = reg%run(:)%status == RUN_OK
       failed_step = 0_ik
       lap = clock_now(reg%times)
-      !$omp parallel num_threads(cfg%n_threads) default(shared) if(npoly > 1)                         &
-      !$omp    private(k, p, s, st, tick0, tick1, tick_rate, ith)
+      !$omp parallel num_threads(cfg%n_threads) default(shared)                                      &
+      !$omp    private(k, p, s, st, tick0, tick1, tick_rate, ith, loop_seconds)
       if (read_ahead) then
          !$omp single
          ahead_lap = clock_now(reg%times)
@@ -776,9 +791,10 @@ contains
          call system_clock(tick0, tick_rate)
          ith = 1_ik
          !$ ith = int(omp_get_thread_num(), ik) + 1_ik
+         loop_seconds = timer_seconds(reg%run(p)%ledgers%times, TM_PATCH_LOOP)
          do s = 1_ik, nstep
             call polygon_step(cfg, reg%met_src, reg%out_files, reg%out_bufs(p), reg%poly(p), reg%run(p),  &
-                              reg%threads(ith), steps(s), st)
+                              reg%threads, steps(s), st)
             if (st /= RUN_OK) then
                failed_step(p) = s
                exit
@@ -786,13 +802,21 @@ contains
          end do
          call system_clock(tick1)
          reg%cost(p) = real(tick1 - tick0, wp) / real(max(tick_rate, 1_ik), wp)
-         !--- The run's compute seconds by polygon and by thread (each thread its own slot).
+         !---~---
+         !   The run's compute seconds by polygon, and by thread (each thread its own slot): with the
+         ! numerics report, what the polygon's step did outside its patch loops; the patch windows
+         ! each thread ran are added after the loop.
+         !---~---
          reg%poly_seconds(p) = reg%poly_seconds(p) + reg%cost(p)
-         reg%thread_seconds(ith) = reg%thread_seconds(ith) + reg%cost(p)
+         loop_seconds = timer_seconds(reg%run(p)%ledgers%times, TM_PATCH_LOOP) - loop_seconds
+         reg%thread_seconds(ith) = reg%thread_seconds(ith) + reg%cost(p) - loop_seconds
       end do
       !$omp end do
       !$omp end parallel
       call add_time_since(reg%times, TM_COMPUTE, lap)
+      allocate(task_seconds(size(reg%thread_seconds)))
+      call fast_threads_busy(reg%threads, task_seconds)
+      reg%thread_seconds = reg%thread_seconds + task_seconds
 
       do p = 1_ik, npoly
          if (failed_step(p) == 0_ik) cycle
@@ -1029,24 +1053,22 @@ contains
                     + timer_seconds(poly_times, TM_SCATTER)
       call timer_report(poly_times, 'patch sections, thread-seconds summed over the threads: share of them',       &
                         TM_PATCH_FIRST, TM_PATCH_LAST, patch_total)
-      if (npoly > 1_ik) then
-         !--- The polygons share the threads: how busy they were, and the heaviest polygon.
-         write(*,'(a,i0,a,f0.3,a,f0.2,a)') ' compute phase: ', size(reg%thread_seconds), ' threads busy ', busy,   &
-               ' thread-s, ', 100.0_wp * busy / max(compute * real(size(reg%thread_seconds), wp), tiny_num),     &
-               ' % of threads x its wall'
-         write(*,'(a,3(f0.3,a))') '   busy seconds per thread min / mean / max: ', minval(reg%thread_seconds),    &
-               ' / ', busy / real(size(reg%thread_seconds), wp), ' / ', maxval(reg%thread_seconds), ' s'
+      !---~---
+      !   The polygons and their patches share the threads: how busy they were (a thread is busy
+      ! stepping a polygon outside its patch loops, or running a patch's window, any polygon's),
+      ! and the heaviest polygon.
+      !---~---
+      write(*,'(a,i0,a,f0.3,a,f0.2,a)') ' compute phase: ', size(reg%thread_seconds), ' threads busy ', busy,      &
+            ' thread-s, ', 100.0_wp * busy / max(compute * real(size(reg%thread_seconds), wp), tiny_num),        &
+            ' % of threads x its wall'
+      write(*,'(a,3(f0.3,a))') '   busy seconds per thread min / mean / max: ', minval(reg%thread_seconds),       &
+            ' / ', busy / real(size(reg%thread_seconds), wp), ' / ', maxval(reg%thread_seconds), ' s'
+      write(*,'(a,f0.3,a,f0.3,a)') '   patch windows ', patch_total, ' thread-s, in patch loops of ',             &
+            timer_seconds(poly_times, TM_PATCH_LOOP), ' s wall summed over the polygons'
+      if (npoly > 1_ik)                                                                                         &
          write(*,'(a,i0,a,f0.3,a,f0.2,a)') '   heaviest polygon ', reg%poly(heaviest)%id, ': ',                    &
                reg%poly_seconds(heaviest), ' s, ', 100.0_wp * reg%poly_seconds(heaviest) / max(compute, tiny_num), &
                ' % of the compute wall'
-      else
-         !--- One polygon gives its patch loop the threads: how busy they were in it.
-         associate (loop_wall => timer_seconds(poly_times, TM_PATCH_LOOP), nth => reg%run(1)%patch_threads)
-            write(*,'(a,i0,a,f0.3,a,f0.2,a)') ' patch loop: ', nth, ' thread(s) busy ', patch_total,             &
-                  ' thread-s, ', 100.0_wp * patch_total / max(loop_wall * real(nth, wp), tiny_num),              &
-                  ' % of threads x its wall'
-         end associate
-      end if
       call solver_counts_report(counts)
       call adjustments_report(adjustments)
       write(*,'(a)') '=================================================================================='
