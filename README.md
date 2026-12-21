@@ -28,6 +28,21 @@ moved.
 A forest regrowing from near-bare ground over 300 years (example 03): the leaf-area profile beside a
 stand cross-section (left), and a landscape whose trees keep their place as they grow (right).
 
+## The model at a glance
+
+![A patch's column, from the free atmosphere to the soil's lower boundary: its cohorts, canopy air,
+snow and water pack, litter and soil layers, and the water, energy and carbon fluxes between
+them](docs/figures/v050_patch_biophysics.png)
+
+One patch, from the free atmosphere to the bottom of the soil: what each store carries, the water,
+energy and carbon fluxes between them, and the time steps they run on. Every patch of a site repeats
+this column with its own cohorts.
+
+![The four growth forms, moss, grass, shrub and tree: what each has, how it is sized, and the examples
+that use it](docs/figures/v050_growth_forms.png)
+
+The four ways a plant type can be built, from a rootless moss to a tree, and the examples that use each.
+
 ## Quick start
 
 ```bash
