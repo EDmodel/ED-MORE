@@ -561,7 +561,9 @@ datum in which ice at 0 K holds no energy, so that difference would put the vapo
 about 40 % of LE, inside H. The enthalpy export is exactly H plus the exported vapour's enthalpy at the
 canopy air's temperature; the stages sum that second part too, and the step checks that the two and
 the drainage's enthalpy are all the enthalpy the column exported (the `outflow_split` budget), so the
-reported outflow enthalpy is a sum of named fluxes and not a remainder.
+reported outflow enthalpy is a sum of named fluxes and not a remainder. The heat through the soil's
+bottom, the throughfall and the respirations are summed and checked the same way (§5c, the
+residual-defined diagnostics).
 
 ### 5c. Post-hoc adjustments
 
@@ -621,12 +623,29 @@ budgets of §5b close with it.
   flux would need a second solve of the stack, so the cut is not formed.
 - *The water layer's round-off clamps.* The water layer's end water is set to zero below round-off
   after its exchange, and an assertion stops the run beyond it (`commit_surface_layer_exchange`).
-- *Residual-defined diagnostics.* The outflow enthalpy, the heat through the column's bottom, the
-  throughfall and the respiration terms are outputs that absorb any inconsistency; computing each
-  directly and checking it against its residual changes diagnostics, so it is not an
-  adjustment.
+- *Residual-defined diagnostics.* A diagnostic formed as the remainder of a budget absorbs any
+  inconsistency in it. Each that a sum of fluxes can form is summed from them, and the step checks
+  it against the remainder it would be (below). The check corrects nothing, so it is not an entry.
 - *Between steps.* The canopy air's capacity change has its own budget term
   ([canopy_air_space_biophysics](canopy_air_space_biophysics.md)).
+
+**The residual-defined diagnostics.** Each check is a budget of §5b with no store, run every fast
+step at its budget's tolerance in `close_ledgers`; a breach counts among the run's budget failures
+in the warning at its end, and with `[fast].debug_error` stops the run. The sums are formed once a
+stage or a step, outside the loops over cohorts and layers. The respiration is summed on the patch
+row and as the check's argument only: summed beside NEE's own sum it moved ifx's optimised code
+for that sum, and with it the results, and stored by `close_ledgers` it moved the reported H and LE
+in their last bit.
+
+| Diagnostic | Output | How it is formed | Checked against |
+|---|---|---|---|
+| The outflows' enthalpy beyond LE | `mean_outflow_enth_py` | summed from its parts: the exported vapour's own enthalpy less LE, the drainage's and the runoff's | `outflow_split`: H, the vapour's and the drainage's enthalpy against the column's enthalpy export |
+| The heat through the soil's bottom | `mean_heat_bottom_py` | the bottom face's flux each stage's soil heat booked, $b$-weighted like every boundary flux | `inflow_split`: it and the net radiation against the column's enthalpy inflow |
+| The throughfall | `mean_throughfall_py` | the rain and snow that pass the shortest cohort (`canopy_interception`) | `precip_split`: it and the canopy's net catch against the precipitation |
+| Ecosystem and autotrophic respiration | `mean_reco_py`, `mean_raut_py` | summed on the patch row (`patch_diag_row`) from the parts `build_frozen` made NEE of: the cohorts' maintenance respiration and the growth respiration owed, and for $`R_{eco}`$ also $`R_{het}`$ | `nee_split`: the same sum against NEE + GPP |
+| The budgets' residuals | `mean_resid_energy_py`, `mean_resid_water_py`, each ledger's | a residual by definition: the store's change less its booked flows | it is the check |
+| The pack's melt | `mean_ice_melt_py` | a residual by definition: the pack's ice at the start, with the snowfall, less its ice at the end and the ice its top layer sublimated. The phase is read off the energy, and no flux forms it | none |
+| The crowns' sublimation | `mean_canopy_sublimation_py` | the surface water's start and catch less its end, at the start's ice share. A sum of the stages' surface evaporation would form it, but it also sets LE's ice share, so a new sum would move LE by round-off | none |
 
 ---
 
@@ -704,7 +723,8 @@ rtol                = 2.0e-3     # relative accuracy of every group (adaptive sc
 atol_scale          = 1.0        # scales every absolute tolerance -- needed, rtol alone saturates
 forcing_sample_frac = 0.5        # where in the sub-step the meteorology is sampled
 debug_error         = false      # true = HALT on a non-closing budget. Use it when validating a
-                                 # change to any flux seam; leave it off for production.
+                                 # change to any flux seam; leave it off for production. An
+                                 # unconverged soil-water solve does not halt: it is reported.
 
 [output]
 # The work counters are ordinary output variables of the numerics group, written daily, monthly and
