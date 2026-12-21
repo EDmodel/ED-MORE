@@ -22,7 +22,7 @@ module ed_fast_integ_water
                                      WORK_WATER_BLOCK_SWEEP, WORK_WATER_HELD_OUT
    use ed_fast_integ_march,   only : tol_set_t, GRP_THETA
    use ed_fast_integ_water_types, only : water_drive_t, water_tend_t, water_state_t, water_flows_t, &
-                                        water_work_t, POND, WOOD, LEAF, COHORT_STORES, water_porous_t
+                                        water_work_t, POND, WOOD, LEAF, COHORT_STORES, water_porous_t, FACE_HEAD_UNSET
    use ed_numerics,     only : sufficient_decrease, fraction_to_boundary, root_bracket_t, regula_falsi_point,       &
                                illinois_narrow, is_finite
    use ed_soil_hydr_lib,   only : pond_water_to_head, soil_layer_curve_t, curve_kinks, on_curve_corner
@@ -188,6 +188,7 @@ contains
       call water_scales(static, profile, hyd, drive%porous, scale_soil, scale_coh)
       call ground_evaporation_setup(profile, soil, drive%ground)
       water%start_ready = .false.
+      water%face_head = FACE_HEAD_UNSET   ! the faces' heads are found afresh each step, whatever the thread solved last
       forced = .false.
       reread = .false.
       held_out = .false.
@@ -317,7 +318,7 @@ contains
       !--- The potentials an unconverged last sub-step left are its unknowns' as read again from its water.
       if (reread) then
          call water_derivs(static, profile, soil, hyd, drive, water%state%tau_soil, water%state%tau_coh,         &
-                           water%ev(water%i_start), water%sys, .false.)
+                           water%ev(water%i_start), water%sys, .false., face_head=water%face_head)
          call count_evaluation(counts, SC_WATER_EVAL_REREAD, profile, drive, water%nsoil)
       end if
       water%state%psi_soil = water%ev(water%i_start)%psi_soil
@@ -458,7 +459,8 @@ contains
       i_sol = water%i_start
       i_try = 3_ik - water%i_start
       if (.not. water%start_ready) then
-         call water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, water%ev(i_sol), water%sys, .true.)
+         call water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, water%ev(i_sol), water%sys, .true., &
+                           face_head=water%face_head)
          call count_evaluation(counts, SC_WATER_EVAL_START, profile, drive, water%nsoil)
          water%start_ready = .true.
       end if
@@ -481,7 +483,7 @@ contains
          if (any(cut) .or. any(tau_soil /= start_soil)) then
             water%start_ready = .false.
             call water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, water%ev(i_sol), water%sys,     &
-                              .true., cut)
+                              .true., cut, water%face_head)
             call count_evaluation(counts, SC_WATER_EVAL_CLASS, profile, drive, water%nsoil)
          end if
       end if
@@ -649,7 +651,8 @@ contains
          real(wp),    intent(inout) :: ts(:), tc(:,:)
          integer(ik), intent(in)    :: i_ev
          call solve_own_balances(ts, tc)
-         call water_derivs(static, profile, soil, hyd, drive, ts, tc, water%ev(i_ev), water%sys, .true., cut)
+         call water_derivs(static, profile, soil, hyd, drive, ts, tc, water%ev(i_ev), water%sys, .true., cut,      &
+                           water%face_head)
       end subroutine evaluate
 
       !---~---
@@ -671,7 +674,7 @@ contains
             do while (c <= water%nsoil)
                if (cut(c)) then
                   call solve_node(static, profile, soil, drive, c, ts, water%state%water_soil(c), h, node_tol(c),   &
-                                  cut, psi_wood, solved)
+                                  cut, psi_wood, solved, face_head=water%face_head)
                   call tally(counts, SC_WATER_NODE_SOLVE)
                   if (.not. solved) n_unsolved = n_unsolved + 1_ik
                   c = c + 1_ik
@@ -682,7 +685,7 @@ contains
                      c2 = c2 + 1_ik
                   end do
                   call solve_block(static, profile, soil, drive, c, c2, ts, water%state%water_soil, h, node_tol,    &
-                                   cut, psi_wood, solved, swept)
+                                   cut, psi_wood, solved, swept, water%face_head)
                   call tally(counts, SC_WATER_BLOCK_SOLVE)
                   if (.not. solved) n_unsolved = n_unsolved + 1_ik
                   if (swept) n_sweep = n_sweep + 1_ik
@@ -947,7 +950,7 @@ contains
    ! when there is one, and is where every store is left.
    !---~---
    recursive subroutine solve_node(static, profile, soil, drive, c, ts, w0, h, tol, cut, psi_wood, solved,     &
-                                   w0_pond, tol_pond, c_last, w0_all, tol_all, swept)
+                                   w0_pond, tol_pond, c_last, w0_all, tol_all, swept, face_head)
       type(fast_static_state_t), intent(in)    :: static
       type(soil_profile_t),      intent(in)    :: profile
       type(soil_params_t),       intent(in)    :: soil
@@ -962,6 +965,7 @@ contains
       integer(ik), optional,     intent(in)    :: c_last                  ! the block's last node
       real(wp),    optional,     intent(in)    :: w0_all(:), tol_all(:)   ! (nsoil) as solve_block's
       logical,     optional,     intent(out)   :: swept                   ! the nodes below were swept
+      real(wp),    optional,     intent(inout) :: face_head(:)            ! (nsoil) [m] (node_balance)
       type(root_bracket_t) :: br
       real(wp)    :: x, r, dr, x_new, dx, x_best, r_best, dr_best, r_last, width, p_best
       real(wp)    :: ts_best(size(ts))                                    ! every unknown at the best point
@@ -1084,27 +1088,30 @@ contains
          if (with_rest) then
             if (c_last == c + 1_ik) then
                call solve_node(static, profile, soil, drive, c + 1_ik, ts, w0_all(c + 1_ik), h, tol_all(c + 1_ik), &
-                               cut, psi_wood, rest_ok)
+                               cut, psi_wood, rest_ok, face_head=face_head)
             else
                call solve_block(static, profile, soil, drive, c + 1_ik, c_last, ts, w0_all, h, tol_all, cut,       &
-                                psi_wood, rest_ok, rest_swept)
+                                psi_wood, rest_ok, rest_swept, face_head)
                if (rest_swept .and. present(swept)) swept = .true.
             end if
          end if
          if (with_pond) then
-            call solve_node(static, profile, soil, drive, POND, ts, w0_pond, h, tol_pond, cut, psi_wood, pond_ok)
+            call solve_node(static, profile, soil, drive, POND, ts, w0_pond, h, tol_pond, cut, psi_wood, pond_ok,  &
+                            face_head=face_head)
             call node_balance(static, profile, soil, drive, POND, ts, w0_pond, h, cut, psi_wood, rp, drp,       &
-                              drp_up, drp_down)
-            call node_balance(static, profile, soil, drive, c, ts, w0, h, cut, psi_wood, rr, drr, dr_up, dr_down)
+                              drp_up, drp_down, face_head)
+            call node_balance(static, profile, soil, drive, c, ts, w0, h, cut, psi_wood, rr, drr, dr_up, dr_down,  &
+                              face_head)
             pond_ok = abs(rp) <= tol_pond
             rr = rr + rp
             if (drp > 0.0_wp) drr = drr - dr_up * drp_down / drp
          else
-            call node_balance(static, profile, soil, drive, c, ts, w0, h, cut, psi_wood, rr, drr, dr_up, dr_down)
+            call node_balance(static, profile, soil, drive, c, ts, w0, h, cut, psi_wood, rr, drr, dr_up, dr_down,  &
+                              face_head)
          end if
          if (with_rest) then
             call node_balance(static, profile, soil, drive, c + 1_ik, ts, w0_all(c + 1_ik), h, cut, psi_wood, rb,   &
-                              drb, drb_up, drb_down)
+                              drb, drb_up, drb_down, face_head)
             if (drb > 0.0_wp) drr = drr - dr_down * drb_up / drb
          end if
          if (with_rest) then
@@ -1147,7 +1154,7 @@ contains
    ! that, leave each balance within its own.
    !---~---
    recursive subroutine solve_block(static, profile, soil, drive, c1, c2, ts, w0, h, tol, cut, psi_wood, solved, &
-                                    swept)
+                                    swept, face_head)
       type(fast_static_state_t), intent(in)    :: static
       type(soil_profile_t),      intent(in)    :: profile
       type(soil_params_t),       intent(in)    :: soil
@@ -1158,6 +1165,7 @@ contains
       logical,                   intent(in)    :: cut(:)
       real(wp),                  intent(in)    :: psi_wood(:)
       logical,                   intent(out)   :: solved, swept
+      real(wp),    optional,     intent(inout) :: face_head(:)   ! (nsoil) [m] (node_balance)
       real(wp)    :: r(c2 - c1 + 1_ik), lo(c2 - c1 + 1_ik), di(c2 - c1 + 1_ik), up(c2 - c1 + 1_ik)
       real(wp)    :: dx(c2 - c1 + 1_ik), x(c2 - c1 + 1_ik), merit, merit_try, lam
       integer(ik) :: n, it, ib, j, c
@@ -1165,19 +1173,21 @@ contains
       n = c2 - c1 + 1_ik
       swept = .false.
       if (n == 1_ik) then
-         call solve_node(static, profile, soil, drive, c1, ts, w0(c1), h, tol(c1), cut, psi_wood, solved)
+         call solve_node(static, profile, soil, drive, c1, ts, w0(c1), h, tol(c1), cut, psi_wood, solved,           &
+                         face_head=face_head)
          return
       end if
       !--- The pond and one node: the search on the node, the pond solved inside it.
       if (c1 == POND .and. n == 2_ik) then
          call solve_node(static, profile, soil, drive, c2, ts, w0(c2), h, 0.5_wp * tol(c2), cut, psi_wood, solved, &
-                         w0(c1), min(tol(c1), 0.5_wp * tol(c2)))
+                         w0(c1), min(tol(c1), 0.5_wp * tol(c2)), face_head=face_head)
          return
       end if
       !--- The pond and two or more nodes: the nodes below the one under the pond solved inside too.
       if (c1 == POND) then
          call solve_node(static, profile, soil, drive, c1 + 1_ik, ts, w0(c1 + 1_ik), h, 0.5_wp * tol(c1 + 1_ik), &
-                         cut, psi_wood, solved, w0(c1), min(tol(c1), 0.5_wp * tol(c1 + 1_ik)), c2, w0, tol, swept)
+                         cut, psi_wood, solved, w0(c1), min(tol(c1), 0.5_wp * tol(c1 + 1_ik)), c2, w0, tol, swept,  &
+                         face_head)
          return
       end if
       call block_balance(r, lo, di, up, merit, solved)
@@ -1216,7 +1226,8 @@ contains
             swept = .true.
             do j = 1_ik, 2_ik * n
                c = merge(c1 + j - 1_ik, c2 - (j - n) + 1_ik, j <= n)
-               call solve_node(static, profile, soil, drive, c, ts, w0(c), h, tol(c), cut, psi_wood, one)
+               call solve_node(static, profile, soil, drive, c, ts, w0(c), h, tol(c), cut, psi_wood, one,           &
+                               face_head=face_head)
             end do
             call block_balance(r, lo, di, up, merit, solved)
          end if
@@ -1233,7 +1244,7 @@ contains
          integer(ik) :: k
          do k = 1_ik, n
             call node_balance(static, profile, soil, drive, c1 + k - 1_ik, ts, w0(c1 + k - 1_ik), h, cut, psi_wood, &
-                              rr(k), b(k), a(k), cc(k))
+                              rr(k), b(k), a(k), cc(k), face_head)
          end do
          a(1)  = 0.0_wp
          cc(n) = 0.0_wp

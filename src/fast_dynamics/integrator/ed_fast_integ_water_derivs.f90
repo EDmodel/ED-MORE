@@ -50,10 +50,14 @@ module ed_fast_integ_water_derivs
    !   A face's head between two materials (kirchhoff_face): the most iterations; the share of the
    ! two halves' flows within which they count as one; and the step, relative to the head or to a
    ! millimetre near zero head, below which it stops moving. Newton, kept in a bracket that always
-   ! holds the face's head, takes 4-6 iterations; the cap is a backstop.
+   ! holds the face's head, takes 4-6 iterations from the halves' conductances, fewer from the head
+   ! the last evaluation found; the cap is a backstop. The share's consumer is the network's
+   ! balance, which reads the face's flow: that flow folds one more Newton step in, so its error is
+   ! second order in the halves' mismatch, a millionth of the flow leaving it far below any balance
+   ! the network's Newton resolves.
    !---~---
    integer(ik), parameter :: FACE_HEAD_ITER_MAX  = 80_ik
-   real(wp),    parameter :: FACE_HEAD_RTOL      = 1.0e-10_wp
+   real(wp),    parameter :: FACE_HEAD_RTOL      = 1.0e-6_wp
    real(wp),    parameter :: FACE_HEAD_STEP_RTOL = 1.0e-14_wp
    real(wp),    parameter :: FACE_HEAD_SCALE     = 1.0e-3_wp     ! [m]
    !--- The most stores that evaporate: every porous layer and the top soil layer.
@@ -182,9 +186,11 @@ contains
    ! Jacobian in the stores' unknowns (sys). The core is a chain, face c joining node c to node
    ! c + 1. A node detached from the solve (cut) exchanges nothing with its neighbours: every
    ! face it touches and its roots carry nothing, though each face's slopes are still kept (in
-   ! ev's face_dqa and face_dqb, and root_link), so the solve can see when its links return.
+   ! ev's face_dqa and face_dqb, and root_link), so the solve can see when its links return. A
+   ! two-material face's head starts from face_head's, where given, which then keeps the one found.
    !---~---
-   subroutine water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, ev, sys, with_jacobian, cut)
+   subroutine water_derivs(static, profile, soil, hyd, drive, tau_soil, tau_coh, ev, sys, with_jacobian, cut,     &
+                           face_head)
       type(fast_static_state_t), intent(in)    :: static
       type(soil_profile_t),      intent(in)    :: profile
       type(soil_params_t),       intent(in)    :: soil
@@ -195,6 +201,7 @@ contains
       type(arrowhead_system_t),  intent(inout) :: sys   ! the flows' Jacobian, written when with_jacobian
       logical,                   intent(in)    :: with_jacobian
       logical,         optional, intent(in)    :: cut(:) ! (nsoil) nodes detached from the solve
+      real(wp),        optional, intent(inout) :: face_head(:)   ! (nsoil) [m] (water_work_t's)
       integer(ik) :: k, i, ca, cb, c, nsl, nsoil, n_porous, soff, nr
       real(wp) :: q, dq_pa, dq_pb, dqa, dqb, u, s
       real(wp) :: ds_w(static%n), ds_l(static%n)   ! each cohort's sapflow's slopes in its wood's and leaves' potentials
@@ -262,7 +269,12 @@ contains
       do c = 1_ik, nsoil - 1_ik
          ca = c
          cb = c + 1_ik
-         call kirchhoff_face(profile, drive, c, ev%psi_soil(ca), ev%psi_soil(cb), q, dq_pa, dq_pb, own(ca), own(cb))
+         if (present(face_head)) then
+            call kirchhoff_face(profile, drive, c, ev%psi_soil(ca), ev%psi_soil(cb), q, dq_pa, dq_pb, own(ca),      &
+                                own(cb), face_head(c))
+         else
+            call kirchhoff_face(profile, drive, c, ev%psi_soil(ca), ev%psi_soil(cb), q, dq_pa, dq_pb, own(ca), own(cb))
+         end if
          dqa = dq_pa * ev%dpsi_soil(ca)
          dqb = dq_pb * ev%dpsi_soil(cb)
          ev%face_dqa(c) = dqa
@@ -433,13 +445,14 @@ contains
    !     an empty pond's head measures the surface's spare capacity (pond_slack_head);
    !   * one material on both sides (same_material): one path, Phi over the whole length;
    !   * two materials: the face's head is where the two halves carry one flow, found by Newton
-   !     kept within a bracket that always holds it; the flow's slopes are the halves' in series.
+   !     kept within a bracket that always holds it, from the caller's guess (the head the last
+   !     evaluation found) where the bracket holds that; the flow's slopes are the halves' in series.
    !     The flow is the halves' at the face's head with one more Newton step folded in, which
    !     weighs each half by the other's slope: the half that limits the flow sets it. Where one
    !     half conducts 1e16 times the other (a frozen litter over a thawed soil), the face's head
    !     to round-off still leaves the conducting half's flow off by more than the whole flow.
    !---~---
-   pure subroutine kirchhoff_face(profile, drive, c, psi_a, psi_b, q, dq_pa, dq_pb, own_a, own_b)
+   pure subroutine kirchhoff_face(profile, drive, c, psi_a, psi_b, q, dq_pa, dq_pb, own_a, own_b, head)
       type(soil_profile_t), intent(in)  :: profile
       type(water_drive_t),  intent(in)  :: drive
       integer(ik),          intent(in)  :: c
@@ -451,6 +464,8 @@ contains
       ! here. The pond's is not used.
       !---~---
       type(kirchhoff_point_t), optional, intent(in) :: own_a, own_b
+      !--- [m] A two-material face's head: in, a first guess, taken where the bracket holds it; out, the head found.
+      real(wp),                optional, intent(inout) :: head
       real(wp)    :: ha, hb, hp, l_a, l_b, ll, f, fn, lo, hi, g, dg, ga, gb, qa, qb, aa, af, bf, bb, dq_ha, dq_hb
       real(wp)    :: pa, dpa, ka, dka, pb, dpb, kb, dkb, paf, dpaf, kaf, dkaf, pbf, dpbf, kbf, dkbf
       real(wp)    :: gr, gr_u, gr_l, gra, gra_u, gra_l, grb, grb_u, grb_l
@@ -499,6 +514,9 @@ contains
          gb = max(kb, tiny_num) / l_b
          f  = (ga * (ha + l_a) + gb * (hb - l_b)) / (ga + gb)
          f  = min(max(f, lo), hi)
+         if (present(head)) then
+            if (head > lo .and. head < hi) f = head
+         end if
          do it = 1_ik, FACE_HEAD_ITER_MAX
             call node_kirchhoff(profile, drive, c, f, paf, dpaf, kaf, dkaf)
             call node_kirchhoff(profile, drive, c + 1_ik, f, pbf, dpbf, kbf, dkbf)
@@ -525,6 +543,7 @@ contains
             if (abs(fn - f) <= FACE_HEAD_STEP_RTOL * max(FACE_HEAD_SCALE, abs(f))) exit
             f = fn
          end do
+         if (present(head)) head = f
          aa = dpa / l_a + gra_u                               ! the upper half's slope in its node's head
          af = -dpaf / l_a + gra_l                             ! ... in the face's head
          bf = dpbf / l_b + grb_u                              ! the lower half's slope in the face's head
@@ -814,9 +833,11 @@ contains
    ! at its wood's potential; and, when
    ! asked, dR/dtau of the node above (dr_up) and below (dr_down), which a block of eliminated
    ! nodes solves with. The nonlinear elimination of a fast node or block and the closed form of a
-   ! detached one solve R = 0 on it.
+   ! detached one solve R = 0 on it. Its two-material faces start from face_head's heads, where
+   ! given, and keep the ones they find (water_work_t's).
    !---~---
-   subroutine node_balance(static, profile, soil, drive, c, tau_soil, w0, h, cut, psi_wood, r, dr, dr_up, dr_down)
+   subroutine node_balance(static, profile, soil, drive, c, tau_soil, w0, h, cut, psi_wood, r, dr, dr_up, dr_down,  &
+                           face_head)
       type(fast_static_state_t), intent(in)  :: static
       type(soil_profile_t),      intent(in)  :: profile
       type(soil_params_t),       intent(in)  :: soil
@@ -828,6 +849,7 @@ contains
       real(wp),                  intent(in)  :: psi_wood(:)  ! (ncoh) [MPa]
       real(wp),                  intent(out) :: r, dr
       real(wp), optional,        intent(out) :: dr_up, dr_down
+      real(wp), optional,        intent(inout) :: face_head(:)   ! (nsoil) [m]
       real(wp) :: psi, dpsi, w, dw, kc, dkc, q, dq_pa, dq_pb, inflow, dinflow
       real(wp) :: qbot, dsrc, d_up, d_down
       real(wp) :: u, du_ds, du_dw, du_dk, above(6), below(6)
@@ -863,7 +885,12 @@ contains
          if (c - 1_ik > POND)                                                                                      &
             call node_kirchhoff(profile, drive, c - 1_ik, above(1) / grav_head, own_n%phi, own_n%dphi, own_n%k,     &
                                 own_n%dk)
-         call kirchhoff_face(profile, drive, c - 1_ik, above(1), psi, q, dq_pa, dq_pb, own_n, own_c)
+         if (present(face_head)) then
+            call kirchhoff_face(profile, drive, c - 1_ik, above(1), psi, q, dq_pa, dq_pb, own_n, own_c,              &
+                                face_head(c - 1_ik))
+         else
+            call kirchhoff_face(profile, drive, c - 1_ik, above(1), psi, q, dq_pa, dq_pb, own_n, own_c)
+         end if
          inflow  = inflow + q
          dinflow = dinflow + dq_pb * dpsi
          d_up    = -dq_pa * above(2)
@@ -873,7 +900,11 @@ contains
                                   below(4), below(5), below(6))
          call node_kirchhoff(profile, drive, c + 1_ik, below(1) / grav_head, own_n%phi, own_n%dphi, own_n%k,         &
                              own_n%dk)
-         call kirchhoff_face(profile, drive, c, psi, below(1), q, dq_pa, dq_pb, own_c, own_n)
+         if (present(face_head)) then
+            call kirchhoff_face(profile, drive, c, psi, below(1), q, dq_pa, dq_pb, own_c, own_n, face_head(c))
+         else
+            call kirchhoff_face(profile, drive, c, psi, below(1), q, dq_pa, dq_pb, own_c, own_n)
+         end if
          inflow  = inflow - q
          dinflow = dinflow - dq_pa * dpsi
          d_down  = dq_pb * below(2)
