@@ -220,7 +220,8 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - `[run]` has three new keys, each defaulting to today's behaviour, so a config without them runs as before:
   `numerics_report` (false), `slow_ledger_level` (`"phases"`, or `"closure"`) and `state_check_every` (1). (#135)
 - The diagnostic files store each variable in chunks of up to 512 records along time, not one record per
-  chunk. Their variables and values are the same, and a site's files are 2–7 times smaller; a script that
+  chunk. Their variables and values are the same, and a site's files are up to 7 times smaller (less where
+  its records are wide, and a file of a few dozen records or fewer can grow by up to 16 %); a script that
   reads one record at a time now decompresses the chunk that holds it, while reading a time series is
   faster. A run that continues an existing file keeps that file's chunks.
 
