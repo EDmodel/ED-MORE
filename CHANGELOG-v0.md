@@ -974,7 +974,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   A region run's table lists each polygon's split breaches beside its energy, water and slow-ledger fails, and
   warns for each polygon with a whole-column breach. The end-of-run warning on unconverged soil-water solves no
   longer says that `[fast].debug_error` makes them fatal: it does not, and the configuration's description of
-  `debug_error` now says so.
+  `debug_error` now says so. (#136)
 - The calendar module `ed_time` is `ed_calendar` (`src/share/ed_calendar.f90`), and the sun's position, its
   declination, the Earth-Sun distance factor, the zenith angle and its mean over a window, its incidence on a
   slope and the day length, is a module of its own, `ed_solar_geometry`, which follows the calendar in its file.
