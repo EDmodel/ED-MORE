@@ -119,12 +119,12 @@ Leaf phenology has no switch in the main file: it runs every day of every run, w
 
 ### Threads
 
-`[run].n_threads` (default 1) runs a site's patches, or a region's polygons, on that many OpenMP
-threads. Patches and polygons are independent within a step and the site's sums are folded in patch
-order, so the output is byte-identical at any thread count: the key changes wall-clock time only, and is
-bounded by the patch count and by how unevenly the patches cost: threads beyond the number of patches
-are idle (a site of three patches gains nothing from a fourth thread). A region of one polygon threads its
-patches. A build without OpenMP runs serially. ED-MORE does not read `OMP_NUM_THREADS`, so a run's config
+`[run].n_threads` (default 1) runs a region's polygons, and every polygon's patches, on that many
+OpenMP threads: a thread with no polygon left takes the patches of one still running. Patches and
+polygons are independent within a step and the site's sums are folded in patch order, so the output is
+byte-identical at any thread count: the key changes wall-clock time only, and is bounded by the patch
+count and by how unevenly the patches cost: threads beyond the number of patches are idle (a site of
+three patches gains nothing from a fourth thread). A build without OpenMP runs serially. ED-MORE does not read `OMP_NUM_THREADS`, so a run's config
 records its thread count ([`science/numerical_scheme.md`](science/numerical_scheme.md) §6a).
 
 ### Slow-step switches
@@ -643,8 +643,9 @@ cell_mask_min     = 0.5                              # ... and the value a cell 
   (`init_mode = 2`), never a census, and refuses `[[sites]]`: each cell is one site. It loads each
   month's forcing once, before the month, so a recycle window must start at 00:00 or 01:00 on the 1st of
   a month. The box needs −90 ≤ S < N ≤ 90, and `land_fraction_min` lies in [0, 1].
-- **Threads.** A region runs `[run].n_threads` polygons side by side, each with a single-threaded patch
-  loop; the results are the same at any thread count ([Threads](#threads)). A worker thread's stack is
+- **Threads.** A region runs `[run].n_threads` polygons side by side, and a thread with no polygon left
+  takes the patches of one still running; the results are the same at any thread count
+  ([Threads](#threads)). A worker thread's stack is
   `OMP_STACKSIZE`, 4 MB by default with ifx, not the process's, and a grown stand's automatic arrays
   overflow it after a few decades of regrowth: the run dies with a segmentation fault. Set
   `OMP_STACKSIZE=512M` (it reserves address space; only what a thread touches is used). A region with

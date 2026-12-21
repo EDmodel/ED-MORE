@@ -2,7 +2,7 @@
 !---~---
 !   ed_output_stream -- stage [5] of the diagnostic output, the netCDF writer: open a per-tier,
 ! per-time-chunk file (dims, coordinates, the tier's variables, CF metadata), append a record,
-! and roll to a new file at a chunk boundary (write_record). Every file has a polygon axis
+! and roll to a new file at a chunk boundary (write_records). Every file has a polygon axis
 ! after time; a record is packed over the polygons, with the fill value for a polygon without
 ! it (one that failed earlier in the month) and past a polygon's live cohort and patch counts.
 ! The cohort and patch axes grow to the largest live count in the file
@@ -41,32 +41,43 @@ module ed_output_stream
 
    character(len=*), parameter :: TITLE = 'ED-MORE diagnostic aggregation output'
 
+   !---~---
+   !   A variable's chunk spans up to TIME_CHUNK_RECORDS records along time, fewer where a record
+   ! is wide, so that a chunk holds at most CHUNK_VALUES values (1 MiB of doubles). A chunk is
+   ! compressed as one block: a long one compresses a variable's time series well and keeps the
+   ! file's chunk index short, where a one-record chunk of a site's scalar is a single number that
+   ! compression makes larger.
+   !---~---
+   integer(ik), parameter :: TIME_CHUNK_RECORDS = 512_ik
+   integer(ik), parameter :: CHUNK_VALUES       = 131072_ik
+
 contains
 
    !---~---
-   !   Write record i of tier t -- one closed period -- opening or rolling the tier's file as
-   ! needed. `bufs` holds every polygon's buffers. Every polygon that holds record i holds the
-   ! same period.
+   !   Write records i..j of tier t -- closed periods of one file, with the same cohort and patch
+   ! extents (record_run) -- opening or rolling the tier's file as record i needs. `bufs` holds
+   ! every polygon's buffers. Every polygon that holds a record holds the same period.
    !---~---
-   subroutine write_record(files, bufs, t, i)
+   subroutine write_records(files, bufs, t, i, j)
       type(output_files_t),   intent(inout) :: files
       type(output_buffers_t), intent(in)    :: bufs(:)
-      integer(ik),            intent(in)    :: t, i
-      integer(ik) :: bucket, np, p, p1, fc, n_cohort, n_patch
+      integer(ik),            intent(in)    :: t, i, j
+      integer(ik) :: bucket, np, p, p1, fc, n_cohort, n_patch, r
       np = size(bufs, kind=ik)
       if (np /= files%n_polygon)                                                                    &
-         error stop 'write_record: one set of buffers per polygon of the file set'
-      p1 = 1_ik
-      do while (bufs(p1)%queue(t)%n < i)
-         p1 = p1 + 1_ik
-         if (p1 > np) error stop 'write_record: no polygon holds the record'
+         error stop 'write_records: one set of buffers per polygon of the file set'
+      do r = i, j
+         p1 = first_holder(bufs, t, r)
+         associate (r1 => bufs(p1)%queue(t)%rec(r))
+            do p = p1 + 1_ik, np
+               if (bufs(p)%queue(t)%n < r) cycle
+               if (.not. time_eq(bufs(p)%queue(t)%rec(r)%t_open, r1%t_open))                      &
+                  error stop 'write_records: the polygons'' records are not the same period'
+            end do
+         end associate
       end do
+      p1 = first_holder(bufs, t, i)
       associate (r1 => bufs(p1)%queue(t)%rec(i))
-         do p = p1 + 1_ik, np
-            if (bufs(p)%queue(t)%n < i) cycle
-            if (.not. time_eq(bufs(p)%queue(t)%rec(i)%t_open, r1%t_open))                      &
-               error stop 'write_record: the polygons'' records are not the same period'
-         end do
          !---~---
          !   A file spans what its tier's file_chunk says. Its cohort and patch axes grow with the
          ! stand, which the calendar restructures at a month's turn (docs/science/diagnostics.md §3).
@@ -75,25 +86,108 @@ contains
          bucket = bucket_key(r1%t_open, fc)
          if (files%stream(t)%ncid < 0_ik .or. bucket /= files%stream(t)%chunk_bucket) then
             !--- The opening record's cohort and patch counts, the largest among the polygons: the chunk sizes.
-            n_cohort = 0_ik
-            n_patch = 0_ik
-            do p = p1, np
-               if (bufs(p)%queue(t)%n < i) cycle
-               n_cohort = max(n_cohort, bufs(p)%queue(t)%rec(i)%n_cohort)
-               n_patch  = max(n_patch,  bufs(p)%queue(t)%rec(i)%n_patch)
-            end do
+            call record_extents(bufs, t, i, n_cohort, n_patch)
             call stream_close_file(files%stream(t))
             call open_file(files, t, r1, fc, bucket, n_cohort, n_patch)
          end if
       end associate
-      call write_one(files, bufs, t, i, p1)
+      call write_block(files, bufs, t, i, j)
       !---~---
-      !   No per-record nc_sync for the FAST tier: ~n_fast_per_slow records a day would each
-      ! fsync. The chunk-boundary nc_close still flushes the file. Coarse tiers honour sync.
+      !   The coarse tiers honour sync, once per run of records, so a month's records reach the
+      ! disk together. The FAST tier never syncs: its file's closing at the end of its span still
+      ! flushes it.
       !---~---
       if (files%sync_every == SYNC_FLUSH .and. t /= TIER_FAST)                                            &
          call nc_check(nc_sync(int(files%stream(t)%ncid, c_int)), 'nc_sync')
-   end subroutine write_record
+   end subroutine write_records
+
+   !--- The first polygon that holds record i of tier t.
+   integer(ik) function first_holder(bufs, t, i) result(p1)
+      type(output_buffers_t), intent(in) :: bufs(:)
+      integer(ik),            intent(in) :: t, i
+      p1 = 1_ik
+      do while (bufs(p1)%queue(t)%n < i)
+         p1 = p1 + 1_ik
+         if (p1 > size(bufs, kind=ik)) error stop 'write_records: no polygon holds the record'
+      end do
+   end function first_holder
+
+   !--- Record i's cohort and patch extent: the largest live count among the polygons that hold it.
+   pure subroutine record_extents(bufs, t, i, n_cohort, n_patch)
+      type(output_buffers_t), intent(in)  :: bufs(:)
+      integer(ik),            intent(in)  :: t, i
+      integer(ik),            intent(out) :: n_cohort, n_patch
+      integer(ik) :: p
+      n_cohort = 0_ik
+      n_patch = 0_ik
+      do p = 1_ik, size(bufs, kind=ik)
+         if (bufs(p)%queue(t)%n < i) cycle
+         n_cohort = max(n_cohort, bufs(p)%queue(t)%rec(i)%n_cohort)
+         n_patch  = max(n_patch,  bufs(p)%queue(t)%rec(i)%n_patch)
+      end do
+   end subroutine record_extents
+
+   !---~---
+   !   The last record of the run from record i that write_records writes in one go: the tier's
+   ! records of one file with the same cohort and patch extents, up to RUN_VALUES values of a
+   ! variable's block. Every tier is written this way, so a file takes one call per variable for
+   ! a month's records and, where it syncs, one sync.
+   !---~---
+   integer(ik) function record_run(files, bufs, t, i, nrec) result(j)
+      type(output_files_t),   intent(in) :: files
+      type(output_buffers_t), intent(in) :: bufs(:)
+      integer(ik),            intent(in) :: t, i, nrec
+      integer(ik), parameter :: RUN_VALUES = 4194304_ik   ! [-] 32 MB of doubles
+      integer(ik) :: bucket, nc0, np0, nc1, np1, per_record, jj, k
+      j = i
+      bucket = bucket_key(bufs(first_holder(bufs, t, i))%queue(t)%rec(i)%t_open, files%file_chunk(t))
+      call record_extents(bufs, t, i, nc0, np0)
+      per_record = 1_ik
+      do jj = 1_ik, files%reg%nidx(t)
+         k = files%reg%idx_freq(jj, t)
+         per_record = max(per_record, axis_length(files, files%reg%var(k), nc0, np0))
+      end do
+      per_record = per_record * size(bufs, kind=ik)
+      do while (j < nrec)
+         if ((j + 1_ik - i + 1_ik) * per_record > RUN_VALUES) exit
+         if (bucket_key(bufs(first_holder(bufs, t, j + 1_ik))%queue(t)%rec(j + 1_ik)%t_open,                &
+                        files%file_chunk(t)) /= bucket) exit
+         call record_extents(bufs, t, j + 1_ik, nc1, np1)
+         if (nc1 /= nc0 .or. np1 /= np0) exit
+         j = j + 1_ik
+      end do
+   end function record_run
+
+   !---~---
+   !   A variable's values per polygon in a record of the file: its axis length at the record's
+   ! cohort and patch extents, times the diel bins for a mean diel cycle.
+   !---~---
+   pure integer(ik) function axis_length(files, v, n_cohort, n_patch) result(n)
+      type(output_files_t), intent(in) :: files
+      type(var_desc_t),     intent(in) :: v
+      integer(ik),          intent(in) :: n_cohort, n_patch
+      select case (v%dim)
+      case (DIM_SCALAR)
+         n = 1_ik
+      case (DIM_COHORT)
+         n = n_cohort
+      case (DIM_PATCH)
+         n = n_patch
+      case (DIM_SOIL)
+         n = files%site_max * n_soil_layer_max
+      case (DIM_PFT)
+         n = max(files%diag%n_pft, 1_ik)
+      case (DIM_SIZE)
+         n = max(files%diag%n_diameter_class, 1_ik)
+      case (DIM_SOIL_PATCH)
+         n = n_patch * n_soil_layer_max
+      case (DIM_SITE)
+         n = files%site_max
+      case default
+         n = 1_ik
+      end select
+      if (v%diel) n = n * files%n_diel   ! each slot's bins, the bin varying fastest
+   end function axis_length
 
    subroutine stream_close_file(stream)
       type(stream_file_t), intent(inout) :: stream
@@ -241,7 +335,8 @@ contains
       call put_text_att(ncid, int(stream%v_time, c_int), 'bounds', 'time_bnds')
       dims2 = [dt, dnv]
       call define_var(ncid, 'time_bnds', NC_DOUBLE, dims2, vid, units='days since '//time_to_string(files%t_ref), &
-                      long_name='period start and end (the end of its last step)')
+                      long_name='period start and end (the end of its last step)',                              &
+                      chunk=[time_chunk(2_c_size_t), 2_c_size_t])
       stream%v_time_bnds = int(vid, ik)
       stream%v_year  = int(def_scalar_var(ncid, dt, 'year',  NC_INT,    '1', 'calendar year (period start)'), ik)
       stream%v_month = int(def_scalar_var(ncid, dt, 'month', NC_INT,    '1', 'calendar month (period start)'), ik)
@@ -263,13 +358,15 @@ contains
          dims2 = [dt, dpo]
          if (hasc) then
             call define_var(ncid, 'n_cohort', NC_INT, dims2, vid,                                              &
-                            long_name='the polygon''s live cohorts this record (the rest is fill)')
+                            long_name='the polygon''s live cohorts this record (the rest is fill)',             &
+                            chunk=[time_chunk(int(np, c_size_t)), int(np, c_size_t)])
             call nc_check(nc_put_att_int_f(ncid, vid, '_FillValue', NC_INT, int(MISSING_INT, c_int)), 'fill')
             stream%v_ncohort = int(vid, ik)
          end if
          if (hasp) then
             call define_var(ncid, 'n_patch', NC_INT, dims2, vid,                                               &
-                            long_name='the polygon''s live patches this record (the rest is fill)')
+                            long_name='the polygon''s live patches this record (the rest is fill)',             &
+                            chunk=[time_chunk(int(np, c_size_t)), int(np, c_size_t)])
             call nc_check(nc_put_att_int_f(ncid, vid, '_FillValue', NC_INT, int(MISSING_INT, c_int)), 'fill')
             stream%v_npatch = int(vid, ik)
          end if
@@ -764,8 +861,14 @@ contains
       call define_var(ncid, name, xtype, [dt], vid, units=units, long_name=lname)
    end function def_scalar_var
 
+   !--- The records per chunk along time of a variable whose record holds per_record values.
+   pure integer(c_size_t) function time_chunk(per_record) result(n)
+      integer(c_size_t), intent(in) :: per_record
+      n = int(max(1_ik, min(TIME_CHUNK_RECORDS, CHUNK_VALUES / max(int(per_record, ik), 1_ik))), c_size_t)
+   end function time_chunk
+
    !---~---
-   !   Define one registry variable: (time, polygon[, axis...]), chunked one record at a time
+   !   Define one registry variable: (time, polygon[, axis...]), chunked along time (time_chunk)
    ! and deflated, with CF attributes and _FillValue. A soil-by-patch variable is (time,
    ! polygon, patch, soil) and a site soil column (time, polygon, site, soil): the slab is
    ! patch- or site-major and strided by n_soil_layer_max, netCDF's row-major order. A mean diel
@@ -828,6 +931,7 @@ contains
          dims(rank) = dd
          chunk(rank) = int(nd, c_size_t)
       end if
+      chunk(1) = time_chunk(product(chunk(2:rank)))
       call define_var(ncid, trim(v%name), xt, dims(1:rank), vid, units=trim(v%units), long_name=trim(v%long_name), &
                       chunk=chunk(1:rank), deflate=OUTPUT_DEFLATE)
       cm = cell_methods_of(v%agg)
@@ -841,79 +945,66 @@ contains
    end function def_registry_var
 
    !---~---
-   !   Append record i: the calendar and the live counts from polygon p1 (the first that holds
-   ! it), then each variable, packed over the polygons into one array the length of the file's
-   ! axis, the fill value past a polygon's live length and for a polygon without the record.
+   !   Append records i..j (record_run): the calendar and the live counts, then each variable in
+   ! one call, packed over the records and the polygons into one array, record outer, polygon,
+   ! then the variable's axis, the fill value past a polygon's live length and for a polygon
+   ! without the record. The records share their cohort and patch extents.
    !---~---
-   subroutine write_one(files, bufs, t, i, p1)
+   subroutine write_block(files, bufs, t, i, j)
       type(output_files_t),   intent(inout) :: files
       type(output_buffers_t), intent(in)    :: bufs(:)
-      integer(ik),            intent(in)    :: t, i, p1
+      integer(ik),            intent(in)    :: t, i, j
       integer(c_int)    :: ncid, rank
-      integer(c_size_t) :: t0, i1(1), st(5), cn(5)
-      integer(ik)       :: j, k, np, p, n, ns, c, m, n_cohort, n_patch, nbase, off
-      associate (stream => files%stream(t), reg => files%reg, r1 => bufs(p1)%queue(t)%rec(i))
+      integer(c_size_t) :: t0, st(5), cn(5)
+      integer(ik)       :: jj, k, np, p, n, ns, c, m, n_cohort, n_patch, nbase, off, nr, r
+      real(c_double), allocatable :: days(:), bnds(:)
+      integer(c_int), allocatable :: cal(:,:)   ! (record, year .. second)
+      associate (stream => files%stream(t), reg => files%reg)
       ncid = int(stream%ncid, c_int)
       t0 = int(stream%nrec, c_size_t)
-      i1 = [t0]
-      np  = size(bufs, kind=ik)
+      np = size(bufs, kind=ik)
+      nr = j - i + 1_ik
       !---~---
-      !   This record's cohort and patch extent: the largest live count among the polygons. Past
+      !   The records' cohort and patch extent: the largest live count among the polygons. Past
       ! it, and past a polygon's own count, the growing axes read as the fill value.
       !---~---
-      n_cohort = 0_ik
-      n_patch = 0_ik
-      do p = 1_ik, np
-         if (bufs(p)%queue(t)%n < i) cycle
-         n_cohort = max(n_cohort, bufs(p)%queue(t)%rec(i)%n_cohort)
-         n_patch  = max(n_patch,  bufs(p)%queue(t)%rec(i)%n_patch)
-      end do
+      call record_extents(bufs, t, i, n_cohort, n_patch)
       stream%cohort_dim = max(stream%cohort_dim, n_cohort)
       stream%patch_dim  = max(stream%patch_dim,  n_patch)
-      !--- calendar (period start) + live counts.
-      call nc_check(nc_put_var1_double(ncid, int(stream%v_time, c_int), i1, days_since(stream%t_ref, r1%t_open)), &
+      !--- calendar (each period's start) + live counts.
+      allocate(days(nr), bnds(2_ik * nr), cal(nr, 6))
+      do r = 1_ik, nr
+         associate (r1 => bufs(first_holder(bufs, t, i + r - 1_ik))%queue(t)%rec(i + r - 1_ik))
+            days(r) = days_since(stream%t_ref, r1%t_open)
+            bnds(2_ik * r - 1_ik) = days(r)
+            bnds(2_ik * r)        = days_since(stream%t_ref, r1%t_close)
+            cal(r, :) = int([r1%t_open%year, r1%t_open%month, r1%t_open%day, r1%t_open%hour,              &
+                             r1%t_open%minute, r1%t_open%second], c_int)
+         end associate
+      end do
+      call nc_check(nc_put_vara_double(ncid, int(stream%v_time, c_int), [t0], [int(nr, c_size_t)], days),     &
                     'put time')
-      call nc_check(nc_put_vara_double(ncid, int(stream%v_time_bnds, c_int), [t0, 0_c_size_t], [1_c_size_t, 2_c_size_t], &
-                                       [days_since(stream%t_ref, r1%t_open), days_since(stream%t_ref, r1%t_close)]),  &
-                    'put time_bnds')
-      call put_int_rec(ncid, stream%v_year,  t0, int(r1%t_open%year,  c_int))
-      call put_int_rec(ncid, stream%v_month, t0, int(r1%t_open%month, c_int))
-      call put_int_rec(ncid, stream%v_day,   t0, int(r1%t_open%day,   c_int))
-      if (stream%v_hour   >= 0_ik) call put_int_rec(ncid, stream%v_hour,   t0, int(r1%t_open%hour,   c_int))
-      if (stream%v_minute >= 0_ik) call put_int_rec(ncid, stream%v_minute, t0, int(r1%t_open%minute, c_int))
-      if (stream%v_second >= 0_ik) call put_int_rec(ncid, stream%v_second, t0, int(r1%t_open%second, c_int))
-      if (stream%has_cohort) call put_count_rec(stream%v_ncohort, .true.)
-      if (stream%has_patch)  call put_count_rec(stream%v_npatch,  .false.)
+      call nc_check(nc_put_vara_double(ncid, int(stream%v_time_bnds, c_int), [t0, 0_c_size_t],               &
+                                       [int(nr, c_size_t), 2_c_size_t], bnds), 'put time_bnds')
+      call put_int_recs(ncid, stream%v_year,  t0, cal(:, 1))
+      call put_int_recs(ncid, stream%v_month, t0, cal(:, 2))
+      call put_int_recs(ncid, stream%v_day,   t0, cal(:, 3))
+      if (stream%v_hour   >= 0_ik) call put_int_recs(ncid, stream%v_hour,   t0, cal(:, 4))
+      if (stream%v_minute >= 0_ik) call put_int_recs(ncid, stream%v_minute, t0, cal(:, 5))
+      if (stream%v_second >= 0_ik) call put_int_recs(ncid, stream%v_second, t0, cal(:, 6))
+      if (stream%has_cohort) call put_count_recs(stream%v_ncohort, .true.)
+      if (stream%has_patch)  call put_count_recs(stream%v_npatch,  .false.)
 
-      do j = 1_ik, reg%nidx(t)
-         k = reg%idx_freq(j, t)
-         !--- The variable's axis length in this file, and the hyperslab: (time, polygon[, axis]).
-         select case (reg%var(k)%dim)
-         case (DIM_SCALAR)
-            n = 1_ik
-         case (DIM_COHORT)
-            n = n_cohort
-         case (DIM_PATCH)
-            n = n_patch
-         case (DIM_SOIL)
-            n = files%site_max * n_soil_layer_max
-         case (DIM_PFT)
-            n = max(files%diag%n_pft, 1_ik)
-         case (DIM_SIZE)
-            n = max(files%diag%n_diameter_class, 1_ik)
-         case (DIM_SOIL_PATCH)
-            n = n_patch * n_soil_layer_max
-         case (DIM_SITE)
-            n = files%site_max
-         case default
-            n = 1_ik
-         end select
+      do jj = 1_ik, reg%nidx(t)
+         k = reg%idx_freq(jj, t)
+         !--- The variable's values per polygon and record, and the hyperslab: (time, polygon[, axis]).
+         n = axis_length(files, reg%var(k), n_cohort, n_patch)
          nbase = n
-         if (reg%var(k)%diel) n = n * files%n_diel   ! each slot's bins, the bin varying fastest
-         if (n <= 0_ik) cycle                       ! no cohort or patch this record: all fill
+         if (reg%var(k)%diel) nbase = n / max(files%n_diel, 1_ik)
+         if (n <= 0_ik) cycle                       ! no cohort or patch in these records: all fill
          rank = 2_c_int
          st(1:2) = [t0, 0_c_size_t]
-         cn(1:2) = [1_c_size_t, int(np, c_size_t)]
+         cn(1:2) = [int(nr, c_size_t), int(np, c_size_t)]
          if (reg%var(k)%dim == DIM_SOIL_PATCH) then
             rank = rank + 2_c_int
             st(rank-1:rank) = 0_c_size_t
@@ -933,74 +1024,81 @@ contains
             cn(rank) = int(files%n_diel, c_size_t)
          end if
          !---~---
-         !   The block, polygon p's n values at off = (p - 1) n, in the stream's buffer, which grows
-         ! to the longest block and is kept: netCDF reads the first n np values.
+         !   The block, record r's polygon p's n values at off = ((r - 1) np + p - 1) n, in the
+         ! stream's buffer, which grows to the longest block and is kept: netCDF reads the first
+         ! n np nr values.
          !---~---
          if (reg%var(k)%xtype == XTYPE_INT) then
-            call reserve_int(stream%kbuf, n * np)
-            stream%kbuf(1:n*np) = int(MISSING_INT, c_int)
-            do p = 1_ik, np
-               if (bufs(p)%queue(t)%n < i) cycle
-               off = (p - 1_ik) * n
-               associate (r => bufs(p)%queue(t)%rec(i))
-                  if (.not. slab_var(reg%var(k))) then
-                     stream%kbuf(off + 1_ik) = real_to_int(r%sval(k), r%svalid(k))
-                  else
-                     ns = min(record_length(r, reg%var(k), k, files%n_diel), n)
-                     c = slab_col(r, k)
-                     do m = 1_ik, ns
-                        stream%kbuf(off + m) = real_to_int(r%slab(m, c), r%slabvalid(m, c))
-                     end do
-                  end if
-               end associate
+            call reserve_int(stream%kbuf, n * np * nr)
+            stream%kbuf(1:n*np*nr) = int(MISSING_INT, c_int)
+            do r = 1_ik, nr
+               do p = 1_ik, np
+                  if (bufs(p)%queue(t)%n < i + r - 1_ik) cycle
+                  off = ((r - 1_ik) * np + p - 1_ik) * n
+                  associate (rec => bufs(p)%queue(t)%rec(i + r - 1_ik))
+                     if (.not. slab_var(reg%var(k))) then
+                        stream%kbuf(off + 1_ik) = real_to_int(rec%sval(k), rec%svalid(k))
+                     else
+                        ns = min(record_length(rec, reg%var(k), k, files%n_diel), n)
+                        c = slab_col(rec, k)
+                        do m = 1_ik, ns
+                           stream%kbuf(off + m) = real_to_int(rec%slab(m, c), rec%slabvalid(m, c))
+                        end do
+                     end if
+                  end associate
+               end do
             end do
             call nc_check(nc_put_vara_int(ncid, int(stream%vid(k), c_int), st(1:rank), cn(1:rank), stream%kbuf), &
                           'put '//trim(reg%var(k)%name))
          else
-            call reserve_real(stream%xbuf, n * np)
-            stream%xbuf(1:n*np) = real(MISSING_VALUE, c_double)
-            do p = 1_ik, np
-               if (bufs(p)%queue(t)%n < i) cycle
-               off = (p - 1_ik) * n
-               associate (r => bufs(p)%queue(t)%rec(i))
-                  if (.not. slab_var(reg%var(k))) then
-                     stream%xbuf(off + 1_ik) = r%sval(k)
-                  else
-                     ns = min(record_length(r, reg%var(k), k, files%n_diel), n)
-                     c = slab_col(r, k)
-                     if (ns > 0_ik) stream%xbuf(off + 1_ik:off + ns) = r%slab(1:ns, c)
-                  end if
-               end associate
+            call reserve_real(stream%xbuf, n * np * nr)
+            stream%xbuf(1:n*np*nr) = real(MISSING_VALUE, c_double)
+            do r = 1_ik, nr
+               do p = 1_ik, np
+                  if (bufs(p)%queue(t)%n < i + r - 1_ik) cycle
+                  off = ((r - 1_ik) * np + p - 1_ik) * n
+                  associate (rec => bufs(p)%queue(t)%rec(i + r - 1_ik))
+                     if (.not. slab_var(reg%var(k))) then
+                        stream%xbuf(off + 1_ik) = rec%sval(k)
+                     else
+                        ns = min(record_length(rec, reg%var(k), k, files%n_diel), n)
+                        c = slab_col(rec, k)
+                        if (ns > 0_ik) stream%xbuf(off + 1_ik:off + ns) = rec%slab(1:ns, c)
+                     end if
+                  end associate
+               end do
             end do
             call nc_check(nc_put_vara_double(ncid, int(stream%vid(k), c_int), st(1:rank), cn(1:rank), stream%xbuf), &
                           'put '//trim(reg%var(k)%name))
          end if
       end do
-      stream%nrec = stream%nrec + 1_ik
+      stream%nrec = stream%nrec + nr
       end associate
 
    contains
-      !--- A record's live counts, one per polygon; the fill value for a polygon without it.
-      subroutine put_count_rec(vid_ik, cohorts)
+      !--- The records' live counts, one per polygon; the fill value for a polygon without a record.
+      subroutine put_count_recs(vid_ik, cohorts)
          integer(ik), intent(in) :: vid_ik
          logical,     intent(in) :: cohorts
-         integer(c_int)    :: counts(np)
+         integer(c_int)    :: counts(np * nr)
          integer(c_size_t) :: st2(2), cn2(2)
-         integer(ik)       :: q
+         integer(ik)       :: q, rr
          counts = int(MISSING_INT, c_int)
-         do q = 1_ik, np
-            if (bufs(q)%queue(t)%n < i) cycle
-            if (cohorts) then
-               counts(q) = int(bufs(q)%queue(t)%rec(i)%n_cohort, c_int)
-            else
-               counts(q) = int(bufs(q)%queue(t)%rec(i)%n_patch, c_int)
-            end if
+         do rr = 1_ik, nr
+            do q = 1_ik, np
+               if (bufs(q)%queue(t)%n < i + rr - 1_ik) cycle
+               if (cohorts) then
+                  counts((rr - 1_ik) * np + q) = int(bufs(q)%queue(t)%rec(i + rr - 1_ik)%n_cohort, c_int)
+               else
+                  counts((rr - 1_ik) * np + q) = int(bufs(q)%queue(t)%rec(i + rr - 1_ik)%n_patch, c_int)
+               end if
+            end do
          end do
          st2 = [t0, 0_c_size_t]
-         cn2 = [1_c_size_t, int(np, c_size_t)]
+         cn2 = [int(nr, c_size_t), int(np, c_size_t)]
          call nc_check(nc_put_vara_int(ncid, int(vid_ik, c_int), st2, cn2, counts), 'put live counts')
-      end subroutine put_count_rec
-   end subroutine write_one
+      end subroutine put_count_recs
+   end subroutine write_block
 
 
 
@@ -1036,24 +1134,21 @@ contains
       end if
    end function real_to_int
 
-   subroutine put_int_rec(ncid, vid_ik, t0, val)
+   !--- One integer calendar variable over records from t0 on.
+   subroutine put_int_recs(ncid, vid_ik, t0, vals)
       integer(c_int),    intent(in) :: ncid
       integer(ik),       intent(in) :: vid_ik
       integer(c_size_t), intent(in) :: t0
-      integer(c_int),    intent(in) :: val
-      integer(c_size_t) :: st(1), cn(1)
-      integer(c_int)    :: vv(1)
-      st = [t0]
-      cn = [1_c_size_t]
-      vv = [val]
-      call nc_check(nc_put_vara_int(ncid, int(vid_ik, c_int), st, cn, vv), 'put int rec')
-   end subroutine put_int_rec
+      integer(c_int),    intent(in) :: vals(:)
+      call nc_check(nc_put_vara_int(ncid, int(vid_ik, c_int), [t0], [size(vals, kind=c_size_t)], vals), 'put int rec')
+   end subroutine put_int_recs
 
 
    !---~---
    !   Drain every polygon's queued records to the per-tier files, in closing order, then empty
    ! the queues; called from the I/O phase at month boundaries, after a failed step and at the
-   ! end of the run, so the queues hold one month.
+   ! end of the run, so the queues hold one month. Each tier's records go out in runs, one call
+   ! per variable for a run (record_run), not one per record.
    ! Record i of tier t is one period across the polygons. A polygon that failed earlier in
    ! the month closed fewer, so the longest queue sets the count and the others get the fill
    ! value: a failure loses no other polygon's month.
@@ -1061,7 +1156,7 @@ contains
    subroutine output_serialize(files, bufs)
       type(output_files_t),   intent(inout) :: files
       type(output_buffers_t), intent(inout) :: bufs(:)
-      integer(ik) :: t, i, p, nrec
+      integer(ik) :: t, i, j, p, nrec
       if (.not. files%enabled) return
       call write_order(files, bufs)                 ! each cohort record in its month's end order
       do t = 1_ik, N_FREQ
@@ -1069,8 +1164,11 @@ contains
          do p = 1_ik, size(bufs, kind=ik)
             nrec = max(nrec, bufs(p)%queue(t)%n)
          end do
-         do i = 1_ik, nrec
-            call write_record(files, bufs, t, i)
+         i = 1_ik
+         do while (i <= nrec)
+            j = record_run(files, bufs, t, i, nrec)
+            call write_records(files, bufs, t, i, j)
+            i = j + 1_ik
          end do
          do p = 1_ik, size(bufs, kind=ik)
             bufs(p)%queue(t)%n = 0_ik

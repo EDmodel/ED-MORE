@@ -219,6 +219,11 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   outputs `mean_cas_shv_*` and `mean_cas_vpd_*` keep their names and units. (#134)
 - `[run]` has three new keys, each defaulting to today's behaviour, so a config without them runs as before:
   `numerics_report` (false), `slow_ledger_level` (`"phases"`, or `"closure"`) and `state_check_every` (1). (#135)
+- The diagnostic files store each variable in chunks of up to 512 records along time, not one record per
+  chunk. Their variables and values are the same, and a site's files are up to 7 times smaller (less where
+  its records are wide, and a file of a few dozen records or fewer can grow by up to 16 %); a script that
+  reads one record at a time now decompresses the chunk that holds it, while reading a time series is
+  faster. A run that continues an existing file keeps that file's chunks. (#141)
 
 ### Answer changes
 
@@ -1075,6 +1080,28 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   (`src/share/functions/ed_solar_geometry.f90`): with gfortran the runs are bit for bit, and the ifx
   build, which no longer compiles it with the calendar routines it calls, moves them at round-off (BCI's
   annual H and LE by less than 1 ppm; at Toolik the snowmelt's worst hour by 7 W/m2 in H and 11 in LE). (#139)
+- A run's threads share its polygons and their patches. Each patch's day is an OpenMP task, so a thread
+  with no polygon left runs the patches of the polygons still stepping, and a site and a region run on
+  one code path, with one parallel region per stretch of steps instead of two a day. Each thread keeps
+  one workspace for the whole run, which it sizes and first writes itself, and a polygon folds its
+  patches' results in patch order, so no result depends on which thread ran a patch. Before any month
+  or day is timed, the polygons and the patches with the most cohorts go first, and the next month's
+  forcing is read ahead whenever the run has more than one thread. The numerics report counts a thread
+  busy while it steps a polygon outside its patch loops or runs a patch's day, any polygon's. The I/O
+  phase writes every tier in runs of records, one netCDF call per variable for a run instead of one per
+  record and variable, and a coarse tier syncs once a month instead of after each record. A variable's
+  chunks span up to 512 records along time, fewer where a record is wide (at most 1 MiB of values),
+  where each record was a chunk of its own: a site's half-hourly files are 5–7 times smaller and its
+  daily ones 2–3 times (Palo Verde's inventory, whose records are wide, 26 % smaller), and Palo Verde's
+  monthly file over ten years 2.3 times; a file of a few dozen records or fewer, such as a short run's
+  monthly one, can be up to 16 % larger. Built with gfortran, or with ifx without interprocedural
+  optimisation, every value is bit for bit at any thread count, and BCI, Toolik and region 06 are in
+  the production build too; there ifx compiles the restructured driver differently and moves three of
+  Palo Verde's daily means (the transpiration and the surface and ground evaporation) by their last bit
+  on 14 of 2,742 values. On 40 threads region 06 takes 18 % less wall time over January and February
+  (its threads are busy 99 % of the compute phase, 80 % before) and 20 % less from January to
+  September; BCI's year takes 21 % less (its output write fell from 6.7 to 1.0 s). Toolik on 8 threads
+  takes 20 % less; a 10-day BCI run on one thread is level. (#141)
 - The heat through the soil column's bottom (`mean_heat_bottom_py`), the throughfall (`mean_throughfall_py`) and
   the ecosystem and autotrophic respiration (`mean_reco_py`, `mean_raut_py`) are summed from the fluxes that make
   them, not formed as a budget's remainder: the bottom face's heat as the soil heat booked it, the rain and snow

@@ -50,19 +50,20 @@ contains
    !   Advance one slow step of one polygon. The fast loop takes the forcing when forcing_on
    ! and the source, cursor and step_start are all given, and otherwise the reference
    ! climate; leaf phenology advances when step_start is given. A test passes what it
-   ! needs; the run passes all. threads is the fast loop's step data, which the caller keeps
-   ! from step to step.
+   ! needs; the run passes all. threads is the fast loop's records, which the caller keeps
+   ! from step to step. Inside a parallel region the patches run on its team; outside one, on
+   ! patch_threads threads.
    !---~---
    subroutine advance_one_step(poly, cfg, ledgers, threads, met_src, met_cur, step_start, out_bufs, patch_threads)
       type(polygon_t),        intent(inout) :: poly
       type(ed_config_t),    intent(in)      :: cfg
       type(run_ledgers_t),    intent(inout) :: ledgers
-      type(fast_threads_t),   intent(inout) :: threads        ! the fast loop's step data, kept over the run
+      type(fast_threads_t),   intent(inout) :: threads        ! the fast loop's records, kept over the run
       type(met_source_t),     intent(in),    optional :: met_src        ! the run's forcing source
       type(met_cursor_t),     intent(inout), optional :: met_cur        ! this polygon's forcing cursor
       type(ed_time_t),      intent(in),      optional :: step_start     ! the step's start date
       type(output_buffers_t), intent(inout), optional :: out_bufs       ! this polygon's FAST-tier staging
-      integer(ik),            intent(in),    optional :: patch_threads  ! the patch loop's threads (default 1)
+      integer(ik),            intent(in),    optional :: patch_threads  ! outside a parallel region (default 1)
       integer(lk) :: tick   ! [clock ticks] the timers' lap (0 with the report off)
 
       !--- Every accumulator the fast loop fills and the slow step reads starts the step empty.

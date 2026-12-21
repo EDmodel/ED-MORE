@@ -216,16 +216,16 @@ month the step reads plus the one record before it: 00:00 on the 1st, which live
 month's file, or the window's last record at the recycle wrap. On moving into a new month that record
 comes from the outgoing buffer, so each archive month is read once per pass through it.
 
-**A region reads the next month ahead.** While a region's polygons step through a month, one thread
-reads the month the next steps need, the recycle wrap included, into a second buffer
+**A run on several threads reads the next month ahead.** While the polygons step through a month, one
+thread reads the month the next steps need, the recycle wrap included, into a second buffer
 (`met_read_ahead`), then joins the polygons. It reads only what `met_open` fixed (the files, the cells
 and the month axis) and changes nothing the polygons read. The next `met_prefetch` takes the record
 before the month from the outgoing buffer, as above, then moves the month in instead of reading it, so
 the polygons wait for a month only when it takes longer to read than they take to step through the
 one before. The read ends before the polygons' loop does, and the output is written after it, so the
 netCDF library is never called from two threads at once. A month that fails its checks is read again
-by the prefetch, which stops the run with the reason. A one-polygon run gives every thread to its
-patch loop and reads each month at its prefetch. Reading ahead holds one more month in memory, about
+by the prefetch, which stops the run with the reason. A run on one thread reads each month at its
+prefetch. Reading ahead holds one more month in memory, about
 24 kB per cell, and changes no result.
 
 ## 3. Temporal interpolation, and why wind is different
