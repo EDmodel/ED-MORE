@@ -300,8 +300,8 @@ Three consequences:
 - **The daily, monthly and annual tiers** fold once per slow step at the tick, and stage each closed
   period in a queue. No netCDF call is made inside a step.
 - **The I/O phase** runs after a month's last step and before the next one:
-  - it writes the queued records (`output_serialize`), the half-hourly tier's in runs of records of
-    one file, one netCDF call per variable for a run;
+  - it writes the queued records (`output_serialize`), each tier's in runs of records of one file,
+    one netCDF call per variable for a run, and syncs each coarse tier once (`[output].sync_every`);
   - at each `[output].state_interval`, with `[output].state_write`, it writes the state file: one
     file, a row per polygon. A month's steps are cut short at a state time, so a state file every N
     days falls inside a month.

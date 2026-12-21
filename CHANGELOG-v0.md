@@ -219,6 +219,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   outputs `mean_cas_shv_*` and `mean_cas_vpd_*` keep their names and units. (#134)
 - `[run]` has three new keys, each defaulting to today's behaviour, so a config without them runs as before:
   `numerics_report` (false), `slow_ledger_level` (`"phases"`, or `"closure"`) and `state_check_every` (1). (#135)
+- The diagnostic files store each variable in chunks of up to 512 records along time, not one record per
+  chunk. Their variables and values are the same, and a site's files are 2–7 times smaller; a script that
+  reads one record at a time now decompresses the chunk that holds it, while reading a time series is
+  faster. A run that continues an existing file keeps that file's chunks.
 
 ### Answer changes
 
@@ -1083,13 +1087,20 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   or day is timed, the polygons and the patches with the most cohorts go first, and the next month's
   forcing is read ahead whenever the run has more than one thread. The numerics report counts a thread
   busy while it steps a polygon outside its patch loops or runs a patch's day, any polygon's. The I/O
-  phase writes the half-hourly tier in runs of records, one netCDF call per variable for a run instead
-  of one per record and variable. Its chunk shape and values are unchanged, but its files' bytes are
-  not, because HDF5 places a compressed chunk in the file when the chunk leaves its cache. Every value
-  is bit for bit, at any thread count. On 40 threads region 06 takes 18 % less wall time over January
-  and February (its threads are busy 99 % of the compute phase, 80 % before) and 19 % less from January
-  to September; BCI's year takes 11 % less (its output write fell from 6.7 to 3.6 s). Toolik on 8
-  threads takes 9 % less; a 10-day BCI run on one thread takes 0–1.5 % more.
+  phase writes every tier in runs of records, one netCDF call per variable for a run instead of one per
+  record and variable, and a coarse tier syncs once a month instead of after each record. A variable's
+  chunks span up to 512 records along time, fewer where a record is wide (at most 1 MiB of values),
+  where each record was a chunk of its own: a site's half-hourly files are 5–7 times smaller and its
+  daily ones 2–3 times (Palo Verde's inventory, whose records are wide, 26 % smaller), and Palo Verde's
+  monthly file over ten years 2.3 times; a file of a few dozen records or fewer, such as a short run's
+  monthly one, can be up to 16 % larger. Built with gfortran, or with ifx without interprocedural
+  optimisation, every value is bit for bit at any thread count, and BCI, Toolik and region 06 are in
+  the production build too; there ifx compiles the restructured driver differently and moves three of
+  Palo Verde's daily means (the transpiration and the surface and ground evaporation) by their last bit
+  on 14 of 2,742 values. On 40 threads region 06 takes 18 % less wall time over January and February
+  (its threads are busy 99 % of the compute phase, 80 % before) and 20 % less from January to
+  September; BCI's year takes 21 % less (its output write fell from 6.7 to 1.0 s). Toolik on 8 threads
+  takes 20 % less; a 10-day BCI run on one thread is level.
 - The heat through the soil column's bottom (`mean_heat_bottom_py`), the throughfall (`mean_throughfall_py`) and
   the ecosystem and autotrophic respiration (`mean_reco_py`, `mean_raut_py`) are summed from the fluxes that make
   them, not formed as a budget's remainder: the bottom face's heat as the soil heat booked it, the rain and snow

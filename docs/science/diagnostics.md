@@ -176,6 +176,12 @@ record names its own cohorts and patches (`global_cohort_id`, `owner_patch`, `co
 `cohort_count`, `global_patch_id`): a slot holds one cohort through a month (below) and one patch
 through a calendar year, and a reader follows either across months by its id.
 
+**A variable is stored in chunks of up to 512 records along time**, fewer where a record is wide, so
+that a chunk holds at most 131,072 values (1 MiB of doubles); along its other axes a chunk spans the
+whole record. Each chunk is compressed as one block, so a variable's time series compresses well and
+is read in a few chunks, while reading a single record decompresses the chunk that holds it. A run
+that continues a file keeps the file's own chunks.
+
 **The cohort order of a month's records.** ED-MORE's stand grows and dies every day: each slow step
 changes every cohort's size and plant number, then sorts the stand tallest first again, the order the
 radiation, the interception and the overtopping LAI need the next day ([demography](demography.md)
