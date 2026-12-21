@@ -1044,7 +1044,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   weights and their slots in the month's order found once per step, and the cohort and patch diagnostic
   blocks share one lifecycle. Bit for bit. BCI's year on 40 threads takes 7 % less CPU and 5 % less wall
   time; example 06's region 06 over January and February 7 % less CPU and 5 % less wall time; a 10-day
-  BCI run on one thread 9 % less.
+  BCI run on one thread 9 % less. (#138)
 - The fast step builds what a patch's day fixes once, when the patch is gathered (the day record,
   `build_day_structure`), instead of every step: the error control, the crowns' capture fractions and
   capacities, the canopy's layers, areas and each band's diffuse optics and layer coefficients for the
