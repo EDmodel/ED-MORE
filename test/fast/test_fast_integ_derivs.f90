@@ -12,7 +12,9 @@
 !                        under a pond: its residual, its slope in its own unknown and in its neighbours';
 !                        with a node detached, the faces it touches carry nothing in either.
 !  40. STEADY FLUX     : every kind of face, one material, two, and the pond's, against the exact
-!                        steady flow between its nodes' heads, from equilibrium to decades apart.
+!                        steady flow between its nodes' heads, from equilibrium to decades apart;
+!                        a two-material face started from the head it found at nearby heads finds
+!                        the flow it finds from the halves' conductances.
 !  41. MONOTONE FACES  : every face's flow rises with its upper head and falls with its lower one,
 !                        thawed or frozen, near equilibrium and far from it.
 !  42. POND SLACK      : an empty pond's head is the ground's spare capacity: below zero under
@@ -24,7 +26,7 @@ program test_fast_integ_derivs
    use ed_constants, only : grav_head, rho_h2o, tiny_num
    use ed_linear_algebra, only : arrowhead_allocate
    use ed_fast_integ_types, only : WORK_WATER_NFAIL
-   use ed_fast_integ_water_types, only : POND, water_tend_t, COHORT_STORES
+   use ed_fast_integ_water_types, only : POND, water_tend_t, COHORT_STORES, FACE_HEAD_UNSET
    use ed_fast_integ_water_derivs, only : water_derivs, node_balance, wood_potentials, kirchhoff_face, &
                                          pond_slack_head
    use ed_soil_hydr_lib, only : soil_ice_t, soil_layer_curve_t, soil_theta_to_unknown, &
@@ -201,6 +203,7 @@ contains
       character(len=*), parameter :: KINDS(4) = [character(len=24) :: 'one material', 'the pond onto the soil', &
                                                 'two materials', 'the pond onto the litter']
       real(wp) :: theta(soil%n_active), q, dqa, dqb, qx, r_lo(4), r_hi(4), ll, l_a, l_b, d_lit
+      real(wp) :: head, q_warm, dqa_warm, dqb_warm, worst_warm
       integer(ik) :: k
       logical :: signs
       print '(a)', 'test_faces_steady_flux:'
@@ -237,6 +240,20 @@ contains
                                            soil%layer_curve(1), soil%kirchhoff(1), TWO(1, k), TWO(2, k), l_a, l_b)
          call tally_ratio(q, qx, r_lo(3), r_hi(3), signs)
       end do
+      !--- The same faces from the head each found at heads 2 % apart: the flows and slopes of a cold start.
+      worst_warm = 0.0_wp
+      do k = 1_ik, size(TWO, 2, kind=ik)
+         head = FACE_HEAD_UNSET
+         call kirchhoff_face(soil, st%drive, 2_ik, 1.02_wp * TWO(1, k) * grav_head, 0.98_wp * TWO(2, k) * grav_head,   &
+                             q, dqa, dqb, head=head)
+         call kirchhoff_face(soil, st%drive, 2_ik, TWO(1, k) * grav_head, TWO(2, k) * grav_head, q, dqa, dqb)
+         call kirchhoff_face(soil, st%drive, 2_ik, TWO(1, k) * grav_head, TWO(2, k) * grav_head, q_warm, dqa_warm,     &
+                             dqb_warm, head=head)
+         worst_warm = max(worst_warm, abs(q_warm - q) / abs(q), abs(dqa_warm - dqa) / abs(dqa),                      &
+                          abs(dqb_warm - dqb) / abs(dqb))
+      end do
+      call check_true('faces, two materials: started from a nearby head, the flow and slopes of a cold start',      &
+                      worst_warm <= 1.0e-5_wp, worst_warm)
       do k = 1_ik, size(POND_LIT, 2, kind=ik)
          call kirchhoff_face(soil, st%drive, POND, POND_LIT(1, k) * grav_head, POND_LIT(2, k) * grav_head, q, dqa, dqb)
          qx = rho_h2o * steady_flux(st%drive%porous%curve(1), st%drive%porous_kirchhoff(1), POND_LIT(1, k),       &
