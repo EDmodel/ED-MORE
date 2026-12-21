@@ -398,6 +398,36 @@ $`a_{\rm store}\to 0`$ (no heat capacity) $`x\to\infty`$, both weights vanish, a
 pure steady-state balance. As $`a_{\rm store}\to\infty`$ both weights → 1 and the tissue holds its
 temperature. Nothing switches; the physics chooses, per cohort, every step, continuously.
 
+### A dry tissue's step response is a line
+
+Each evaluation of the march relaxes every tissue again, from its start-of-step temperature over the
+whole step, against that evaluation's canopy air, so within a step the canopy's response is a fixed
+function of the canopy-air state. For a tissue that is dry (no wetted share), has no surface water to
+melt or freeze, and, for a leaf, transpires the water network's held rate
+([soil_plant_water](soil_plant_water.md) §4), that function is a line in the canopy-air temperature
+$`T_{cas}`$: the coupling $`\mathrm{denom}=h`$ and $`a_{\rm store}`$ are fixed over the step, and the
+forcing $`\mathrm{numer}=A_{sw}+A_{lw}+Q_{adv}-h_v(T_{cas})\,E_{held}`$ is linear in $`T_{cas}`$, the
+vapour's enthalpy being $`c_{p,v}\,(T_{cas}-T_{v,0})`$. With $`\Delta T_{\rm prev}=T_0-T_{cas}`$, eq. (5)'s
+endpoint and mean offsets then rise with $`T_{cas}`$ at the fixed rates
+
+```math
+\frac{d\,\Delta T_{\rm end}}{dT_{cas}}=-1+w_{\rm avg}\,\frac{\mathrm{denom}+d\,\mathrm{numer}/dT_{cas}}{a_{\rm store}},\qquad
+\frac{d\,\Delta T_{\rm avg}}{dT_{cas}}=-1+\frac{1-w_{\rm avg}}{x}\,\frac{\mathrm{denom}+d\,\mathrm{numer}/dT_{cas}}{a_{\rm store}}
+\qquad(7a)
+```
+
+($`d\,\Delta T/dT_{cas}=(d\,\mathrm{numer}/dT_{cas})/\mathrm{denom}`$ for both with no heat store).
+`set_tissue_lines` takes each such tissue's lines once a step, when the water network has held the
+transpiration: their values at the canopy-air temperature of the step's start, by the relaxation
+itself (`relax_segment`), and their slopes. Each evaluation then takes a cohort whose wood and leaf
+are on their lines from them, a few multiplications in place of a relaxation (`line_cohort`). A leaf
+is the stomatal line only below its dew edge ([leaf_gas_exchange](leaf_gas_exchange.md), "Dew on the
+dry leaf"), which moves with the canopy air's humidity, so each evaluation checks it at the line's
+mean temperature and relaxes a leaf past it as before. Nothing is approximated: at every evaluation,
+under either integrator, the line is the relaxation to round-off. A wetted tissue is no line: its
+surface water evaporates at the saturation humidity of the canopy air's temperature, held to its
+supply on a curve (`limit_film_pathway`), and it is relaxed at every evaluation.
+
 ### The store is ON, and how its capacity is sized
 
 The store is always on: each step's heat capacity is `tissue_hcap_per_dt` (`ed_plant_energy`), filled
@@ -569,6 +599,7 @@ and its share keeps its heat and its share of the water's.
 | coefficients $h$, $g$ | `sensible_heat_coeff`, `leaf_transp_coeff`, `leaf_surface_evap_coeff` |
 | a latent pathway, eq. (2) | `latent_pathway` (`latent_pathway_t`) |
 | every cohort's wood and leaf at one canopy-air state | `canopy_tissue_energy` |
+| a dry tissue's step response as a line in the canopy-air temperature, eq. (7a) | `set_tissue_lines` (`tissue_line_t`), read by `line_cohort` |
 | tissue heat capacity, eq. (8), and $`a_{\rm store}`$ | `tissue_hcap_per_dt`, per cohort in `ed_fast_integ_frozen`'s `tissue_coefficients`; the dry part `derive_cohort_terms` (`ed_fast_state`) |
 | tissue energy and temperature, eqs. (9)–(10) | `ed_therm_lib`: `tissue_temp_to_energy`, `tissue_energy_to_temp`; with its surface water of either phase `tissue_surface_energy`, `tissue_surface_state`, `surface_water_energy` |
 | the wetted pathway's saturation over liquid and ice | `ed_plant_energy`: `frozen_share_saturation` |
