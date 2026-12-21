@@ -57,11 +57,12 @@ and Python one slow step at a time (`region_step`). Either way:
 1. Prefetch the forcing the steps need; the archive backend loads a month at a time, or moves in the
    month the last compute phase read ahead.
 2. The compute phase: take each polygon through the steps ([§2](#2-one-slow-step)), touching no file.
-   Several polygons run side by side on `[run].n_threads` threads, costliest first; one polygon gives
-   the threads to its patch loop instead ([§3](#3-the-fast-loop)). When several polygons run on the
-   archive and the run goes on past these steps, one thread first reads the month the next steps
-   need into a spare buffer, then joins them; the read changes nothing they read and ends before
-   they do ([forcing](forcing.md) §2).
+   The polygons run side by side on `[run].n_threads` threads, costliest first, and each polygon's
+   patches run as tasks of the same threads: a thread with no polygon left takes the patches of one
+   still running ([§3](#3-the-fast-loop)). When a run on more than one thread reads the archive and
+   goes on past these steps, one thread first reads the month the next steps need into a spare
+   buffer, then joins them; the read changes nothing they read and ends before they do
+   ([forcing](forcing.md) §2).
 3. After a month's last step, a failed step or the run's last step, the I/O phase
    ([§6](#6-output-and-io)).
 
@@ -142,9 +143,9 @@ partial windows are written.
 
 **Then, for each patch** (the patch loop):
 
-Patches are independent within a slow step, so in a one-polygon run the loop is threaded, costliest
-patch first ([numerical_scheme](numerical_scheme.md) §6a); a region threads its polygons instead, and
-each polygon's patches run on one thread. A patch first gathers its cohorts into its working state
+Patches are independent within a slow step, so each patch's day is a task, costliest patch first,
+that any of the run's threads may take, and the polygon waits for its patches' tasks before the fold
+([numerical_scheme](numerical_scheme.md) §6a). A patch first gathers its cohorts into its working state
 (`gather_patch`), with their canopy geometry and the canopy-air top, roughness and displacement that
 hold for the whole slow step. It also takes the slow dynamics' daily inputs, which stay fixed through
 the slow step: the soil-carbon pools, the tissue water the turnover shed, and the slow CO₂ rate.
@@ -299,7 +300,8 @@ Three consequences:
 - **The daily, monthly and annual tiers** fold once per slow step at the tick, and stage each closed
   period in a queue. No netCDF call is made inside a step.
 - **The I/O phase** runs after a month's last step and before the next one:
-  - it writes the queued records (`output_serialize`);
+  - it writes the queued records (`output_serialize`), the half-hourly tier's in runs of records of
+    one file, one netCDF call per variable for a run;
   - at each `[output].state_interval`, with `[output].state_write`, it writes the state file: one
     file, a row per polygon. A month's steps are cut short at a state time, so a state file every N
     days falls inside a month.

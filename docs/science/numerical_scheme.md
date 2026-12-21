@@ -769,28 +769,44 @@ in patch order reproduces the serial fold exactly, so the answer does not move w
 An OpenMP build is not bit-identical to a serial build, because compiling the loop as a parallel region
 changes its rounding (`docs/building.md`, "Parallel builds").
 
-The patch loop uses `schedule(monotonic: dynamic, 1)`: the adaptive march makes patches very unequal
-in cost (one collapsed patch can take many times the others), and a static schedule would wait on the
-slowest. Patches are also handed out costliest first. Each patch keeps the wall time its last day took
-(`patch%fast_cost`, measured with the system clock around the patch's march), and the next day visits
-the patches in descending order of that cost, so a slow patch starts at once instead of arriving last
-and running on one thread while the others sit idle. A new patch costs nothing until its first day
-runs; fused patches add their costs. The order changes only which thread runs which patch: every patch
-still writes its own staging slot and the fold stays in patch order, so the answer does not move.
-`monotonic` makes the threads take the patches in that order. Without it, OpenMP lets the runtime give
-each thread a block of the order up front (ifx's runtime does), and the costliest patches can then
-queue on one thread. A region's polygon loop is scheduled the same way, on each polygon's wall time in
-the last month.
+Each patch's day is an OpenMP task, and a polygon's step waits for its patches' tasks (`taskwait`)
+before it folds them. The adaptive march makes patches very unequal in cost (one collapsed patch can
+take many times the others), and a task goes to whichever thread is free. The tasks are also made
+costliest first. Each patch keeps the wall time its last day took (`patch%fast_cost`, measured with
+the system clock around the patch's day), and the next day makes its tasks in descending order of that
+cost, so a slow patch starts at once instead of arriving last and running on one thread while the
+others sit idle. Before any day is measured (a start or a restart) the patches with the most cohorts go
+first. A new patch costs nothing until its first day runs; fused patches add their costs. The order
+changes only which thread runs which patch: every patch still writes its own staging slot and the fold
+stays in patch order, so the answer does not move.
+
+**A site and a region run on one code path.** The run opens one parallel region per stretch of steps
+(a month at most), for one polygon as for many. Its threads take the polygons one at a time with
+`schedule(monotonic: dynamic, 1)`, costliest first by each polygon's wall time in the last month, or
+by its cohort count before any month is measured. `monotonic` makes the threads take the polygons in
+that order. Without it, OpenMP lets the runtime give each thread a block of the order up front (ifx's
+runtime does), and the costliest polygons can then queue on one thread. A thread stepping a polygon
+runs that polygon's patch tasks while it waits for them; OpenMP lets a thread waiting at a `taskwait`
+run only the tasks it made, so one polygon's patches never interleave with another's on a thread. A
+thread with no polygon left waits at the loop's closing barrier and runs the patch tasks of the
+polygons still stepping. A region's heaviest polygon then no longer runs alone on one thread at the
+end of the month, and in a one-polygon run every thread takes patches. A patch's day holds no point
+at which its thread could switch to another task: the fast step holds no OpenMP construct. Called
+outside a parallel region (the tests), the fast loop opens one of its own and makes the tasks the same
+way.
+
 Each thread's per-patch scratch is an explicit pool indexed by thread number rather than an OpenMP
 `private` clause, because ifx builds private copies of a derived type through a static mold that every
 thread writes: a data race that gives exactly the thread-count-dependent answers the patch-order fold
-exists to prevent (`docs/building.md`, the portability traps). The pool is kept over the run, one
-per thread of a region's polygon loop, and each thread sizes its own slot to the largest patch it
-has met and writes it first, so its memory sits by that thread and a day allocates nothing the last
-one had. The per-`(sub-step, patch)` staging the fold reads is kept the same way, with the pool. A step sets every record it reads before reading it, so a patch reads nothing another patch,
-or another polygon, left on its thread. The stage Newton's source slopes (§3) live in that pool too,
-and are cleared when each patch's day starts, so a patch never starts from slopes another patch left
-on its thread.
+exists to prevent (`docs/building.md`, the portability traps). The run keeps the pool for its whole
+length, one slot per thread, and a task runs on the slot of the thread that runs it, whichever
+polygon the patch is in. Each thread sizes its own slot to the largest patch it has met and writes it
+first, so its memory sits by that thread and a day allocates nothing the last one had. The
+per-`(sub-step, patch)` staging the fold reads, with each patch's ledgers, counts and times, is kept
+per thread that steps a polygon, and each patch's task writes its own cells of it. A step sets every
+record it reads before reading it, so a patch reads nothing another patch, or another polygon, left on
+its thread. The stage Newton's source slopes (§3) live in that pool too, and are cleared when each
+patch's day starts, so a patch never starts from slopes another patch left on its thread.
 
 ### What threading buys
 
@@ -820,15 +836,18 @@ work it did before them.
 
 **Timers** (`ed_timer`), each timing a section of the code, at three levels. The run: the
 configuration, the places and their start-up, opening the forcing and the output files, waiting for
-the forcing and reading ahead, the parallel polygon loop, and the output and state writes. The
+the forcing and reading ahead, the parallel region over the polygons and their patches, and the output
+and state writes. The
 polygon's day: the boundary dynamics, settling the tissue water, the fast loop's set-up, its staging,
 its patch loop and its fold, the slow step, the slow ledger's passes over the stores, the output's
 sub-daily tick and the state check. The patch step: the gather, the forcing, the fast step in its
 four parts (the frozen record, the water network, the march, the commit), the record and the scatter.
-Each thread keeps its own and the driver sums them after the loop, so a patch's seconds are CPU
-seconds summed over the threads, read against the patch loop's wall time times the threads (the
-"patch-loop busy" share). A region adds each thread's busy seconds and the heaviest polygon, against
-the parallel loop's wall time. The clock is read once per section, about ten times a patch step;
+Each patch's task keeps its own and its polygon adds them in patch order after the tasks, so a patch's
+seconds are CPU seconds summed over the threads that ran them. A thread is busy while it steps a
+polygon outside the polygon's patch loops or runs a patch's day, any polygon's; the report gives the
+threads' busy seconds against the parallel region's wall time times the threads, each thread's, the
+patch windows' total against the patch loops' wall time, and the heaviest polygon. The clock is read
+once per section, about ten times a patch step;
 measure the overhead on the run in question before reading shares below a percent.
 
 **Solver counts** (`ed_numerics_diagnostics`): every evaluation, iteration, retake, rejection and
@@ -913,7 +932,7 @@ step.
 | the commit and the seven ledgers (§5b) | `src/fast_dynamics/integrator/ed_fast_integ_update.f90` (`update_dynamic_state`, `close_ledgers`) |
 | error norm and step controller, eqs. (3)–(4) | `src/fast_dynamics/integrator/ed_fast_integ_control.f90` (`state_wrms_grouped`, `step_control_factor`); the tolerance set and the error control from config: `build_tol_set`, `build_error_control` there |
 | the ground's stage, its stack's exchange and commit | `ed_fast_integ_frozen.f90` (`ground_stage`, from `build_frozen`); `ed_water_layer.f90` (`water_layer_stage`) and `ed_surface.f90` (`build_surface_stack`, from `record_water_flows`, and `surface_stack_exchange`, from `ed_fast_integ_derivs.f90`'s `surface_derivs`); `ed_fast_integ_update.f90` (`update_dynamic_state`) |
-| patch loop, per-thread step data, order-preserving reductions (§6a) | `src/fast_dynamics/driver/ed_fast_dynamics.f90` (`fast_dynamics`) |
+| patch tasks, per-thread step data, order-preserving reductions (§6a) | `src/fast_dynamics/driver/ed_fast_dynamics.f90` (`fast_dynamics`, `patch_window`); the run's parallel region `src/main/ed_region.f90` (`step_polygons`) |
 | the post-hoc adjustments (§5c), the timers and the solver counts (§6b) | `src/share/ed_numerics_diagnostics.f90`, `ed_timer.f90`; the report `src/main/ed_region.f90` (`numerics_report`); the adjustments' table lint `scripts/lint/check_adjustments_table.py` |
 | the linear solvers and the conservation test (§9) | `src/share/ed_linear_algebra.f90`, `src/share/ed_numerics.f90` (`conserved`) |
 

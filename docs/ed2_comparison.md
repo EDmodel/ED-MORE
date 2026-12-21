@@ -415,7 +415,7 @@ GPP.
 
 | | ED2 | ED-MORE | Status |
 |---|---|---|---|
-| Parallelism | MPI over polygons, OpenMP within a rank | OpenMP over a site's patches or a region's polygons (`[run].n_threads`), costliest first; output byte-identical at any thread count ([numerical_scheme](science/numerical_scheme.md) §6a) | different by design; ED2 only: MPI |
+| Parallelism | MPI over polygons, OpenMP within a rank | OpenMP over the polygons and their patches (`[run].n_threads`), costliest first; output byte-identical at any thread count ([numerical_scheme](science/numerical_scheme.md) §6a) | different by design; ED2 only: MPI |
 | Regions | grids of polygons | `[run].mode = "region"`: every selected ERA5-Land cell of `[region].box_nwse` its own polygon, its soil and site properties from the `[maps]` maps; with more than one polygon, one thread reads the next month's forcing while the polygons step ([configuration](configuration.md), "Regional runs") | different by design |
 | Sites of a polygon | at the default `IED_INIT_MODE = 6`, sites differ in soil only; mode 3 reads elevation, slope and aspect per site | `[[sites]]`: each its `area_fraction`, soil column, `elevation`, `slope`, `aspect` and `census_site_id`; a region refuses `[[sites]]` ("Several sites") | better at ED2's default |
 | Coupling | BRAMS | none | ED2 only |
