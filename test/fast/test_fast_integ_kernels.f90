@@ -297,7 +297,7 @@ contains
          eforc%w_flux(k)         = -frozen%hydrology%w_flux_frozen(k)
       end do
       eforc%water_heat_out(nsl) = eforc%water_heat_out(nsl)                                                      &
-                                  + frozen%hydrology%drainage * internal_energy_liquid(frozen%hydrology%t_bot)
+                                  + frozen%hydrology%drainage * internal_energy_liquid(frozen%hydrology%soil_temp0(nsl))
       call soil_energy_time_deriv(se, eforc, col%site%soil_profile, col%site%soil, dedt)
       call check('march_derivs: its soil-heat tendency is soil_energy_time_deriv on the network''s flows',        &
                  maxval(abs(f%dedt(1:nsl) - dedt(1:nsl))), 0.0_wp, 1.0e-9_wp)

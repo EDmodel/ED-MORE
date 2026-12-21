@@ -1081,7 +1081,7 @@ contains
          out%report%exports%runoff_surf_export = fl%spill
          out%report%exports%drainage_export    = fl%drain
          frozen%hydrology%runoff_enth    = fl%spill / dt_fast * internal_energy_liquid(frozen%stage%free_temp)
-         frozen%hydrology%t_bot          = dynamic%soil%temp(nsl)
+         frozen%hydrology%soil_temp0(1:nsl) = dynamic%soil%temp(1:nsl)
          frozen%hydrology%free_water1    = st%water_soil(POND)
          !--- The roots' uptake over the step summed once by layer and by cohort, for every use below.
          do k = 1_ik, nsl

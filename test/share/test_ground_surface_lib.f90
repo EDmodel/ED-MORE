@@ -4,7 +4,9 @@
 !   1. POROUS PHASE (porous_layer_temp, porous_energy_state, porous_layer_energy,
 !      porous_energy_at_temp): the all-liquid closed form; energy -> temperature -> energy
 !      round-trips on the liquid line, on the freezing curve and on the plateau of water above
-!      saturation at t_3ple; the apparent heat capacity against a central difference.
+!      saturation at t_3ple; the apparent heat capacity against a central difference; started
+!      from a nearby temperature, the inversion finds the root it finds from its bracket's top,
+!      and a start outside the bracket is ignored.
 !   2. POROUS LAYER (porous_layer_depth, porous_layer_capacity, porous_layer_fill,
 !      porous_layer_resistance, porous_layer_matter): depth and capacity from the matter; the
 !      resistance's dry and saturated limits; a layer only from min_depth.
@@ -64,7 +66,7 @@ contains
    subroutine test_porous_phase()
       type(soil_layer_curve_t) :: c
       real(wp), parameter :: CDRY = 1.2e6_wp, THETA = 0.35_wp
-      real(wp) :: temps(4), e, t, fl, de, e_lo, e_hi, fl2, liq, dliq, wmass, h
+      real(wp) :: temps(4), e, t, fl, de, e_lo, e_hi, fl2, liq, dliq, wmass, h, t_near, fl_near, de_near
       integer  :: i
       call build_soil_layer_curve(SOIL_RETENTION_VG, 0.4314_wp, 0.0981_wp, 0.7607_wp, 1.3554_wp, 4.54e-6_wp,   &
                                   0.05_wp, c)
@@ -81,6 +83,12 @@ contains
          e = porous_layer_energy(temps(i), THETA, CDRY, c)
          call porous_energy_state(e, THETA, CDRY, c, t, fl, de)
          call check_close('energy -> temperature round-trips', t, temps(i), 1.0e-7_wp)
+         call porous_energy_state(e, THETA, CDRY, c, t_near, fl_near, de_near, first_temp=temps(i) - 0.3_wp)
+         call check_close('from a nearby start, the same temperature', t_near, t, 1.0e-9_wp)
+         call check_close('and liquid fraction', fl_near, fl, 1.0e-9_wp)
+         call check_close('and apparent heat capacity', de_near, de, 1.0e-9_wp * de)
+         call porous_energy_state(e, THETA, CDRY, c, t_near, fl_near, de_near, first_temp=t_3ple + 5.0_wp)
+         call check_close('a start outside the bracket is ignored', t_near, t, 0.0_wp)
          if (temps(i) < t_3ple) then
             call soil_liquid_capacity(c, temps(i), liq, dliq)
             call check_close('below freezing the curve holds the liquid', fl * THETA, min(liq, THETA), 1.0e-9_wp)

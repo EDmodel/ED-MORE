@@ -350,7 +350,7 @@ contains
 
       !--- The soil-top temperature from the current state, for the ground's surface exchange.
       call porous_layer_temp(y%soil_energy(1), y%theta(1), site%soil_profile%dry_heat_capacity(1),                &
-                           site%soil_profile%layer_curve(1), t_ground, fliq1)
+                           site%soil_profile%layer_curve(1), t_ground, fliq1, first_temp=frozen%hydrology%soil_temp0(1))
 
       !--- 1. Surface block (leaf + ground + CAS twins).
       y_stage%cas_enthalpy = y%cas_enthalpy
@@ -377,8 +377,9 @@ contains
       ! transpiration's full vapour enthalpy in surface_derivs.
       !---~---
       soil%energy(1:nsl) = y%soil_energy(1:nsl)
+      soil%temp(1:nsl)   = frozen%hydrology%soil_temp0(1:nsl)   ! where its phase inversions start
       call set_soil_heat_env(nsl, surf_tend%g_top, y%theta, frozen%roots%root_heat,                              &
-                             frozen%hydrology%w_flux_frozen, f%drainage_rate, frozen%hydrology%t_bot, eforc,      &
+                             frozen%hydrology%w_flux_frozen, f%drainage_rate, frozen%hydrology%soil_temp0(nsl), eforc,      &
                              water_heat, e_drain)
       call soil_energy_time_deriv(soil, eforc, site%soil_profile, site%soil,   &
                                   f%dedt, bottom_face=f%g_bottom)

@@ -122,7 +122,7 @@ contains
 
       !--- diagnose the soil-top temperature so the ground's surface exchange sees the current state.
       call porous_layer_temp(y%soil_energy(1), y%theta(1), site%soil_profile%dry_heat_capacity(1),                &
-                           site%soil_profile%layer_curve(1), t_ground, fliq1)
+                           site%soil_profile%layer_curve(1), t_ground, fliq1, first_temp=frozen%hydrology%soil_temp0(1))
 
       dry_air_mass = frozen%cas%box%dry_air_mass
       cas_stage = frozen%cas              ! plain scalars: a cheap copy, overridden with this stage's conductances below
@@ -163,6 +163,7 @@ contains
 
       !--- Soil heat: implicit backward Euler, Thomas solve.
       se%energy(1:nsl) = y%soil_energy(1:nsl)
+      se%temp(1:nsl)   = frozen%hydrology%soil_temp0(1:nsl)   ! where its phase inversions start
       !---~---
       !   The enthalpy of the water the network moved: across the soil's top in g_top, the ground
       ! surface's stack having valued it at its giver's temperature; across the faces below at its
@@ -171,7 +172,7 @@ contains
       ! pays its transpiration's full vapour enthalpy in surface_derivs.
       !---~---
       call set_soil_heat_env(nsl, surf_tend%g_top, y%theta, frozen%roots%root_heat,                              &
-                             frozen%hydrology%w_flux_frozen, frozen%hydrology%drainage, frozen%hydrology%t_bot,    &
+                             frozen%hydrology%w_flux_frozen, frozen%hydrology%drainage, frozen%hydrology%soil_temp0(nsl),    &
                              eforc, water_heat, e_drain)
       call soil_energy_step_implicit(se, eforc, site%soil_profile, site%soil, dt, eflux, n_eval, n_inversion)
       soil_heat_open = .not. eflux%converged

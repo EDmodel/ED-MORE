@@ -778,7 +778,10 @@ contains
       call array_to_state(v, n, nsl, z)
    end subroutine state_zero
 
-   !--- Re-diagnose every layer's temperature and liquid fraction from the committed energy + water.
+   !---~---
+   !   Re-diagnose every layer's temperature and liquid fraction from the committed energy + water,
+   ! each layer's inversion starting from soil_temp's value on entry (the step's start).
+   !---~---
    pure subroutine diagnose_soil_temps(y_out, profile, nsl, soil_temp, soil_fliq)
       type(march_state_t), intent(in)    :: y_out
       type(soil_profile_t), intent(in)    :: profile
@@ -787,7 +790,7 @@ contains
       integer(ik) :: k
       do k = 1_ik, nsl
          call porous_layer_temp(y_out%soil_energy(k), y_out%theta(k), profile%dry_heat_capacity(k),             &
-                              profile%layer_curve(k), soil_temp(k), soil_fliq(k))
+                              profile%layer_curve(k), soil_temp(k), soil_fliq(k), first_temp=soil_temp(k))
       end do
    end subroutine diagnose_soil_temps
 

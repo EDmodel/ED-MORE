@@ -46,7 +46,11 @@ module ed_fast_integ_water_types
       real(wp) :: drainage      = 0.0_wp          ! [kg/m2/s] bottom-face drainage
       real(wp) :: runoff_surf   = 0.0_wp          ! [kg/m2/s] surface runoff
       real(wp) :: runoff_enth   = 0.0_wp          ! [W/m2]    enthalpy leaving with surface runoff, at the free water's temperature
-      real(wp) :: t_bot         = 0.0_wp          ! [K]       bottom-layer soil temperature @ state^n
+      !---~---
+      !   [K] Each soil layer's temperature @ state^n: the drainage's leaving the bottom layer, and
+      ! where the march's phase inversions of each layer start (porous_energy_state).
+      !---~---
+      real(wp) :: soil_temp0(n_soil_layer_max) = 0.0_wp
       real(wp) :: free_water1   = 0.0_wp          ! [kg/m2]   the water layer's free water at the step's end
       real(wp) :: w_flux_frozen(n_soil_layer_max) = 0.0_wp  ! [m/s]   DOWNWARD interior face flux, k=1..nsl-1
       !--- The network's end-of-step soil moisture, which every scheme commits.

@@ -297,7 +297,11 @@ with $`C_{dry}`$ the solids' heat capacity per m³, $`\rho_w`$ the density of wa
 `porous_layer_temp` inverts it:
 - the all-liquid temperature when the curve holds all the water;
 - otherwise Newton, kept inside the bracket between the all-liquid temperature and the lower of the
-  all-ice temperature and $`T_f`$, with bisection when a step leaves it.
+  all-ice temperature and $`T_f`$, with bisection when a step leaves it. It starts from the layer's
+  temperature at the step's start where that lies inside the bracket (in the fast step's thermal
+  solve and its diagnoses), else from the bracket's top. A frozen layer changes little over a step,
+  so from there it takes one or two iterations where from the top it takes several; the root is the
+  same either way, to the iteration's tolerance of 10⁻¹⁰ K.
 
 The thermal step (§ The soil thermal column) and every diagnosis use this one inversion.
 
