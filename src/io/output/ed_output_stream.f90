@@ -13,7 +13,7 @@
 module ed_output_stream
    use iso_c_binding, only : c_int, c_size_t, c_double, c_char, c_null_char
    use ed_kinds,      only : wp, ik
-   use ed_time,       only : ed_time_t, time_eq, seconds_between, time_to_string, time_units_base, time_advance_seconds
+   use ed_calendar,   only : ed_time_t, time_eq, seconds_between, time_to_string, time_units_base, time_advance_seconds
    use ed_constants,     only : n_soil_layer_max
    use ed_soil_params,       only : SOIL_BC_DRAIN, SOIL_BC_AQUIFER
    use ed_netcdf_c,   only : nc_check, nc_close, nc_create_f, nc_def_dim_f, nc_enddef, nc_put_att_double_f,       &

@@ -9,7 +9,7 @@
 !---~---
 module ed_fast_integ_water_types
    use ed_kinds,                 only : wp, ik
-   use ed_correction_register,   only : correction_register_t
+   use ed_numerics_diagnostics,  only : adjustments_t
    use ed_constants,             only : n_soil_layer_max
    use ed_ground_surface_params, only : N_POROUS
    use ed_linear_algebra,        only : arrowhead_system_t
@@ -188,11 +188,11 @@ module ed_fast_integ_water_types
       integer(ik)              :: i_start = 1_ik
       logical                  :: start_ready = .false.
       !---~---
-      !   The corrections the step's sub-step commits made (ed_correction_register): the slack the
+      !   The adjustments the step's sub-step commits made (ed_numerics_diagnostics): the slack the
       ! nodes and leaves set to their curves passed on, the pond's drain cut, and the transpiration
       ! the leaves' water cut. Cleared by water_step; reporting only.
       !---~---
-      type(correction_register_t) :: register
+      type(adjustments_t)      :: adjustments
    end type water_work_t
 
 contains

@@ -20,7 +20,7 @@ module ed_init_restart
    use ed_state_defaults,   only : is_unset_positive, DMAX_PSI_LEAF_ACCUM_RESET
    use ed_state_coupling,   only : restructure_text, restructure_from_text, RESTRUCTURE_NONE
    use ed_config,           only : ed_config_t, growth_window_steps
-   use ed_time,             only : ed_time_t, time_to_stamp, time_to_decimal_year
+   use ed_calendar,         only : ed_time_t, time_to_stamp, time_to_decimal_year
    use ed_soil_params,      only : SOIL_BC_DRAIN, SOIL_BC_AQUIFER
    use ed_netcdf_c,         only : nc_check, nc_close, nc_create_f, nc_def_dim_f, nc_enddef, nc_get_att_text_f,   &
                                    nc_get_vara_double, nc_get_vara_int, nc_inq_dimlen, nc_inq_dimlen_f,           &

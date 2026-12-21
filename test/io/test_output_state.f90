@@ -16,7 +16,7 @@ program test_output_state
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : n_soil_layer_max
    use ed_config,             only : ed_config_t
-   use ed_time,               only : ed_time_t, time_eq
+   use ed_calendar,           only : ed_time_t, time_eq
    use ed_output_params,      only : FC_DAY, FC_MONTH, FC_YEAR, FC_ALL, SYNC_FLUSH, FREQ_NONE, FREQ_FAST, FREQ_DAILY,   &
                                      FREQ_MONTHLY, TIER_FAST, TIER_DAILY, TIER_MONTHLY
    use ed_output_types,       only : output_files_t, output_buffers_t, slab_col, slab_var, record_length,                &

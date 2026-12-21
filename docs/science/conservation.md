@@ -228,12 +228,12 @@ How the report works:
   stops the run on a non-finite slow-ledger sum or soil-carbon seam check, as it does for the fast
   ledgers. A run of many polygons prints each polygon's slow-ledger failures beside its fast ones.
 
-**The level.** `[run].slow_ledger_level` sets how finely the ledger closes. At `"stages"`, the default,
+**The level.** `[run].slow_ledger_level` sets how finely the ledger closes. At `"phases"`, the default,
 each phase of §3 closes at its own mark, as above. At `"closure"` the marks inside a window between
 two fast loops only note that the window holds an operator; the marks that end it, soil carbon (the
 slow step's last) and tissue water (the next fast loop's first), take the store and book everything
 since the window opened as one phase, `window closure`, with every term the window's operators
-declared. Its residual is the sum of the residuals the stages level gives its phases, so a leak is
+declared. Its residual is the sum of the residuals the phases level gives its phases, so a leak is
 still found, though not the operator that made it; the passes over the stores fall from seven a day
 (eleven on a month boundary) to three. The plausibility check (§6) runs at the marks that take the store.
 

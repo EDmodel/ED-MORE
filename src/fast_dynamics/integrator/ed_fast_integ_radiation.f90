@@ -7,7 +7,7 @@
 !---~---
 module ed_fast_integ_radiation
    use ed_kinds,             only : wp, ik
-   use ed_solve_counts,      only : solve_counts_t, tally, SC_RADIATION_SKIP
+   use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_RADIATION_SKIP
    use ed_constants,         only : tiny_num, par_w_2_umol, stefan_boltzmann
    use ed_config,            only : ed_config_t
    use ed_pft_params,        only : N_RAD_BAND_DEFAULT, RAD_VIS, RAD_NIR, RAD_LW
@@ -47,7 +47,7 @@ contains
       type(ground_surface_state_t), intent(in)    :: surface    ! the surface layers: which hold matter, their temperatures
       real(wp),                     intent(in)    :: crown_snow(:)  ! [-] each cohort's share its crown's snow covers
       type(fast_forcing_t),         intent(inout) :: forcing    ! the sky in; the absorbed radiation out
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the dark bands the solve skipped
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the dark bands the solve skipped
       !--- The ground's surfaces top down: the water layer, the porous layers, the bare soil.
       integer(ik), parameter :: N_GROUND = N_SURFACE + 1_ik, BARE = N_GROUND
       integer(ik) :: j, i, ig, ncoh, k

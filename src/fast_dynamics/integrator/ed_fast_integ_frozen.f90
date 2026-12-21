@@ -20,8 +20,7 @@
 module ed_fast_integ_frozen
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,              only : wp, ik
-   use ed_solve_counts,       only : solve_counts_t
-   use ed_correction_register, only : book_amount, FIX_LITTER_SPILL
+   use ed_numerics_diagnostics, only : solver_counts_t, record_adjustment, ADJ_LITTER_SPILL
    use ed_constants,          only : tiny_num, rho_h2o, pi, r_gas, cp_organic,                            &
                                      kgcday_2_umols, latent_heat_fusion
    use ed_diag_vars,          only : CO_ANET, CO_AGROSS, CO_GSW, CO_GBW, CO_CI, CO_CS, CO_RD, CO_BETA_STOM,     &
@@ -104,7 +103,7 @@ contains
       type(water_work_t),         intent(inout) :: water    ! the soil-plant water network
       type(frozen_t),             intent(inout) :: frozen
       type(march_state_t),       intent(out)   :: y
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the solves' work (ed_solve_counts)
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the solves' work (ed_numerics_diagnostics)
       !---~---
       !   The canopy air's temperature and specific humidity at the start state, its pressure, density
       ! and specific heat, and the ground's temperature, which the later steps read.
@@ -264,7 +263,7 @@ contains
       out%report%exports%throughfall_export = (through%rain + through%snow) * dt_fast
       frozen%surface = dynamic%ground_surface
       call spill_surface_layer_water(frozen%surface, cfg%ground_surface)
-      call book_amount(out%report%register, FIX_LITTER_SPILL,                                                    &
+      call record_adjustment(out%report%adjustments, ADJ_LITTER_SPILL,                                           &
                        sum(dynamic%ground_surface%water(1:N_POROUS) - frozen%surface%water(1:N_POROUS)))
       call pack_of(frozen%surface, frozen%ground%pack, frozen%ground%n_snow)
       frozen%ground%params = cfg%ground_surface%water
@@ -498,7 +497,7 @@ contains
       real(wp),                  intent(in)    :: wood_temp(:)     ! [K] per-cohort wood temperature
       type(aero_out_t),          intent(inout) :: aero
       real(wp),                  intent(out)   :: tcas, qcas, press, rho, rho_dry, cp_cas, t_ground
-      type(solve_counts_t), optional, intent(inout) :: counts
+      type(solver_counts_t), optional, intent(inout) :: counts
       call set_aero_env_atm(aenv, forcing%wind * forcing%wind_ref_ratio, forcing%zref_wind, forcing%zref_scalar,      &
                             forcing%air_temp, forcing%shv_atm)
       tcas = cas_enthalpy_to_temp(cas%can_enthalpy, cas%can_mixr)
@@ -578,7 +577,7 @@ contains
       !--- The leaves whose stomata sat at the cuticular conductance, whose vapour deficit was raised to its floor,
       ! and whose Ci solve did not converge.
       integer(ik),                intent(out)   :: n_at_g0, n_vpd_floored, n_unconverged
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the leaves' solves (ed_solve_counts)
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the leaves' solves (ed_numerics_diagnostics)
 
       !--- Bare-array batch I/O for the per-cohort physiology kernel.
       real(wp) :: par_arr(static%n), vpd_arr(static%n), gb_arr(static%n), psi_leaf_arr(static%n)
@@ -972,7 +971,7 @@ contains
       integer(ik),                intent(in)    :: n
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       type(frozen_t),      intent(inout) :: frozen
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the tissue sweeps' work (ed_solve_counts)
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the tissue sweeps' work (ed_numerics_diagnostics)
       type(surface_state_t) :: y_stage
       type(surface_tend_t)  :: sf0
       type(cas_boundary_t)  :: cas_start   ! the boundary with the pre-pass's conductances

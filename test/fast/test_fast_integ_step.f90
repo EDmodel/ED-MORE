@@ -49,7 +49,7 @@ program test_fast_integ_step
                                        tissue_c_wood_dry, tissue_c_leaf, pi, r_gas, mmdry, virtual_temp_factor, t_3ple, &
                                        cp_organic, kgcday_2_umols
    use ed_fast_params,          only : INTEG_ESDIRK2, INTEG_RK45, RK45_RTOL
-   use ed_time,                 only : solar_cosz
+   use ed_solar_geometry,       only : solar_cosz
    use ed_therm_lib,            only : temp_to_internal_energy, internal_energy_liquid, sat_specific_humidity,     &
                                        tissue_temp_to_energy, tissue_dry_heat_capacity, air_density,              &
                                        cas_enthalpy_to_temp, moist_air_heat_capacity, kelvin_humidity,                 &

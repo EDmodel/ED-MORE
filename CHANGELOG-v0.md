@@ -218,7 +218,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   converted exactly as it is read; a state file this version writes is not read by an earlier one. The
   outputs `mean_cas_shv_*` and `mean_cas_vpd_*` keep their names and units. (#134)
 - `[run]` has three new keys, each defaulting to today's behaviour, so a config without them runs as before:
-  `numerics_report` (false), `slow_ledger_level` (`"stages"`, or `"closure"`) and `state_check_every` (1).
+  `numerics_report` (false), `slow_ledger_level` (`"phases"`, or `"closure"`) and `state_check_every` (1). (#135)
 
 ### Answer changes
 
@@ -807,16 +807,16 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   height neglects the surface layer's humidity gradient (`docs/science/forcing.md`). (#129)
 - Measurement and checks for the performance work, all off or at today's behaviour by default, so results are bit
   for bit (docs/configuration.md, "Checks and reports"). `[run].numerics_report = true` prints at the end of the
-  run phase timers for the run, the polygon's day and the patch's step, every fast solve's iterations, retakes,
+  run timers for the run, the polygon's day and the patch's step, every fast solve's iterations, retakes,
   rejections and skips (the tissue sweep's cohorts by regime, the store behind each water-network backtrack, the
-  ground stack, soil heat and canopy-air iterations among them), and the numerics register: each post-hoc
-  correction of the fast step with a count and an amount, one row each in `docs/science/numerical_scheme.md` §5c.
+  ground stack, soil heat and canopy-air iterations among them), and the post-hoc adjustments: each place the fast
+  step adjusts its own results, with a count and an amount, one row each in `docs/science/numerical_scheme.md` §5c.
   `[run].slow_ledger_level = "closure"` closes the slow ledger once per window between fast loops, and
-  `[run].state_check_every` checks each polygon's state every so many slow steps. New lints keep the register and
-  its table in step and list each allocation inside the fast step with its reason; new tests check that a reused
-  or resized workspace steps as a fresh one, that the numerics report changes nothing, that the leaf batch is
-  the scalar solve, and the ledger's closure level. The end-of-run warning now counts the enthalpy outflow-split
-  breaches, and a canopy-air CO2 below zero at a step's commit stops the run.
+  `[run].state_check_every` checks each polygon's state every so many slow steps. New lints keep the adjustments
+  and their table in step and list each allocation inside the fast step with its reason; new tests check that a
+  reused or resized workspace steps as a fresh one, that the numerics report changes nothing, that the leaf batch
+  is the scalar solve, and the ledger's closure level. The end-of-run warning now counts the enthalpy outflow-split
+  breaches, and a canopy-air CO2 below zero at a step's commit stops the run. (#135)
 
 ### Changed
 
@@ -975,6 +975,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   warns for each polygon with a whole-column breach. The end-of-run warning on unconverged soil-water solves no
   longer says that `[fast].debug_error` makes them fatal: it does not, and the configuration's description of
   `debug_error` now says so.
+- The calendar module `ed_time` is `ed_calendar` (`src/share/ed_calendar.f90`), and the sun's position, its
+  declination, the Earth-Sun distance factor, the zenith angle and its mean over a window, its incidence on a
+  slope and the day length, is a module of its own, `ed_solar_geometry`, which follows the calendar in its file.
+  No result changes. (#135)
 
 ### Fixed
 

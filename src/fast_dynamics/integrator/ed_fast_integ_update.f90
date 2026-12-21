@@ -18,7 +18,7 @@ module ed_fast_integ_update
    use ed_plant_energy,       only : commit_tissue_energy
    use ed_canopy_water,       only : check_surface_water
    use ed_canopy_air_space,   only : check_cas_co2
-   use ed_correction_register, only : book_amount, FIX_SURFACE_CLAMP
+   use ed_numerics_diagnostics, only : record_adjustment, ADJ_SURFACE_CLAMP
    use ed_patch_state_vars,   only : soil_water_store, soil_energy_store, ground_store_t, &
                                      surface_layer_totals, surface_layer_t, surface_layer_of, &
                                      put_surface_layer, set_surface_layer_temps, water_layer_ice
@@ -98,7 +98,7 @@ contains
          call check_surface_water(y_out%leaf_surf_water, y_out%wood_surf_water, leaf_surf_water0, wood_surf_water0,  &
                                   frozen%veg_surface%intercept_leaf(1:n) * dt_fast,                               &
                                   frozen%veg_surface%intercept_wood(1:n) * dt_fast, n, clamped)
-         call book_amount(out%report%register, FIX_SURFACE_CLAMP, clamped)
+         call record_adjustment(out%report%adjustments, ADJ_SURFACE_CLAMP, clamped)
       end if
       call check_cas_co2(y_out%cas_co2, dynamic%cas%can_co2)
       call unpack_column_state(y_out, n, nsl, dynamic)

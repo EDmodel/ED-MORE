@@ -11,8 +11,8 @@
 module ed_met_share
    use iso_c_binding, only : c_int, c_double
    use ed_kinds, only : wp, ik
-   use ed_time,   only : ed_time_t, time_advance_seconds, seconds_between, is_leap_year,        &
-                         time_to_string, whole_years_between
+   use ed_calendar, only : ed_time_t, time_advance_seconds, seconds_between, is_leap_year,        &
+                           time_to_string, whole_years_between
    use ed_forcing_params,   only : MET_BACKEND_DEFAULT, METAVG_BEGIN, HEIGHT_ABOVE_GROUND, MAX_RECYCLE_YEARS
    use ed_radiation_lib,    only : SWPART_PASSTHROUGH
    use ed_met_types, only : met_source_t, HUMIDITY_RHAIR, HUMIDITY_TDEW, FLD_QAIR,          &
