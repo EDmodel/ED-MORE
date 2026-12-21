@@ -8,7 +8,7 @@
 !---~---
 module ed_fast_integ_esdirk2
    use ed_kinds, only : wp, ik
-   use ed_solve_counts, only : solve_counts_t
+   use ed_numerics_diagnostics, only : solver_counts_t
    use ed_site_state_vars, only : site_surface_t
    use ed_fast_integ_types, only : frozen_t
    use ed_fast_integ_march, only : march_state_t, stage_bflux_t, boundary_flux_t, error_control_t, &
@@ -43,7 +43,7 @@ contains
       type(boundary_flux_t), optional, intent(out) :: bf   ! b-weighted boundary-flux AMOUNTS over dt (ledger)
       !--- Stage-clamp count (the report's WORK_CLAMP_STAGE): the stage-3 evaluations with no extrapolation to form.
       integer(ik), optional, intent(inout) :: clamp_n
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the stages' solves (ed_solve_counts)
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the stages' solves (ed_numerics_diagnostics)
       real(wp), parameter :: GAMMA = 0.2928932188134524_wp   ! 1 - 1/sqrt(2)
       real(wp), parameter :: BETA  = 2.4142135623730951_wp   ! (1-gamma)/gamma = 1 + sqrt(2)
       type(stage_bflux_t)   :: bf2, bf3

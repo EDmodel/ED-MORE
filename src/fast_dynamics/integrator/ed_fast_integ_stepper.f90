@@ -42,15 +42,14 @@ module ed_fast_integ_stepper
    use ed_fast_integ_water_types, only : WOOD, LEAF
    use ed_timer,            only : clock_now, add_time_since, TM_STEP_FROZEN, TM_STEP_WATER, TM_STEP_MARCH,    &
                                    TM_STEP_COMMIT
-   use ed_solve_counts,     only : tally, SC_FAST_STEP, SC_COHORT_STEP, SC_MARCH_TRIAL, SC_MARCH_REJECT_ERROR,   &
-                                   SC_MARCH_REJECT_NONFINITE
-   use ed_correction_register, only : book_amount, book_times, register_merge,                                  &
-                                      FIX_HELD_LATENT, FIX_PLANT_WATER, FIX_SOIL_WATER, FIX_OWED_CO2,              &
-                                      FIX_OWED_SHED, FIX_CONDENSATION, FIX_DRIP, FIX_UNLOAD,                       &
-                                      FIX_POND_SPILL, FIX_THIN_SNOW, FIX_FILM_SUPPLY, FIX_AERO_FLOOR,              &
-                                      FIX_STOMATAL_FLOOR, FIX_NEG_WATER_READ, FIX_WATER_HOLD, FIX_WATER_HELD_OUT,   &
-                                      FIX_CAS_UNCONVERGED, FIX_STACK_FALLBACK, FIX_SOIL_HEAT_UNCONVERGED,           &
-                                      FIX_RK45_RESCUE, FIX_STAGE_CLAMP
+   use ed_numerics_diagnostics, only : tally, SC_FAST_STEP, SC_COHORT_STEP, SC_MARCH_TRIAL,                     &
+                                       SC_MARCH_REJECT_ERROR, SC_MARCH_REJECT_NONFINITE, record_adjustment,     &
+                                       count_adjustment, adjustments_merge, ADJ_HELD_LATENT, ADJ_PLANT_WATER,   &
+                                       ADJ_SOIL_WATER, ADJ_OWED_CO2, ADJ_OWED_SHED, ADJ_CONDENSATION, ADJ_DRIP, &
+                                       ADJ_UNLOAD, ADJ_POND_SPILL, ADJ_THIN_SNOW, ADJ_FILM_SUPPLY,              &
+                                       ADJ_AERO_FLOOR, ADJ_STOMATAL_FLOOR, ADJ_NEG_WATER_READ, ADJ_WATER_HOLD,  &
+                                       ADJ_WATER_HELD_OUT, ADJ_CAS_UNCONVERGED, ADJ_STACK_FALLBACK,             &
+                                       ADJ_SOIL_HEAT_UNCONVERGED, ADJ_RK45_RESCUE, ADJ_STAGE_CLAMP
    implicit none
    private
 
@@ -84,7 +83,7 @@ contains
       type(commit_amounts_t) :: moved
       type(error_control_t)  :: ec, ec_rk45
       real(wp)    :: dt0, dt_warm
-      real(wp)    :: soil_reset   ! [kg/m2] the soil water the network's end value replaced (the register's)
+      real(wp)    :: soil_reset   ! [kg/m2] the soil water the network's end value replaced (an adjustment)
       integer(ik) :: jcoh, n, nsl, nsteps, nrej
       integer(lk) :: lap                        ! [clock ticks] the timers' lap (0 with the report off)
       logical     :: kept
@@ -187,63 +186,63 @@ contains
       out%report%work(WORK_SOIL_HEAT_UNCONVERGED) = acc%soil_heat_unconverged
       call add_time_since(work%times, TM_STEP_MARCH, lap)
 
-      !--- The march's soil water, which the update replaces by the network's end value, for the register.
+      !--- The march's soil water, which the update replaces by the network's end value, for the adjustments.
       soil_reset = 0.0_wp
-      if (out%report%register%on)                                                                              &
+      if (out%report%adjustments%on)                                                                           &
          soil_reset = rho_h2o * sum(site%soil_profile%dz(1:nsl) * abs(frozen%hydrology%theta1(1:nsl) - y_out%theta(1:nsl)))
       call update_dynamic_state(dt_fast, cfg, site, static, frozen, acc, dt_warm, y_out, dynamic, out, moved)
       call close_ledgers(dt_fast, site, forcing, static, frozen, y, y_out, acc, moved, ec%debug_error, out%report)
       call atm_fluxes(out%report%exports, dt_fast, out%le_flux, out%h_flux)
       out%rnet = acc%rad_net / dt_fast
-      call book_step_corrections()
+      call record_step_adjustments()
       call add_time_since(work%times, TM_STEP_COMMIT, lap)
       end associate
 
    contains
 
       !---~---
-      !   The step's post-hoc corrections into the numerics register (ed_correction_register;
-      ! docs/science/numerical_scheme.md §5c), from numbers the step has already made: it reads
+      !   The step's post-hoc adjustments, recorded for the numerics report (ed_numerics_diagnostics;
+      ! docs/science/numerical_scheme.md §5c) from numbers the step has already made: it reads
       ! them and changes none.
       !---~---
-      subroutine book_step_corrections()
+      subroutine record_step_adjustments()
          integer(ik) :: i
          real(wp)    :: plant
-         if (.not. out%report%register%on) return
-         associate (reg => out%report%register, w => out%report%work, ex => out%report%exports,                   &
+         if (.not. out%report%adjustments%on) return
+         associate (adj => out%report%adjustments, w => out%report%work, ex => out%report%exports,                &
                     fz => work%frozen)
-            call book_times(reg, FIX_HELD_LATENT, 1_ik)
+            call count_adjustment(adj, ADJ_HELD_LATENT, 1_ik)
             plant = 0.0_wp
             do i = 1_ik, n
                plant = plant + abs(static%nplant(i) * dynamic%leaf_water_mass(i) - work%water%state%water_coh(LEAF, i)) &
                              + abs(static%nplant(i) * dynamic%wood_water_mass(i) - work%water%state%water_coh(WOOD, i))
             end do
-            call book_amount(reg, FIX_PLANT_WATER, plant)
-            call book_amount(reg, FIX_SOIL_WATER, soil_reset)
-            call book_amount(reg, FIX_OWED_CO2, static%slow_co2_rate * dt_fast)
-            call book_amount(reg, FIX_OWED_SHED, static%shed_water_rate * dt_fast)
-            call book_amount(reg, FIX_CONDENSATION, acc%whole_cond)
-            call book_amount(reg, FIX_DRIP, ex%veg_surface_drip_export)
-            call book_amount(reg, FIX_UNLOAD, ex%canopy_unload_export)
-            call book_amount(reg, FIX_POND_SPILL, ex%runoff_surf_export)
-            call book_amount(reg, FIX_THIN_SNOW, fz%stage%film_heat)
-            call book_amount(reg, FIX_FILM_SUPPLY, acc%film_cut)
-            !--- The water network's commits booked their own (water_commit_substep).
-            call register_merge(reg, work%water%register, 1.0_wp)
-            call book_times(reg, FIX_AERO_FLOOR, w(WORK_AERO_USTAR_FLOOR) + w(WORK_AERO_ZETA_HELD)                &
+            call record_adjustment(adj, ADJ_PLANT_WATER, plant)
+            call record_adjustment(adj, ADJ_SOIL_WATER, soil_reset)
+            call record_adjustment(adj, ADJ_OWED_CO2, static%slow_co2_rate * dt_fast)
+            call record_adjustment(adj, ADJ_OWED_SHED, static%shed_water_rate * dt_fast)
+            call record_adjustment(adj, ADJ_CONDENSATION, acc%whole_cond)
+            call record_adjustment(adj, ADJ_DRIP, ex%veg_surface_drip_export)
+            call record_adjustment(adj, ADJ_UNLOAD, ex%canopy_unload_export)
+            call record_adjustment(adj, ADJ_POND_SPILL, ex%runoff_surf_export)
+            call record_adjustment(adj, ADJ_THIN_SNOW, fz%stage%film_heat)
+            call record_adjustment(adj, ADJ_FILM_SUPPLY, acc%film_cut)
+            !--- The water network's commits recorded their own (water_commit_substep).
+            call adjustments_merge(adj, work%water%adjustments, 1.0_wp)
+            call count_adjustment(adj, ADJ_AERO_FLOOR, w(WORK_AERO_USTAR_FLOOR) + w(WORK_AERO_ZETA_HELD)          &
                             + w(WORK_AERO_WIND_FLOOR) + w(WORK_AERO_GROUND_STAB_CAP) + w(WORK_AERO_COHORT_WIND_FLOOR) &
                             + w(WORK_AERO_GBH_FLOOR) + w(WORK_AERO_REF_HEIGHT_FLOOR))
-            call book_times(reg, FIX_STOMATAL_FLOOR, w(WORK_LEAF_AT_G0) + w(WORK_LEAF_VPD_FLOOR))
-            call book_times(reg, FIX_NEG_WATER_READ, w(WORK_WATER_NEG_READ))
-            call book_times(reg, FIX_WATER_HOLD, w(WORK_WATER_FORCED_HELD))
-            call book_times(reg, FIX_WATER_HELD_OUT, w(WORK_WATER_HELD_OUT))
-            call book_times(reg, FIX_CAS_UNCONVERGED, w(WORK_STAGE_UNCONVERGED))
-            call book_times(reg, FIX_STACK_FALLBACK, w(WORK_STACK_FALLBACK))
-            call book_times(reg, FIX_SOIL_HEAT_UNCONVERGED, w(WORK_SOIL_HEAT_UNCONVERGED))
-            call book_times(reg, FIX_RK45_RESCUE, w(WORK_RK45_RESCUE))
-            call book_times(reg, FIX_STAGE_CLAMP, w(WORK_CLAMP_STAGE))
+            call count_adjustment(adj, ADJ_STOMATAL_FLOOR, w(WORK_LEAF_AT_G0) + w(WORK_LEAF_VPD_FLOOR))
+            call count_adjustment(adj, ADJ_NEG_WATER_READ, w(WORK_WATER_NEG_READ))
+            call count_adjustment(adj, ADJ_WATER_HOLD, w(WORK_WATER_FORCED_HELD))
+            call count_adjustment(adj, ADJ_WATER_HELD_OUT, w(WORK_WATER_HELD_OUT))
+            call count_adjustment(adj, ADJ_CAS_UNCONVERGED, w(WORK_STAGE_UNCONVERGED))
+            call count_adjustment(adj, ADJ_STACK_FALLBACK, w(WORK_STACK_FALLBACK))
+            call count_adjustment(adj, ADJ_SOIL_HEAT_UNCONVERGED, w(WORK_SOIL_HEAT_UNCONVERGED))
+            call count_adjustment(adj, ADJ_RK45_RESCUE, w(WORK_RK45_RESCUE))
+            call count_adjustment(adj, ADJ_STAGE_CLAMP, w(WORK_CLAMP_STAGE))
          end associate
-      end subroutine book_step_corrections
+      end subroutine record_step_adjustments
    end subroutine fast_step
 
    !---~---

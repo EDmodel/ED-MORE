@@ -40,9 +40,9 @@ def found(name: str, root: Path) -> list:
 
 
 def test_every_check_states_its_rule():
-    assert set(CHECKS) == {"clamps_named", "constants_named", "fast_step_allocations", "file_size",
-                           "integrator_boundary", "kernels_patch_only", "line_length", "machine_paths",
-                           "markdown_links", "no_issue_refs", "one_statement_per_line", "register_table",
+    assert set(CHECKS) == {"adjustments_table", "clamps_named", "constants_named", "fast_step_allocations",
+                           "file_size", "integrator_boundary", "kernels_patch_only", "line_length",
+                           "machine_paths", "markdown_links", "no_issue_refs", "one_statement_per_line",
                            "spdx_header", "whitespace"}
     for name, module in CHECKS.items():
         assert run_checks.summary(module), name
@@ -174,24 +174,24 @@ def test_fast_step_allocations(tmp_path):
     assert found("fast_step_allocations", tmp_path) == [("scripts/lint/fast_step_allocations.txt", 3), (integ, 8)]
 
 
-def test_register_table(tmp_path):
-    register = ("integer(ik), parameter :: FIX_A = 1_ik\n"
-                "integer(ik), parameter :: FIX_B = 2_ik, &\n"
-                "                          FIX_C = 3_ik\n"
-                "integer(ik), parameter :: N_FIX = 3_ik\n")
-    doc = ("# Scheme\n\n## The numerics register\n\n"
+def test_adjustments_table(tmp_path):
+    entries = ("integer(ik), parameter :: ADJ_A = 1_ik\n"
+               "integer(ik), parameter :: ADJ_B = 2_ik, &\n"
+               "                          ADJ_C = 3_ik\n"
+               "integer(ik), parameter :: N_ADJ = 3_ik\n")
+    doc = ("# Scheme\n\n## Post-hoc adjustments\n\n"
            "| Entry | What |\n|---|---|\n"
-           "| `FIX_A` | one |\n"                               # 7: fine
-           "| `FIX_B` | two |\n"                               # 8: fine
-           "| `FIX_D` | not an entry |\n"                      # 9: unknown
+           "| `ADJ_A` | one |\n"                               # 7: fine
+           "| `ADJ_B` | two |\n"                               # 8: fine
+           "| `ADJ_D` | not an entry |\n"                      # 9: unknown
            "| none | no entry named |\n\n"                     # 10: names none
-           "## Next\n\n| `FIX_C` | outside the section |\n")
-    tree(tmp_path, {"src/share/ed_correction_register.f90": register, "docs/science/numerical_scheme.md": doc})
-    assert found("register_table", tmp_path) == [("docs/science/numerical_scheme.md", 9),
+           "## Next\n\n| `ADJ_C` | outside the section |\n")
+    tree(tmp_path, {"src/share/ed_numerics_diagnostics.f90": entries, "docs/science/numerical_scheme.md": doc})
+    assert found("adjustments_table", tmp_path) == [("docs/science/numerical_scheme.md", 9),
                                                  ("docs/science/numerical_scheme.md", 10),
-                                                 ("src/share/ed_correction_register.f90", 2)]
-    tree(tmp_path, {"docs/science/numerical_scheme.md": "# Scheme\n\nno register here\n"})
-    assert found("register_table", tmp_path) == [("docs/science/numerical_scheme.md", 0)]
+                                                 ("src/share/ed_numerics_diagnostics.f90", 2)]
+    tree(tmp_path, {"docs/science/numerical_scheme.md": "# Scheme\n\nno adjustments here\n"})
+    assert found("adjustments_table", tmp_path) == [("docs/science/numerical_scheme.md", 0)]
 
 
 def test_constants_named(tmp_path):

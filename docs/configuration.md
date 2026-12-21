@@ -156,8 +156,8 @@ does without them, and none changes a result.
   steps late ([`science/order_of_processes.md`](science/order_of_processes.md) §2).
 - `[run].numerics_report` (default false) prints at the end of the run where the wall time and the
   numerical work went: timers at the run's, the polygon day's and the patch step's level, every
-  solve's iterations, retakes, rejections and skips, and the numerics register, each correction's
-  count and amount ([`science/numerical_scheme.md`](science/numerical_scheme.md) §5c, §6b).
+  solve's iterations, retakes, rejections and skips, and the post-hoc adjustments, each one's count
+  and amount ([`science/numerical_scheme.md`](science/numerical_scheme.md) §5c, §6b).
 
 ### The soil layers
 

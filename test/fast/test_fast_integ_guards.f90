@@ -9,9 +9,9 @@
 !      record it rebuilds from the last step's included.
 !   2. A WARM WORKSPACE RESIZES: one warmed on two cohorts steps one, and one warmed on one steps
 !      two, bit for bit as a fresh workspace does.
-!   3. THE REPORT CHANGES NOTHING: the step with the numerics report on (its timers, solve
-!      counts and register) is bit for bit the step with it off; off, nothing is timed, counted or
-!      booked, and on, the records count what the steps did.
+!   3. THE REPORT CHANGES NOTHING: the step with the numerics report on (its timers, solver
+!      counts and adjustments) is bit for bit the step with it off; off, nothing is timed, counted or
+!      recorded, and on, the records count what the steps did.
 !   same_column, the bit-for-bit comparison of two columns' states and reported fluxes, is the
 ! scaffold an exact skip's test uses: the step with the skip against the step without it.
 !---~---
@@ -21,9 +21,8 @@ program test_fast_integ_guards
    use ed_fast_integ_types,     only : ensure_output_capacity, ensure_forcing_capacity
    use ed_fast_integ_march,     only : surface_source_slopes_t
    use ed_timer,                only : TM_STEP_FROZEN, TM_STEP_WATER, TM_STEP_MARCH, TM_STEP_COMMIT
-   use ed_solve_counts,         only : SC_FAST_STEP, SC_COHORT_STEP, SC_TISSUE_COHORT, SC_TISSUE_SWEEP, &
-                                       SC_MARCH_TRIAL, SC_CAS_SOLVE
-   use ed_correction_register,  only : FIX_HELD_LATENT
+   use ed_numerics_diagnostics, only : SC_FAST_STEP, SC_COHORT_STEP, SC_TISSUE_COHORT, SC_TISSUE_SWEEP, &
+                                       SC_MARCH_TRIAL, SC_CAS_SOLVE, ADJ_HELD_LATENT
    use ed_test_fast_fixture,    only : fast_column_t, make_fast_column, gather_column, reset_column, step_column,  &
                                        set_diurnal_forcing, set_noon_forcing, set_coldsnap_forcing, DT_FAST,        &
                                        STEPS_PER_HOUR
@@ -103,8 +102,8 @@ contains
       call check_true('the timers time each step''s four parts, and only when on',                            &
                       all(a%ws%times%calls([TM_STEP_FROZEN, TM_STEP_WATER, TM_STEP_MARCH, TM_STEP_COMMIT])     &
                           == int(N_STEP, lk)) .and. all(b%ws%times%calls == 0_lk))
-      call check_true('off, nothing is counted or booked',                                                    &
-                      .not. allocated(b%ws%counts) .and. all(b%out%report%register%n == 0_lk))
+      call check_true('off, nothing is counted or recorded',                                                    &
+                      .not. allocated(b%ws%counts) .and. all(b%out%report%adjustments%n == 0_lk))
       call check_true('on, the counts are kept', allocated(a%ws%counts))
       if (.not. allocated(a%ws%counts)) return
       call check_int('the counts count the fast steps', int(a%ws%counts%n(SC_FAST_STEP), ik), N_STEP)
@@ -113,8 +112,8 @@ contains
       call check_true('a canopy-air solve in every ESDIRK2 trial', a%ws%counts%n(SC_CAS_SOLVE) >= int(N_STEP, lk))
       call check_true('every tissue sweep evaluates each cohort once',                                        &
                       a%ws%counts%n(SC_TISSUE_COHORT) == a%static%n * a%ws%counts%n(SC_TISSUE_SWEEP))
-      call check_int('the register counts the held latent fluxes once a step',                                &
-                     int(a%out%report%register%n(FIX_HELD_LATENT), ik), N_STEP)
+      call check_int('the adjustments count the held latent fluxes once a step',                                &
+                     int(a%out%report%adjustments%n(ADJ_HELD_LATENT), ik), N_STEP)
    end subroutine test_report_changes_nothing
 
    !--- The column's two cohorts: a canopy tree and an understory one, gathered as a run gathers them.

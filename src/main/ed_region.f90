@@ -62,8 +62,8 @@ module ed_region
                                            TM_RUN_LAST, TM_POLY_FIRST, TM_POLY_LAST, TM_PATCH_FIRST,          &
                                            TM_PATCH_LAST, TM_POLY_STEP, TM_GATHER, TM_PATCH_FORCING,          &
                                            TM_FAST_STEP, TM_RECORD, TM_SCATTER, TM_PATCH_LOOP
-   use ed_solve_counts,             only : solve_counts_t, solve_counts_merge, solve_counts_report
-   use ed_correction_register,      only : correction_register_t, register_merge, register_report
+   use ed_numerics_diagnostics, only : solver_counts_t, solver_counts_merge, solver_counts_report, &
+                                       adjustments_t, adjustments_merge, adjustments_report
    !$ use omp_lib,                  only : omp_get_thread_num
    implicit none
    private
@@ -965,14 +965,14 @@ contains
    !---~---
    !   The numerics report ([run].numerics_report; docs/science/numerical_scheme.md §5c, §6b):
    ! where the run's wall time went, how the compute phase's polygons and threads shared it,
-   ! the polygons' and patches' timed sections, the solves' work and the post-hoc corrections. The
-   ! corrections are per m2 of ground, the polygons' mean.
+   ! the polygons' and patches' timed sections, the solves' work and the post-hoc adjustments. The
+   ! adjustments are per m2 of ground, the polygons' mean.
    !---~---
    subroutine numerics_report(reg)
       type(ed_region_t), intent(in) :: reg
       type(timer_t)               :: poly_times
-      type(solve_counts_t)        :: counts
-      type(correction_register_t) :: register
+      type(solver_counts_t)       :: counts
+      type(adjustments_t)         :: adjustments
       integer(lk) :: now, rate
       integer(ik) :: p, npoly, heaviest
       real(wp)    :: wall, compute, busy, patch_total
@@ -981,8 +981,8 @@ contains
       do p = 1_ik, npoly
          call timer_merge(poly_times, reg%run(p)%ledgers%times)
          call timer_merge(poly_times, reg%run(p)%ledgers%slow%times)
-         call solve_counts_merge(counts, reg%run(p)%ledgers%counts)
-         call register_merge(register, reg%run(p)%ledgers%register, 1.0_wp / real(npoly, wp))
+         call solver_counts_merge(counts, reg%run(p)%ledgers%counts)
+         call adjustments_merge(adjustments, reg%run(p)%ledgers%adjustments, 1.0_wp / real(npoly, wp))
       end do
       call system_clock(now, rate)
       wall = real(now - reg%tick_open, wp) / real(max(rate, 1_lk), wp)
@@ -1017,8 +1017,8 @@ contains
                   ' % of threads x its wall'
          end associate
       end if
-      call solve_counts_report(counts)
-      call register_report(register)
+      call solver_counts_report(counts)
+      call adjustments_report(adjustments)
       write(*,'(a)') '=================================================================================='
    end subroutine numerics_report
 

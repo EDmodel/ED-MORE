@@ -17,8 +17,7 @@ module ed_fast_integ_types
                                      ground_surface_state_t, ground_store_t, set_cas_air
    use ed_biogeochem_params,   only : N_SOIL_POOL
    use ed_budget_check, only : budget_t
-   use ed_correction_register, only : correction_register_t
-   use ed_solve_counts, only : solve_counts_t
+   use ed_numerics_diagnostics, only : adjustments_t, solver_counts_t
    use ed_timer, only : timer_t
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_plant_energy,   only : plant_energy_env_t
@@ -457,10 +456,10 @@ module ed_fast_integ_types
       !---~---
       real(wp)             :: theta_ood_max = 0.0_wp   ! [m3/m3] max excursion outside [theta_res, theta_sat]
       !---~---
-      !   The post-hoc corrections the steps made (ed_correction_register), summed over the
+      !   The post-hoc adjustments the steps made (ed_numerics_diagnostics), summed over the
       ! patch's window: the report is cleared when the window starts.
       !---~---
-      type(correction_register_t) :: register
+      type(adjustments_t)  :: adjustments
    end type step_report_t
 
    !---~---
@@ -521,13 +520,13 @@ module ed_fast_integ_types
       type(march_state_t)  :: y_march, y_new, y_err, y_lo   ! the ESDIRK2 march's state and trial step
       type(esdirk2_stages_t)    :: stages                        ! the ESDIRK2 step's stages
       !---~---
-      !   This thread's solve counts and patch-level times over the window, which the driver
+      !   This thread's solver counts and patch-level times over the window, which the driver
       ! sums after the patch loop: records of their own, apart from the physics. times%on is the
       ! numerics report's switch. Off, the clock is not read, counts stays unallocated, which makes
-      ! it an absent argument to every solve so that nothing is counted, and the register books
-      ! nothing (ensure_report_records).
+      ! it an absent argument to every solve so that nothing is counted, and no adjustment is
+      ! recorded (ensure_report_records).
       !---~---
-      type(solve_counts_t), allocatable :: counts
+      type(solver_counts_t), allocatable :: counts
       type(timer_t)         :: times
    end type fast_workspace_t
 
@@ -671,15 +670,15 @@ contains
    ! diagnostic rows; every writer loops to n.
    !---~---
    !---~---
-   !   The numerics report's records for a step: the solve counts allocated, and the step's and the
-   ! water network's registers switched, as times%on says.
+   !   The numerics report's records for a step: the solver counts allocated, and the step's and the
+   ! water network's adjustments switched, as times%on says.
    !---~---
    subroutine ensure_report_records(work, out)
       type(fast_workspace_t), intent(inout) :: work
       type(fast_output_t),    intent(inout) :: out
       if (work%times%on .and. .not. allocated(work%counts)) allocate(work%counts)
-      out%report%register%on = work%times%on
-      work%water%register%on = work%times%on
+      out%report%adjustments%on = work%times%on
+      work%water%adjustments%on = work%times%on
    end subroutine ensure_report_records
 
    subroutine ensure_output_capacity(out, n, capture)

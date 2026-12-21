@@ -809,13 +809,13 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   for bit (docs/configuration.md, "Checks and reports"). `[run].numerics_report = true` prints at the end of the
   run timers for the run, the polygon's day and the patch's step, every fast solve's iterations, retakes,
   rejections and skips (the tissue sweep's cohorts by regime, the store behind each water-network backtrack, the
-  ground stack, soil heat and canopy-air iterations among them), and the numerics register: each post-hoc
-  correction of the fast step with a count and an amount, one row each in `docs/science/numerical_scheme.md` §5c.
+  ground stack, soil heat and canopy-air iterations among them), and the post-hoc adjustments: each place the fast
+  step adjusts its own results, with a count and an amount, one row each in `docs/science/numerical_scheme.md` §5c.
   `[run].slow_ledger_level = "closure"` closes the slow ledger once per window between fast loops, and
-  `[run].state_check_every` checks each polygon's state every so many slow steps. New lints keep the register and
-  its table in step and list each allocation inside the fast step with its reason; new tests check that a reused
-  or resized workspace steps as a fresh one, that the numerics report changes nothing, that the leaf batch is
-  the scalar solve, and the ledger's closure level. The end-of-run warning now counts the enthalpy outflow-split
+  `[run].state_check_every` checks each polygon's state every so many slow steps. New lints keep the adjustments
+  and their table in step and list each allocation inside the fast step with its reason; new tests check that a
+  reused or resized workspace steps as a fresh one, that the numerics report changes nothing, that the leaf batch
+  is the scalar solve, and the ledger's closure level. The end-of-run warning now counts the enthalpy outflow-split
   breaches, and a canopy-air CO2 below zero at a step's commit stops the run. (#135)
 
 ### Changed
