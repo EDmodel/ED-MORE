@@ -12,7 +12,7 @@ program test_met_era5land
    use ed_test_assert,       only : check, check_true, test_report
    use ed_kinds,             only : wp, sp, ik
    use ed_constants,         only : h2o_dry_ratio
-   use ed_time,              only : ed_time_t
+   use ed_calendar,          only : ed_time_t
    use ed_forcing_params,    only : forcing_params_t, MET_BACKEND_ERA5LAND, METAVG_END, CLAMP_ERROR
    use ed_radiation_lib,     only : SWPART_CLEARIDX, SWPART_PASSTHROUGH, clear_sky_emissivity
    use ed_met_types,   only : met_source_t, met_cursor_t, met_forcing_t, met_cells_t, met_month_t

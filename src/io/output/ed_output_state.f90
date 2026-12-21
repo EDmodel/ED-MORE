@@ -25,7 +25,7 @@
 module ed_output_state
    use iso_c_binding,       only : c_int, c_size_t, c_char
    use ed_kinds,            only : wp, ik
-   use ed_time,             only : ed_time_t, time_to_string, string_to_time
+   use ed_calendar,         only : ed_time_t, time_to_string, string_to_time
    use ed_constants,        only : n_soil_layer_max
    use ed_netcdf_c,         only : cstr, nc_check, nc_close, nc_enddef, nc_get_att_text_f, nc_get_vara_double,         &
                                    nc_get_vara_int, nc_inq_attlen, nc_inq_dimid, nc_inq_dimlen, nc_inq_varid_f,       &

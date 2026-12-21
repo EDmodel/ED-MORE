@@ -17,8 +17,8 @@ module ed_polygon
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,                      only : wp, ik, lk
    use ed_config,                     only : ed_config_t, SLOW_LEDGER_CLOSURE
-   use ed_time,                       only : ed_time_t, calendar_step_t, time_to_string, time_lt
-   use ed_phase_timers,               only : timer_tick, timer_since, PH_POLY_STEP, PH_OUTPUT_TICK, PH_STATE_CHECK
+   use ed_calendar,                   only : ed_time_t, calendar_step_t, time_to_string, time_lt
+   use ed_timer,                      only : clock_now, add_time_since, TM_POLY_STEP, TM_OUTPUT_TICK, TM_STATE_CHECK
    use ed_budget_check,               only : budget_report
    use ed_cohort_state_vars,          only : cohort_bad_field, cohort_field_finite, cohort_field_name
    use ed_patch_state_vars,           only : canopy_air_bad_field, canopy_air_field_name
@@ -130,10 +130,10 @@ contains
       type(calendar_step_t),  intent(in)    :: step
       integer(ik),            intent(out)   :: status
       integer(ik) :: n_cohort_max
-      integer(lk) :: tick0, tick   ! [clock ticks] the phase timers' laps (0 with the report off)
+      integer(lk) :: tick0, tick   ! [clock ticks] the timers' laps (0 with the report off)
       logical     :: restructured
 
-      tick0 = timer_tick(run%ledgers%times)
+      tick0 = clock_now(run%ledgers%times)
       !---~---
       !   The coupled step (ed_stepper): the restructuring the last step's boundary owes, the
       ! thermal acclimation, the fast loop, which stages its sub-steps in `out_bufs` when the
@@ -161,9 +161,9 @@ contains
       ! step and its state at its end -- into the slower tiers' windows that hold its start,
       ! closing each period its end has left and queueing it for the I/O phase.
       !---~---
-      tick = timer_tick(run%ledgers%times)
+      tick = clock_now(run%ledgers%times)
       if (out_files%enabled) call output_tick(out_files, out_bufs, poly, step, cfg%dt_slow, cfg%dt_fast)
-      call timer_since(run%ledgers%times, PH_OUTPUT_TICK, tick)
+      call add_time_since(run%ledgers%times, TM_OUTPUT_TICK, tick)
 
       !---~---
       !   The output has read the step: zero its diagnostics. A step that ends on a month
@@ -180,12 +180,12 @@ contains
       !---~---
       run%n_step = run%n_step + 1_ik
       status = RUN_OK
-      tick = timer_tick(run%ledgers%times)
+      tick = clock_now(run%ledgers%times)
       if (mod(run%n_step, cfg%state_check_every) == 0_ik .or. .not. time_lt(step%end, cfg%end_time))     &
          status = check_polygon_state(cfg, poly, run, step%end)
-      call timer_since(run%ledgers%times, PH_STATE_CHECK, tick)
+      call add_time_since(run%ledgers%times, TM_STATE_CHECK, tick)
       run%status = status
-      call timer_since(run%ledgers%times, PH_POLY_STEP, tick0)
+      call add_time_since(run%ledgers%times, TM_POLY_STEP, tick0)
 
    end subroutine polygon_step
 

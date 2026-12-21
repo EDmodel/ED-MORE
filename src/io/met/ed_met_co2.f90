@@ -10,7 +10,7 @@
 module ed_met_co2
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,             only : wp, ik
-   use ed_time,              only : ed_time_t, string_to_time, time_to_string, time_eq, seconds_between,    &
+   use ed_calendar,          only : ed_time_t, string_to_time, time_to_string, time_eq, seconds_between,    &
                                     time_advance_seconds, time_advance_days, time_advance_months,           &
                                     time_advance_years
    use ed_met_types,   only : co2_series_t

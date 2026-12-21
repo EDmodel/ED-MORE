@@ -13,8 +13,8 @@ would compute from the same inputs:
   specific_humidity_to_vapor_pressure
   moist_gas_constant, pressure_at_height            ed_therm_lib%moist_gas_constant, lapse_pressure
                                                     (isothermal form)
-  equation_of_time, solar_declination,              ed_time
-  earth_sun_distance_factor                         ed_time
+  equation_of_time, solar_declination,              ed_solar_geometry
+  earth_sun_distance_factor                         ed_solar_geometry
   solar_cosz, window_mean_cosz
   clearness_index, clear_sky_emissivity,            ed_radiation_lib
   synthesize_lwdown
@@ -139,7 +139,7 @@ def pressure_at_height(p_pa, t_k, dz, q):
 
 
 # ---------------------------------------------------------------------------------------------
-# Solar geometry on the UTC clock (ed_time; docs/science/forcing.md eqs. (2)-(4)
+# Solar geometry on the UTC clock (ed_solar_geometry; docs/science/forcing.md eqs. (2)-(4)
 # and (6)). `stamps` are numpy datetime64 values in UTC; the day of year is the UTC date's, as in the model.
 # ---------------------------------------------------------------------------------------------
 def _day_of_year_and_seconds(stamps):
@@ -152,14 +152,14 @@ def _day_of_year_and_seconds(stamps):
 
 
 def equation_of_time(doy):
-    """[s] Spencer (1971), as ed_time%equation_of_time."""
+    """[s] Spencer (1971), as ed_solar_geometry%equation_of_time."""
     b = 2.0 * np.pi * (np.asarray(doy, dtype=float) - 1.0) / 365.0
     return 229.18 * (0.000075 + 0.001868 * np.cos(b) - 0.032077 * np.sin(b)
                      - 0.014615 * np.cos(2.0 * b) - 0.040849 * np.sin(2.0 * b)) * 60.0
 
 
 def solar_declination(doy):
-    """[rad] Spencer's (1971) Fourier series, as ed_time%solar_declination."""
+    """[rad] Spencer's (1971) Fourier series, as ed_solar_geometry%solar_declination."""
     b = 2.0 * np.pi * (np.asarray(doy, dtype=float) - 1.0) / 365.0
     return (0.006918 - 0.399912 * np.cos(b) + 0.070257 * np.sin(b)
             - 0.006758 * np.cos(2.0 * b) + 0.000907 * np.sin(2.0 * b)
@@ -169,7 +169,7 @@ def solar_declination(doy):
 def earth_sun_distance_factor(stamps):
     """(r0/r)^2 = 1 + 0.033 cos(2 pi doy / 365) on the UTC day of year of `stamps`, Duffie & Beckman (2013),
     Solar Engineering of Thermal Processes, 4th ed., §1.4 (doi:10.1002/9781118671603), as
-    ed_time%earth_sun_distance_factor. The irradiance above the atmosphere is SOLAR_CONSTANT times it."""
+    ed_solar_geometry%earth_sun_distance_factor. The irradiance above the atmosphere is SOLAR_CONSTANT times it."""
     doy, _ = _day_of_year_and_seconds(stamps)
     return 1.0 + 0.033 * np.cos(2.0 * np.pi * doy / 365.0)
 

@@ -10,7 +10,7 @@
 module ed_output_types
    use, intrinsic :: iso_c_binding, only : c_double, c_int
    use ed_kinds,           only : wp, ik
-   use ed_time,            only : ed_time_t
+   use ed_calendar,        only : ed_time_t
    use ed_constants,       only : n_soil_layer_max
    use ed_output_params,   only : N_FREQ
    implicit none

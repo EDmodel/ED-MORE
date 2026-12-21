@@ -31,14 +31,15 @@ module ed_fast_integ_water
                                  arrowhead_swap, arrowhead_copy_factor
    use ed_soil_params, only : soil_profile_t, soil_params_t
    use ed_pft_params, only : hydraulics_table_t
-   use ed_solve_counts, only : solve_counts_t, tally, SC_WATER_EVAL_START, SC_WATER_EVAL_CLASS,                 &
-                               SC_WATER_EVAL_NEWTON, SC_WATER_EVAL_BACKTRACK, SC_WATER_EVAL_REREAD,             &
-                               SC_WATER_NODE_SOLVE, SC_WATER_BLOCK_SOLVE, SC_WATER_REJECT_NEWTON,               &
-                               SC_WATER_REJECT_HELD_OUT, SC_WATER_REJECT_ERROR, SC_WATER_STEP_LIMITED,          &
-                               SC_WATER_BACKTRACK, SC_BACKTRACK_POND, SC_BACKTRACK_POROUS, SC_BACKTRACK_SOIL,   &
-                               SC_BACKTRACK_WOOD, SC_BACKTRACK_LEAF, SC_FACE_TWO_MATERIAL
-   use ed_correction_register, only : correction_register_t, book_amount, register_clear, FIX_NODE_SNAP,          &
-                                      FIX_LEAF_SNAP, FIX_POND_DRAIN, FIX_TRANSP_SUPPLY
+   use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_WATER_EVAL_START, SC_WATER_EVAL_CLASS,       &
+                                       SC_WATER_EVAL_NEWTON, SC_WATER_EVAL_BACKTRACK, SC_WATER_EVAL_REREAD,    &
+                                       SC_WATER_NODE_SOLVE, SC_WATER_BLOCK_SOLVE, SC_WATER_REJECT_NEWTON,      &
+                                       SC_WATER_REJECT_HELD_OUT, SC_WATER_REJECT_ERROR, SC_WATER_STEP_LIMITED, &
+                                       SC_WATER_BACKTRACK, SC_BACKTRACK_POND, SC_BACKTRACK_POROUS,             &
+                                       SC_BACKTRACK_SOIL, SC_BACKTRACK_WOOD, SC_BACKTRACK_LEAF,                &
+                                       SC_FACE_TWO_MATERIAL, adjustments_t, record_adjustment,                 &
+                                       adjustments_clear, ADJ_NODE_SNAP, ADJ_LEAF_SNAP, ADJ_POND_DRAIN,        &
+                                       ADJ_TRANSP_SUPPLY
    implicit none
    private
 
@@ -160,7 +161,7 @@ contains
       type(tol_set_t),           intent(in)    :: tols
       type(water_work_t),        intent(inout) :: water
       integer(ik),               intent(inout) :: work_count(:)   ! the step report's work counters
-      type(solve_counts_t), optional, intent(inout) :: counts     ! every evaluation, rejection and backtrack
+      type(solver_counts_t), optional, intent(inout) :: counts    ! every evaluation, rejection and backtrack
       real(wp)    :: t, h, h_min, err, rtol, atol
       real(wp)    :: scale_soil(water%nsoil), scale_coh(COHORT_STORES, water%ncoh)
       real(wp)    :: tau_soil(water%nsoil), tau_coh(COHORT_STORES, water%ncoh)
@@ -173,13 +174,13 @@ contains
       logical     :: fast_leaf(water%ncoh), was_fast_leaf(water%ncoh)   ! each cohort's leaves fast, now and then
       type(water_state_t) :: start_state                   ! a forced sub-step's start, to hold still at
       type(water_flows_t) :: start_flows
-      type(correction_register_t) :: start_register        ! the corrections before a forced sub-step's commit
+      type(adjustments_t) :: start_adjustments             ! the adjustments before a forced sub-step's commit
       real(wp)    :: psi_top, dpsi_top, w_top, dw_top, k_top, dk_top   ! the top node at the step's start
 
       rtol = tols%rtol(GRP_THETA)
       atol = tols%atol(GRP_THETA)
       call clear_flows(water%flows)
-      call register_clear(water%register)
+      call adjustments_clear(water%adjustments)
       work_count(WORK_WATER_NSUB:WORK_WATER_NFAIL) = 0_ik
       work_count(WORK_WATER_FORCED_NEWTON:WORK_WATER_CUT_LAYER) = 0_ik
       work_count(WORK_WATER_FORCED_HELD:WORK_WATER_HELD_OUT) = 0_ik
@@ -271,15 +272,15 @@ contains
             if (.not. finite_evaluation(water%ev(i_sol), tau_soil, tau_coh))                                  &
                error stop 'water_step: a sub-step of the soil-plant water network is not finite'
             call water_commit_substep(drive, h, tau_soil, tau_coh, water%ev(i_sol), water%state, water%flows,  &
-                                      fast, cut, fast_leaf, spilled, water%register)
+                                      fast, cut, fast_leaf, spilled, water%adjustments)
          else
             start_state = water%state
             start_flows = water%flows
-            start_register = water%register
+            start_adjustments = water%adjustments
             kept = finite_evaluation(water%ev(i_sol), tau_soil, tau_coh)
             if (kept) then
                call water_commit_substep(drive, h, tau_soil, tau_coh, water%ev(i_sol), water%state, water%flows, &
-                                         fast, cut, fast_leaf, spilled, water%register)
+                                         fast, cut, fast_leaf, spilled, water%adjustments)
                kept = substep_in_bounds(water%state, water%ev(i_sol), scale_soil, scale_coh, rtol, atol)
             end if
             if (.not. kept) then
@@ -290,7 +291,7 @@ contains
                !---~---
                water%state = start_state
                water%flows = start_flows
-               water%register = start_register
+               water%adjustments = start_adjustments
                h = dt - t
                call hold_pond(h)
                work_count(WORK_WATER_FORCED_HELD) = work_count(WORK_WATER_FORCED_HELD) + 1_ik
@@ -427,7 +428,7 @@ contains
       integer(ik),               intent(out)   :: n_unsolved   ! node balances left unsolved
       integer(ik),               intent(out)   :: n_search     ! line searches that found no step lowering the merit
       integer(ik),               intent(out)   :: n_sweep      ! block solves that fell back to sweeps
-      type(solve_counts_t), optional, intent(inout) :: counts   ! evaluations by reason, the store behind each backtrack
+      type(solver_counts_t), optional, intent(inout) :: counts  ! evaluations by reason, the store behind each backtrack
       real(wp) :: res_soil(water%nsoil), res_coh(COHORT_STORES, water%ncoh)
       real(wp) :: step_soil(water%nsoil), step_coh(COHORT_STORES, water%ncoh)
       real(wp) :: try_soil(water%nsoil), try_coh(COHORT_STORES, water%ncoh)
@@ -1482,7 +1483,7 @@ contains
    ! across its sapflow, its leaves absorbing the slack. Water only: the heat it carries is the
    ! energy solves'.
    !---~---
-   subroutine water_commit_substep(drive, h, tau_soil, tau_coh, ev, state, flows, fast, cut, fast_leaf, spilled, reg)
+   subroutine water_commit_substep(drive, h, tau_soil, tau_coh, ev, state, flows, fast, cut, fast_leaf, spilled, adj)
       type(water_drive_t), intent(in)    :: drive
       real(wp),            intent(in)    :: h, tau_soil(:), tau_coh(:,:)
       type(water_tend_t),  intent(in)    :: ev
@@ -1491,9 +1492,9 @@ contains
       logical,             intent(in)    :: fast(:), cut(:)   ! the eliminated and the detached core nodes
       logical,             intent(in)    :: fast_leaf(:)      ! the cohorts whose leaves are fast
       logical,             intent(out)   :: spilled   ! the pond spilled, so its unknown moved
-      type(correction_register_t), optional, intent(inout) :: reg   ! the corrections made, booked (reporting only)
+      type(adjustments_t), optional, intent(inout) :: adj   ! the adjustments made, recorded (reporting only)
       real(wp) :: spill, sap(size(tau_coh, 2))
-      real(wp) :: snapped, drained   ! [kg/m2/s] the slack the blocks passed on, the pond's drain cut (the register's)
+      real(wp) :: snapped, drained   ! [kg/m2/s] the slack the blocks passed on, the pond's drain cut (adjustments)
       real(wp) :: qf(size(tau_soil)), dinfl(size(tau_soil)), slack(size(tau_soil)), total, carried
       integer(ik) :: i, n_porous, nsoil, c, c1, c2, g
       logical     :: snap(size(tau_soil))   ! the eliminated nodes taken to their curve's water
@@ -1606,15 +1607,15 @@ contains
       state%tau_soil = tau_soil
       state%tau_coh = tau_coh
       !---~---
-      !   The register's, booked once here rather than where each is made, which moves ifx's code for
+      !   The adjustments, recorded once here rather than where each is made, which moves ifx's code for
       ! the loops: the slack the blocks and the cohort stores set to their curves passed on, the
       ! pond's drain cut, and the transpiration the leaves' water cut from the stomata's demand.
       !---~---
-      if (present(reg)) then
-         call book_amount(reg, FIX_NODE_SNAP, h * snapped)
-         call book_amount(reg, FIX_POND_DRAIN, h * drained)
-         call book_amount(reg, FIX_LEAF_SNAP, h * sum(abs(sap - ev%sapflow)))
-         call book_amount(reg, FIX_TRANSP_SUPPLY, h * sum(drive%e_demand(1:size(sap)) - ev%transp(1:size(sap))))
+      if (present(adj)) then
+         call record_adjustment(adj, ADJ_NODE_SNAP, h * snapped)
+         call record_adjustment(adj, ADJ_POND_DRAIN, h * drained)
+         call record_adjustment(adj, ADJ_LEAF_SNAP, h * sum(abs(sap - ev%sapflow)))
+         call record_adjustment(adj, ADJ_TRANSP_SUPPLY, h * sum(drive%e_demand(1:size(sap)) - ev%transp(1:size(sap))))
       end if
 
       !--- Spill: water above the pond's capacity runs off.
@@ -1669,7 +1670,7 @@ contains
    ! The face solve itself counts nothing: a count inside it moves ifx's code for it.
    !---~---
    pure subroutine count_evaluation(counts, reason, profile, drive, nsoil)
-      type(solve_counts_t), optional, intent(inout) :: counts
+      type(solver_counts_t), optional, intent(inout) :: counts
       integer(ik),                    intent(in)    :: reason   ! SC_WATER_EVAL_*
       type(soil_profile_t),           intent(in)    :: profile
       type(water_drive_t),            intent(in)    :: drive

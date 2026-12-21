@@ -12,7 +12,7 @@
 !---~---
 module ed_init
    use ed_kinds,                 only : wp, ik
-   use ed_time,                  only : ed_time_t, time_to_string
+   use ed_calendar,              only : ed_time_t, time_to_string
    use ed_config,                only : ed_config_t, INIT_CENSUS, INIT_RESTART
    use ed_soil_derive,           only : top_soil_psi
    use ed_constants,             only : cp_ice

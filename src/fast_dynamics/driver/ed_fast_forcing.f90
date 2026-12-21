@@ -10,8 +10,8 @@ module ed_fast_forcing
    use ed_config,               only : ed_config_t
    use ed_forcing_params,       only : forcing_params_t
    use ed_therm_lib,            only : cas_temp_to_enthalpy, precip_phase, specific_humidity_to_mixing_ratio
-   use ed_time,                 only : ed_time_t, time_advance_seconds, seconds_into_day, slope_incidence_cosz, day_of_year,   &
-                                       earth_sun_distance_factor
+   use ed_calendar,             only : ed_time_t, time_advance_seconds, seconds_into_day, day_of_year
+   use ed_solar_geometry,       only : slope_incidence_cosz, earth_sun_distance_factor
    use ed_met_types,            only : met_source_t, met_cursor_t, met_forcing_t
    use ed_met,                  only : met_advance, met_instant, met_to_cas_top, met_at_site, forcing_reference,   &
                                        cas_top_wind_factor, reference_floor_binds

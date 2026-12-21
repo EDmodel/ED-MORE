@@ -9,9 +9,9 @@
 !---~---
 module ed_plant_energy
    use ed_kinds,              only : wp, ik
-   use ed_solve_counts,       only : solve_counts_t, tally, SC_TISSUE_SWEEP, SC_TISSUE_COHORT, SC_TISSUE_LINE, &
-                                     SC_TISSUE_WET, SC_TISSUE_PLATEAU, SC_TISSUE_DEW, SC_TISSUE_UNHELD,           &
-                                     SC_FILM_PASS, SC_DEW_PASS
+   use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_TISSUE_SWEEP, SC_TISSUE_COHORT, SC_TISSUE_LINE, &
+                                       SC_TISSUE_WET, SC_TISSUE_PLATEAU, SC_TISSUE_DEW, SC_TISSUE_UNHELD,           &
+                                       SC_FILM_PASS, SC_DEW_PASS
    use ed_constants,          only : tiny_num, latent_heat_vap_3ple, cp_liq, t_3ple
    use ed_therm_lib,          only : enthalpy_vapor, tissue_surface_state, internal_energy_ice
    use ed_canopy_water,       only : canopy_water_out_t
@@ -256,8 +256,8 @@ contains
                                           !          (froze it if < 0), and what a held latent flux left in it
       type(dew_pathway_t), intent(in), optional :: dew   ! the dry share's pathway where its surface is saturated
       !---~---
-      !   What the balance did, for the reports (ed_solve_counts, ed_correction_register): the
-      ! surface water's evaporation its supply cut [kg/m2/s], the relaxations retaken on the dew
+      !   What the balance did, for the numerics report (ed_numerics_diagnostics): the surface
+      ! water's evaporation its supply cut [kg/m2/s], the relaxations retaken on the dew
       ! curve and the held pathway, whether the tissue reached its surface water's plateau, and
       ! whether the leaf's dry share went past its dew edge.
       !---~---
@@ -588,17 +588,17 @@ contains
       real(wp),                 intent(out)   :: rnet_canopy        ! [W/m2]     net radiation the canopy absorbs
       !---~---
       !   For the reports: the surface water's evaporation its supply cut [kg/m2/s], and the
-      ! sweep's cohort evaluations by regime (ed_solve_counts).
+      ! sweep's cohort evaluations by regime (ed_numerics_diagnostics).
       !---~---
       real(wp),             optional, intent(out)   :: film_cut
-      type(solve_counts_t), optional, intent(inout) :: counts
+      type(solver_counts_t), optional, intent(inout) :: counts
       !---~---
       !   The leaves alone: each wood keeps its start-of-step temperature and exchanges nothing.
       ! For a caller that reads only the leaves' results (the start-of-step transpiration demand):
       ! a leaf's balance reads its wood's only where the leaf has no area, and then transpires
       ! nothing.
       !---~---
-      logical,              optional, intent(in)    :: leaf_only
+      logical,               optional, intent(in)    :: leaf_only
       type(latent_pathway_t) :: leaf_dry, leaf_wet, wood_dry, wood_wet
       type(dew_pathway_t)    :: leaf_dew
       real(wp)    :: q_def, h_evap, q_leaf, q_wood, exposed, q_def_s, slope_s

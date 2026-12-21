@@ -12,7 +12,7 @@
 module ed_fast_integ_stage
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,                 only : wp, ik
-   use ed_solve_counts,          only : solve_counts_t, tally, SC_CAS_SOLVE, SC_CAS_NEWTON, SC_CAS_EVAL,          &
+   use ed_numerics_diagnostics,  only : solver_counts_t, tally, SC_CAS_SOLVE, SC_CAS_NEWTON, SC_CAS_EVAL,         &
                                         SC_CAS_UNCONVERGED, SC_SOIL_HEAT_SOLVE, SC_SOIL_HEAT_NEWTON,             &
                                         SC_SOIL_HEAT_EVAL, SC_SOIL_HEAT_UNCONVERGED, SC_PHASE_INVERSION
    use ed_constants,             only : tiny_num, cp_vap, tsupercool_vap
@@ -96,7 +96,7 @@ contains
       type(surface_tend_t),  intent(inout) :: surf_tend
       type(stage_bflux_t), optional, intent(out) :: bf  ! per-stage boundary-flux rates for the ESDIRK2 ledger
       real(wp),            optional, intent(in)  :: eval_enthalpy, eval_mixr   ! [J/kg], [kg/kg] of dry air (default y's)
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the stage's solves (ed_solve_counts)
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the stage's solves (ed_numerics_diagnostics)
 
       type(cas_boundary_t)       :: cas_stage   ! the CAS boundary with this stage's conductances
       type(soil_state_t) :: se
@@ -260,7 +260,7 @@ contains
       real(wp),     optional, intent(in)    :: first_enthalpy, first_mixr   ! [J/kg], [kg/kg] of dry air: the first iterate
       integer(ik),  optional, intent(out)   :: singular_steps   ! the steps that took the damped-diagonal fallback
       integer(ik),  optional, intent(out)   :: n_feval          ! the surface evaluations, the slopes' probes included
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the evaluations' own work (ed_solve_counts)
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the evaluations' own work (ed_numerics_diagnostics)
 
       type(surface_state_t) :: y_stage
       real(wp)    :: H0, r0, Hk, rk, R_H, R_W, J11, J12, J21, J22, detJ, delH, delr
@@ -449,7 +449,7 @@ contains
       type(surface_tend_t),   intent(in)    :: surf_tend         ! the evaluation at (Hk, rk)
       integer(ik),            intent(in)    :: n
       type(surface_source_slopes_t), intent(inout) :: slopes
-      type(solve_counts_t), optional, intent(inout) :: counts   ! the probes' work (ed_solve_counts)
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the probes' work (ed_numerics_diagnostics)
       type(surface_state_t) :: y_stage
       type(surface_tend_t)  :: sfp
       real(wp) :: dH, dr
@@ -527,7 +527,7 @@ contains
       integer(ik) :: i
       !---~---
       !   Not floored here: check_surface_water, in update_dynamic_state, stops the run on a deficit
-      ! beyond round-off and sets the round-off to zero, booking it in the numerics register.
+      ! beyond round-off and sets the round-off to zero, recording it as a post-hoc adjustment.
       !---~---
       do i = 1_ik, n
          y_out%leaf_surf_water(i) = y%leaf_surf_water(i) + dt*(frozen%veg_surface%intercept_leaf(i) - leaf_surface_evap_bw(i))

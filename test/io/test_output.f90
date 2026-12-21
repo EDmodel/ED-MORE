@@ -57,7 +57,7 @@ program test_output
    use ed_config,               only : ed_config_t
    use ed_constants,            only : n_soil_layer_max
    use ed_polygon_state_vars,   only : polygon_t, alloc_polygon, free_polygon, rebuild_patch_map
-   use ed_work_counters,        only : WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR,         &
+   use ed_numerics_diagnostics, only : WORK_STAGE_UNCONVERGED, WORK_STAGE_SINGULAR, WORK_MARCH_FLOOR_ERROR,         &
                                       WORK_MARCH_NONFINITE, WORK_MARCH_TRIAL_CAP, WORK_SOIL_HEAT_UNCONVERGED,       &
                                       WORK_STACK_FALLBACK, WORK_STACK_SWEEP_CAP, WORK_WATER_FORCED_NEWTON,          &
                                       WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT, WORK_AERO_USTAR_FLOOR,           &
@@ -89,7 +89,7 @@ program test_output
    use ed_diag_vars,            only : alloc_cohort_diag, CO_LEAF_TEMP, CO_GSW, N_PY_ROWS, PY_TAIR, PY_CO2,      &
                                        N_PA_ROWS, N_CO_FAST_ROWS, PA_CAS_TEMP, PA_LE, PA_H, PA_GPP, PA_SW_UP,   &
                                        PA_LW_UP, PA_CAS_CO2, alloc_patch_diag, patch_diag_value, blend_patch_diag
-   use ed_time,                 only : ed_time_t, time_advance_days
+   use ed_calendar,             only : ed_time_t, time_advance_days
    use ed_test_support,         only : banner, build_test_config, test_pft_table, check, check_close
    implicit none
 

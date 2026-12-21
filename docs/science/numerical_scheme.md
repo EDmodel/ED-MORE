@@ -552,58 +552,58 @@ canopy air's temperature; the stages sum that second part too, and the step chec
 the drainage's enthalpy are all the enthalpy the column exported (the `outflow_split` budget), so the
 reported outflow enthalpy is a sum of named fluxes and not a remainder.
 
-### 5c. The numerics register
+### 5c. Post-hoc adjustments
 
-Besides its laws, the step makes corrections of its own: it holds a flux at another value, moves
-water or heat that a store cannot keep, cuts a flux to the supply behind it, delivers an amount owed
-from the slow step, or commits a solve it could not finish. Each correction stays in the file of the
-process whose store it bounds, beside the equation it bounds. Each also reports through one record,
-the numerics register (`ed_correction_register`): how often it acted over the run and, where the
-step forms the amount, how much it moved or cut, in kg, J or µmol per m² of ground. Before the
-register, most of them reported only a count and several reported nothing. Booking reads numbers
-the step has already made and changes none. It is kept out of the loops that make them: the water
-network's node snaps and pond drain are summed beside the commit's loops and booked once per
-sub-step, since a booking inside those loops moved ifx's optimised code for them, and with it the
-results. A patch books into its own report, and the driver
-folds the patches in patch order, weighted by their area, so the totals do not move with the thread
-count; a region's report is the mean over its polygons. The register books only with
-`[run].numerics_report` on, and is printed at the end of the run (§6b).
+Besides its laws, the step adjusts its own results: it holds a flux at another value, moves water or
+heat that a store cannot keep, cuts a flux to the supply behind it, delivers an amount owed from the
+slow step, or commits a solve it could not finish. Each adjustment stays in the file of the process
+whose store it bounds, beside the equation it bounds. Each is also recorded in one list, the
+post-hoc adjustments (`ed_numerics_diagnostics`): how often it acted over the run and, where the
+step forms the amount, how much it moved or cut, in kg, J or µmol per m² of ground. Before the list,
+most of them reported only a count and several reported nothing. Recording reads numbers the step
+has already made and changes none. It is kept out of the loops that make them: the water network's
+node snaps and pond drain are summed beside the commit's loops and recorded once per sub-step, since
+a record inside those loops moved ifx's optimised code for them, and with it the results. A patch
+records into its own report, and the driver folds the patches in patch order, weighted by their
+area, so the totals do not move with the thread count; a region's report is the mean over its
+polygons. The adjustments are recorded only with `[run].numerics_report` on, and are printed at the
+end of the run (§6b).
 
-One row per entry, the entry named as in the code; a lint (`check_register_table.py`) fails when an
+One row per entry, the entry named as in the code; a lint (`check_adjustments_table.py`) fails when an
 entry has no row or a row names no entry. "Ledger" is where the amount is booked, so that the
 budgets of §5b close with it.
 
 | Kind | Entry | What acts, and where | Where the amount goes | Ledger | Amount |
 |---|---|---|---|---|---|
-| Held flux | `FIX_HELD_LATENT` | the leaves transpire, and the soil evaporates, at the water network's rates through the stages (`canopy_tissue_energy` with `transp_held`; `surface_derivs`) | the leaf's and the ground's energy balance take the difference as heat | canopy-air and tissue energy | count, once a step |
-| Held flux | `FIX_PLANT_WATER` | each cohort's leaf and wood water re-integrated over the step at the network's time-mean sapflow and uptake (`advance_plant_water`) | the leaf and wood water | plant water in the whole-column water budget | kg m⁻²: committed minus the network's end water |
-| Held flux | `FIX_SOIL_WATER` | the soil's θ set to the network's end value (`update_dynamic_state`) | the soil layers | `soil_face_mass` | kg m⁻²: the march's θ against the network's |
-| Owed | `FIX_OWED_CO2` | growth respiration released over the day after the slow step that owed it (`slow_co2_rate`) | canopy-air CO₂ | the canopy-air CO₂ budget, inside NEE | µmol m⁻² |
-| Owed | `FIX_OWED_SHED` | tissue water the slow step shed, reaching the ground over the day (`shed_water_rate`, `water_layer_stage`) | the ground's water layer | `shed_water_export` | kg m⁻² |
-| Moved | `FIX_CONDENSATION` | canopy air above saturation condenses (`cas_condensation`) | the ground's water layer, with its liquid enthalpy | `cond_export` | kg m⁻² |
-| Moved | `FIX_DRIP` | the canopy's surface water above its capacity drips at its capture (`intercept_cohort`) | throughfall | `veg_surface_drip_export` | kg m⁻² |
-| Moved | `FIX_UNLOAD` | the wind unloads the crowns' snow (`intercept_cohort`) | throughfall | `canopy_unload_export` | kg m⁻² |
-| Moved | `FIX_LITTER_SPILL` | a porous layer's water above saturation, or all of it in a layer with no matter, at the step's start (`spill_surface_layer_water`, from `ground_stage`) | the water layer above it | inside the ground's surface store | kg m⁻² |
-| Moved | `FIX_POND_SPILL` | the pond above its capacity (the water network) | surface runoff | `runoff_surf_export` | kg m⁻² |
-| Moved | `FIX_NODE_SNAP` | fast core nodes set to their curve at a sub-step's commit (`water_commit_substep`), counted once a sub-step | the slack to their neighbour | the network's own balance, then `soil_face_mass` | kg m⁻² |
-| Moved | `FIX_LEAF_SNAP` | fast leaves set to their curve at a sub-step's commit (`water_commit_substep`) | the slack to their wood | plant water | kg m⁻² |
-| Moved | `FIX_THIN_SNOW` | a pack thinner than its minimum depth becomes a film at the temperature it lies on (`water_layer_stage`) | heat from the litter or the top soil layer | the ground's and the soil's energy | J m⁻² |
-| Moved | `FIX_POND_DRAIN` | the pond's face cut to what the pond holds, when Newton left it drained a hair past empty (`drain_only_what_is_held`), counted once a sub-step | the node below takes that much less | the network's own balance | kg m⁻² |
-| Bound | `FIX_FILM_SUPPLY` | leaf and wood surface-water evaporation held to the water held (`tissue_energy_balance`) | the flux is cut; nothing moves | none: the cut flux is the one booked | kg m⁻², b-weighted over the stages |
-| Bound | `FIX_TRANSP_SUPPLY` | transpiration cut below the leaves' demand to the water they hold (`supply_limited_transpiration`, in `water_derivs`) | the flux is cut; nothing moves | none | kg m⁻² |
-| Bound | `FIX_AERO_FLOOR` | the aerodynamic floors and caps: u\*, ζ, the reference wind and height, the ground's stability, a cohort's wind, the leaf boundary layer (`canopy_aerodynamics`) | the conductances change | none | count (the seven `mean_work_aero_*` counters) |
-| Bound | `FIX_STOMATAL_FLOOR` | stomata at the cuticular conductance, the vapour deficit raised to its floor (`solve_leaf_gas_exchange`) | the conductance changes | none | count |
-| Bound | `FIX_NEG_WATER_READ` | a cohort's tissue or surface water read negative, and read as zero for the tissue's coefficients (`tissue_coefficients`) | round-off only | none | count |
-| Bound | `FIX_SURFACE_CLAMP` | the canopy's surface water below zero by round-off set to zero (`check_surface_water`; more than round-off stops the run) | the surface water | the whole-column water budget's surface-water store | kg m⁻² |
-| Fallback | `FIX_WATER_HOLD` | the network holds every store still for the rest of a step after a failed sub-step | the fluxes are zero for the rest of the step | `soil_face_mass` (a failed check) | count |
-| Fallback | `FIX_WATER_HELD_OUT` | a core node held out of the network for the rest of a step | its flows are zero | the network's own balance | count |
-| Fallback | `FIX_CAS_UNCONVERGED` | a canopy-air stage commits its Newton's unconverged iterate (`backward_euler_stage`) | the commit is conservative | none | count |
-| Fallback | `FIX_STACK_FALLBACK` | the ground stack falls back from Newton to Gauss-Seidel sweeps (`surface_stack_balance`) | none | none | count |
-| Fallback | `FIX_SOIL_HEAT_UNCONVERGED` | a soil-heat stage commits its unconverged iterate (`soil_energy_step_implicit`) | the commit is conservative | none | count |
-| Fallback | `FIX_RK45_RESCUE` | an RK45 step marched again with ESDIRK2 | none | none | count |
-| Fallback | `FIX_STAGE_CLAMP` | a stage's trial canopy air clamped into range (`clamp_cas`, `cas_extrapolate`) | none: trial values only | none | count |
+| Held flux | `ADJ_HELD_LATENT` | the leaves transpire, and the soil evaporates, at the water network's rates through the stages (`canopy_tissue_energy` with `transp_held`; `surface_derivs`) | the leaf's and the ground's energy balance take the difference as heat | canopy-air and tissue energy | count, once a step |
+| Held flux | `ADJ_PLANT_WATER` | each cohort's leaf and wood water re-integrated over the step at the network's time-mean sapflow and uptake (`advance_plant_water`) | the leaf and wood water | plant water in the whole-column water budget | kg m⁻²: committed minus the network's end water |
+| Held flux | `ADJ_SOIL_WATER` | the soil's θ set to the network's end value (`update_dynamic_state`) | the soil layers | `soil_face_mass` | kg m⁻²: the march's θ against the network's |
+| Owed | `ADJ_OWED_CO2` | growth respiration released over the day after the slow step that owed it (`slow_co2_rate`) | canopy-air CO₂ | the canopy-air CO₂ budget, inside NEE | µmol m⁻² |
+| Owed | `ADJ_OWED_SHED` | tissue water the slow step shed, reaching the ground over the day (`shed_water_rate`, `water_layer_stage`) | the ground's water layer | `shed_water_export` | kg m⁻² |
+| Moved | `ADJ_CONDENSATION` | canopy air above saturation condenses (`cas_condensation`) | the ground's water layer, with its liquid enthalpy | `cond_export` | kg m⁻² |
+| Moved | `ADJ_DRIP` | the canopy's surface water above its capacity drips at its capture (`intercept_cohort`) | throughfall | `veg_surface_drip_export` | kg m⁻² |
+| Moved | `ADJ_UNLOAD` | the wind unloads the crowns' snow (`intercept_cohort`) | throughfall | `canopy_unload_export` | kg m⁻² |
+| Moved | `ADJ_LITTER_SPILL` | a porous layer's water above saturation, or all of it in a layer with no matter, at the step's start (`spill_surface_layer_water`, from `ground_stage`) | the water layer above it | inside the ground's surface store | kg m⁻² |
+| Moved | `ADJ_POND_SPILL` | the pond above its capacity (the water network) | surface runoff | `runoff_surf_export` | kg m⁻² |
+| Moved | `ADJ_NODE_SNAP` | fast core nodes set to their curve at a sub-step's commit (`water_commit_substep`), counted once a sub-step | the slack to their neighbour | the network's own balance, then `soil_face_mass` | kg m⁻² |
+| Moved | `ADJ_LEAF_SNAP` | fast leaves set to their curve at a sub-step's commit (`water_commit_substep`) | the slack to their wood | plant water | kg m⁻² |
+| Moved | `ADJ_THIN_SNOW` | a pack thinner than its minimum depth becomes a film at the temperature it lies on (`water_layer_stage`) | heat from the litter or the top soil layer | the ground's and the soil's energy | J m⁻² |
+| Moved | `ADJ_POND_DRAIN` | the pond's face cut to what the pond holds, when Newton left it drained a hair past empty (`drain_only_what_is_held`), counted once a sub-step | the node below takes that much less | the network's own balance | kg m⁻² |
+| Bound | `ADJ_FILM_SUPPLY` | leaf and wood surface-water evaporation held to the water held (`tissue_energy_balance`) | the flux is cut; nothing moves | none: the cut flux is the one booked | kg m⁻², b-weighted over the stages |
+| Bound | `ADJ_TRANSP_SUPPLY` | transpiration cut below the leaves' demand to the water they hold (`supply_limited_transpiration`, in `water_derivs`) | the flux is cut; nothing moves | none | kg m⁻² |
+| Bound | `ADJ_AERO_FLOOR` | the aerodynamic floors and caps: u\*, ζ, the reference wind and height, the ground's stability, a cohort's wind, the leaf boundary layer (`canopy_aerodynamics`) | the conductances change | none | count (the seven `mean_work_aero_*` counters) |
+| Bound | `ADJ_STOMATAL_FLOOR` | stomata at the cuticular conductance, the vapour deficit raised to its floor (`solve_leaf_gas_exchange`) | the conductance changes | none | count |
+| Bound | `ADJ_NEG_WATER_READ` | a cohort's tissue or surface water read negative, and read as zero for the tissue's coefficients (`tissue_coefficients`) | round-off only | none | count |
+| Bound | `ADJ_SURFACE_CLAMP` | the canopy's surface water below zero by round-off set to zero (`check_surface_water`; more than round-off stops the run) | the surface water | the whole-column water budget's surface-water store | kg m⁻² |
+| Fallback | `ADJ_WATER_HOLD` | the network holds every store still for the rest of a step after a failed sub-step | the fluxes are zero for the rest of the step | `soil_face_mass` (a failed check) | count |
+| Fallback | `ADJ_WATER_HELD_OUT` | a core node held out of the network for the rest of a step | its flows are zero | the network's own balance | count |
+| Fallback | `ADJ_CAS_UNCONVERGED` | a canopy-air stage commits its Newton's unconverged iterate (`backward_euler_stage`) | the commit is conservative | none | count |
+| Fallback | `ADJ_STACK_FALLBACK` | the ground stack falls back from Newton to Gauss-Seidel sweeps (`surface_stack_balance`) | none | none | count |
+| Fallback | `ADJ_SOIL_HEAT_UNCONVERGED` | a soil-heat stage commits its unconverged iterate (`soil_energy_step_implicit`) | the commit is conservative | none | count |
+| Fallback | `ADJ_RK45_RESCUE` | an RK45 step marched again with ESDIRK2 | none | none | count |
+| Fallback | `ADJ_STAGE_CLAMP` | a stage's trial canopy air clamped into range (`clamp_cas`, `cas_extrapolate`) | none: trial values only | none | count |
 
-**Not in the register, and why.**
+**Not recorded, and why.**
 - *The ground's evaporation cut to its supply.* A porous layer's or the pack's vapour is held to the
   water it holds inside its node's vapour curve (`node_vapour_curve`, `ed_surface`), which the stack
   solves with the node's temperature; the bare soil's is held by its surface resistance. The uncut
@@ -612,8 +612,8 @@ budgets of §5b close with it.
   after its exchange, and an assertion stops the run beyond it (`commit_surface_layer_exchange`).
 - *Residual-defined diagnostics.* The outflow enthalpy, the heat through the column's bottom, the
   throughfall and the respiration terms are outputs that absorb any inconsistency; computing each
-  directly and checking it against its residual changes diagnostics, so it is not part of the
-  register.
+  directly and checking it against its residual changes diagnostics, so it is not an
+  adjustment.
 - *Between steps.* The canopy air's capacity change has its own budget term
   ([canopy_air_space_biophysics](canopy_air_space_biophysics.md)).
 
@@ -778,36 +778,37 @@ agreement of those aggregates in one realization is reassurance rather than a co
 ## 6b. Where the time and the work go: the numerics report
 
 `[run].numerics_report = true` prints three tables at the end of the run's log. The switch changes no
-result. Off, the clock is never read, the solve counts are not kept (their record is left
-unallocated, an absent argument to every solve) and the register books nothing, so the run does the
+result. Off, the clock is never read, the solver counts are not kept (their record is left
+unallocated, an absent argument to every solve) and no adjustment is recorded, so the run does the
 work it did before them.
 
-**Phase timers** (`ed_phase_timers`), at three levels. The run: the configuration, the places and
-their start-up, opening the forcing and the output files, waiting for the forcing and reading ahead,
-the parallel polygon loop, and the output and state writes. The polygon's day: the boundary
-dynamics, settling the tissue water, the fast loop's set-up, its staging, its patch loop and its fold,
-the slow step, the slow ledger's passes over the stores, the output's sub-daily tick and the state
-check. The patch step: the gather, the forcing, the fast step in its four parts (the frozen record,
-the water network, the march, the commit), the record and the scatter. Each thread keeps its own and
-the driver sums them after the loop, so a patch's seconds are CPU seconds summed over the threads,
-read against the patch loop's wall time times the threads (the "patch-loop busy" share). A region
-adds each thread's busy seconds and the heaviest polygon, against the parallel loop's wall time. The
-clock is read once per phase, about ten times a patch step; measure the overhead on the run in
-question before reading shares below a percent.
+**Timers** (`ed_timer`), each timing a section of the code, at three levels. The run: the
+configuration, the places and their start-up, opening the forcing and the output files, waiting for
+the forcing and reading ahead, the parallel polygon loop, and the output and state writes. The
+polygon's day: the boundary dynamics, settling the tissue water, the fast loop's set-up, its staging,
+its patch loop and its fold, the slow step, the slow ledger's passes over the stores, the output's
+sub-daily tick and the state check. The patch step: the gather, the forcing, the fast step in its
+four parts (the frozen record, the water network, the march, the commit), the record and the scatter.
+Each thread keeps its own and the driver sums them after the loop, so a patch's seconds are CPU
+seconds summed over the threads, read against the patch loop's wall time times the threads (the
+"patch-loop busy" share). A region adds each thread's busy seconds and the heaviest polygon, against
+the parallel loop's wall time. The clock is read once per section, about ten times a patch step;
+measure the overhead on the run in question before reading shares below a percent.
 
-**Solve counts** (`ed_solve_counts`): every evaluation, iteration, retake, rejection and skip of the
-fast step's solves, the rejected trials and the difference probes included, where the
+**Solver counts** (`ed_numerics_diagnostics`): every evaluation, iteration, retake, rejection and
+skip of the fast step's solves, the rejected trials and the difference probes included, where the
 `mean_work_*` outputs count only accepted sub-steps. Among them: the tissue sweep's cohort
 evaluations by regime (on the line, a wetted share, a freezing plateau, past the dew edge,
 transpiration not held) and its retakes; the canopy-air Newton's steps and evaluations; the ground
 stack's Newton iterations and fallback sweeps; the soil heat's column evaluations and its layers'
 phase inversions; the surface layer's sweeps and cap hits; the leaves' Ci residuals and the dark
-leaves' skips; the faces between two materials in each network evaluation; the water network's evaluations by reason, its
-rejections by cause, and the store behind each Newton step whose full length failed the line search
-(the pond, a porous layer, a soil layer, a cohort's wood or leaves); the march's trials and
-rejections; the radiation's dark bands. Each is given in total and per fast step.
+leaves' skips; the faces between two materials in each network evaluation; the water network's
+evaluations by reason, its rejections by cause, and the store behind each Newton step whose full
+length failed the line search (the pond, a porous layer, a soil layer, a cohort's wood or leaves);
+the march's trials and rejections; the radiation's dark bands. Each is given in total and per fast
+step.
 
-**The numerics register** (§5c): each correction's count and amount.
+**Post-hoc adjustments** (`ed_numerics_diagnostics`, §5c): each adjustment's count and amount.
 
 ---
 
@@ -866,7 +867,7 @@ rejections; the radiation's dark bands. Each is given in total and per fast step
 | piece | file |
 |---|---|
 | the step, the shared adaptive march (eqs. (3)–(4)) and the RK45→ESDIRK2 stiff rescue | `src/fast_dynamics/integrator/ed_fast_integ_stepper.f90` (`fast_step`, `adaptive_march`) |
-| the records | `src/fast_dynamics/integrator/ed_fast_integ_types.f90`; the march state and its arithmetic `ed_fast_integ_march.f90`; the water network's records `ed_fast_integ_water_types.f90`; the work counters' indices `src/share/ed_work_counters.f90` |
+| the records | `src/fast_dynamics/integrator/ed_fast_integ_types.f90`; the march state and its arithmetic `ed_fast_integ_march.f90`; the water network's records `ed_fast_integ_water_types.f90`; the work counters' indices `src/share/ed_numerics_diagnostics.f90` |
 | ESDIRK2 scheme (config name `esdirk2`), eqs. (1)–(2) | `src/fast_dynamics/integrator/ed_fast_integ_esdirk2.f90` (`esdirk2_step`) |
 | adaptive Cash–Karp scheme | `src/fast_dynamics/integrator/ed_fast_integ_rk45.f90` (`rk45_step`, `rk45_state_railed`) |
 | the shared right-hand side | `src/fast_dynamics/integrator/ed_fast_integ_derivs.f90` (`march_derivs`, `surface_derivs`) |
@@ -877,7 +878,7 @@ rejections; the radiation's dark bands. Each is given in total and per fast step
 | error norm and step controller, eqs. (3)–(4) | `src/fast_dynamics/integrator/ed_fast_integ_control.f90` (`state_wrms_grouped`, `step_control_factor`); the tolerance set and the error control from config: `build_tol_set`, `build_error_control` there |
 | the ground's stage, its stack's exchange and commit | `ed_fast_integ_frozen.f90` (`ground_stage`, from `build_frozen`); `ed_water_layer.f90` (`water_layer_stage`) and `ed_surface.f90` (`ground_surface_exchange`, from `ed_fast_integ_derivs.f90`'s `surface_derivs`); `ed_fast_integ_update.f90` (`update_dynamic_state`) |
 | patch loop, per-thread step data, order-preserving reductions (§6a) | `src/fast_dynamics/driver/ed_fast_dynamics.f90` (`fast_dynamics`) |
-| the numerics register (§5c), the phase timers and the solve counts (§6b) | `src/share/ed_correction_register.f90`, `ed_phase_timers.f90`, `ed_solve_counts.f90`; the report `src/main/ed_region.f90` (`numerics_report`); the register's table lint `scripts/lint/check_register_table.py` |
+| the post-hoc adjustments (§5c), the timers and the solver counts (§6b) | `src/share/ed_numerics_diagnostics.f90`, `ed_timer.f90`; the report `src/main/ed_region.f90` (`numerics_report`); the adjustments' table lint `scripts/lint/check_adjustments_table.py` |
 | the linear solvers and the conservation test (§9) | `src/share/ed_linear_algebra.f90`, `src/share/ed_numerics.f90` (`conserved`) |
 
 ## 9. The shared numerical tools

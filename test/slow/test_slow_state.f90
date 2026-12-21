@@ -13,7 +13,7 @@ module test_slow_state_phenology
    use ed_init_bare_ground,     only : init_bare_ground, add_cohort
    use ed_slow_state,           only : advance_leaf_phenology
    use ed_constants,            only : day_sec
-   use ed_time,                 only : daylength
+   use ed_solar_geometry,       only : daylength
    use ed_pft_params,           only : CUE_TEMP, CUE_NONE, CUE_WATER, CUE_LIGHT
    use ed_test_support,         only : build_test_config, check_close, check_int, check_true
    implicit none
