@@ -21,6 +21,14 @@ the placement rules and the library graph.
 
 The changelog is at the repository root: [`../CHANGELOG-v0.md`](../CHANGELOG-v0.md).
 
+## The model at a glance
+
+![A patch's column, from the free atmosphere to the soil's lower boundary: its cohorts, canopy air,
+snow, litter and soil layers, and the water, energy and carbon fluxes between them](figures/v050_patch_biophysics.png)
+
+![The four growth forms, moss, grass, shrub and tree: what each has, how it is sized, and the examples
+that use it](figures/v050_growth_forms.png)
+
 ## The science pages
 
 **The whole model**

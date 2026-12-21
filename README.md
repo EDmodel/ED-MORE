@@ -11,8 +11,8 @@ a driver file. The demography then grows, kills and recruits plants on the carbo
 can be a single site, a polygon divided into sites with their own soil, elevation and slope, or a region
 in which every selected ERA5-Land grid cell within a box is its own polygon.
 
-**Status: v0.4.1, the first ED-MORE release, not yet benchmarked.** The examples fit some parameters to
-observations (a flux tower, a forest census, leaf area and litter) and set a regional run against
+**Status: v0.5.0, not yet benchmarked.** The examples fit some parameters to observations (four flux
+towers, a forest census, leaf area, litter and PAR sensors) and set a regional run against
 satellite leaf area, but no regression suite against reference runs exists yet, and no systematic
 evaluation against observations has been made. What is verified is internal: the test suite on two
 compilers, the per-step conservation budgets, and thread invariance. Treat the numbers a run produces

@@ -12,6 +12,17 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
+The v0.5 biophysics: one column from tundra to tropical forest. Four growth forms (moss, grass, shrub
+and tree) stand over a ground of layered snow, litter and ponded water; the soil, the wood and the leaves
+are one water network, and the crowns catch rain and snow by PFT; the canopy air, its aerodynamics and
+the forcing's move to it rest on the canopy's drag profile; and the output closes the water and energy
+budgets. Example 04 holds four flux towers, from Toolik's tundra to Barro Colorado's forest, and example
+07 sets the canopy's light against NEON's PAR sensors. The performance work (#135-#141) runs the regional
+example in 3,235 core-hours, as v0.4.1 did, down from about 10,900 before it. Nearly every number moves:
+Answer changes says how, and Upgrading what to change in a config, an io_config or a script.
+
 ### Upgrading
 
 - `[output.<tier>].file_chunk = "run"` is now `"all"`, one file for all of the run's records; `"run"`
@@ -1211,8 +1222,6 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   1.3 kg/m2, ten times the tolerance, at every sub-step length. Each store's error is now the smaller of
   its filtered and its unfiltered estimate (docs/science/soil_plant_water.md §3, "Hard cases"). (#143)
 
-### Fixed
-
 - A cohort that had dropped every leaf could keep a vanishing film of surface water on its leaf store (the
   evaporation law drains a film exponentially and never reaches zero), which left the store with no energy
   and a temperature of 0 K, and the run stopped at the tissue-temperature check (seen in AVX-512 builds).
@@ -1381,5 +1390,6 @@ patch version; the names change, and the Upgrading notes list them.
   animations are assets of the release. A test checks that the PFT and DBH-class axes of the output
   add up to the polygon totals. (#42)
 
-[Unreleased]: https://github.com/EDmodel/ED-MORE/compare/v0.4.1...beta
+[Unreleased]: https://github.com/EDmodel/ED-MORE/compare/v0.5.0...beta
+[0.5.0]: https://github.com/EDmodel/ED-MORE/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/EDmodel/ED-MORE/releases/tag/v0.4.1
