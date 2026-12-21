@@ -11,8 +11,8 @@ a driver file. The demography then grows, kills and recruits plants on the carbo
 can be a single site, a polygon divided into sites with their own soil, elevation and slope, or a region
 in which every selected ERA5-Land grid cell within a box is its own polygon.
 
-**Status: v0.4.1, the first ED-MORE release, not yet benchmarked.** The examples fit some parameters to
-observations (a flux tower, a forest census, leaf area and litter) and set a regional run against
+**Status: v0.5.0, not yet benchmarked.** The examples fit some parameters to observations (four flux
+towers, a forest census, leaf area, litter and PAR sensors) and set a regional run against
 satellite leaf area, but no regression suite against reference runs exists yet, and no systematic
 evaluation against observations has been made. What is verified is internal: the test suite on two
 compilers, the per-step conservation budgets, and thread invariance. Treat the numbers a run produces
@@ -27,6 +27,21 @@ moved.
 
 A forest regrowing from near-bare ground over 300 years (example 03): the leaf-area profile beside a
 stand cross-section (left), and a landscape whose trees keep their place as they grow (right).
+
+## The model at a glance
+
+![A patch's column, from the free atmosphere to the soil's lower boundary: its cohorts, canopy air,
+snow and water pack, litter and soil layers, and the water, energy and carbon fluxes between
+them](docs/figures/v050_patch_biophysics.png)
+
+One patch, from the free atmosphere to the bottom of the soil: what each store carries, the water,
+energy and carbon fluxes between them, and the time steps they run on. Every patch of a site repeats
+this column with its own cohorts.
+
+![The four growth forms, moss, grass, shrub and tree: what each has, how it is sized, and the examples
+that use it](docs/figures/v050_growth_forms.png)
+
+The four ways a plant type can be built, from a rootless moss to a tree, and the examples that use each.
 
 ## Quick start
 
