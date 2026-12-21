@@ -1021,11 +1021,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   optimised ifx build moves results at round-off. The fast step takes 11 % less thread time at BCI and
   in region 06: the frozen record 13–16 % less, the march 11–14 %, the water network 2–11 %. BCI's year
   on 40 threads takes 8 % less CPU and 6 % less wall time, region 06 over January and February 11 % less
-  CPU and 10 % less wall time, a 10-day BCI run on one thread 11 % less.
+  CPU and 10 % less wall time, a 10-day BCI run on one thread 11 % less. The sun's position,
+  `ed_solar_geometry`, leaves the end of the calendar's file for its own among the laws
+  (`src/share/functions/ed_solar_geometry.f90`): with gfortran the runs are bit for bit, and the ifx
+  build, which no longer compiles it with the calendar routines it calls, moves them at round-off (BCI's
+  annual H and LE by less than 1 ppm; at Toolik the snowmelt's worst hour by 7 W/m2 in H and 11 in LE).
 - The calendar module `ed_time` is `ed_calendar` (`src/share/ed_calendar.f90`), and the sun's position, its
   declination, the Earth-Sun distance factor, the zenith angle and its mean over a window, its incidence on a
-  slope and the day length, is a module of its own, `ed_solar_geometry`, which follows the calendar in its file.
-  No result changes. (#135)
+  slope and the day length, is a module of its own, `ed_solar_geometry`. No result changes. (#135)
 
 ### Fixed
 
