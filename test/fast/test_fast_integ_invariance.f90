@@ -14,6 +14,11 @@
 !   3. THE REPORT CHANGES NOTHING: the step with the numerics report on (its timers, solver
 !      counts and adjustments) is bit for bit the step with it off; off, nothing is timed, counted or
 !      recorded, and on, the records count what the steps did.
+!   4. THE EXACT SKIPS CHANGE NOTHING: the hours from night through dawn, a shower falling on dry
+!      crowns in the middle, step bit for bit with the step's exact skips on and off (the patch's
+!      day, fast_day_t: exact_skips): the leaves in the dark, the dry crowns with nothing falling.
+!   5. THE DAY IS THE DAY'S: the patch's day built once and kept over those hours steps bit for bit
+!      as one rebuilt before every step.
 !   same_column, the bit-for-bit comparison of two columns' states and reported fluxes, is the
 ! scaffold an exact skip's test uses: the step with the skip against the step without it.
 !---~---
@@ -40,6 +45,8 @@ program test_fast_integ_invariance
    call test_reuse_equals_fresh()
    call test_warm_resize()
    call test_report_changes_nothing()
+   call test_exact_skips()
+   call test_day_kept()
    call test_report('test_fast_integ_invariance')
 
 contains
@@ -141,6 +148,57 @@ contains
       call check_int('the adjustments count the held latent fluxes once a step',                                &
                      int(a%out%report%adjustments%n(ADJ_HELD_LATENT), ik), N_STEP)
    end subroutine test_report_changes_nothing
+
+   !---~---
+   !   4. Column a steps with the exact skips, column b without, from 03:00 to 07:00 of the diurnal
+   ! day, a shower in its middle hour.
+   !---~---
+   subroutine test_exact_skips()
+      type(fast_column_t) :: a, b
+      print '(a)', 'test_exact_skips:'
+      call make_fast_column(a)
+      call make_fast_column(b)
+      call two_cohorts(a)
+      call two_cohorts(b)
+      b%ws%day%exact_skips = .false.
+      call check_true('the exact skips change no state or flux', dawn_shower(a, b, .false.))
+   end subroutine test_exact_skips
+
+   !--- 5. Column a keeps the day built before its first step; column b rebuilds it before each.
+   subroutine test_day_kept()
+      type(fast_column_t) :: a, b
+      print '(a)', 'test_day_kept:'
+      call make_fast_column(a)
+      call make_fast_column(b)
+      call two_cohorts(a)
+      call two_cohorts(b)
+      call check_true('the day kept over the hours steps as one rebuilt each step', dawn_shower(a, b, .true.))
+   end subroutine test_day_kept
+
+   !---~---
+   !   Four hours from 03:00 of the diurnal day on both columns, 0.5 mm/h of rain in the second, and
+   ! whether they stay bit for bit; with keep_a, column a keeps the day built for its first step.
+   !---~---
+   logical function dawn_shower(a, b, keep_a) result(same)
+      type(fast_column_t), intent(inout) :: a, b
+      logical,             intent(in)    :: keep_a
+      real(wp), parameter :: RAIN = 0.5_wp / 3600.0_wp   ! [kg/m2/s]
+      real(wp) :: t
+      integer(ik) :: k
+      same = .true.
+      do k = 1_ik, 4_ik * STEPS_PER_HOUR
+         t = 10800.0_wp + real(k, wp) * DT_FAST
+         call set_diurnal_forcing(a, t)
+         call set_diurnal_forcing(b, t)
+         if (k > STEPS_PER_HOUR .and. k <= 2_ik * STEPS_PER_HOUR) then
+            a%forcing%rainfall = RAIN
+            b%forcing%rainfall = RAIN
+         end if
+         call step_column(a, DT_FAST, keep_day=keep_a .and. k > 1_ik)
+         call step_column(b, DT_FAST)
+         same = same .and. same_column(a, b)
+      end do
+   end function dawn_shower
 
    !--- The column's two cohorts: a canopy tree and an understory one, gathered as a run gathers them.
    subroutine two_cohorts(col)

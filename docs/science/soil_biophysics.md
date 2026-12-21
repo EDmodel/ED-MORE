@@ -225,7 +225,7 @@ K_e = f_{liq}\,(\log_{10}S_r + 1) + (1-f_{liq})\,S_r,\quad 0\le K_e\le 1, \qquad
 \kappa = K_e\,\kappa_{sat} + (1-K_e)\,k_{dry} \qquad(11)
 ```
 
-$`k_{solid}`$ and $`k_{dry}`$ come from the texture (eq. (9)); $`k_w`$ and $`k_i`$ are the conductivities of liquid water and ice.
+$`k_{solid}`$ and $`k_{dry}`$ come from the texture (eq. (9)); $`k_w`$ and $`k_i`$ are the conductivities of liquid water and ice. A layer all liquid or all ice has $`\kappa_{sat}`$ as one of its two ends, $`k_{solid}^{\,1-\theta_{sat}}k_w^{\,\theta_{sat}}`$ or $`k_{solid}^{\,1-\theta_{sat}}k_i^{\,\theta_{sat}}`$, which depend on the layer alone; each layer's profile holds both (`soil_saturated_conductivities`, read by `layer_thermal_conductivity`), and only a layer that is partly frozen forms the mean afresh.
 
 ### The bottom thermal boundary
 

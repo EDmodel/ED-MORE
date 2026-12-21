@@ -12,7 +12,9 @@
 !      kilogram, and melting it at t_3ple costs the latent heat of fusion
 !      (docs/science/coupled_biophysics.md, principle 1).
 !   3. CLAUSIUS-CLAPEYRON (sat_vapor_pressure_temp_deriv): the slope of e_sat against a
-!      finite difference, and e L / (Rv T**2) with the model's latent heat, over both phases.
+!      finite difference, and e L / (Rv T**2) with the model's latent heat, over both phases;
+!      sat_specific_humidity_and_slope gives sat_specific_humidity and its slope, liquid, ice
+!      and mixed, to round-off.
 !   4. ICE SATURATION (sat_vapor_pressure; docs/science/ground_surface_layers.md eq. (19)): an
 !      absent liquid fraction is the liquid curve to the bit; the branches meet at the
 !      triple point, at es_3ple; both phases agree with Murphy & Koop (2005); at 268 K the air saturated
@@ -77,6 +79,7 @@ program test_therm_lib
                                 temp_to_internal_energy, internal_energy_to_temp, internal_energy_ice,            &
                                 sat_vapor_pressure, sat_vapor_pressure_temp_deriv, sat_specific_humidity,         &
                                 soil_thermal_conductivity, soil_texture_to_thermal, rh_to_specific_humidity,      &
+                                soil_saturated_conductivities,                                                    &
                                 precip_phase, lapse_air_temperature, lapse_pressure, lapse_specific_humidity,     &
                                 specific_humidity_to_vpd, tissue_temp_to_energy, tissue_energy_to_temp,          &
                                 tissue_surface_energy, tissue_surface_state, surface_water_energy,               &
@@ -87,7 +90,8 @@ program test_therm_lib
                                 mixing_ratio_to_specific_humidity, mixing_ratio_to_vapor_pressure,                &
                                 sat_mixing_ratio, dry_air_density,                                                &
                                 cas_enthalpy_to_temp, moist_gas_constant, dry_adiabat_pressure, kelvin_humidity,         &
-                                wet_bulb_temperature
+                                wet_bulb_temperature, sat_specific_humidity_and_slope,                            &
+                                sat_specific_humidity_temp_deriv
    implicit none
    real(wp), parameter :: SCAN_LO = 5.0_wp, SCAN_HI = 55.0_wp   ! [C] the optimum scan's range
 
@@ -244,7 +248,29 @@ contains
                     sat_vapor_pressure(temp, 0.0_wp) * latent_heat_vap(temp, 0.0_wp) / (r_wv * temp**2), &
                     1.0e-10_wp * sat_vapor_pressure_temp_deriv(temp, 0.0_wp))
       end do
+      call check_together()
    end subroutine test_clausius
+
+   !--- The saturation and its slope together against the two functions, over the liquid, ice and both.
+   subroutine check_together()
+      real(wp), parameter :: TEMPS(4) = [250.0_wp, 268.0_wp, 273.16_wp, 305.0_wp]
+      real(wp), parameter :: FLIQ(3)  = [0.0_wp, 0.4_wp, 1.0_wp]
+      real(wp) :: qs, dq, worst
+      integer  :: i, j
+      worst = 0.0_wp
+      do i = 1, size(TEMPS)
+         call sat_specific_humidity_and_slope(TEMPS(i), 9.0e4_wp, qs, dq)
+         worst = max(worst, abs(qs / sat_specific_humidity(TEMPS(i), 9.0e4_wp) - 1.0_wp),                      &
+                     abs(dq / sat_specific_humidity_temp_deriv(TEMPS(i), 9.0e4_wp) - 1.0_wp))
+         do j = 1, size(FLIQ)
+            call sat_specific_humidity_and_slope(TEMPS(i), 9.0e4_wp, qs, dq, FLIQ(j))
+            worst = max(worst, abs(qs / sat_specific_humidity(TEMPS(i), 9.0e4_wp, FLIQ(j)) - 1.0_wp),           &
+                        abs(dq / sat_specific_humidity_temp_deriv(TEMPS(i), 9.0e4_wp, FLIQ(j)) - 1.0_wp))
+         end do
+      end do
+      call check('the saturation and its slope together: the two functions'' values', worst, 0.0_wp,               &
+                 1.0e-13_wp)
+   end subroutine check_together
 
    !---~---
    !   4. SATURATION OVER ICE (docs/science/ground_surface_layers.md eq. (19)). The liquid curve over a
@@ -330,6 +356,12 @@ contains
       ke_frz   = (soil_thermal_conductivity(TH, 0.0_wp, TS, KSOL, KDRY) - KDRY) / (ksat_frz - KDRY)
       call check('unfrozen Kersten is the log10 form',  ke_liq, log10(sr) + 1.0_wp, 1.0e-9_wp)
       call check('frozen Kersten is the linear s_r form', ke_frz, sr,               1.0e-9_wp)
+      !--- A layer's saturated pair is the mean at a liquid fraction of one and of zero.
+      call soil_saturated_conductivities(TS, KSOL, k_liq, k_frz)
+      call check('the all-liquid saturated conductivity is the liquid fraction one''s', k_liq,                     &
+                 KSOL ** (1.0_wp - TS) * k_water ** (TS * 1.0_wp) * k_ice ** (TS * 0.0_wp), 1.0e-15_wp * k_liq)
+      call check('the all-ice saturated conductivity is the liquid fraction zero''s', k_frz,                        &
+                 KSOL ** (1.0_wp - TS) * k_water ** (TS * 0.0_wp) * k_ice ** (TS * 1.0_wp), 1.0e-15_wp * k_frz)
    end subroutine test_soil_conductivity
 
    !---~---

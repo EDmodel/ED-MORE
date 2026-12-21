@@ -3,7 +3,8 @@
 !   ed_fast_integ_stepper -- one dt_fast of one patch. fast_step takes the run's
 ! configuration, the patch's site, its static state (what is fixed for the slow step), the
 ! forcing, the dynamic state it advances, the output it fills and this thread's workspace,
-! and runs the step in order: the frozen record, the water network's step between its two
+! whose day record (fast_day_t) the caller built for the patch after gathering it
+! (build_day_structure), and runs the step in order: the frozen record, the water network's step between its two
 ! parts, the march, and the update that commits it (docs/science/numerical_scheme.md
 ! §2-§3). adaptive_march is one controller for both schemes, ESDIRK2 (the default) or RK45
 ! (the explicit Cash-Karp integrator and the tests' explicit reference); a step RK45
@@ -31,13 +32,12 @@ module ed_fast_integ_stepper
                                          WORK_WATER_NEG_READ, WORK_WATER_FORCED_HELD, WORK_WATER_HELD_OUT
    use ed_fast_integ_march,       only : march_state_t, boundary_flux_t, error_control_t, state_init, &
                                          state_sub, state_zero, bflux_zero, bflux_add
-   use ed_fast_integ_control,       only : build_error_control, state_wrms_grouped, step_control_factor
+   use ed_fast_integ_control,       only : state_wrms_grouped, step_control_factor
    use ed_fast_integ_frozen,        only : build_frozen, record_water_flows
    use ed_fast_integ_water,    only : water_step
    use ed_fast_integ_esdirk2,         only : esdirk2_step
    use ed_fast_integ_rk45,          only : rk45_step, rk45_state_railed, RK45_P_ORDER, RK45_WORK_CAP
    use ed_fast_integ_update,        only : commit_amounts_t, update_dynamic_state, close_ledgers
-   use ed_plant_hydraulics, only : leaf_node_psi
    use ed_canopy_water,     only : absorb_surface_water
    use ed_fast_integ_water_types, only : WOOD, LEAF
    use ed_timer,            only : clock_now, add_time_since, TM_STEP_FROZEN, TM_STEP_WATER, TM_STEP_MARCH,    &
@@ -77,12 +77,12 @@ contains
       type(fast_forcing_t),       intent(inout) :: forcing   ! the air and sky in; the absorbed radiation out
       type(fast_dynamic_state_t), intent(inout) :: dynamic
       type(fast_output_t),        intent(inout) :: out       ! sized by the caller (ensure_output_capacity)
-      type(fast_workspace_t),     intent(inout) :: work      ! this thread's step storage, reused step to step
+      type(fast_workspace_t),     intent(inout) :: work      ! this thread's step storage, reused step to step, and the patch's day
       type(commit_amounts_t) :: moved
       type(error_control_t)  :: ec, ec_rk45
       real(wp)    :: dt0, dt_warm
       real(wp)    :: soil_reset   ! [kg/m2] the soil water the network's end value replaced (an adjustment)
-      integer(ik) :: jcoh, n, nsl, nsteps, nrej
+      integer(ik) :: n, nsl, nsteps, nrej
       integer(lk) :: lap                        ! [clock ticks] the timers' lap (0 with the report off)
       logical     :: kept
 
@@ -97,24 +97,11 @@ contains
 
       !--- A moss's cells take in the rain and dew its shoots caught before the step.
       if (cfg%canopy_water_on)                                                                                 &
-         call absorb_surface_water(n, static%is_moss(1:n), static%nplant(1:n),                                  &
-                                   cfg%pft%hydraulics%pft(static%pft(1:n))%leaf_curve%water_sat                 &
-                                   * static%bleaf(1:n), dynamic%leaf_water_mass, dynamic%leaf_surf_water,     &
-                                   dynamic%leaf_surf_fliq)
-
-      !---~---
-      !   Each cohort's psi_leaf for the daily-maximum accumulator behind the next day's stomatal
-      ! control (docs/science/leaf_gas_exchange.md §4.2), at state^n, the value the leaf kernel
-      ! is handed.
-      !---~---
-      do jcoh = 1_ik, n
-         out%psi_leaf_coh(jcoh) = leaf_node_psi(dynamic%leaf_water_mass(jcoh), static%bleaf(jcoh),              &
-               dynamic%wood_water_mass(jcoh), static%bwood_water(jcoh),                                            &
-               static%height(jcoh), cfg%pft%hydraulics%pft(static%pft(jcoh)))
-      end do
+         call absorb_surface_water(n, static%is_moss(1:n), static%nplant(1:n), work%day%leaf_water_sat(1:n),       &
+                                   dynamic%leaf_water_mass, dynamic%leaf_surf_water, dynamic%leaf_surf_fliq)
 
       !--- The run's error control: tolerances and controller, eqs. (3)-(4), and the budget stops.
-      ec = build_error_control(cfg)
+      ec = work%day%ec
 
       !---~---
       !   The frozen record, with the soil-plant water network stepped between its two parts: its
@@ -122,8 +109,8 @@ contains
       ! numerical_scheme.md §2).
       !---~---
       associate (frozen => work%frozen, y => work%y_start, y_out => work%y_end, acc => work%step_flux)
-      call build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, work%water, frozen, y, work%demand_tend, &
-                        work%radiation, counts=work%counts)
+      call build_frozen(dt_fast, cfg, site, static, work%day, forcing, dynamic, out, work%water, frozen, y,       &
+                        work%demand_tend, work%radiation, counts=work%counts)
       call add_time_since(work%times, TM_STEP_FROZEN, lap)
       call water_step(dt_fast, static, site%soil_profile, site%soil, cfg%pft%hydraulics, frozen%water_drive,     &
                       ec%tols, work%water, out%report%work, counts=work%counts)

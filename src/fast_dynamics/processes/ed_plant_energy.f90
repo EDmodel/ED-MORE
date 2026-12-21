@@ -12,7 +12,7 @@ module ed_plant_energy
    use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_TISSUE_SWEEP, SC_TISSUE_COHORT, SC_TISSUE_LINE, &
                                        SC_TISSUE_WET, SC_TISSUE_PLATEAU, SC_TISSUE_DEW, SC_TISSUE_UNHELD,           &
                                        SC_FILM_PASS, SC_DEW_PASS
-   use ed_constants,          only : tiny_num, latent_heat_vap_3ple, cp_liq, t_3ple
+   use ed_constants,          only : tiny_num, latent_heat_vap_3ple, cp_liq, t_3ple, lnexp_max
    use ed_therm_lib,          only : enthalpy_vapor, tissue_surface_state, internal_energy_ice
    use ed_canopy_water,       only : canopy_water_out_t
    use ed_numerics,           only : supply_limit
@@ -533,7 +533,7 @@ contains
          if (x < 1.0e-4_wp) then
             w_avg  = 1.0_wp - 0.5_wp*x*(1.0_wp - x/3.0_wp*(1.0_wp - 0.25_wp*x))
             w_flux = 0.5_wp*(1.0_wp - x/3.0_wp*(1.0_wp - 0.25_wp*x*(1.0_wp - 0.2_wp*x)))
-         else if (x > 500.0_wp) then
+         else if (x > lnexp_max) then   ! exp(-x) is below round-off of one
             w_avg  = 1.0_wp / x
             w_flux = (1.0_wp - w_avg) / x
          else

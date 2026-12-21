@@ -996,6 +996,36 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   blocks share one lifecycle. Bit for bit. BCI's year on 40 threads takes 7 % less CPU and 5 % less wall
   time; example 06's region 06 over January and February 7 % less CPU and 5 % less wall time; a 10-day
   BCI run on one thread 9 % less. (#138)
+- The fast step builds what a patch's day fixes once, when the patch is gathered (the day record,
+  `build_day_structure`), instead of every step: the error control, the crowns' capture fractions and
+  capacities, the canopy's layers, areas and each band's diffuse optics and layer coefficients for the
+  two-stream, each leaf's parameters at its capacities with the peaked temperature form's reference
+  factors and the stomatal control on the previous day's predawn potential, the soil carbon's
+  decomposition matrix, and what the forcing's heights make of the patch. It skips work whose answer it
+  knows exactly: a beam band with no beam is solved as a diffuse one, a leaf no PAR reaches goes
+  straight to shut stomata, and a dry cohort with nothing falling catches nothing; the invariance test
+  checks each skip bit for bit against the work it skips. It evaluates once what it evaluated several
+  times: each leaf's water potential, the saturation humidity with its slope, Vcmax's temperature factor
+  for TPU and the PEPcase slope, and each tissue's T⁴; and the boundary layer evaluates only the Nusselt
+  law that holds at its Reynolds and Grashof numbers. The march builds the ground's stack once per step
+  (`build_surface_stack`), not at every evaluation, and each soil layer's profile holds its saturated
+  thermal conductivities all liquid and all ice. In the water network each cohort's uptake runs over its
+  rooted layers only, by a ramp without branches; the cohorts' sapflow is taken together by
+  `xylem_sapflow`'s own formula (`xylem_sapflow_cohorts`); a soil layer's head and conductivity share
+  their powers on either branch, the dry branch's from two logarithms; the roots' uptake is summed once
+  per step; and the step's finite tests read the numbers' exponent bits inline. `exp_minus_one`'s series
+  takes multiplications only, and `supply_limit` takes its slope below a tenth of its supply from it
+  rather than from an exponential. The output staging tests its aggregation once per slab and keeps a
+  cohort's staged rows together. Built with gfortran, BCI, Toolik and region 06 are bit for bit apart
+  from the Vcmax factor, the Nusselt laws, `exp_minus_one`'s series and the dry branch's logarithms; the
+  optimised ifx build moves results at round-off. The fast step takes 11 % less thread time at BCI and
+  in region 06: the frozen record 13–16 % less, the march 11–14 %, the water network 2–11 %. BCI's year
+  on 40 threads takes 8 % less CPU and 6 % less wall time, region 06 over January and February 11 % less
+  CPU and 10 % less wall time, a 10-day BCI run on one thread 11 % less. The sun's position,
+  `ed_solar_geometry`, leaves the end of the calendar's file for its own among the laws
+  (`src/share/functions/ed_solar_geometry.f90`): with gfortran the runs are bit for bit, and the ifx
+  build, which no longer compiles it with the calendar routines it calls, moves them at round-off (BCI's
+  annual H and LE by less than 1 ppm; at Toolik the snowmelt's worst hour by 7 W/m2 in H and 11 in LE). (#139)
 - The heat through the soil column's bottom (`mean_heat_bottom_py`), the throughfall (`mean_throughfall_py`) and
   the ecosystem and autotrophic respiration (`mean_reco_py`, `mean_raut_py`) are summed from the fluxes that make
   them, not formed as a budget's remainder: the bottom face's heat as the soil heat booked it, the rain and snow
@@ -1010,8 +1040,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `debug_error` now says so. (#136)
 - The calendar module `ed_time` is `ed_calendar` (`src/share/ed_calendar.f90`), and the sun's position, its
   declination, the Earth-Sun distance factor, the zenith angle and its mean over a window, its incidence on a
-  slope and the day length, is a module of its own, `ed_solar_geometry`, which follows the calendar in its file.
-  No result changes. (#135)
+  slope and the day length, is a module of its own, `ed_solar_geometry`. No result changes. (#135)
 
 ### Fixed
 

@@ -9,7 +9,7 @@ module ed_biophysics_params
    implicit none
    private
 
-   public :: aero_params_t
+   public :: aero_params_t, derive_aero
 
    !---~---
    !   The [aerodynamics] block (docs/science/canopy_aerodynamics.md); the von Karman
@@ -65,6 +65,56 @@ module ed_biophysics_params
       real(wp) :: ocyli_turb = 0.0_wp,  acyli_turb = 0.24_wp, ncyli_turb = 0.60_wp
       real(wp) :: bcyli_lami = 0.48_wp, mcyli_lami = 0.25_wp
       real(wp) :: bcyli_turb = 0.09_wp, mcyli_turb = 1.0_wp/3.0_wp
+      !---~---
+      !   Derived (derive_aero): where each Nusselt pair's turbulent law overtakes its laminar one,
+      ! the Reynolds or Grashof number above which the larger of the two is the turbulent law;
+      ! negative where it does not overtake once, and the boundary layer takes the larger of both.
+      !---~---
+      real(wp) :: re_cross_flat = -1.0_wp, gr_cross_flat = -1.0_wp   ! [-] flat plate (leaf)
+      real(wp) :: re_cross_cyli = -1.0_wp, gr_cross_cyli = -1.0_wp   ! [-] cylinder (wood)
    end type aero_params_t
+
+contains
+
+   !--- The Nusselt pairs' crossovers, from the coefficients a caller has set.
+   pure subroutine derive_aero(a)
+      type(aero_params_t), intent(inout) :: a
+      a%re_cross_flat = law_crossover(0.0_wp, a%aflat_lami, a%nflat_lami, 0.0_wp, a%aflat_turb, a%nflat_turb)
+      a%gr_cross_flat = law_crossover(0.0_wp, a%bflat_lami, a%mflat_lami, 0.0_wp, a%bflat_turb, a%mflat_turb)
+      a%re_cross_cyli = law_crossover(a%ocyli_lami, a%acyli_lami, a%ncyli_lami, a%ocyli_turb, a%acyli_turb,     &
+                                      a%ncyli_turb)
+      a%gr_cross_cyli = law_crossover(0.0_wp, a%bcyli_lami, a%mcyli_lami, 0.0_wp, a%bcyli_turb, a%mcyli_turb)
+   end subroutine derive_aero
+
+   !---~---
+   !   Where the law o2 + a2 x**n2 overtakes o1 + a1 x**n1 for good: with n2 > n1, positive
+   ! coefficients and o2 <= o1, their difference falls from x = 0 and then rises without bound, so
+   ! it crosses zero once, at the result, found by bisection in log x to the last bit. Any other
+   ! pair returns -1.
+   !---~---
+   pure real(wp) function law_crossover(o1, a1, n1, o2, a2, n2) result(x_cross)
+      real(wp), intent(in) :: o1, a1, n1, o2, a2, n2
+      real(wp) :: lo, hi, mid
+      integer  :: k
+      x_cross = -1.0_wp
+      if (n2 <= n1 .or. a1 <= 0.0_wp .or. a2 <= 0.0_wp .or. o2 > o1) return
+      lo = log(1.0e-30_wp)
+      hi = log(1.0e+30_wp)
+      if (gap(exp(hi)) < 0.0_wp) return
+      do k = 1, 200
+         mid = 0.5_wp * (lo + hi)
+         if (gap(exp(mid)) < 0.0_wp) then
+            lo = mid
+         else
+            hi = mid
+         end if
+      end do
+      x_cross = exp(hi)
+   contains
+      pure real(wp) function gap(x)
+         real(wp), intent(in) :: x
+         gap = (o2 + a2 * x ** n2) - (o1 + a1 * x ** n1)
+      end function gap
+   end function law_crossover
 
 end module ed_biophysics_params

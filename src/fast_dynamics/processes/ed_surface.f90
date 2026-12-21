@@ -16,8 +16,8 @@ module ed_surface
    use ed_kinds,                only : wp, ik
    use ed_constants,            only : t_3ple, tiny_num, cp_air, cp_ice, cp_liq, cp_vap, &
                                        latent_heat_fusion, tsupercool_liq, rho_h2o
-   use ed_therm_lib,            only : internal_energy_to_temp, sat_specific_humidity,                        &
-                                       sat_specific_humidity_temp_deriv, enthalpy_vapor,           &
+   use ed_therm_lib,            only : internal_energy_to_temp, sat_specific_humidity_and_slope,              &
+                                       enthalpy_vapor,                                             &
                                        internal_energy_liquid, water_specific_energy
    use ed_patch_state_vars,     only : ground_store_t, surface_layer_t, water_layer_ice
    use ed_ground_surface_params, only : water_material_t, N_POROUS, WATER_LAYER, N_WATER_MAX, N_SURFACE, &
@@ -32,9 +32,9 @@ module ed_surface
    implicit none
    private
 
-   public :: ground_surface_exchange, ground_surface_fluxes
+   public :: ground_surface_exchange, ground_surface_fluxes, build_surface_stack, surface_stack_exchange
    public :: water_layer_ice
-   public :: surface_env_t, porous_node_env_t, surface_node_t, node_flux_t, store_exchange_t
+   public :: surface_env_t, porous_node_env_t, surface_node_t, node_flux_t, store_exchange_t, surface_stack_t
    public :: N_SURFACE_STORE
    public :: surface_node_balance, surface_stack_balance, conductance_in_series
    public :: STACK_NODES_MAX
@@ -199,6 +199,20 @@ module ed_surface
    end type surface_node_t
 
    !---~---
+   !   The ground surface's stack over one step (build_surface_stack): its n nodes top down, the
+   ! pack's n_snow layers and the porous layers from top_porous, each node's store, the bare soil's
+   ! exposed share, and the water rising from the soil into the bottom node. A march evaluates it
+   ! at each canopy-air and soil-top state (surface_stack_exchange).
+   !---~---
+   type :: surface_stack_t
+      integer(ik) :: n = 0_ik, n_snow = 0_ik, top_porous = 1_ik
+      integer(ik) :: store(STACK_NODES_MAX) = 0_ik
+      type(surface_node_t) :: node(STACK_NODES_MAX)
+      real(wp)    :: share_soil = 0.0_wp                ! [-]
+      real(wp)    :: soil_rise  = 0.0_wp                ! [kg/m2/s]
+   end type surface_stack_t
+
+   !---~---
    !   What a node's balance returns, per unit ground area, positive away from the node: its net
    ! radiation, its sensible and latent heat and vapour to the canopy air, its conduction to the
    ! node below, and its net gain; and the temperature it ends at.
@@ -250,7 +264,9 @@ contains
    ! porous layers into the soil, or up from the soil at its top's temperature (advect_through).
    ! The fluxes are zero for a layer that is absent, so with no layer this is exactly bare
    ! ground. soil_evap already carries its share of the ground (ground_evap_env_t%snow_free_frac),
-   ! so le_soil is added whole; the soil top pays for it.
+   ! so le_soil is added whole; the soil top pays for it. The stack's nodes are the step's
+   ! (build_surface_stack), so a march builds them once and evaluates them at each state
+   ! (surface_stack_exchange); this builds and evaluates at once.
    !---~---
    pure subroutine ground_surface_exchange(env, h_ground, le_ground, g_top, ground_rad, stores, iterations, fallback,   &
                                           sweeps_capped, sweeps)
@@ -264,19 +280,33 @@ contains
       integer(ik),            intent(out) :: fallback     !        1 if the stack fell back to Gauss-Seidel sweeps
       integer(ik), optional,  intent(out) :: sweeps_capped   !     1 if those sweeps reached their cap
       integer(ik), optional,  intent(out) :: sweeps          !     the Gauss-Seidel sweeps taken (the work counts)
-      type(surface_node_t) :: node(STACK_NODES_MAX)
-      type(node_flux_t)    :: flux(STACK_NODES_MAX)
-      real(wp)    :: resistance(STACK_NODES_MAX), contact(STACK_NODES_MAX), cover, h_bare, le_soil
-      real(wp)    :: share(N_SURFACE), share_soil   ! [-] each surface's exposed share, the bare soil's
-      integer(ik) :: store(STACK_NODES_MAX), n, i, j, k, top_porous
-      integer(ik) :: n_snow   ! the pack's nodes, the stack's top ones
+      type(surface_stack_t) :: stack
+      call build_surface_stack(env, stack)
+      call surface_stack_exchange(stack, env, h_ground, le_ground, g_top, ground_rad, stores, iterations, fallback,   &
+                                  sweeps_capped=sweeps_capped, sweeps=sweeps)
+   end subroutine ground_surface_exchange
+
+   !---~---
+   !   The stack's nodes over a step, from the ground surface's surroundings: the pack's layers
+   ! top down, each what it holds over the step at its start energy and temperature, the top one
+   ! taking the pack's radiation and exchanging with the canopy air, then the porous layers; each
+   ! one's exposed share, its net radiation at its start temperature, its conductances to its
+   ! neighbours and the water the water network moves through it (advect_through). None of it
+   ! moves with the canopy air or the soil top, which each evaluation sets
+   ! (surface_stack_exchange): the bottom node's temperature below, and the heat of the water
+   ! rising into it from the soil, which arrives at the soil top's temperature.
+   !---~---
+   pure subroutine build_surface_stack(env, stack)
+      type(surface_env_t),   intent(in)  :: env     ! the ground surface's surroundings over the step
+      type(surface_stack_t), intent(out) :: stack
+      real(wp)    :: resistance(STACK_NODES_MAX), contact(STACK_NODES_MAX), cover
+      real(wp)    :: share(N_SURFACE)   ! [-] each surface's exposed share
+      integer(ik) :: n, i, j, k
       type(surface_layer_t) :: exposed
-      stores = store_exchange_t()
-      if (present(sweeps)) sweeps = 0_ik
       cover  = env%water_cover
-      call ground_exposed_shares(cover, env%porous%dry_cap > 0.0_wp, env%porous_cover, share, share_soil)
+      call ground_exposed_shares(cover, env%porous%dry_cap > 0.0_wp, env%porous_cover, share, stack%share_soil)
       n = 0_ik
-      n_snow = 0_ik
+      associate (node => stack%node, store => stack%store)
       if (pack_water_of(env) + env%free_start%water > 0.0_wp .and. cover > 0.0_wp) then
          !---~---
          !   The pack's nodes, its layers top down, each what it holds over the step at its start
@@ -310,9 +340,9 @@ contains
                                                      matrix_conductivity(exposed, env%params))
             contact(n)      = cover
          end do
-         n_snow = n
+         stack%n_snow = n
       end if
-      top_porous = n + 1_ik
+      stack%top_porous = n + 1_ik
       do k = N_POROUS, 1_ik, -1_ik
          if (.not. (env%porous(k)%dry_cap > 0.0_wp)) cycle
          n = n + 1_ik
@@ -333,17 +363,46 @@ contains
          resistance(n)       = env%porous(k)%resistance
          contact(n)          = 1.0_wp
       end do
+      stack%n = n
       do i = 1_ik, n
          node(i)%rad = surface_net_radiation(node(i)%rad, node(i)%emiss, env%lw_down, node(i)%temp)
          if (i < n) then
             node(i)%g_below = contact(i) / max(resistance(i), tiny_num)
          else
             node(i)%g_below = contact(i) * conductance_in_series(resistance(i), env%r_soil_top)
-            node(i)%t_below = env%t_soil_top
          end if
          if (i > 1_ik) node(i)%g_above = node(i - 1_ik)%g_below
       end do
-      call advect_through(env, n_snow, top_porous, n, node)
+      end associate
+      call advect_through(env, stack%n_snow, stack%top_porous, n, stack%node, stack%soil_rise)
+   end subroutine build_surface_stack
+
+   !---~---
+   !   surface_stack_exchange -- the ground surface at one canopy-air and soil-top state, on the
+   ! step's stack (build_surface_stack), as ground_surface_exchange says: the stack's nodes
+   ! relaxed over the step with the bottom one over the soil top at its temperature, the water
+   ! rising from the soil bringing its heat at that temperature, and the bare soil.
+   !---~---
+   pure subroutine surface_stack_exchange(stack, env, h_ground, le_ground, g_top, ground_rad, stores, iterations,     &
+                                          fallback, sweeps_capped, sweeps)
+      type(surface_stack_t),  intent(in)  :: stack        !        the step's nodes
+      type(surface_env_t),    intent(in)  :: env          !        the ground surface's surroundings at this state
+      real(wp),               intent(out) :: h_ground, le_ground, g_top, ground_rad   ! [W/m2] as ground_surface_exchange's
+      type(store_exchange_t), intent(out) :: stores
+      integer(ik),            intent(out) :: iterations, fallback
+      integer(ik), optional,  intent(out) :: sweeps_capped, sweeps
+      type(surface_node_t) :: node(STACK_NODES_MAX)
+      type(node_flux_t)    :: flux(STACK_NODES_MAX)
+      real(wp)    :: h_bare, le_soil
+      integer(ik) :: n, i
+      stores = store_exchange_t()
+      if (present(sweeps)) sweeps = 0_ik
+      n = stack%n
+      node(1:n) = stack%node(1:n)
+      if (n > 0_ik) then
+         node(n)%t_below = env%t_soil_top
+         node(n)%q_in    = node(n)%q_in + stack%soil_rise * internal_energy_liquid(env%t_soil_top)
+      end if
       call surface_stack_balance(node, n, env, flux, iterations, fallback, sweeps_capped=sweeps_capped, sweeps=sweeps)
       call ground_surface_fluxes(env%t_soil_top, env%can_temp, env%ggnet, env%rho_air, env%cp_cas, env%soil_evap,    &
                                  h_bare, le_soil)
@@ -355,47 +414,50 @@ contains
          h_ground   = h_ground   + flux(i)%h
          le_ground  = le_ground  + flux(i)%le
          ground_rad = ground_rad + flux(i)%rad
-         stores%energy_in(store(i))  = flux(i)%energy_in
-         stores%vapour_out(store(i)) = flux(i)%w_flux
+         stores%energy_in(stack%store(i))  = flux(i)%energy_in
+         stores%vapour_out(stack%store(i)) = flux(i)%w_flux
       end do
       if (n > 0_ik) g_top = g_top + flux(n)%g_below
       !--- The bare soil, over its exposed share, at the top soil node: its net radiation less its sensible heat goes into the soil.
-      h_ground   = h_ground   + share_soil * h_bare
-      ground_rad = ground_rad + share_soil * env%rnet_soil
-      g_top      = g_top      + share_soil * (env%rnet_soil - h_bare)
-      call advected_heat(env, n_snow, top_porous, n, flux, g_top, stores%energy_in(WATER_LAYER))
+      h_ground   = h_ground   + stack%share_soil * h_bare
+      ground_rad = ground_rad + stack%share_soil * env%rnet_soil
+      g_top      = g_top      + stack%share_soil * (env%rnet_soil - h_bare)
+      call advected_heat(env, stack%n_snow, stack%top_porous, n, flux, g_top, stores%energy_in(WATER_LAYER))
       !--- The buried tissue's share of the pack's bottom node's heat, a matched pair with that layer.
-      if (n_snow > 0_ik .and. env%buried_cap > 0.0_wp) then
-         stores%buried_heat = (env%buried_cap * flux(n_snow)%t_surf - env%buried_energy) / env%dt
+      if (stack%n_snow > 0_ik .and. env%buried_cap > 0.0_wp) then
+         stores%buried_heat = (env%buried_cap * flux(stack%n_snow)%t_surf - env%buried_energy) / env%dt
          stores%energy_in(WATER_LAYER) = stores%energy_in(WATER_LAYER) - stores%buried_heat
       end if
-   end subroutine ground_surface_exchange
+   end subroutine surface_stack_exchange
 
    !---~---
    !   The water the water network moved through the stack over the step, as the nodes read it
    ! (surface_node_t): down a chain from the free water through the porous layers (nodes
    ! top_porous .. n) into the soil, each face's net flow. Water a face carries from a node leaves
    ! it at its own temperature (m_out) and reaches the node across at that temperature (m_above,
-   ! m_below); water from the soil, whose temperature is held, brings the node a fixed heat (q_in).
-   ! Where the pack's layers are the stack's top nodes (n_snow of them), the free water is part of
+   ! m_below); water from a store of held temperature brings the node a fixed heat (q_in). Where
+   ! the pack's layers are the stack's top nodes (n_snow of them), the free water is part of
    ! the bottom one: what it gives the ground leaves it at its temperature, and what rises into it
    ! arrives at its giver's; its runoff leaves at the free water's stage temperature, a fixed
    ! heat. Where they are not, the free water keeps its stage temperature, and the water it gives
-   ! the top porous layer brings that layer a fixed heat.
+   ! the top porous layer brings that layer a fixed heat. The water rising from the soil into the
+   ! bottom node (soil_rise) arrives at the soil top's temperature, which each evaluation sets
+   ! (surface_stack_exchange).
    !---~---
-   pure subroutine advect_through(env, n_snow, top_porous, n, node)
+   pure subroutine advect_through(env, n_snow, top_porous, n, node, soil_rise)
       type(surface_env_t),  intent(in)    :: env
       integer(ik),          intent(in)    :: n_snow          ! nodes 1 .. n_snow are the pack's layers
       integer(ik),          intent(in)    :: top_porous, n   ! the porous layers are nodes top_porous .. n
       type(surface_node_t), intent(inout) :: node(:)
+      real(wp),             intent(out)   :: soil_rise       ! [kg/m2/s] up from the soil into node n
       real(wp)    :: q
       integer(ik) :: i, k
       q = env%free_down                       ! down the face above the top porous layer
+      soil_rise = 0.0_wp
       if (n_snow > 0_ik) then
          node(n_snow)%m_out = max(q, 0.0_wp)
          node(n_snow)%q_in  = -env%runoff * internal_energy_liquid(env%free_temp)
-         if (n < top_porous) node(n_snow)%q_in = node(n_snow)%q_in                                              &
-                                                 + max(-q, 0.0_wp) * internal_energy_liquid(env%t_soil_top)
+         if (n < top_porous) soil_rise = max(-q, 0.0_wp)
       end if
       i = top_porous - 1_ik
       do k = N_POROUS, 1_ik, -1_ik
@@ -412,10 +474,10 @@ contains
          end if
          q = env%porous(k)%down
       end do
-      !--- The bottom porous layer's face into the soil: water up from the soil at its top's temperature.
+      !--- The bottom porous layer's face into the soil: water up from the soil.
       if (n >= top_porous) then
          node(n)%m_out = node(n)%m_out + max(q, 0.0_wp)
-         node(n)%q_in  = node(n)%q_in + max(-q, 0.0_wp) * internal_energy_liquid(env%t_soil_top)
+         soil_rise     = max(-q, 0.0_wp)
       end if
    end subroutine advect_through
 
@@ -804,9 +866,10 @@ contains
       real(wp),             intent(in)  :: t    ! [K]
       real(wp),             intent(out) :: w    ! [kg/m2/s]
       real(wp),             intent(out) :: dw   ! [kg/m2/s/K]
-      real(wp) :: ratio, dratio
-      w  = env%ggnet * env%rho_air * (sat_specific_humidity(t, env%press, node%fliq) - env%can_shv)
-      dw = env%ggnet * env%rho_air * sat_specific_humidity_temp_deriv(t, env%press, node%fliq)
+      real(wp) :: ratio, dratio, qs, dqs
+      call sat_specific_humidity_and_slope(t, env%press, qs, dqs, node%fliq)
+      w  = env%ggnet * env%rho_air * (qs - env%can_shv)
+      dw = env%ggnet * env%rho_air * dqs
       if (node%area > 0.0_wp) then
          call supply_limit(w, node%water / (env%dt * node%area), ratio, dratio)
          w  = ratio * w

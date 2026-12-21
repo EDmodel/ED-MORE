@@ -20,7 +20,7 @@ module ed_fast_dynamics
    use ed_calendar,             only : ed_time_t, seconds_into_day
    use ed_output_types,         only : output_buffers_t
    use ed_met_types,            only : met_source_t, met_cursor_t, met_forcing_t
-   use ed_met,                  only : met_co2
+   use ed_met,                  only : met_co2, forcing_heights_t, forcing_heights
    use ed_forcing_params,       only : CO2_SOURCE_FILE, HEIGHT_ABOVE_GROUND
    use ed_polygon_state_vars,   only : polygon_t, patch_polygon_area
    use ed_patch_state_vars,     only : surface_layer_top_temp, clear_owed_rates
@@ -30,6 +30,7 @@ module ed_fast_dynamics
                                            ensure_forcing_capacity, ensure_output_capacity, N_WORK, split_fails
    use ed_fast_integ_march,         only : surface_source_slopes_t
    use ed_fast_integ_stepper,          only : fast_step
+   use ed_fast_integ_frozen,           only : build_day_structure
    use ed_fast_state,           only : gather_patch, gather_patch_canopy, scatter_patch, accumulate_fast_to_slow, &
                                        seed_start_canopy_air, plan_day_closes, close_cohort_day
    use ed_fast_forcing,         only : sample_window, site_forcing, patch_forcing, site_mean_displacement
@@ -64,6 +65,7 @@ module ed_fast_dynamics
       type(fast_dynamic_state_t) :: dynamic
       type(fast_forcing_t)       :: forcing
       type(fast_output_t)        :: out
+      type(forcing_heights_t)    :: heights   ! what the forcing's heights make of the patch, for its day
       !---~---
       !   Allocated by ensure_step_data: as a plain component, the record's default
       ! initialization grows large enough that gfortran 11 warns, falsely, that the array's
@@ -362,6 +364,9 @@ contains
          area = patch_polygon_area(poly, ip)
          sub_lap = clock_now(sd%work%times)
          call gather_patch(poly, cfg, ip, sd%static, sd%dynamic)
+         call build_day_structure(cfg, sd%static, sd%work%day)   ! what the patch's steps read that the day fixes
+         if (do_forcing) sd%heights = forcing_heights(cfg%forcing, sd%static%z_top, sd%static%displace,     &
+                                                      sd%static%rough, site_displace(is_p))
          sd%out%report = step_report_t()
          !---~---
          !   The stages' Newton reuses its source slopes over this patch's day and starts it with
@@ -373,7 +378,8 @@ contains
          call add_time_since(sd%work%times, TM_GATHER, sub_lap)
          do isub = 1_ik, nsub
             !--- The patch's forcing, the site's air temperature (thermal acclimation) and the precipitation split.
-            call patch_forcing(cfg, sd%static, met_site(isub, is_p), do_forcing, site_displace(is_p), sd%forcing)
+            call patch_forcing(cfg, sd%static, met_site(isub, is_p), do_forcing, site_displace(is_p), sd%forcing, &
+                               sd%heights)
             threads%red_site(RED_TAIR_DAY, isub, ip) = met_site(isub, is_p)%air_temp
             threads%red_site(RED_RAINF,      isub, ip) = area * sd%forcing%rainfall
             threads%red_site(RED_SNOWFALL,   isub, ip) = area * sd%forcing%snowfall

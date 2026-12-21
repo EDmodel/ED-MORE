@@ -62,6 +62,17 @@ ED-MORE sorts the processes into three categories.
   drainage, ground evaporation, root uptake, sapflow, transpiration) handed to the rest of the patch
   as constants, on both schemes
 
+What of the record the patch's day fixes, its cohorts and soil carbon being frozen for the day, is built
+once, when the patch is gathered (`build_day_structure`, the day record `fast_day_t`): the error
+control, the crowns' catch and capacities, the canopy's layers and diffuse optics, each leaf's
+parameters at its capacities and its stomatal control on the previous day's predawn potential, and the
+soil carbon's decomposition matrix; the driver keeps the patch's forcing heights the same way
+(`forcing_heights`). Each step's record reads them. The record also skips work whose answer is known
+exactly: a beam band with no beam is solved as a diffuse one, a leaf no PAR reaches goes straight to
+shut stomata, and a dry cohort with nothing falling catches nothing. The day record's `exact_skips`
+turns the skips off, and the fast step's invariance test checks the step with them against the step
+without, bit for bit.
+
 Stomatal conductance responds to the leaf-to-air VPD at the leaf's start-of-step temperature, while
 the leaf's energy balance solves for its end-of-step temperature, so $g_s$ lags the leaf temperature
 by one step; the lag shrinks with `dt_fast`. The longwave lags the temperatures the same way.
@@ -896,7 +907,7 @@ step.
 | the soil–plant water network | `ed_fast_integ_water.f90` (`water_step`), its flows and Jacobian in `ed_fast_integ_water_derivs.f90` (`water_derivs`) ([soil_plant_water](soil_plant_water.md)) |
 | the commit and the seven ledgers (§5b) | `src/fast_dynamics/integrator/ed_fast_integ_update.f90` (`update_dynamic_state`, `close_ledgers`) |
 | error norm and step controller, eqs. (3)–(4) | `src/fast_dynamics/integrator/ed_fast_integ_control.f90` (`state_wrms_grouped`, `step_control_factor`); the tolerance set and the error control from config: `build_tol_set`, `build_error_control` there |
-| the ground's stage, its stack's exchange and commit | `ed_fast_integ_frozen.f90` (`ground_stage`, from `build_frozen`); `ed_water_layer.f90` (`water_layer_stage`) and `ed_surface.f90` (`ground_surface_exchange`, from `ed_fast_integ_derivs.f90`'s `surface_derivs`); `ed_fast_integ_update.f90` (`update_dynamic_state`) |
+| the ground's stage, its stack's exchange and commit | `ed_fast_integ_frozen.f90` (`ground_stage`, from `build_frozen`); `ed_water_layer.f90` (`water_layer_stage`) and `ed_surface.f90` (`build_surface_stack`, from `record_water_flows`, and `surface_stack_exchange`, from `ed_fast_integ_derivs.f90`'s `surface_derivs`); `ed_fast_integ_update.f90` (`update_dynamic_state`) |
 | patch loop, per-thread step data, order-preserving reductions (§6a) | `src/fast_dynamics/driver/ed_fast_dynamics.f90` (`fast_dynamics`) |
 | the post-hoc adjustments (§5c), the timers and the solver counts (§6b) | `src/share/ed_numerics_diagnostics.f90`, `ed_timer.f90`; the report `src/main/ed_region.f90` (`numerics_report`); the adjustments' table lint `scripts/lint/check_adjustments_table.py` |
 | the linear solvers and the conservation test (§9) | `src/share/ed_linear_algebra.f90`, `src/share/ed_numerics.f90` (`conserved`) |

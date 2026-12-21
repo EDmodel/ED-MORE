@@ -21,13 +21,15 @@ module ed_fast_integ_types
    use ed_timer, only : timer_t
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_plant_energy,   only : plant_energy_env_t
-   use ed_canopy_water,   only : canopy_water_out_t
-   use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t
-   use ed_surface, only : surface_env_t
+   use ed_canopy_water,   only : canopy_water_out_t, interception_structure_t
+   use ed_canopy_radiation, only : rad_env_t, rad_out_t, ground_optics_env_t, rad_structure_t
+   use ed_leaf_gas_exchange, only : leaf_structure_t
+   use ed_surface, only : surface_env_t, surface_stack_t
    use ed_water_layer, only : water_stage_out_t
    use ed_diag_vars, only : N_CO_FAST_ROWS
    use ed_state_defaults,    only : UNSET_NEGATIVE
-   use ed_fast_integ_march,      only : cas_boundary_t, esdirk2_stages_t, march_state_t, boundary_flux_t, surface_tend_t
+   use ed_fast_integ_march,      only : cas_boundary_t, esdirk2_stages_t, march_state_t, boundary_flux_t, surface_tend_t, &
+                                        error_control_t
    use ed_fast_integ_water_types, only : plant_water_t, root_zone_t, soil_hydrology_t, water_drive_t, &
                                         water_work_t
    implicit none
@@ -48,8 +50,8 @@ module ed_fast_integ_types
              WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, &
              WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
-   public :: ensure_report_records
-   public :: frozen_t, frozen_plain_t, radiation_work_t
+   public :: ensure_report_records, ensure_day_capacity
+   public :: frozen_t, frozen_plain_t, radiation_work_t, fast_day_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
 
    !---~---
@@ -106,6 +108,8 @@ module ed_fast_integ_types
       real(wp),    allocatable :: k_plant(:)              ! [kg/s/MPa per m2 ground] intact wood-to-leaf conductance
       real(wp),    allocatable :: g_rhizo(:,:)            ! (n_soil_layer_max, n) rhizosphere conductance per
                                                           ! unit soil conductivity [kg/s/MPa per m2, per m/s]
+      integer(ik), allocatable :: n_rooted(:)             ! the deepest layer with a rhizosphere (g_rhizo > 0), 0 with
+                                                          ! none; no layer below it takes up water
       real(wp),    allocatable :: crown_head(:)           ! [MPa] hydrostatic head from the wood to the leaves
       real(wp),    allocatable :: bwood_water(:)          ! [kgC/plant] sapwood and fine roots, the carbon of the
                                                           ! network's wood store
@@ -391,7 +395,7 @@ module ed_fast_integ_types
    !   The frozen record, by physical content (docs/science/numerical_scheme.md §2): what the
    ! pre-pass (build_frozen) evaluates once at state^n and every stage of either
    ! integrator reads. A kernel takes only the pieces it reads (surface_derivs: cas, tissue,
-   ! veg_surface, ground, snow). The CAS <-> atmosphere conductances are re-solved per stage.
+   ! veg_surface, ground and its stack). The CAS <-> atmosphere conductances are re-solved per stage.
    !---~---
 
    !---~---
@@ -403,6 +407,7 @@ module ed_fast_integ_types
    type :: frozen_plain_t
       type(cas_boundary_t)         :: cas          ! CAS <-> atmosphere boundary
       type(surface_env_t)          :: ground       ! what the ground surface reads, the water layer among it
+      type(surface_stack_t)        :: stack        ! the ground surface's stack over the step, from ground
       type(water_stage_out_t)      :: stage        ! the water layer's stage: its free water, and what it moved
       real(wp) :: stage_soil_heat = 0.0_wp         ! [J/m2] the heat a film took from the top soil layer at the stage
       !---~---
@@ -437,7 +442,27 @@ module ed_fast_integ_types
       type(ground_optics_env_t) :: ground
    end type radiation_work_t
 
+   !---~---
+   !   The patch's day: what the fast step reads that changes only when the patch is gathered, built
+   ! once per window right after the gather (build_day_structure), so that no step builds it again.
+   ! Each kernel builds its own part (build_<kernel>_structure). It is no state: nothing carries it
+   ! from one window to the next, and a restart builds it afresh.
+   !---~---
+   type :: fast_day_t
+      type(error_control_t) :: ec                           ! the run's error control (build_error_control)
+      real(wp), allocatable :: leaf_water_sat(:)            ! [kg/plant] each cohort's leaf water at saturation
+      type(interception_structure_t) :: crowns              ! the crowns for the catch of rain and snow
+      type(rad_structure_t) :: rad                          ! the canopy for the two-stream, bottom to top
+      type(leaf_structure_t) :: leaf                        ! the leaves for their gas exchange
+      !--- The soil carbon's decomposition on the day's pools (decomposition_transfer_matrix).
+      real(wp) :: decomp_a(N_SOIL_POOL, N_SOIL_POOL) = 0.0_wp   ! [-] the transfer matrix A
+      real(wp) :: decomp_k(N_SOIL_POOL) = 0.0_wp                ! [1/day] the decay diagonal K
+      !--- Whether the step takes its exact skips: off only in the test that checks them against the full work.
+      logical :: exact_skips = .true.
+   end type fast_day_t
+
    type :: fast_workspace_t
+      type(fast_day_t)      :: day                           ! the patch's day (build_day_structure)
       type(water_work_t)    :: water                         ! the soil-plant water network
       type(frozen_t)        :: frozen                        ! the frozen record (prepare_frozen resets it)
       type(march_state_t)  :: y_march, y_new, y_err, y_lo   ! the ESDIRK2 march's state and trial step
@@ -475,7 +500,8 @@ contains
                static%diameter(n), static%broot(n), static%bleaf(n), static%bsap(n), static%sap_area(n),           &
                static%bwood(n), static%vcmax25(n), static%rd25(n), static%dmax_psi_leaf(n))
       allocate(static%root_frac(n_soil_layer_max, n), static%k_plant(n), static%g_rhizo(n_soil_layer_max, n),      &
-               static%crown_head(n), static%bwood_water(n), static%leaf_dry_hcap(n), static%wood_dry_hcap(n))
+               static%n_rooted(n), static%crown_head(n), static%bwood_water(n), static%leaf_dry_hcap(n),           &
+               static%wood_dry_hcap(n))
       static%pft = 1_ik
       static%order = [(n - i + 1_ik, i = 1_ik, n)]   ! tallest first, as the gather leaves them
       static%lai = 0.0_wp
@@ -512,6 +538,7 @@ contains
       static%root_frac = 0.0_wp
       static%k_plant = 0.0_wp
       static%g_rhizo = 0.0_wp
+      static%n_rooted = n_soil_layer_max   ! every layer read until derive_cohort_terms finds the roots
       static%crown_head = 0.0_wp
       static%bwood_water = 0.0_wp
       static%leaf_dry_hcap = 0.0_wp
@@ -591,6 +618,16 @@ contains
       allocate(forcing%abs_sw(n), forcing%abs_lw(n), forcing%abs_par(n), forcing%abs_sw_wood(n),               &
                forcing%abs_lw_wood(n), forcing%par_top(n))
    end subroutine ensure_forcing_capacity
+
+   !--- The day record's per-cohort arrays for n cohorts, kept when they already hold n.
+   pure subroutine ensure_day_capacity(day, n)
+      type(fast_day_t), intent(inout) :: day
+      integer(ik),      intent(in)    :: n
+      if (allocated(day%leaf_water_sat)) then
+         if (size(day%leaf_water_sat, kind=ik) /= n) deallocate(day%leaf_water_sat)
+      end if
+      if (.not. allocated(day%leaf_water_sat)) allocate(day%leaf_water_sat(n))
+   end subroutine ensure_day_capacity
 
    !---~---
    !   Grow-only capacity of the per-cohort outputs, the aerodynamics' and, with `capture`, the

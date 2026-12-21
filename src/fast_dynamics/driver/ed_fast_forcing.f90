@@ -13,8 +13,8 @@ module ed_fast_forcing
    use ed_calendar,             only : ed_time_t, time_advance_seconds, seconds_into_day, day_of_year
    use ed_solar_geometry,       only : slope_incidence_cosz, earth_sun_distance_factor
    use ed_met_types,            only : met_source_t, met_cursor_t, met_forcing_t
-   use ed_met,                  only : met_advance, met_instant, met_to_cas_top, met_at_site, forcing_reference,   &
-                                       cas_top_wind_factor, reference_floor_binds
+   use ed_met,                  only : met_advance, met_instant, met_to_cas_top, met_at_site, forcing_heights_t,   &
+                                       forcing_heights
    use ed_radiation_lib,        only : slope_beam_factor
    use ed_polygon_state_vars,   only : polygon_t
    use ed_fast_integ_types,         only : fast_static_state_t, fast_forcing_t
@@ -109,25 +109,32 @@ contains
    ! docs/science/forcing.md §8; without a forcing source the record already is the air
    ! there), and the sky, which the height does not change. site_displace is the mean
    ! displacement height of the patch's site (site_mean_displacement), which fixes a tower's
-   ! sensor height above every patch's zero plane.
+   ! sensor height above every patch's zero plane. heights is what those heights make of the
+   ! patch (forcing_heights), which a caller that steps the patch over a day builds once.
    !---~---
-   subroutine patch_forcing(cfg, static, met, to_top, site_displace, forcing)
+   subroutine patch_forcing(cfg, static, met, to_top, site_displace, forcing, heights)
       type(ed_config_t),          intent(in)    :: cfg
       type(fast_static_state_t),  intent(in)    :: static
       type(met_forcing_t),        intent(in)    :: met
       logical,                    intent(in)    :: to_top
       real(wp),                   intent(in)    :: site_displace   ! [m]
       type(fast_forcing_t),       intent(inout) :: forcing   ! sized to the largest patch (ensure_forcing_capacity)
-      type(met_forcing_t) :: met_top
-      real(wp)            :: wind_factor, factor_top
+      type(forcing_heights_t), optional, intent(in) :: heights
+      type(met_forcing_t)     :: met_top
+      type(forcing_heights_t) :: h
       if (to_top) then
-         met_top = met_to_cas_top(met, cfg%forcing, static%z_top, static%displace, static%rough, site_displace)
+         if (present(heights)) then
+            h = heights
+         else
+            h = forcing_heights(cfg%forcing, static%z_top, static%displace, static%rough, site_displace)
+         end if
+         met_top = met_to_cas_top(met, cfg%forcing, static%z_top, static%displace, static%rough, site_displace,  &
+                                  h%factor_top)
          call fill_forcing(forcing, met_top, cfg%forcing)
-         call forcing_reference(cfg%forcing, static%z_top, static%displace, static%rough, site_displace,         &
-                                wind_factor, forcing%zref_wind, forcing%zref_scalar)
-         factor_top = cas_top_wind_factor(cfg%forcing, static%z_top, static%displace, static%rough, site_displace)
-         forcing%wind_ref_ratio = wind_factor / factor_top
-         forcing%ref_floored    = reference_floor_binds(cfg%forcing, static%rough, site_displace)
+         forcing%zref_wind      = h%zref_wind
+         forcing%zref_scalar    = h%zref_scalar
+         forcing%wind_ref_ratio = h%wind_ref_ratio
+         forcing%ref_floored    = h%ref_floored
       else
          call fill_forcing(forcing, met, cfg%forcing)
          forcing%wind_ref_ratio = 1.0_wp

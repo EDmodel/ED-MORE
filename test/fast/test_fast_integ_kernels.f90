@@ -68,7 +68,7 @@ program test_fast_integ_kernels
                                             newton_surface_solve, surface_source_slopes, surface_jacobian, &
                                             surface_residual_scaled, surface_residual_merit, &
                                             SURFACE_NEWTON_MAX
-   use ed_surface,             only : surface_env_t, ground_surface_exchange, store_exchange_t
+   use ed_surface,             only : surface_env_t, ground_surface_exchange, store_exchange_t, build_surface_stack
    use ed_water_layer,         only : water_layer_commit
    use ed_fast_integ_rk45,   only : rk45_step, RK45_P_ORDER
    use ed_fast_integ_control, only : build_tol_set, build_error_control, state_wrms_grouped, step_control_factor
@@ -133,7 +133,7 @@ contains
       ys%cas_enthalpy = cas_temp_to_enthalpy(298.0_wp, 0.012_wp)
       ys%cas_mixr     = 0.012_wp
       ys%cas_co2      = 410.0_wp
-      call surface_derivs(ys, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, 297.0_wp, N, f)
+      call surface_derivs(ys, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, frozen%stack, 297.0_wp, N, f)
       tcas   = cas_enthalpy_to_temp(ys%cas_enthalpy, ys%cas_mixr)
       qcas   = mixing_ratio_to_specific_humidity(ys%cas_mixr)
       qsat_c = sat_specific_humidity(tcas, frozen%cas%press)
@@ -174,7 +174,7 @@ contains
       frozen%tissue%h_coeff_leaf(1) = 2.0_wp * 1.5_wp * 0.03_wp * 1.2_wp * cp_air   ! a leaf area index of 1.5
       ys%cas_enthalpy = cas_temp_to_enthalpy(299.0_wp, 0.010_wp)
       ys%cas_mixr     = 0.010_wp
-      call surface_derivs(ys, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, 297.0_wp, 1_ik, f)
+      call surface_derivs(ys, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, frozen%stack, 297.0_wp, 1_ik, f)
       tcas     = cas_enthalpy_to_temp(ys%cas_enthalpy, ys%cas_mixr)
       expect   = tcas + frozen%tissue%abs_sw(1) / frozen%tissue%h_coeff_leaf(1)
       call check('surface_derivs: leaf T = tcas + abs_sw/h', f%leaf_temp(1), expect, 1.0e-10_wp)
@@ -212,7 +212,7 @@ contains
       frozen%veg_surface%capture_h(1)      = internal_energy_liquid(297.0_wp)   ! it catches nothing
       ys%cas_enthalpy = cas_temp_to_enthalpy(299.0_wp, 0.010_wp)
       ys%cas_mixr     = 0.010_wp
-      call surface_derivs(ys, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, 297.0_wp, 1_ik, f)
+      call surface_derivs(ys, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, frozen%stack, 297.0_wp, 1_ik, f)
       tcas     = cas_enthalpy_to_temp(ys%cas_enthalpy, ys%cas_mixr)
       call check_true('surface_derivs: a falling leaf passing its surface water to its wood is charged nothing for it',      &
                       abs(f%leaf_temp(1) - tcas) < 1.0e-8_wp, f%leaf_temp(1) - tcas)
@@ -262,7 +262,8 @@ contains
       y_stage%cas_enthalpy = y%cas_enthalpy
       y_stage%cas_mixr     = y%cas_mixr
       y_stage%cas_co2      = y%cas_co2
-      call surface_derivs(y_stage, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, t_ground, N, surf_tend)
+      call surface_derivs(y_stage, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, frozen%stack,        &
+                          t_ground, N, surf_tend)
       call canopy_air_tendency(y_stage, frozen%cas, surf_tend, d_enth, d_mixr, d_co2, g_heat, g_vap, g_co2)
       call check('march_derivs: its canopy-air enthalpy tendency is surface_derivs'' sources''', f%d_cas_enthalpy,  &
                  d_enth, 1.0e-12_wp)
@@ -1181,7 +1182,7 @@ contains
          ys%cas_enthalpy = y(i)%cas_enthalpy
          ys%cas_mixr     = y(i)%cas_mixr
          ys%cas_co2      = y(i)%cas_co2
-         call surface_derivs(ys, frozen(i)%cas, frozen(i)%tissue, frozen(i)%veg_surface, frozen(i)%ground,          &
+         call surface_derivs(ys, frozen(i)%cas, frozen(i)%tissue, frozen(i)%veg_surface, frozen(i)%ground, frozen(i)%stack, &
                              t_ground(i), N, f)
          call surface_source_slopes(ys%cas_enthalpy, ys%cas_mixr, ys%cas_co2, frozen(i)%cas, frozen(i), t_ground(i), &
                                     f, N, start_slopes(i))
@@ -1204,7 +1205,7 @@ contains
                ys%cas_enthalpy = h_ref
                ys%cas_mixr     = q_ref
                ys%cas_co2      = y(i)%cas_co2
-               call surface_derivs(ys, fz%cas, fz%tissue, fz%veg_surface, fz%ground, t_ground(i), N, f)
+               call surface_derivs(ys, fz%cas, fz%tissue, fz%veg_surface, fz%ground, fz%stack, t_ground(i), N, f)
                call surface_source_slopes(h_ref, q_ref, ys%cas_co2, fz%cas, fz, t_ground(i), f, N, at_ref)
                call surface_jacobian(at_ref, box%dry_air_mass / dt, box%atm_conductance_enthalpy,              &
                                      box%atm_conductance_vapor, j11, j12, j21, j22)
@@ -1277,6 +1278,7 @@ contains
       case (SNOW_FIRST:)
          call snow_problem(k, y, frozen, t_ground)
       end select
+      call build_surface_stack(frozen%ground, frozen%stack)   ! the ground's stack from the problem's ground
    end subroutine stage_problem
 
    !---~---

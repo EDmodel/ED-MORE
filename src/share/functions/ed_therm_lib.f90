@@ -48,8 +48,11 @@ module ed_therm_lib
    public :: tissue_surface_energy, tissue_surface_state, surface_water_energy, water_specific_energy
    !--- Soil heat.
    public :: soil_texture_to_thermal, soil_thermal_conductivity, soil_volumetric_heat_capacity
+   public :: soil_saturated_conductivities, layer_thermal_conductivity
    !--- Temperature response of enzyme rates.
    public :: arrhenius_scale, peaked_arrhenius_scale, temp_response, low_temperature_limit
+   public :: peaked_deactivation, temp_response_at
+   public :: sat_specific_humidity_and_slope
    public :: kattge_knorr_entropy, kattge_knorr_jv_ratio
    public :: TEMP_RESPONSE_ARRHENIUS, TEMP_RESPONSE_PEAKED
 
@@ -353,6 +356,30 @@ contains
       end if
       dqsdt = h2o_dry_ratio * p_pa / max((p_pa - (1.0_wp - h2o_dry_ratio) * esat) ** 2, tiny_num) * desat
    end function sat_specific_humidity_temp_deriv
+
+   !---~---
+   !   Saturation specific humidity and its temperature derivative together, as
+   ! sat_specific_humidity and sat_specific_humidity_temp_deriv give them, from one evaluation
+   ! of each phase's saturation vapour pressure (sat_phase) instead of three.
+   !---~---
+   elemental subroutine sat_specific_humidity_and_slope(t_k, p_pa, qs, dqsdt, fliq)
+      real(wp), intent(in)           :: t_k, p_pa   ! [K], [Pa]
+      real(wp), intent(out)          :: qs          ! [kg/kg]
+      real(wp), intent(out)          :: dqsdt       ! [kg/kg/K]
+      real(wp), intent(in), optional :: fliq        ! liquid fraction of the surface (absent = 1, all liquid)
+      real(wp) :: esat, desat, e_ice, d_ice, fl
+      call sat_phase(t_k, 1.0_wp, esat, desat)
+      if (present(fliq)) then
+         fl = min(1.0_wp, max(0.0_wp, fliq))
+         if (fl < 1.0_wp) then
+            call sat_phase(t_k, 0.0_wp, e_ice, d_ice)
+            esat  = fl * esat  + (1.0_wp - fl) * e_ice
+            desat = fl * desat + (1.0_wp - fl) * d_ice
+         end if
+      end if
+      qs    = vapor_pressure_to_specific_humidity(esat, p_pa)
+      dqsdt = h2o_dry_ratio * p_pa / max((p_pa - (1.0_wp - h2o_dry_ratio) * esat) ** 2, tiny_num) * desat
+   end subroutine sat_specific_humidity_and_slope
 
    !---~---
    !   The humidity of the air in equilibrium with liquid water held at potential psi (Kelvin's
@@ -733,16 +760,47 @@ contains
    !---~---
    elemental function soil_thermal_conductivity(theta, fliq, theta_sat, k_solid, k_dry) result(kappa)
       real(wp), intent(in) :: theta, fliq, theta_sat, k_solid, k_dry
+      real(wp)             :: kappa, k_sat_liq, k_sat_ice
+      call soil_saturated_conductivities(theta_sat, k_solid, k_sat_liq, k_sat_ice)
+      kappa = layer_thermal_conductivity(theta, fliq, theta_sat, k_solid, k_dry, k_sat_liq, k_sat_ice)
+   end function soil_thermal_conductivity
+
+   !---~---
+   !   A layer's saturated conductivity [W/m/K] all liquid and all ice: the geometric mean of its
+   ! solids and its pores' water in that phase, a property of the layer (soil_profile_t's).
+   !---~---
+   elemental subroutine soil_saturated_conductivities(theta_sat, k_solid, k_sat_liq, k_sat_ice)
+      real(wp), intent(in)  :: theta_sat, k_solid        ! [m3/m3], [W/m/K]
+      real(wp), intent(out) :: k_sat_liq, k_sat_ice      ! [W/m/K]
+      k_sat_liq = k_solid ** (1.0_wp - theta_sat) * k_water ** theta_sat
+      k_sat_ice = k_solid ** (1.0_wp - theta_sat) * k_ice ** theta_sat
+   end subroutine soil_saturated_conductivities
+
+   !---~---
+   !   soil_thermal_conductivity with the layer's saturated conductivities given
+   ! (soil_saturated_conductivities): a layer all liquid or all ice reads its own; one partly
+   ! frozen forms the geometric mean of its solids, liquid and ice.
+   !---~---
+   elemental function layer_thermal_conductivity(theta, fliq, theta_sat, k_solid, k_dry, k_sat_liq, k_sat_ice)   &
+                      result(kappa)
+      real(wp), intent(in) :: theta, fliq, theta_sat, k_solid, k_dry   ! [m3/m3], [-], [m3/m3], [W/m/K], [W/m/K]
+      real(wp), intent(in) :: k_sat_liq, k_sat_ice                     ! [W/m/K]
       real(wp)             :: kappa, s_r, k_e, kappa_sat
       s_r = min(max(theta / max(theta_sat, tiny_num), SR_FLOOR), 1.0_wp)      ! relative saturation
       !--- Kersten number: Johansen's log form unfrozen, Farouki's linear frozen.
       k_e = fliq * (log10(s_r) + 1.0_wp) + (1.0_wp - fliq) * s_r
       k_e = min(max(k_e, 0.0_wp), 1.0_wp)
       !--- Saturated conductivity: the geometric mean of solids, liquid and ice.
-      kappa_sat = k_solid ** (1.0_wp - theta_sat)                                            &
-                  * k_water ** (theta_sat * fliq) * k_ice ** (theta_sat * (1.0_wp - fliq))
+      if (fliq >= 1.0_wp) then
+         kappa_sat = k_sat_liq
+      else if (fliq <= 0.0_wp) then
+         kappa_sat = k_sat_ice
+      else
+         kappa_sat = k_solid ** (1.0_wp - theta_sat)                                         &
+                     * k_water ** (theta_sat * fliq) * k_ice ** (theta_sat * (1.0_wp - fliq))
+      end if
       kappa = k_e * kappa_sat + (1.0_wp - k_e) * k_dry
-   end function soil_thermal_conductivity
+   end function layer_thermal_conductivity
 
    !--- Soil volumetric heat capacity [J/m3/K]: the solids plus the water and ice.
    elemental function soil_volumetric_heat_capacity(theta, fliq, dry_cvol) result(c_eff)
@@ -780,10 +838,23 @@ contains
       real(wp), intent(in) :: ds        ! [J/mol/K] entropy term
       real(wp), intent(in) :: t_leaf    ! [K] tissue temperature
       real(wp)             :: k, fh_ref, fh_leaf
-      fh_ref  = 1.0_wp + safe_exp((ds * t_ref_photo - hd) / (r_gas * t_ref_photo))
-      fh_leaf = 1.0_wp + safe_exp((ds * t_leaf      - hd) / (r_gas * t_leaf))
+      fh_ref  = peaked_deactivation(hd, ds, t_ref_photo)
+      fh_leaf = peaked_deactivation(hd, ds, t_leaf)
       k = arrhenius_scale(k25, ea, t_leaf) * fh_ref / fh_leaf
    end function peaked_arrhenius_scale
+
+   !---~---
+   !   The peaked form's deactivation at temperature t_k, 1 + exp((ds T - hd)/(R T)): at the
+   ! reference temperature, a constant of the rate's parameters, which a caller that solves many
+   ! steps with them computes once (temp_response_at).
+   !---~---
+   elemental pure function peaked_deactivation(hd, ds, t_k) result(fh)
+      real(wp), intent(in) :: hd        ! [J/mol]   deactivation energy
+      real(wp), intent(in) :: ds        ! [J/mol/K] entropy term
+      real(wp), intent(in) :: t_k       ! [K]
+      real(wp)             :: fh        ! [-]
+      fh = 1.0_wp + safe_exp((ds * t_k - hd) / (r_gas * t_k))
+   end function peaked_deactivation
 
    !---~---
    !   Kattge & Knorr (2007) acclimation of the peaked form's entropy term, dS = a - b
@@ -804,6 +875,22 @@ contains
       real(wp)             :: jv
       jv = max(0.1_wp, a_coef - b_coef * (t_growth - t_kelvin))   ! clamp-ok: positive far outside the 11-35 C fit
    end function kattge_knorr_jv_ratio
+
+   !---~---
+   !   temp_response with the peaked form's deactivation at the reference temperature given,
+   ! fh_ref = peaked_deactivation(hd, ds, t_ref_photo); the Arrhenius form ignores hd, ds and fh_ref.
+   !---~---
+   elemental pure function temp_response_at(form, k25, ea, hd, ds, fh_ref, t_leaf) result(k)
+      integer(ik), intent(in) :: form   ! TEMP_RESPONSE_ARRHENIUS | TEMP_RESPONSE_PEAKED
+      real(wp),    intent(in) :: k25, ea, hd, ds, fh_ref, t_leaf
+      real(wp)                :: k
+      select case (form)
+      case (TEMP_RESPONSE_PEAKED)
+         k = arrhenius_scale(k25, ea, t_leaf) * fh_ref / peaked_deactivation(hd, ds, t_leaf)
+      case default
+         k = arrhenius_scale(k25, ea, t_leaf)
+      end select
+   end function temp_response_at
 
    !--- The configured form; the Arrhenius form ignores hd and ds.
    elemental pure function temp_response(form, k25, ea, hd, ds, t_leaf) result(k)

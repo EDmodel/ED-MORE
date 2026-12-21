@@ -43,8 +43,9 @@ module ed_test_fast_fixture
                                       alloc_dynamic_state, ensure_forcing_capacity, ensure_output_capacity
    use ed_fast_integ_march,    only : march_state_t, error_control_t
    use ed_canopy_water,       only : alloc_canopy_water_out
+   use ed_surface,            only : build_surface_stack
    use ed_fast_integ_control, only : build_error_control
-   use ed_fast_integ_frozen, only : build_frozen, record_water_flows
+   use ed_fast_integ_frozen, only : build_day_structure, build_frozen, record_water_flows
    use ed_fast_integ_water, only : water_step
    use ed_fast_integ_stepper, only : fast_step
    use ed_test_soil_grid,      only : geometric_layer_bottoms
@@ -175,10 +176,20 @@ contains
       col%out%report = step_report_t()
    end subroutine reset_column
 
-   !--- One fast step of the column.
-   subroutine step_column(col, dt)
+   !---~---
+   !   One fast step of the column. The patch's day is built from the column as it stands before the
+   ! step (build_day_structure), as the driver builds it after each gather, so a test that changes
+   ! the static state between steps needs no call of its own; with keep_day, the day built for an
+   ! earlier step is kept, as the driver keeps it over a window.
+   !---~---
+   subroutine step_column(col, dt, keep_day)
       type(fast_column_t), intent(inout) :: col
-      real(wp),            intent(in)    :: dt   ! [s]
+      real(wp),            intent(in)    :: dt         ! [s]
+      logical, optional,   intent(in)    :: keep_day
+      logical :: keep
+      keep = .false.
+      if (present(keep_day)) keep = keep_day
+      if (.not. keep) call build_day_structure(col%cfg, col%static, col%ws%day)
       call fast_step(dt, col%cfg, col%site, col%static, col%forcing, col%dynamic, col%out, col%ws)
    end subroutine step_column
 
@@ -285,8 +296,9 @@ contains
       h = DT_FAST
       if (present(dt)) h = dt
       ec = build_error_control(col%cfg)
-      call build_frozen(h, col%cfg, col%site, col%static, col%forcing, col%dynamic, col%out, col%ws%water, fz, ys,    &
-                        col%ws%demand_tend, col%ws%radiation)
+      call build_day_structure(col%cfg, col%static, col%ws%day)
+      call build_frozen(h, col%cfg, col%site, col%static, col%ws%day, col%forcing, col%dynamic, col%out, col%ws%water, &
+                        fz, ys, col%ws%demand_tend, col%ws%radiation)
       call water_step(h, col%static, col%site%soil_profile, col%site%soil, col%cfg%pft%hydraulics, fz%water_drive,  &
                       ec%tols, col%ws%water, col%out%report%work)
       call record_water_flows(h, col%cfg, col%site, col%static, col%dynamic, col%ws%water, col%out, fz)
@@ -420,6 +432,7 @@ contains
       frozen%ground%rnet_soil = 50.0_wp
       frozen%ground%ggnet     = 0.02_wp
       frozen%ground%soil_evap = 2.0e-5_wp
+      call build_surface_stack(frozen%ground, frozen%stack)   ! bare ground: no layer over the soil
       !---~---
       !   The state: canopy air at 297 K, 12 g/kg of dry air and 410 ppm; the soil at 0.30 and 296 K cooling by
       ! 0.4 K a layer.

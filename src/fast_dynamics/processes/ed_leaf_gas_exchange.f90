@@ -4,16 +4,19 @@
 ! (docs/science/leaf_gas_exchange.md §1-§5): the FvCB C3 and Collatz C4 demand, the
 ! Leuning, Medlyn and Katul stomatal models, the two water-stress controls, and
 ! solve_leaf_gas_exchange, which solves the coupled A-gs-Ci system as one bracketed root
-! in Ci. leaf_gas_exchange_batch solves it over n leaves.
+! in Ci. leaf_gas_exchange_batch solves it over n leaves; what the day fixes of them, each
+! leaf's parameters and the constants of its rates, a caller that keeps it builds once
+! (build_leaf_structure).
 !---~---
 module ed_leaf_gas_exchange
    use ed_kinds,           only : wp, ik
    use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_LEAF_SOLVE, SC_LEAF_CI_RESIDUAL, SC_LEAF_CLOSED_SKIP
-   use ed_constants,       only : p_std, tiny_num, gsw_2_gsc, gbw_2_gbc, mol_2_umol
+   use ed_constants,       only : p_std, tiny_num, gsw_2_gsc, gbw_2_gbc, mol_2_umol, t_ref_photo
    use ed_leaf_params,     only : COLIM_QUADRATIC, SM_LEUNING, SM_KATUL
    use ed_pft_params,      only : PATH_C4
    use ed_pft_params,  only : leaf_photo_pft_t, leaf_photo_table_t
-   use ed_therm_lib,       only : temp_response, low_temperature_limit, arrhenius_scale, dry_air_pressure
+   use ed_therm_lib,       only : temp_response_at, peaked_deactivation, low_temperature_limit, arrhenius_scale, &
+                                  dry_air_pressure, TEMP_RESPONSE_PEAKED
    use ed_numerics,        only : quadratic_smaller_root, root_bracket_t, regula_falsi_point, illinois_narrow
    implicit none
    private
@@ -58,6 +61,7 @@ module ed_leaf_gas_exchange
    !--- The coupled Ci solver.
    public :: solve_leaf_gas_exchange, rubisco_kinetics
    public :: leaf_gas_exchange_batch, leaf_params_at_capacity, cohort_leaf_par
+   public :: leaf_day_t, leaf_structure_t, build_leaf_structure, leaf_day_of
 
    real(wp),    parameter :: CI_TOL_PPM = 1.0e-3_wp    ! [umol/mol] Ci convergence tolerance (~1e-4 Pa)
    real(wp),    parameter :: LO_EPS_PPM = 1.0e-3_wp    ! [umol/mol] offset of the lower bracket above Gamma*
@@ -128,6 +132,29 @@ module ed_leaf_gas_exchange
       logical     :: at_g0       = .false.
       logical     :: vpd_floored = .false.
    end type leaf_out_t
+
+   !---~---
+   !   What one leaf's solve reads that its parameters fix (leaf_day_of): the peaked temperature
+   ! form's deactivation at the reference temperature for Vcmax (and TPU and the C4 PEPcase slope,
+   ! which take its response), Jmax and Rd (peaked_deactivation; 1 in the Arrhenius form), and the
+   ! slow stomatal control on the leaf's predawn potential, eq. (10).
+   !---~---
+   type :: leaf_day_t
+      real(wp) :: fh_vcmax = 1.0_wp, fh_jmax = 1.0_wp, fh_rd = 1.0_wp   ! [-]
+      real(wp) :: beta_stomata = 1.0_wp                                ! [-] 1 = unstressed
+   end type leaf_day_t
+
+   !---~---
+   !   The leaves of a patch as the day fixes them (build_leaf_structure): each leaf's parameters
+   ! at its capacities (leaf_params_at_capacity) and its leaf_day_t, and whether its predawn
+   ! potential is the day's (psi_fixed) or, not yet known, the solve's caller's each step.
+   !---~---
+   type :: leaf_structure_t
+      integer(ik) :: n = 0_ik
+      type(leaf_photo_pft_t), allocatable :: p(:)
+      type(leaf_day_t),       allocatable :: day(:)
+      logical,                allocatable :: psi_fixed(:)
+   end type leaf_structure_t
 
    !---~---
    !   Everything the Ci residual reads, passed explicitly so the residual is a module function
@@ -353,10 +380,17 @@ contains
       real(wp),                  intent(out) :: kc, ko, gstar, o2   ! [umol/mol]
       kc    = arrhenius_scale(p%kc25, p%ea_kc, t_leaf) / p_dry * mol_2_umol
       ko    = arrhenius_scale(p%ko25, p%ea_ko, t_leaf) / p_dry * mol_2_umol
-      gstar = arrhenius_scale(p%gstar25, p%ea_gstar, t_leaf) / P_REF_GSTAR * mol_2_umol                &
-              * (p%o2_mol_frac / O2_REF_GSTAR)
+      gstar = gamma_star(p, t_leaf)
       o2    = p%o2_mol_frac * mol_2_umol
    end subroutine rubisco_kinetics
+
+   !--- [umol/mol] Gamma*, the C3 CO2 compensation point without Rd, at leaf temperature t_leaf [K].
+   pure real(wp) function gamma_star(p, t_leaf) result(gstar)
+      type(leaf_photo_pft_t), intent(in) :: p
+      real(wp),               intent(in) :: t_leaf
+      gstar = arrhenius_scale(p%gstar25, p%ea_gstar, t_leaf) / P_REF_GSTAR * mol_2_umol                &
+              * (p%o2_mol_frac / O2_REF_GSTAR)
+   end function gamma_star
 
 
    !--- The coupled Ci solver (docs/science/leaf_gas_exchange.md §5)
@@ -365,9 +399,14 @@ contains
    !   Solve one leaf's coupled A-gs-Ci system (docs/science/leaf_gas_exchange.md §5). p
    ! carries every parameter, so the routine runs without a ed_config_t. With
    ! use_boundary_layer (and gb > 0) the boundary layer draws Cs down from Ca and sits in
-   ! series with gs for transpiration; without it Cs = Ca.
+   ! series with gs for transpiration; without it Cs = Ca. day is what p fixes of the solve
+   ! (leaf_day_of), which the solve computes when it is not given. A leaf in the dark, no PAR
+   ! reaching it, assimilates nothing at any Ci, so its net A at Ci = Ca is -Rd and its stomata
+   ! are shut: it goes there at once, with only Rd and the stress controls computed. A C3 leaf
+   ! does so only where Ca is above Gamma*, so that Rubisco's rate there is not negative.
    !---~---
-   subroutine solve_leaf_gas_exchange(env, p, sm, temp_response_form, colim, use_boundary_layer, flux, n_residual)
+   subroutine solve_leaf_gas_exchange(env, p, sm, temp_response_form, colim, use_boundary_layer, flux, n_residual, &
+                                      day, exact_skip)
       type(leaf_env_t),          intent(in)  :: env     ! the leaf's environment
       type(leaf_photo_pft_t),    intent(in)  :: p       ! the PFT's leaf parameters, with the leaf's capacities
       integer(ik),               intent(in)  :: sm, temp_response_form, colim   ! [-] SM_*, the form, COLIM_*
@@ -375,9 +414,12 @@ contains
       type(leaf_out_t),         intent(out) :: flux    ! the leaf's fluxes
       !--- The Ci residuals the root solves evaluated, 0 when the stomata were shut (the work counts).
       integer(ik), optional,     intent(out) :: n_residual
+      type(leaf_day_t), optional, intent(in) :: day      ! what p fixes of the solve (leaf_day_of)
+      logical,     optional,     intent(in)  :: exact_skip   ! take the dark leaf's skip (default); off only to test it
+      type(leaf_day_t) :: d
 
       real(wp) :: t_leaf, pressure, p_dry, ca_ppm, o2_ppm, ddef, beta_nonstomata, beta_stomata, g1_eff
-      real(wp) :: vcmax, jmax, jrate, tpu, rd, kc_ppm, ko_ppm, gstar_ppm, f_cold
+      real(wp) :: vcmax, jmax, jrate, tpu, rd, kc_ppm, ko_ppm, gstar_ppm, f_cold, f_vcmax
       real(wp) :: Aj_light, kp_eff, lambda_eff
       real(wp) :: lo0, hi0, ci_sol, An_open
       real(wp) :: A_gross, Ac, Aj, Ap, An, cs_sol, gs_sol
@@ -394,12 +436,38 @@ contains
       !---~---
       ddef     = max(env%vpd, 1.0e3_wp * p%vpd_min) / pressure   ! vpd_min [kPa] -> [Pa]
       do_boundary_layer    = use_boundary_layer .and. env%gb > 0.0_wp
+      if (present(day)) then
+         d = day
+      else
+         d = leaf_day_of(p, temp_response_form, env%psi)
+      end if
+
+      !---~---
+      !   Rd, and the two water-stress controls, on two time scales (§4): the fast one, eq. (9),
+      ! ramps the potential rates on the leaf's current potential, Vcmax, Jmax and TPU below and
+      ! a C4 leaf's light-limited rate and PEPcase slope (Rd is not scaled); the slow one, eq.
+      ! (10), scales g1 and the Katul lambda on the previous day's predawn potential (d).
+      !---~---
+      rd = temp_response_at(temp_response_form, p%rd25, p%ea_rd, p%hd_rd, p%ds_rd, d%fh_rd, t_leaf)
+      beta_nonstomata = capacity_stress_factor(env%psi_leaf, p%psi_close, p%psi_open)
+      beta_stomata    = d%beta_stomata
+      if (present(n_residual)) n_residual = 0_ik
+      if (env%par == 0.0_wp .and. skip_on()) then
+         if (p%pathway == PATH_C4) then
+            call shut_stomata(0.0_wp - rd)
+            return
+         else if (ca_ppm >= gamma_star(p, t_leaf)) then
+            call shut_stomata(0.0_wp - rd)
+            return
+         end if
+      end if
 
       call rubisco_kinetics(p, t_leaf, p_dry, kc_ppm, ko_ppm, gstar_ppm, o2_ppm)
-      vcmax = temp_response(temp_response_form, p%vcmax25, p%ea_vcmax, p%hd_vcmax, p%ds_vcmax, t_leaf)
-      jmax  = temp_response(temp_response_form, p%jmax25,  p%ea_jmax,  p%hd_jmax,  p%ds_jmax,  t_leaf)
-      tpu   = temp_response(temp_response_form, p%tpu25,   p%ea_vcmax, p%hd_vcmax, p%ds_vcmax, t_leaf)
-      rd    = temp_response(temp_response_form, p%rd25,    p%ea_rd,    p%hd_rd,    p%ds_rd,    t_leaf)
+      !--- Vcmax's temperature factor, which TPU and the C4 PEPcase slope take too (§2).
+      f_vcmax = temp_response_at(temp_response_form, 1.0_wp, p%ea_vcmax, p%hd_vcmax, p%ds_vcmax, d%fh_vcmax, t_leaf)
+      vcmax = p%vcmax25 * f_vcmax
+      jmax  = temp_response_at(temp_response_form, p%jmax25,  p%ea_jmax,  p%hd_jmax,  p%ds_jmax,  d%fh_jmax,  t_leaf)
+      tpu   = p%tpu25 * f_vcmax
       !---~---
       !   The low-temperature limit, eq. (3b): the capacities fall away as the leaf nears and
       ! passes freezing, where the temperature response alone keeps a tenth of them at 0 degC.
@@ -410,17 +478,10 @@ contains
       jmax   = jmax  * f_cold
       tpu    = tpu   * f_cold
 
-      !---~---
-      !   Water stress, two controls on two time scales (§4): the fast one, eq. (9), ramps the
-      ! potential rates on the leaf's current potential, Vcmax, Jmax and TPU here and a C4
-      ! leaf's light-limited rate and PEPcase slope below (Rd is not scaled); the slow one,
-      ! eq. (10), scales g1 and the Katul lambda on the previous day's predawn potential.
-      !---~---
-      beta_nonstomata = capacity_stress_factor(env%psi_leaf, p%psi_close, p%psi_open)
+      !--- The water-stress controls (above) on the potential rates and the stomata.
       vcmax = vcmax * beta_nonstomata
       jmax  = jmax  * beta_nonstomata
       tpu   = tpu   * beta_nonstomata
-      beta_stomata = stomatal_stress_factor(env%psi, p%sref_stomata, p%psi_onset)
       g1_eff       = p%g1 * beta_stomata
       lambda_eff   = katul_lambda(p%lambda25, beta_stomata, p%lambda_psi_exp)
 
@@ -433,8 +494,7 @@ contains
          ! water stress. It is a slope on the CO2 partial pressure stated at the standard
          ! pressure p_std, so kp*Ci follows the partial pressure, Ci times the dry air's pressure.
          !---~---
-         kp_eff    = temp_response(temp_response_form, p%kp25, p%ea_vcmax, p%hd_vcmax, p%ds_vcmax, t_leaf)       &
-                     * p_dry / p_std * beta_nonstomata
+         kp_eff    = p%kp25 * f_vcmax * p_dry / p_std * beta_nonstomata
          jrate     = 0.0_wp
       else
          jrate     = electron_transport_j(env%par, p%absorptance, p%phi_psii, jmax, p%theta_j)
@@ -458,19 +518,9 @@ contains
       !   Night or closed stomata: if net A at Ci = Ca, the best case, is <= 0 there is no
       ! positive root; gs is the cuticular g0 and Ci follows from the diffusion identity.
       !---~---
-      if (present(n_residual)) n_residual = 0_ik
       An_open = ci_net_assimilation(prob, ca_ppm)
       if (An_open <= 0.0_wp) then
-         gs_sol = p%g0
-         An     = An_open
-         cs_sol = ca_ppm
-         if (do_boundary_layer) cs_sol = ca_ppm - gbw_2_gbc * An / env%gb
-         if (gs_sol > tiny_num) then
-            ci_sol = cs_sol - gsw_2_gsc * An / gs_sol
-         else
-            ci_sol = cs_sol                               ! stomata shut: no exchange to set Ci by
-         end if
-         call fill_flux(An + rd, An, gs_sol, ci_sol, cs_sol, rd, LIM_NONE, .true.)
+         call shut_stomata(An_open)
          return
       end if
 
@@ -531,6 +581,25 @@ contains
       call fill_flux(A_gross, An, gs_sol, ci_sol, cs_sol, rd, pick_limit(Ac, Aj, Ap, An), converged)
 
    contains
+
+      !--- Stomata shut at the cuticular g0, net A An: Ci follows from the diffusion identity.
+      subroutine shut_stomata(An_shut)
+         real(wp), intent(in) :: An_shut   ! [umol CO2/m2 leaf/s]
+         gs_sol = p%g0
+         cs_sol = ca_ppm
+         if (do_boundary_layer) cs_sol = ca_ppm - gbw_2_gbc * An_shut / env%gb
+         if (gs_sol > tiny_num) then
+            ci_sol = cs_sol - gsw_2_gsc * An_shut / gs_sol
+         else
+            ci_sol = cs_sol                               ! stomata shut: no exchange to set Ci by
+         end if
+         call fill_flux(An_shut + rd, An_shut, gs_sol, ci_sol, cs_sol, rd, LIM_NONE, .true.)
+      end subroutine shut_stomata
+
+      pure logical function skip_on()
+         skip_on = .true.
+         if (present(exact_skip)) skip_on = exact_skip
+      end function skip_on
 
       !--- Map the binding gross rate to a limitation flag.
       pure function pick_limit(Rac, Raj, Rap, An_loc) result(lim)
@@ -800,6 +869,58 @@ contains
    end function leaf_params_at_capacity
 
    !---~---
+   !   leaf_day_of -- what a leaf's parameters p fix of its solve (leaf_day_t): the peaked form's
+   ! deactivations at the reference temperature, and the slow stomatal control on the predawn
+   ! potential psi [MPa].
+   !---~---
+   pure function leaf_day_of(p, temp_response_form, psi) result(d)
+      type(leaf_photo_pft_t), intent(in) :: p
+      integer(ik),            intent(in) :: temp_response_form   ! TEMP_RESPONSE_*
+      real(wp),               intent(in) :: psi                  ! [MPa]
+      type(leaf_day_t)                   :: d
+      if (temp_response_form == TEMP_RESPONSE_PEAKED) then
+         d%fh_vcmax = peaked_deactivation(p%hd_vcmax, p%ds_vcmax, t_ref_photo)
+         d%fh_jmax  = peaked_deactivation(p%hd_jmax,  p%ds_jmax,  t_ref_photo)
+         d%fh_rd    = peaked_deactivation(p%hd_rd,    p%ds_rd,    t_ref_photo)
+      end if
+      d%beta_stomata = stomatal_stress_factor(psi, p%sref_stomata, p%psi_onset)
+   end function leaf_day_of
+
+   !---~---
+   !   build_leaf_structure -- n leaves as the day fixes them (leaf_structure_t): each one's
+   ! parameters from the table at its PFT and capacities, and its leaf_day_t at its predawn
+   ! potential psi where psi_fixed, the day's; elsewhere the solve's caller gives it each step.
+   ! Its arrays are kept when they still hold n.
+   !---~---
+   pure subroutine build_leaf_structure(table, n, pft, vcmax25, rd25, psi, psi_fixed, s)
+      type(leaf_photo_table_t), intent(in)    :: table                ! the per-PFT leaf parameters
+      integer(ik),              intent(in)    :: n                    ! [-] number of leaves
+      integer(ik),              intent(in)    :: pft(:)               ! [-] each leaf's PFT
+      real(wp),                 intent(in)    :: vcmax25(:), rd25(:)  ! [umol/m2 leaf/s] its capacities at 25 degC
+      real(wp),                 intent(in)    :: psi(:)               ! [MPa] its predawn potential
+      logical,                  intent(in)    :: psi_fixed(:)         ! that potential is the day's
+      type(leaf_structure_t),   intent(inout) :: s
+      integer(ik) :: i
+      call ensure_leaf_structure(s, n)
+      s%n = n
+      do i = 1_ik, n
+         s%p(i)         = leaf_params_at_capacity(table, pft(i), vcmax25(i), rd25(i))
+         s%day(i)       = leaf_day_of(s%p(i), table%temp_response_form, psi(i))
+         s%psi_fixed(i) = psi_fixed(i)
+      end do
+   end subroutine build_leaf_structure
+
+   !--- The leaves' arrays for n leaves, kept when they already hold n.
+   pure subroutine ensure_leaf_structure(s, n)
+      type(leaf_structure_t), intent(inout) :: s
+      integer(ik),            intent(in)    :: n
+      if (allocated(s%p)) then
+         if (size(s%p, kind=ik) /= n) deallocate(s%p, s%day, s%psi_fixed)
+      end if
+      if (.not. allocated(s%p)) allocate(s%p(n), s%day(n), s%psi_fixed(n))
+   end subroutine ensure_leaf_structure
+
+   !---~---
    !   A cohort's leaf PAR per unit of its own leaf area [umol photon/m2 leaf/s]: abs_par is
    ! the PAR its leaves absorb divided by leaf_absorptance, so the result is the incident
    ! PAR solve_leaf_gas_exchange takes. The guard only keeps a leafless cohort, which
@@ -817,12 +938,14 @@ contains
    !   leaf_gas_exchange_batch -- solve_leaf_gas_exchange over n leaves on bare arrays: each
    ! leaf its own environment, PFT and capacities (through leaf_params_at_capacity), with
    ! the air (its CO2, pressure and vapour pressure) and the leaf table shared. Without psi
-   ! the slow stomatal control is inert (psi = 0). The optional outputs are diagnostic values.
+   ! the slow stomatal control is inert (psi = 0). With structure, the leaves as the day fixes them
+   ! (build_leaf_structure, from the same table, PFTs and capacities), each solve reads them from it.
+   ! The optional outputs are diagnostic values.
    !---~---
    subroutine leaf_gas_exchange_batch(n, par, leaf_temp, vpd, ca, pressure, vapor_pressure, psi_leaf, gb, &
                                       table, pft, vcmax25, rd25, a_gross, gs, rd, psi,        &
                                       a_net, ci, cs, transp, limitation, beta_stom, beta_nonstom, n_at_g0, n_vpd_floored,    &
-                                      n_unconverged, counts)
+                                      n_unconverged, counts, structure, exact_skips)
       integer(ik),         intent(in)  :: n                                                 ! [-] number of leaves
       !---~---
       !   Each leaf's environment, as leaf_env_t: par [umol photon/m2 leaf/s], leaf_temp [K],
@@ -849,6 +972,9 @@ contains
       integer(ik), optional, intent(out) :: n_at_g0, n_vpd_floored, n_unconverged
       !--- The leaves solved, their Ci residuals, and the leaves whose shut stomata skipped the solve.
       type(solver_counts_t), optional, intent(inout) :: counts
+      type(leaf_structure_t), optional, intent(in) :: structure   ! the leaves as the day fixes them
+      logical,     optional, intent(in)  :: exact_skips   ! solve_leaf_gas_exchange's exact_skip
+      type(leaf_day_t)          :: d
       type(leaf_env_t)          :: env
       type(leaf_out_t)         :: flux
       type(leaf_photo_pft_t)    :: p
@@ -870,9 +996,19 @@ contains
          else
             env%psi = 0.0_wp
          end if
-         p = leaf_params_at_capacity(table, pft(i), vcmax25(i), rd25(i))
-         call solve_leaf_gas_exchange(env, p, table%stomatal_model, table%temp_response_form,   &
-                                      table%colimitation, table%use_boundary_layer, flux, n_residual)
+         if (present(structure)) then
+            d = structure%day(i)
+            if (.not. structure%psi_fixed(i))                                                                 &
+               d%beta_stomata = stomatal_stress_factor(env%psi, structure%p(i)%sref_stomata, structure%p(i)%psi_onset)
+            call solve_leaf_gas_exchange(env, structure%p(i), table%stomatal_model, table%temp_response_form,  &
+                                         table%colimitation, table%use_boundary_layer, flux, n_residual, day=d, &
+                                         exact_skip=exact_skips)
+         else
+            p = leaf_params_at_capacity(table, pft(i), vcmax25(i), rd25(i))
+            call solve_leaf_gas_exchange(env, p, table%stomatal_model, table%temp_response_form,   &
+                                         table%colimitation, table%use_boundary_layer, flux, n_residual,         &
+                                         exact_skip=exact_skips)
+         end if
          if (present(counts)) then
             call tally(counts, SC_LEAF_SOLVE)
             call tally(counts, SC_LEAF_CI_RESIDUAL, n_residual)

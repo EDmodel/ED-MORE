@@ -31,7 +31,7 @@ module ed_config
    use ed_soil_params,          only : soil_params_t, soil_profile_t, SOIL_BC_DRAIN, SOIL_BC_AQUIFER, &
                                        ANNUAL_DAMPING_DEPTH
    use ed_soil_derive,          only : soil_layers, build_soil_profile, map_layer_texture
-   use ed_biophysics_params,    only : aero_params_t
+   use ed_biophysics_params,    only : aero_params_t, derive_aero
    use ed_ground_surface_params, only : ground_surface_layer_params_t
    use ed_biogeochem_params,    only : soil_carbon_params_t
    use ed_demography_params,    only : demography_params_t
@@ -181,6 +181,7 @@ contains
                                   / real(d%n_height_layers, wp)
          end do
       end associate
+      call derive_aero(cfg%aero)
    end subroutine derive_config
 
    !---~---

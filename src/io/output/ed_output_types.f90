@@ -342,7 +342,10 @@ module ed_output_types
       real(wp),            allocatable :: fast_cohort_npp(:,:)     ! (cohort, n_fast_sub) per-cohort NPP [umol/plant/s]
       !--- < (cohort, n_fast_sub) per-cohort height [m] (tallest post-proc)
       real(wp),            allocatable :: fast_cohort_height(:,:)
-      !--- < (cohort, CO_*, n_fast_sub) the per-cohort diagnostic block's rows, staged while it is on
+      !---~---
+      !   (CO_*, cohort, n_fast_sub) the per-cohort diagnostic block's rows, staged while it is on;
+      ! a cohort's rows lie together, as the fast loop writes them, one cohort at a time.
+      !---~---
       real(wp),            allocatable :: fast_cohort_diag(:,:,:)
       !---~---
       !   The staged cohorts' ids and the weights the fast loop used (one column per W_* kind),

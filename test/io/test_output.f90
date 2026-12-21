@@ -1367,8 +1367,8 @@ contains
       call stage_cas(bufs, [290.0_wp, 294.0_wp])
       bufs%fast_n_cohort = 2_ik
       bufs%fast_patch(PA_CAS_CO2, 1, :) = [400.0_wp, 410.0_wp]
-      allocate(bufs%fast_cohort_diag(8, N_CO_FAST_ROWS, 2), source=0.0_wp)
-      bufs%fast_cohort_diag(1:2, CO_LEAF_TEMP, 2) = [290.0_wp, 298.0_wp]
+      allocate(bufs%fast_cohort_diag(N_CO_FAST_ROWS, 8, 2), source=0.0_wp)
+      bufs%fast_cohort_diag(CO_LEAF_TEMP, 1:2, 2) = [290.0_wp, 298.0_wp]
       bufs%fast_cohort_w(1:2, W_LEAF_AREA) = [1.0_wp, 3.0_wp]       ! the leaf areas the fast loop used
       bufs%fast_ready = .true.
 
@@ -1450,8 +1450,8 @@ contains
       poly%cohort%leaf_area(1:2) = [3.0_wp, 1.0_wp]
       call stage_cas(bufs(1), [290.0_wp, 290.0_wp])
       bufs(1)%fast_n_cohort = 2_ik
-      allocate(bufs(1)%fast_cohort_diag(8, N_CO_FAST_ROWS, 2), source=0.0_wp)
-      bufs(1)%fast_cohort_diag(1:2, CO_LEAF_TEMP, 2) = [290.0_wp, 298.0_wp]
+      allocate(bufs(1)%fast_cohort_diag(N_CO_FAST_ROWS, 8, 2), source=0.0_wp)
+      bufs(1)%fast_cohort_diag(CO_LEAF_TEMP, 1:2, 2) = [290.0_wp, 298.0_wp]
       bufs(1)%fast_cohort_w(1:2, W_LEAF_AREA) = [1.0_wp, 3.0_wp]
       bufs(1)%fast_ready = .true.
       call output_integrate(files, bufs(1), poly, jan2, DT, .true., .true., .false.)

@@ -437,7 +437,8 @@ contains
    !   Leaf (flat-plate) or wood (cylinder) boundary-layer heat conductance gbh_mos [m/s],
    ! from the forced (Reynolds) and free (Grashof) convection Nusselt numbers, combined as the
    ! cube root of the sum of their cubes (Churchill 1977, AIChE J. 23, 10-16;
-   ! docs/science/canopy_aerodynamics.md eqs. (10)-(11)).
+   ! docs/science/canopy_aerodynamics.md eqs. (10)-(11)). Each is the larger of a laminar and a
+   ! turbulent law, and only the one that holds at the element's number is evaluated (larger_law).
    !---~---
    pure function boundary_layer_conductance(cfg, wind, elem_temp, can_temp, lchar, is_leaf) result(gbh_mos)
       type(aero_params_t), intent(in) :: cfg     ! aerodynamic parameters
@@ -449,16 +450,36 @@ contains
       re    = max(wind * lchar / nu_v, tiny_num)
       gr    = max(grav / (can_temp * nu_v * nu_v) * abs(elem_temp - can_temp) * lchar ** 3, 0.0_wp)
       if (is_leaf) then                                            ! flat plate
-         nu_forced = max(cfg%aflat_lami * re ** cfg%nflat_lami, cfg%aflat_turb * re ** cfg%nflat_turb)
-         nu_free   = max(cfg%bflat_lami * gr ** cfg%mflat_lami, cfg%bflat_turb * gr ** cfg%mflat_turb)
+         nu_forced = larger_law(re, cfg%re_cross_flat, 0.0_wp, cfg%aflat_lami, cfg%nflat_lami,             &
+                                0.0_wp, cfg%aflat_turb, cfg%nflat_turb)
+         nu_free   = larger_law(gr, cfg%gr_cross_flat, 0.0_wp, cfg%bflat_lami, cfg%mflat_lami,             &
+                                0.0_wp, cfg%bflat_turb, cfg%mflat_turb)
       else                                                         ! cylinder
-         nu_forced = max(cfg%ocyli_lami + cfg%acyli_lami * re ** cfg%ncyli_lami,                &
-                         cfg%ocyli_turb + cfg%acyli_turb * re ** cfg%ncyli_turb)
-         nu_free   = max(cfg%bcyli_lami * gr ** cfg%mcyli_lami, cfg%bcyli_turb * gr ** cfg%mcyli_turb)
+         nu_forced = larger_law(re, cfg%re_cross_cyli, cfg%ocyli_lami, cfg%acyli_lami, cfg%ncyli_lami,     &
+                                cfg%ocyli_turb, cfg%acyli_turb, cfg%ncyli_turb)
+         nu_free   = larger_law(gr, cfg%gr_cross_cyli, 0.0_wp, cfg%bcyli_lami, cfg%mcyli_lami,             &
+                                0.0_wp, cfg%bcyli_turb, cfg%mcyli_turb)
       end if
       nu_mixed = cbrt(nu_forced ** 3 + nu_free ** 3)
       gbh_mos  = max(cfg%gbhmos_min, nu_mixed * al_th / lchar)
    end function boundary_layer_conductance
+
+   !---~---
+   !   The larger of a laminar law o1 + a1 x**n1 and a turbulent one o2 + a2 x**n2: below the
+   ! crossover x_cross (derive_aero) the laminar, at and above it the turbulent; with none
+   ! (x_cross < 0) both are evaluated.
+   !---~---
+   pure real(wp) function larger_law(x, x_cross, o1, a1, n1, o2, a2, n2) result(nu)
+      real(wp), intent(in) :: x, x_cross             ! [-] the Reynolds or Grashof number, the crossover
+      real(wp), intent(in) :: o1, a1, n1, o2, a2, n2 ! [-] the two laws' coefficients
+      if (x_cross < 0.0_wp) then
+         nu = max(o1 + a1 * x ** n1, o2 + a2 * x ** n2)
+      else if (x < x_cross) then
+         nu = o1 + a1 * x ** n1
+      else
+         nu = o2 + a2 * x ** n2
+      end if
+   end function larger_law
 
    !--- The air's kinematic viscosity [m2/s], linear in temperature about t_ref_air.
    elemental real(wp) function air_kinematic_viscosity(cfg, temp) result(nu)

@@ -23,8 +23,11 @@ index; ELAI, EWAI = the clumping-corrected leaf and wood area indices. All fluxe
 The pipeline has four stages: (1) the leaf-angle distribution and its integrals (`ed_optics_lib`);
 (2) the per-PFT (plant functional type) scattering table, independent of $\mu$, built once at load
 (`build_rad_optics`, `derive_rad_optics` in `ed_pft_derive`); (3) the per-cohort blend of leaf and wood
-optics with the solar geometry (`blend_cohort_optics`); and (4) the single-band adding solver. Stages 3
-and 4 run inside `canopy_radiation` (`ed_canopy_radiation`). The optical-property kernels are in the
+optics with the solar geometry (`band_diffuse_optics`, `blend_beam`); and (4) the single-band adding
+solver. Stages 3 and 4 run inside `canopy_radiation` (`ed_canopy_radiation`). What the day fixes of them,
+the cohorts' layers and areas and each band's diffuse optics and layer coefficients, a caller builds once
+per day (`build_radiation_structure`); each step evaluates only the beam's part, which follows the sun,
+the emission, and the shortwave diffuse optics of crowns that carry snow. The optical-property kernels are in the
 shared library `ed_optics_lib` (`src/share/functions/`); the assembly, the solver and the per-patch
 entry point are together in `ed_canopy_radiation`.
 
@@ -118,7 +121,7 @@ near infrared, Sellers et al. (1986)'s single-scatter albedos 0.8 and 0.4 with a
 half. The snow brightens the crowns in the visible and darkens them in the near infrared, where it
 scatters less than leaves do. The longwave keeps the tissues' emissivities.
 
-For each cohort and band, `blend_cohort_optics` weights the leaf and wood optics by their
+For each cohort and band, `band_diffuse_optics` (and, for the beam, `blend_beam`) weights the leaf and wood optics by their
 clumping-corrected areas $`\mathrm{ELAI}=\Omega_{leaf}\,\mathrm{LAI}`$,
 $`\mathrm{EWAI}=\Omega_{wood}\,\mathrm{WAI}`$ (weights $`w_l=\mathrm{ELAI}/\mathrm{ETAI}`$,
 $`w_w=\mathrm{EWAI}/\mathrm{ETAI}`$, $`\mathrm{ETAI}=\mathrm{ELAI}+\mathrm{EWAI}`$), then adds the
@@ -173,7 +176,7 @@ homogeneous layer, so the adding method is exact for the stack, and a uniform ca
 depend on how it is cut into cohorts.
 
 **Diffuse reflectance and transmittance of a layer.** For a homogeneous layer of effective area index
-ETAI (ELAI + EWAI), `layer_rt` gives the classical Stokes two-stream coefficients, with backward and
+ETAI (ELAI + EWAI), `layer_modes` gives the classical Stokes two-stream coefficients, with backward and
 forward diffuse scattering $`\sigma_b=\omega\beta`$, $`\sigma_f=\omega(1-\beta)`$, attenuation
 $`\mathrm{att}=1-\sigma_f`$:
 
@@ -214,7 +217,7 @@ diffuse field, a fraction $\beta_0$ of it upward ($`S_0 = I^\downarrow_0(i{+}1)`
 layer's top; $`\omega_0`$ of eq. (6)).
 The layer's up- and down-sources are the part of this light that leaves its top and its bottom. They
 come from the two-stream equations solved through the layer's depth with no diffuse entering either
-face (`layer_beam_sources`). With the attenuation att and backscatter $`\sigma_b`$ of eq. (8), the
+face (`beam_sources`, from the layer's coefficients of `layer_modes`). With the attenuation att and backscatter $`\sigma_b`$ of eq. (8), the
 particular solution is
 
 ```math
@@ -460,11 +463,12 @@ vegetation indices are built on. A snow-covered ground raises both.
 | moments $`\mathrm{bf}`$, $G(\mu)$ | `ed_optics_lib`: `leaf_bf`, `gfun_direct` |
 | $\omega, g$ single-scatter pair | `ed_optics_lib`: `scatter_pair` |
 | per-PFT optics table ($\omega, g$), eq. (4) | `ed_pft_derive`: `build_rad_optics`, `derive_rad_optics`, once at load onto the PFT table (`cfg%pft%optics`) |
-| per-cohort blend ($\beta, \beta_0, k, \omega_0$, `leaf_frac`, `beam_leaf_frac`), eqs. (5)–(7) | `ed_canopy_radiation`: `blend_cohort_optics` |
+| per-cohort blend ($\beta, \beta_0, k, \omega_0$, `leaf_frac`, `beam_leaf_frac`), eqs. (5)–(7) | `ed_canopy_radiation`: `band_diffuse_optics` (diffuse), `blend_beam` (beam) |
+| the canopy's structure and diffuse optics, once per day | `ed_canopy_radiation`: `build_radiation_structure` (`rad_structure_t`); `ed_fast_integ_frozen`: `build_day_structure` |
 | the crowns' snow's optics on the leaves and wood | `ed_canopy_radiation`: `snow_on_surface`; its cover `ed_canopy_water`: `intercept_cohort` |
 | ground reflectance and emission | `ed_canopy_radiation`: `ground_optics` (`ground_optics_env_t`) |
 | the bare soil's albedo by colour and water, eq. (14) | `ed_ground_surface_lib`: `soil_surface_albedo`; `ed_fast_integ_radiation`: `canopy_ground_radiation` |
-| single-band adding solve, eqs. (8)–(13) | `ed_canopy_radiation`: `solve_band`, `layer_rt`, `layer_beam_sources`; `ed_numerics`: `exp_minus_one` |
+| single-band adding solve, eqs. (8)–(13) | `ed_canopy_radiation`: `solve_band`, `layer_modes`, `beam_sources`; `ed_numerics`: `exp_minus_one` |
 | the per-patch entry point, tied-cohort layers, each tissue's emission and the leaf/wood split, eqs. (15)–(16) | `ed_canopy_radiation`: `canopy_radiation` |
 | cohorts of one height are one layer (as in the wind and the overtopping LAI) | `ed_numerics`: `equal_height_layers` |
 | types | `ed_pft_params`: `rad_pft_optics_t` and the bands `RAD_VIS`, `RAD_NIR`, `RAD_LW`; `ed_canopy_radiation`: `rad_env_t`, `rad_out_t`, `ground_optics_env_t` |

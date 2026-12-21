@@ -139,6 +139,9 @@ module ed_soil_params
       !--- Thermal texture.
       real(wp) :: solid_conductivity(n_soil_layer_max) = 0.0_wp   ! [W/m/K] kappa_solid
       real(wp) :: dry_conductivity(n_soil_layer_max)   = 0.0_wp   ! [W/m/K] kappa_dry
+      !--- [W/m/K] Each layer's saturated conductivity all liquid and all ice (DERIVED, soil_saturated_conductivities).
+      real(wp) :: sat_conductivity_liq(n_soil_layer_max) = 0.0_wp
+      real(wp) :: sat_conductivity_ice(n_soil_layer_max) = 0.0_wp
       real(wp) :: dry_heat_capacity(n_soil_layer_max)  = 0.0_wp   ! [J/m3/K] dry-matrix vol. heat cap
    end type soil_profile_t
 

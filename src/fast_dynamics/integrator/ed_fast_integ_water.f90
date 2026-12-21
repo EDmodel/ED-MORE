@@ -6,7 +6,7 @@
 ! ed_fast_integ_stage's; the two share only the line search and the step bound of ed_numerics.
 !---~---
 module ed_fast_integ_water
-   use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_value, ieee_quiet_nan
+   use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
    use ed_kinds, only : wp, ik
    use ed_constants,   only : tiny_num
    use ed_fast_integ_water_derivs, only : water_derivs, node_balance, wood_potentials, unknowns_from_water, &
@@ -24,7 +24,7 @@ module ed_fast_integ_water
    use ed_fast_integ_water_types, only : water_drive_t, water_tend_t, water_state_t, water_flows_t, &
                                         water_work_t, POND, WOOD, LEAF, COHORT_STORES, water_porous_t
    use ed_numerics,     only : sufficient_decrease, fraction_to_boundary, root_bracket_t, regula_falsi_point,       &
-                               illinois_narrow
+                               illinois_narrow, is_finite
    use ed_soil_hydr_lib,   only : pond_water_to_head, soil_layer_curve_t, curve_kinks, on_curve_corner
    use ed_soil_water,      only : ground_evaporation_setup
    use ed_linear_algebra, only : arrowhead_system_t, arrowhead_allocate, arrowhead_factor, arrowhead_solve, thomas_solve, &
@@ -374,7 +374,7 @@ contains
       type(water_state_t), intent(in) :: state   ! the water the iterate committed
       type(water_tend_t),  intent(in) :: ev      ! the network at the iterate
       real(wp),            intent(in) :: scale_soil(:), scale_coh(:,:), rtol, atol
-      ok = all(ieee_is_finite(state%water_soil)) .and. all(ieee_is_finite(state%water_coh))
+      ok = all(is_finite(state%water_soil)) .and. all(is_finite(state%water_coh))
       if (.not. ok) return
       ok = all(state%water_soil >= 0.0_wp) .and. all(state%water_coh >= 0.0_wp)                               &
            .and. all(abs(state%water_soil - ev%water_soil) <= atol * scale_soil + rtol * abs(state%water_soil))  &
@@ -385,9 +385,9 @@ contains
    pure logical function finite_evaluation(ev, tau_soil, tau_coh) result(ok)
       type(water_tend_t), intent(in) :: ev
       real(wp),           intent(in) :: tau_soil(:), tau_coh(:,:)
-      ok = all(ieee_is_finite(tau_soil)) .and. all(ieee_is_finite(tau_coh))                                   &
-           .and. all(ieee_is_finite(ev%water_soil)) .and. all(ieee_is_finite(ev%inflow_soil))                 &
-           .and. all(ieee_is_finite(ev%water_coh)) .and. all(ieee_is_finite(ev%inflow_coh))
+      ok = all(is_finite(tau_soil)) .and. all(is_finite(tau_coh))                                             &
+           .and. all(is_finite(ev%water_soil)) .and. all(is_finite(ev%inflow_soil))                           &
+           .and. all(is_finite(ev%water_coh)) .and. all(is_finite(ev%inflow_coh))
    end function finite_evaluation
 
    !---~---
@@ -1187,7 +1187,7 @@ contains
          taken = .false.
          if (merit == merit) then
             call thomas_solve(lo, di, up, -r, dx, n, singular)
-            if (.not. singular .and. all(ieee_is_finite(dx))) then
+            if (.not. singular .and. all(is_finite(dx))) then
                lam = 1.0_wp
                do j = 1_ik, n
                   call node_step_limit(profile, drive%porous, c1 + j - 1_ik, ts(c1 + j - 1_ik), dx(j), lam)
@@ -1240,7 +1240,7 @@ contains
          cc(n) = 0.0_wp
          merit_out = sum((rr / tol(c1:c2)) ** 2)
          ok = all(abs(rr) <= tol(c1:c2))
-         if (.not. all(ieee_is_finite(rr))) merit_out = ieee_value(merit_out, ieee_quiet_nan)
+         if (.not. all(is_finite(rr))) merit_out = ieee_value(merit_out, ieee_quiet_nan)
       end subroutine block_balance
    end subroutine solve_block
 
@@ -1324,7 +1324,7 @@ contains
             if (skip(c)) res_soil(c) = 0.0_wp
          end if
          x = res_soil(c) * h / (tol * scale_soil(c))
-         finite = finite .and. ieee_is_finite(x)
+         finite = finite .and. is_finite(x)
          x = sign(min(abs(x), MERIT_X_MAX), x)   ! clamp-ok: a wild trial's square stays finite, and is refused
          merit = merit + x * x
          if (abs(x) > worst) worst_at = c
@@ -1335,7 +1335,7 @@ contains
          do j = 1_ik, COHORT_STORES
             res_coh(j, i) = store_residual(ev%water_coh(j, i), state%water_coh(j, i), h, ev%inflow_coh(j, i))
             x = res_coh(j, i) * h / (tol * scale_coh(j, i))
-            finite = finite .and. ieee_is_finite(x)
+            finite = finite .and. is_finite(x)
             x = sign(min(abs(x), MERIT_X_MAX), x)   ! clamp-ok: a wild trial's square stays finite, and is refused
             merit_coh = merit_coh + x * x
             if (abs(x) > worst) worst_at = nsoil + COHORT_STORES * (i - 1_ik) + j

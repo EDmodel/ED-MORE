@@ -13,6 +13,7 @@ module ed_soil_derive
    use ed_soil_hydr_lib,   only : soil_head_to_theta, soil_matric_potential, soil_texture_t,  &
                                   build_soil_layer_curve, build_kirchhoff_curve
    use ed_soil_params,     only : soil_params_t, soil_texture_layers_t, soil_profile_t
+   use ed_therm_lib,       only : soil_saturated_conductivities
    use ed_maps_params,     only : map_inputs_t
    implicit none
    private
@@ -284,7 +285,8 @@ contains
 
    !---~---
    !   A soil profile's thermal texture, one value per active layer, added to the
-   ! geometry and hydraulics build_profile_hydraulics_layers set.
+   ! geometry and hydraulics build_profile_hydraulics_layers set, and each layer's saturated
+   ! conductivities all liquid and all ice, which its porosity sets.
    !---~---
    pure subroutine build_profile_thermal_layers(n_active, k_solid, k_dry, dry_cvol, profile)
       integer(ik),          intent(in)    :: n_active
@@ -293,6 +295,9 @@ contains
       profile%solid_conductivity(1:n_active) = k_solid(1:n_active)
       profile%dry_conductivity(1:n_active)   = k_dry(1:n_active)
       profile%dry_heat_capacity(1:n_active)  = dry_cvol(1:n_active)
+      call soil_saturated_conductivities(profile%theta_sat(1:n_active), k_solid(1:n_active),                   &
+                                         profile%sat_conductivity_liq(1:n_active),                             &
+                                         profile%sat_conductivity_ice(1:n_active))
    end subroutine build_profile_thermal_layers
 
    !--- One thermal texture for every layer.

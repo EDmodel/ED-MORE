@@ -14,11 +14,11 @@
 module ed_fast_integ_derivs
    use ed_kinds, only : wp, ik
    use ed_constants,   only : tiny_num
-   use ed_therm_lib,   only : cas_enthalpy_to_temp, sat_specific_humidity, sat_specific_humidity_temp_deriv, &
+   use ed_therm_lib,   only : cas_enthalpy_to_temp, sat_specific_humidity_and_slope,                          &
                               mixing_ratio_to_specific_humidity, specific_humidity_to_mixing_ratio
    use ed_soil_heat,   only : soil_heat_env_t, soil_energy_time_deriv, set_soil_heat_env
    use ed_ground_surface_lib, only : porous_layer_temp
-   use ed_surface, only : surface_env_t, ground_surface_exchange, N_SURFACE_STORE
+   use ed_surface, only : surface_env_t, surface_stack_t, surface_stack_exchange, N_SURFACE_STORE
    use ed_patch_state_vars,   only : soil_state_t
    use ed_canopy_air_space, only : cas_env_t, cas_box_time_deriv, cas_condensation, cas_atm_export
    use ed_canopy_aerodynamics, only : canopy_air_conductances
@@ -90,12 +90,13 @@ contains
    ! (docs/science/vegetation_energy_dynamics.md eqs. (1)-(2)); the twins' tendencies from these
    ! sources (docs/science/canopy_air_space_biophysics.md eq. (1)) are canopy_air_tendency's.
    !---~---
-   pure subroutine surface_derivs(y, cas, tissue, veg_surface, ground, t_ground, n, f, counts)
+   pure subroutine surface_derivs(y, cas, tissue, veg_surface, ground, stack, t_ground, n, f, counts)
       type(surface_state_t),        intent(in)  :: y
       type(cas_boundary_t),         intent(in)  :: cas      ! CAS <-> atmosphere boundary (a stage may pass its own conductances)
       type(plant_energy_env_t),     intent(in)  :: tissue   ! per-cohort leaf/wood energy coefficients
       type(canopy_water_out_t),     intent(in)  :: veg_surface     ! the canopy's surface water
       type(surface_env_t),          intent(in)  :: ground   ! what the ground surface reads, the snow pack among it
+      type(surface_stack_t),        intent(in)  :: stack    ! the ground surface's stack over the step (build_surface_stack)
       real(wp),               intent(in)  :: t_ground   ! [K] soil-top temperature at this evaluation (live, not frozen)
       integer(ik),            intent(in)  :: n
       !---~---
@@ -115,7 +116,7 @@ contains
 
       !---~---
       !   The ground surface at this evaluation's canopy air and soil top, as the tissues' is at
-      ! theirs: the water_cover-weighted pack and the bare soil (ed_surface).
+      ! theirs: the step's stack and the bare soil (ed_surface).
       !---~---
       senv            = ground
       senv%can_temp   = tcas
@@ -124,8 +125,8 @@ contains
       senv%cp_cas     = cas%cp
       senv%press      = cas%press
       senv%t_soil_top = t_ground
-      call ground_surface_exchange(senv, f%h_ground, f%le_ground, f%g_top, f%ground_rad, f%stores, f%stack_newton,  &
-                                   f%stack_fallback, f%stack_sweep_cap, n_sweep)
+      call surface_stack_exchange(stack, senv, f%h_ground, f%le_ground, f%g_top, f%ground_rad, f%stores,            &
+                                  f%stack_newton, f%stack_fallback, f%stack_sweep_cap, n_sweep)
       if (present(counts)) then
          call tally(counts, SC_STACK_SOLVE)
          call tally(counts, SC_STACK_NEWTON, f%stack_newton)
@@ -223,14 +224,12 @@ contains
       call ensure_surface_tend(f, n)
       tcas   = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_mixr)
       qcas   = mixing_ratio_to_specific_humidity(y%cas_mixr)
-      qsat_c = sat_specific_humidity(tcas, cas%press)
-      dqdt   = sat_specific_humidity_temp_deriv(tcas, cas%press)
+      call sat_specific_humidity_and_slope(tcas, cas%press, qsat_c, dqdt)
       !--- Over ice too, where some tissue's surface water is frozen.
       qsat_i = qsat_c
       dqdt_i = dqdt
       if (any(tissue%leaf_surf_fliq0(1:n) < 1.0_wp) .or. any(tissue%wood_surf_fliq0(1:n) < 1.0_wp)) then
-         qsat_i = sat_specific_humidity(tcas, cas%press, 0.0_wp)
-         dqdt_i = sat_specific_humidity_temp_deriv(tcas, cas%press, 0.0_wp)
+         call sat_specific_humidity_and_slope(tcas, cas%press, qsat_i, dqdt_i, 0.0_wp)
       end if
       call canopy_tissue_energy(tissue, veg_surface, tcas, qcas, qsat_c, dqdt, qsat_i, dqdt_i, cas%rho, n,            &
                                 f%leaf_temp, f%wood_temp, f%leaf_latent, f%wood_latent, f%transp_c,                  &
@@ -357,7 +356,7 @@ contains
       y_stage%cas_enthalpy = y%cas_enthalpy
       y_stage%cas_mixr = y%cas_mixr
       y_stage%cas_co2 = y%cas_co2
-      call surface_derivs(y_stage, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground,                 &
+      call surface_derivs(y_stage, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground, frozen%stack,   &
                           t_ground, n, surf_tend, counts)
       call canopy_air_tendency(y_stage, frozen%cas, surf_tend, f%d_cas_enthalpy, f%d_cas_mixr, f%d_cas_co2,        &
                                f%g_atm_heat, f%g_atm_vapour, f%g_atm_co2, counts)

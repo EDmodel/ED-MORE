@@ -484,7 +484,7 @@ duplication and the CLM leaf-angle optics.
 | ED-MORE | ED2 | Mapping |
 |---|---|---|
 | `ed_canopy_radiation` (`canopy_radiation`) | `radiate_driver.f90` `sfcrad_ed` | per-patch orchestration: per-cohort optics, band loop, leaf/wood split, absorbed radiation and albedo; arrays in and a result record out, changing no site state |
-| `solve_band`, `layer_rt` | `sw_two_stream` and `lw_two_stream` | one routine for both: shortwave is beam without emission, longwave emission without beam, and the diffuse operator is the same. Absolute W m⁻², not ED2's normalised incidence; an O(N) adding method in place of the dense `lisys_solver8` |
+| `solve_band`, `layer_modes` | `sw_two_stream` and `lw_two_stream` | one routine for both: shortwave is beam without emission, longwave emission without beam, and the diffuse operator is the same. Absolute W m⁻², not ED2's normalised incidence; an O(N) adding method in place of the dense `lisys_solver8` |
 | `ed_pft_derive` (`derive_rad_optics`) | `init_can_rad_params` | ED2's and CLM's `(1+χ)²` backscatter fit becomes SCOPE's: a Beta angle distribution gives `bf`, an exact Ross `G(μ)`, and `β = ½(1 + bf(ρ−τ)/ω)`, exact for near-horizontal leaves |
 | `ground_optics`, `ed_ground_optics` | `sfcrad_ed`'s ground-albedo block | per-band albedo and thermal emission of the soil, litter and pack |
 | the argument records of `ed_canopy_radiation` | `canopy_radiation_coms.f90` | ED2's module globals become derived types passed as arguments |

@@ -7,7 +7,7 @@
 ! and the test that an operator kept what it only moves. The linear solvers are in ed_linear_algebra.
 !---~---
 module ed_numerics
-   use ed_kinds,       only : wp, ik
+   use ed_kinds,       only : wp, ik, lk
    use ed_constants,   only : safe_exp, lnexp_max
    use, intrinsic :: ieee_arithmetic, only : ieee_is_nan
    implicit none
@@ -18,7 +18,7 @@ module ed_numerics
    public :: root_bracket_t, regula_falsi_point, illinois_narrow
    public :: logistic, clamp01, clamp, cbrt, linear_interpolate, weighted_mean, exp_minus_one
    public :: ascending_order, equal_height_layers, moved_window
-   public :: conserved, pair_mean, within_roundoff
+   public :: conserved, pair_mean, within_roundoff, is_finite
 
    !---~---
    !   A line-search step is accepted when the merit falls by at least this share of
@@ -206,7 +206,7 @@ contains
       real(wp), intent(in)  :: supply   ! [flux] the most the store can give over the step, as a rate
       real(wp), intent(out) :: ratio    ! [-] the share of the demand that passes
       real(wp), intent(out) :: dratio   ! [-] d (limited flux) / d demand
-      real(wp) :: x
+      real(wp) :: x, em
       if (demand <= 0.0_wp) then
          ratio  = 1.0_wp
          dratio = 1.0_wp
@@ -216,13 +216,21 @@ contains
       else
          x      = demand / supply
          if (x > lnexp_max) then
-            ratio = 1.0_wp / x          ! exp(-x) is below round-off of one
+            ratio  = 1.0_wp / x         ! exp(-x) is below round-off of one
+            dratio = safe_exp(-x)
          else if (x < 1.0e-4_wp) then
-            ratio = 1.0_wp - 0.5_wp * x * (1.0_wp - x / 3.0_wp)   ! the series; the quotient below is 0/0 at x = 0
+            ratio  = 1.0_wp - 0.5_wp * x * (1.0_wp - x / 3.0_wp)   ! the series; the quotient below is 0/0 at x = 0
+            dratio = exp(-x)
+         else if (x < 0.1_wp) then
+            !--- exp_minus_one's series, where exp(-x) - 1 would cancel; exp(-x) is one plus it.
+            em     = exp_minus_one(-x)
+            ratio  = -em / x
+            dratio = 1.0_wp + em
          else
-            ratio = -exp_minus_one(-x) / x
+            !--- One exponential for both: exp(-x) - 1 is what exp_minus_one takes here.
+            dratio = exp(-x)
+            ratio  = -(dratio - 1.0_wp) / x
          end if
-         dratio = safe_exp(-x)
       end if
    end subroutine supply_limit
 
@@ -231,6 +239,18 @@ contains
       real(wp), intent(in) :: x, scale
       ok = abs(x) <= ROUNDOFF_EPSILONS * epsilon(1.0_wp) * abs(scale) + tiny(1.0_wp)
    end function within_roundoff
+
+   !---~---
+   !   Whether x is a finite number: ieee_is_finite's answer, read off x's exponent bits (all ones
+   ! for a NaN and an infinity in IEEE double precision, the working precision) so the compiler
+   ! tests a loop's numbers inline where ieee_is_finite is a library call for each one. No
+   ! floating-point comparison is made, so a NaN raises no exception that a Debug build traps.
+   !---~---
+   elemental logical function is_finite(x) result(ok)
+      real(wp), intent(in) :: x
+      integer(lk), parameter :: EXPONENT_BITS = int(z'7FF0000000000000', lk)
+      ok = iand(transfer(x, 0_lk), EXPONENT_BITS) /= EXPONENT_BITS
+   end function is_finite
 
    !---~---
    !   Regula falsi's point on a bracket: where the line through its two ends crosses
@@ -313,13 +333,16 @@ contains
    elemental pure function exp_minus_one(x) result(y)
       real(wp), intent(in) :: x
       real(wp)             :: y
+      !--- 1/n! for n = 2..10, the series' coefficients, so it takes multiplications only.
+      real(wp), parameter :: INV_FACTORIAL(2:10) = 1.0_wp / [2.0_wp, 6.0_wp, 24.0_wp, 120.0_wp, 720.0_wp,   &
+                                                             5040.0_wp, 40320.0_wp, 362880.0_wp, 3628800.0_wp]
       integer(ik)          :: n
       if (abs(x) < 0.1_wp) then
-         y = 1.0_wp
-         do n = 10_ik, 2_ik, -1_ik
-            y = 1.0_wp + x * y / real(n, wp)
+         y = INV_FACTORIAL(10)
+         do n = 9_ik, 2_ik, -1_ik
+            y = INV_FACTORIAL(n) + x * y
          end do
-         y = x * y
+         y = x * (1.0_wp + x * y)
       else
          y = exp(x) - 1.0_wp
       end if

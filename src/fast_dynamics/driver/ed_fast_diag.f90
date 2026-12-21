@@ -112,7 +112,7 @@ contains
       out_bufs%fast_cohort_gpp(1:nc, 1:nsub) = 0.0_wp
       out_bufs%fast_cohort_npp(1:nc, 1:nsub) = 0.0_wp
       out_bufs%fast_cohort_height(1:nc, 1:nsub) = 0.0_wp
-      if (poly%cohort%diag%active) out_bufs%fast_cohort_diag(1:nc, :, 1:nsub) = 0.0_wp
+      if (poly%cohort%diag%active) out_bufs%fast_cohort_diag(:, 1:nc, 1:nsub) = 0.0_wp
       !--- A FAST record is stamped by its sub-step's start, as the slower tiers stamp theirs.
       if (present(step_start)) then
          do isub = 1_ik, nsub
@@ -195,7 +195,7 @@ contains
             out_bufs%fast_cohort_npp(i,isub)    = out%gpp_coh(j) - out%leaf_resp_coh(j) - out%stem_resp_coh(j)  &
                                                   - out%root_resp_coh(j)
             out_bufs%fast_cohort_height(i,isub) = static%height(j)
-            if (do_cdiag) out_bufs%fast_cohort_diag(i, :, isub) = out%cdiag(:, j)
+            if (do_cdiag) out_bufs%fast_cohort_diag(:, i, isub) = out%cdiag(:, j)
          end do
       end if
       !--- The dt-weighted accumulators (ed_diag_vars).
@@ -436,9 +436,9 @@ contains
       if (with_cdiag) then
          nc = size(b%fast_cohort_gpp, 1, kind=ik)
          if (allocated(b%fast_cohort_diag)) then
-            if (size(b%fast_cohort_diag, 1, kind=ik) < nc) deallocate(b%fast_cohort_diag)
+            if (size(b%fast_cohort_diag, 2, kind=ik) < nc) deallocate(b%fast_cohort_diag)
          end if
-         if (.not. allocated(b%fast_cohort_diag)) allocate(b%fast_cohort_diag(nc, N_CO_FAST_ROWS, nsub))
+         if (.not. allocated(b%fast_cohort_diag)) allocate(b%fast_cohort_diag(N_CO_FAST_ROWS, nc, nsub))
       end if
    end subroutine size_fast_staging
 

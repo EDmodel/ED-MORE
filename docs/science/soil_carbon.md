@@ -220,8 +220,9 @@ once per slow step. Counting the respiration at both rates would double-count it
 read the same object. At the start of each fast window the fast driver copies the patch's pools into
 the fast state, and that **frozen** copy is what every fast step respires, through the same kernel the
 slow step's bookkeeping uses:
-- each fast step, `heterotrophic_respiration` evaluates eq. (2) on the frozen pools, and the frozen
-  build converts $`R_h`$ to $`[\mathrm{\mu mol\,m^{-2}\,s^{-1}}]`$ with `kgcday_2_umols` for the canopy
+- each fast step, `heterotrophic_respiration` evaluates eq. (2) on the frozen pools, with the $A$ and
+  $K$ the window's start built from them once (the patch's day record, `build_day_structure`), and the
+  frozen build converts $`R_h`$ to $`[\mathrm{\mu mol\,m^{-2}\,s^{-1}}]`$ with `kgcday_2_umols` for the canopy
   air's CO₂;
 - the driver integrates $`\xi_j`$ into the per-patch `decomp_xi%xi_days` (the $`\xi^{\mathrm{int}}`$ of
   eq. (5)), and integrates $`R_h`$, still in the pools' kgC m⁻² day⁻¹ so the seam check compares like

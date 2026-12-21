@@ -11,7 +11,8 @@ module ed_fast_integ_radiation
    use ed_constants,         only : tiny_num, par_w_2_umol
    use ed_config,            only : ed_config_t
    use ed_pft_params,        only : N_RAD_BAND_DEFAULT, RAD_VIS, RAD_NIR, RAD_LW
-   use ed_canopy_radiation,  only : ensure_rad_env, ensure_ground_optics_env, canopy_radiation, ground_optics
+   use ed_canopy_radiation,  only : ensure_rad_env, ensure_ground_optics_env, canopy_radiation, ground_optics, &
+                                    rad_structure_t
    use ed_ground_optics,     only : ground_exposed_shares, ground_optics_mix, surface_shortwave, &
                                     surface_net_radiation, snow_albedos
    use ed_patch_state_vars,  only : ground_surface_state_t
@@ -36,9 +37,10 @@ contains
    ! layers and what the ground's balance reads, give the layers, their temperatures and covers.
    ! Cohorts arrive tallest first and the solver takes them bottom to top, in static%order, so
    ! outputs go back through it. The two-stream's records are the caller's (rad), kept from step
-   ! to step.
+   ! to step, and so is the canopy's part the day fixes (structure, build_radiation_structure).
    !---~---
-   subroutine canopy_ground_radiation(cfg, static, dynamic, ground, surface, crown_snow, forcing, rad, counts)
+   subroutine canopy_ground_radiation(cfg, static, dynamic, ground, surface, crown_snow, forcing, rad, exact_skips, &
+                                      counts, structure)
       type(ed_config_t),            intent(in)    :: cfg
       type(fast_static_state_t),    intent(in)    :: static     ! the cohorts (gather order, top first)
       type(fast_dynamic_state_t),   intent(in)    :: dynamic    ! the tissues' and the top soil node's temperatures
@@ -48,7 +50,9 @@ contains
       real(wp),                     intent(in)    :: crown_snow(:)  ! [-] each cohort's share its crown's snow covers
       type(fast_forcing_t),         intent(inout) :: forcing    ! the sky in; the absorbed radiation out
       type(radiation_work_t),       intent(inout) :: rad      ! the two-stream's forcing, output and ground optics
+      logical,              optional, intent(in)    :: exact_skips   ! the two-stream's (canopy_radiation)
       type(solver_counts_t), optional, intent(inout) :: counts  ! the dark bands the solve skipped
+      type(rad_structure_t), optional, intent(in)   :: structure   ! the day's canopy, its cohorts bottom to top
       !--- The ground's surfaces top down: the water layer, the porous layers, the bare soil.
       integer(ik), parameter :: N_GROUND = N_SURFACE + 1_ik, BARE = N_GROUND
       integer(ik) :: j, i, ig, ncoh, k
@@ -135,7 +139,7 @@ contains
                                snow_cover=snow_bt,                                                                 &
                                snow_reflect=[cfg%surf_snow_reflect_vis, cfg%surf_snow_reflect_nir, 0.0_wp],       &
                                snow_transmit=[cfg%surf_snow_transmit_vis, cfg%surf_snow_transmit_nir, 0.0_wp],    &
-                               n_dark=n_dark)
+                               n_dark=n_dark, exact_skips=exact_skips, structure=structure)
          call tally(counts, SC_RADIATION_SKIP, n_dark)
 
          !--- inverse-scatter: RT index j (bottom->top) maps to gather index static%order(j).

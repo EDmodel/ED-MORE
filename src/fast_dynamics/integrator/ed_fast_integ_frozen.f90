@@ -13,6 +13,8 @@
 !   * the tissue coefficients, the rest of the canopy-air and ground boundary, the
 !     transpiration demand and the ground inflow;
 !   * the soil-plant water network's start state, and the march's.
+! What the step reads that changes only when the patch is gathered, the patch's day
+! (fast_day_t), build_day_structure builds once per window, after the gather.
 ! The water network is stepped next (water_step), and record_water_flows turns what it
 ! moved into the record's rates (docs/science/soil_plant_water.md §4-§5). Both schemes
 ! march against the same record, so they see the same GPP.
@@ -36,9 +38,10 @@ module ed_fast_integ_frozen
    use ed_config,             only : ed_config_t
    use ed_site_state_vars,    only : site_surface_t
    use ed_canopy_aerodynamics, only : aero_env_t, aero_args_t, aero_out_t, set_aero_env_atm, set_aero_env_canopy
-   use ed_pft_params,       only : leaf_photo_table_t, hydraulics_table_t
+   use ed_pft_params,       only : leaf_photo_table_t, N_RAD_BAND_DEFAULT
    use ed_fast_integ_types,       only : fast_dynamic_state_t, fast_static_state_t, fast_forcing_t, &
                                          fast_output_t, frozen_t, frozen_plain_t, radiation_work_t, step_exports_t, &
+                                         fast_day_t, ensure_day_capacity, &
                                          WORK_WATER_NFAIL, &
                                          WORK_AERO_USTAR_FLOOR, WORK_AERO_ZETA_HELD, WORK_AERO_WIND_FLOOR, &
                                          WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, &
@@ -62,18 +65,21 @@ module ed_fast_integ_frozen
    use ed_plant_energy,   only : plant_energy_env_t, reset_plant_energy_env, sensible_heat_coeff, leaf_transp_coeff, &
                                  leaf_surface_evap_coeff, tissue_hcap_per_dt, EFFAREA_HEAT, EFFAREA_EVAP
    use ed_canopy_water,   only : canopy_water_out_t, alloc_canopy_water_out, canopy_interception,         &
-                                 precip_stream_t, canopy_water_law_t, surface_water_below_floor
-   use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par
+                                 precip_stream_t, canopy_water_law_t, surface_water_below_floor,       &
+                                 build_interception_structure
+   use ed_fast_integ_control, only : build_error_control
+   use ed_canopy_radiation,   only : build_radiation_structure
+   use ed_leaf_gas_exchange, only : leaf_gas_exchange_batch, cohort_leaf_par, build_leaf_structure
    use ed_respiration,   only : stem_maintenance_respiration, fine_root_maintenance_respiration, root_zone_temp_scale, &
                                 decomposition_env_scalar, decomposition_transfer_matrix, heterotrophic_respiration
-   use ed_surface, only : surface_env_t, porous_node_env_t
+   use ed_surface, only : surface_env_t, porous_node_env_t, build_surface_stack
    use ed_ground_optics, only : ground_exposed_shares
    use ed_water_layer, only : water_layer_stage, water_layer_cover_of, water_layer_exposed, pack_of
    use ed_soil_water, only : porous_cover_path, slot_evaporation_setup
    use ed_therm_lib,          only : internal_energy_liquid, precip_enthalpy, surface_water_energy,              &
                                      cas_enthalpy_to_temp, moist_air_heat_capacity, air_vpd, air_density,      &
                                      dry_air_density, mixing_ratio_to_specific_humidity, kelvin_humidity,      &
-                                     soil_thermal_conductivity, specific_humidity_to_vapor_pressure
+                                     layer_thermal_conductivity, specific_humidity_to_vapor_pressure
    use ed_numerics,           only : weighted_mean
    use ed_ground_surface_lib, only : porous_layer_fill, porous_layer_capacity, porous_layer_resistance,    &
                                      porous_layer_cover
@@ -81,25 +87,68 @@ module ed_fast_integ_frozen
    implicit none
    private
 
-   public :: build_frozen, record_water_flows
+   public :: build_day_structure, build_frozen, record_water_flows
 
 contains
+
+   !---~---
+   !   build_day_structure -- the patch's day (fast_day_t), from the run's configuration and the
+   ! patch as gathered: the error control, each cohort's leaf water at saturation, which a moss's
+   ! cells fill to, the crowns the rain and snow meet, the canopy the two-stream solves, its
+   ! cohorts bottom to top (static%order), the leaves' parameters at their capacities, with the
+   ! stomatal control on the predawn potential where the patch has one, and the decomposition of
+   ! the soil carbon's frozen pools. Its arrays are kept when they still fit.
+   !---~---
+   subroutine build_day_structure(cfg, static, day)
+      type(ed_config_t),         intent(in)    :: cfg
+      type(fast_static_state_t), intent(in)    :: static
+      type(fast_day_t),          intent(inout) :: day
+      integer(ik) :: n, j
+      integer(ik) :: pft_bt(static%n)
+      real(wp)    :: lai_bt(static%n), wai_bt(static%n), hgt_bt(static%n)
+      real(wp)    :: er(N_SOIL_POOL)   ! [-] the respired fractions, which the step does not read
+      n = static%n
+      day%ec = build_error_control(cfg)
+      call ensure_day_capacity(day, n)
+      day%leaf_water_sat(1:n) = cfg%pft%hydraulics%pft(static%pft(1:n))%leaf_curve%water_sat * static%bleaf(1:n)
+      if (cfg%canopy_water_on)                                                                                    &
+         call build_interception_structure(n, static%lai, static%wai, cfg%pft%leaf_intercept_k(static%pft(1:n)),  &
+                                           cfg%pft%wood_intercept_k(static%pft(1:n)),                            &
+                                           cfg%pft%leaf_surf_water_max(static%pft(1:n)),                         &
+                                           cfg%pft%wood_surf_water_max(static%pft(1:n)),                         &
+                                           cfg%pft%leaf_surf_snow_max(static%pft(1:n)),                          &
+                                           cfg%pft%wood_surf_snow_max(static%pft(1:n)), cfg%intercept_alpha,     &
+                                           day%crowns)
+      do j = 1_ik, n
+         pft_bt(j) = static%pft(static%order(j))
+         lai_bt(j) = static%lai(static%order(j))
+         wai_bt(j) = static%wai(static%order(j))
+         hgt_bt(j) = static%height(static%order(j))
+      end do
+      call build_radiation_structure(cfg%pft%optics, N_RAD_BAND_DEFAULT, n, pft_bt, hgt_bt, lai_bt, wai_bt, day%rad)
+      call build_leaf_structure(static%leaf_photo, n, static%pft, static%vcmax25, static%rd25,                    &
+                                static%dmax_psi_leaf, .not. is_unset_negative(static%dmax_psi_leaf(1:n)), day%leaf)
+      if (cfg%soil_carbon%soil_carbon_on)                                                                          &
+         call decomposition_transfer_matrix(static%soil_carbon, cfg%soil_carbon, day%decomp_a, day%decomp_k, er)
+   end subroutine build_day_structure
 
    !---~---
    !   build_frozen -- the frozen record both schemes march against, as named steps, and the
    ! water network's and the march's start states. It only reads the dynamic state: the
    ! ground's stage advances a copy of its stores, which the update commits. With the sky
    ! live, the radiation through the canopy fills the forcing's absorbed radiation after the
-   ! stage. The record is the thread's, reused step to step (prepare_frozen). out receives the
+   ! stage. The record is the thread's, reused step to step (prepare_frozen); day is the patch's
+   ! day (build_day_structure). out receives the
    ! aerodynamics, the per-cohort rates, the step's GPP, NEE and decomposition scalars, and,
    ! with out%capture, the per-cohort diagnostics (docs/science/diagnostics.md §1, stage [2]).
    !---~---
-   subroutine build_frozen(dt_fast, cfg, site, static, forcing, dynamic, out, water, frozen, y, demand_tend, rad, &
-                           counts)
+   subroutine build_frozen(dt_fast, cfg, site, static, day, forcing, dynamic, out, water, frozen, y, demand_tend, &
+                           rad, counts)
       real(wp),                   intent(in)    :: dt_fast
       type(ed_config_t),          intent(in)    :: cfg
       type(site_surface_t),       intent(in)    :: site
       type(fast_static_state_t),  intent(in)    :: static
+      type(fast_day_t),           intent(in)    :: day      ! the patch's day
       type(fast_forcing_t),       intent(inout) :: forcing
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       type(fast_output_t),        intent(inout) :: out
@@ -120,20 +169,33 @@ contains
       real(wp)    :: t_surface        ! [K] the ground's top beneath the water layer (surface_layer_top_temp)
       real(wp)    :: t_soil_top       ! [K] the top soil node's
       real(wp)    :: shares(N_SURFACE), share_soil   ! [-] each ground surface's exposed share, the soil's
-      integer(ik) :: n, nsl
+      integer(ik) :: n, nsl, i
 
       n   = static%n
       nsl = site%soil_profile%n_active
       call prepare_frozen(n, nsl, frozen)
 
       !---~---
+      !   Each cohort's leaf potential at state^n, which the leaf kernel's stress control and the
+      ! leaf's evaporating sites read, and the daily-maximum accumulator behind the next day's
+      ! stomatal control keeps (docs/science/leaf_gas_exchange.md §4.2).
+      !---~---
+      do i = 1_ik, n
+         out%psi_leaf_coh(i) = leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),                        &
+                                             dynamic%wood_water_mass(i), static%bwood_water(i), static%height(i), &
+                                             cfg%pft%hydraulics%pft(static%pft(i)))
+      end do
+
+      !---~---
       !   The ground's stage, then the radiation through the canopy onto the ground it leaves, so
       ! the two-stream's ground and the surface's balance have one cover and each surface emits
       ! at one temperature in both: the net radiation the balances book is the two-stream's.
       !---~---
-      call ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
+      call ground_stage(dt_fast, cfg, site, static, day, forcing, dynamic, out, frozen)
       if (forcing%sky_live) call canopy_ground_radiation(cfg, static, dynamic, frozen%ground, frozen%surface,   &
-                                                         frozen%veg_surface%frozen_cover, forcing, rad, counts)
+                                                         frozen%veg_surface%frozen_cover, forcing, rad,          &
+                                                         exact_skips=day%exact_skips, counts=counts,           &
+                                                         structure=day%rad)
 
       !---~---
       !   The processes' rates at the start state. The ground's top beneath the water layer is the
@@ -159,7 +221,7 @@ contains
       out%report%work(WORK_AERO_REF_HEIGHT_FLOOR)  = merge(1_ik, 0_ik, forcing%ref_floored)
       call root_zone_environment(site%soil_profile, static%root_frac_patch(1:nsl), dynamic%soil%temp, &
                                  dynamic%soil%theta, soil_temp_root, theta_mean)
-      call canopy_leaf_gas_exchange(static%leaf_photo, cfg%pft%hydraulics, site%soil_profile, static, forcing,     &
+      call canopy_leaf_gas_exchange(static%leaf_photo, site%soil_profile, static, day, forcing, out%psi_leaf_coh,  &
                                     out%aero, dynamic, tcas, qcas, press, rho, cp_cas, gpp, ra_leaf,             &
                                     frozen%tissue%h_coeff_leaf, frozen%tissue%g_transp_leaf, out%gpp_coh,        &
                                     frozen%tissue%g_bl_leaf, frozen%tissue%g_st_leaf,                           &
@@ -172,13 +234,13 @@ contains
                                           dynamic%wood_temp, dynamic%soil%temp, ra_stem, ra_root,                &
                                           out%stem_resp_coh, out%root_resp_coh)
       if (dynamic%ground_surface%dry_mass(LITTER_LAYER) > 0.0_wp) then
-         call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, t_ground, soil_temp_root, &
-                                              theta_mean, rh, out%report%exports,                                 &
+         call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, day, t_ground,           &
+                                              soil_temp_root, theta_mean, rh, out%report%exports,                 &
                                               surf_rel=porous_layers_wetness(dynamic%ground_surface,               &
                                                                              cfg%ground_surface))
       else
-         call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, t_ground, soil_temp_root, &
-                                              theta_mean, rh, out%report%exports)
+         call patch_heterotrophic_respiration(cfg, site%soil_profile, static%soil_carbon, day, t_ground,           &
+                                              soil_temp_root, theta_mean, rh, out%report%exports)
       end if
       !---~---
       !   The biotic CO2 source (docs/science/plant_respiration.md eq. (7)), positive to the canopy
@@ -216,14 +278,15 @@ contains
       !---~---
       associate (prof => site%soil_profile)
          frozen%ground%r_soil_top = max(-prof%z_node(1), tiny_num)                                                &
-                                    / max(soil_thermal_conductivity(dynamic%soil%theta(1),                  &
-                                                                    dynamic%soil%fliq(1),             &
-                                                                    prof%theta_sat(1), prof%solid_conductivity(1), &
-                                                                    prof%dry_conductivity(1)), tiny_num)
+                                    / max(layer_thermal_conductivity(dynamic%soil%theta(1), dynamic%soil%fliq(1), &
+                                                                     prof%theta_sat(1), prof%solid_conductivity(1), &
+                                                                     prof%dry_conductivity(1),                      &
+                                                                     prof%sat_conductivity_liq(1),                  &
+                                                                     prof%sat_conductivity_ice(1)), tiny_num)
       end associate
 
-      call tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, out%aero, rho, cp_cas, frozen%tissue,          &
-                               frozen%veg_surface, frozen%plant, out%report%work(WORK_WATER_NEG_READ))
+      call tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, out%psi_leaf_coh, out%aero, rho, cp_cas,      &
+                               frozen%tissue, frozen%veg_surface, frozen%plant, out%report%work(WORK_WATER_NEG_READ))
       call buried_tissue_store(frozen%tissue, static%n, dt_fast, frozen%ground%buried_cap, frozen%ground%buried_energy)
       call canopy_air_boundary(cfg%aero, static%geom, out%aero, forcing, rho, rho_dry, cp_cas, press, frozen%cas,      &
                                frozen%ground)
@@ -251,11 +314,12 @@ contains
    ! temperature of the node it lies on, the litter or the top soil layer, and its
    ! cover is set. The water layer's exchange with the canopy air and the soil is the march's.
    !---~---
-   subroutine ground_stage(dt_fast, cfg, site, static, forcing, dynamic, out, frozen)
+   subroutine ground_stage(dt_fast, cfg, site, static, day, forcing, dynamic, out, frozen)
       real(wp),                   intent(in)    :: dt_fast
       type(ed_config_t),          intent(in)    :: cfg
       type(site_surface_t),       intent(in)    :: site
       type(fast_static_state_t),  intent(in)    :: static
+      type(fast_day_t),           intent(in)    :: day
       type(fast_forcing_t),       intent(in)    :: forcing
       type(fast_dynamic_state_t), intent(in)    :: dynamic
       type(fast_output_t),        intent(inout) :: out
@@ -263,7 +327,7 @@ contains
       type(precip_stream_t) :: through   ! the rain and snow through the canopy
       type(surface_layer_t) :: litter   ! the litter, which a film lies on where it lies
       frozen%surface0 = surface_layer_totals(dynamic%ground_surface)
-      call intercept_precip(dt_fast, cfg, static, forcing, dynamic, frozen%veg_surface, through)
+      call intercept_precip(dt_fast, cfg, static%n, day, forcing, dynamic, frozen%veg_surface, through)
       !--- The throughfall as it reaches the ground, which close_ledgers sets against the precipitation less the catch.
       out%report%exports%throughfall_export = (through%rain + through%snow) * dt_fast
       frozen%surface = dynamic%ground_surface
@@ -429,15 +493,16 @@ contains
    ! multiplies them in the latent fluxes, so a leaf's transpiration is M_w g_mol de/P whatever
    ! its temperature (docs/science/vegetation_energy_dynamics.md eq. (2)).
    !---~---
-   subroutine canopy_leaf_gas_exchange(leaf_photo, hyd_table, soil, static, forcing, aero, dynamic,      &
+   subroutine canopy_leaf_gas_exchange(leaf_photo, soil, static, day, forcing, psi_leaf, aero, dynamic,   &
                                        tcas, qcas, press, rho, cp_cas, gpp, ra_leaf, h_coeff_leaf,       &
                                        g_transp_leaf, gpp_coh, g_bl_leaf, g_st_leaf, leaf_resp_coh, capture, cdiag,      &
                                        n_at_g0, n_vpd_floored, n_unconverged, counts)
       type(leaf_photo_table_t),   intent(in)    :: leaf_photo   ! the site's per-PFT leaf parameters
-      type(hydraulics_table_t),   intent(in)    :: hyd_table    ! per-PFT leaf PV curve
       type(soil_profile_t),       intent(in)    :: soil         ! surface-layer retention (dmax_psi seed)
       type(fast_static_state_t),  intent(in)    :: static
+      type(fast_day_t),           intent(in)    :: day          ! the leaves as the day fixes them (day%leaf)
       type(fast_forcing_t),       intent(in)    :: forcing      ! absorbed PAR per cohort
+      real(wp),                   intent(in)    :: psi_leaf(:)  ! [MPa] each cohort's leaf potential at state^n
       type(aero_out_t),           intent(in)    :: aero         ! leaf boundary-layer conductances, wind
       type(fast_dynamic_state_t), intent(in)    :: dynamic      ! leaf/wood temperature + water, CAS CO2, theta(1)
       real(wp),                   intent(in)    :: tcas, qcas, press   ! [K], [kg/kg], [Pa] the canopy air's
@@ -458,7 +523,7 @@ contains
       type(solver_counts_t), optional, intent(inout) :: counts  ! the leaves' solves (ed_numerics_diagnostics)
 
       !--- Bare-array batch I/O for the per-cohort physiology kernel.
-      real(wp) :: par_arr(static%n), vpd_arr(static%n), gb_arr(static%n), psi_leaf_arr(static%n)
+      real(wp) :: par_arr(static%n), vpd_arr(static%n), gb_arr(static%n)
       real(wp) :: dmax_psi_arr(static%n), dmax_psi_seed
       real(wp) :: a_gross_arr(static%n), gs_arr(static%n), rd_arr(static%n)
       real(wp) :: a_net_arr(static%n), ci_arr(static%n), cs_arr(static%n)
@@ -477,9 +542,6 @@ contains
          par_arr(i)      = cohort_leaf_par(forcing%abs_par(i), static%lai(i), forcing%par_per_w)
          vpd_arr(i)      = air_vpd(dynamic%leaf_temp(i), e_air)
          gb_arr(i)       = static%leaf_stomata_sides(i) * aero%leaf_gbw(i) * rho_mol   ! the stomatal sides' layers, in parallel
-         psi_leaf_arr(i) = leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),                 &
-               dynamic%wood_water_mass(i), static%bwood_water(i), static%height(i),              &
-               hyd_table%pft(static%pft(i)))
       end do
       dmax_psi_seed = top_soil_psi(soil, dynamic%soil%theta(1))
       do i = 1_ik, n
@@ -491,12 +553,13 @@ contains
       end do
       if (capture) then
          call leaf_gas_exchange_batch(n, par_arr, dynamic%leaf_temp(1:n), vpd_arr, dynamic%cas%can_co2, press, e_air, &
-                                      psi_leaf_arr, gb_arr, leaf_photo, static%pft(1:n),                  &
+                                      psi_leaf(1:n), gb_arr, leaf_photo, static%pft(1:n),                  &
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
                                       psi=dmax_psi_arr(1:n), n_at_g0=n_at_g0, n_vpd_floored=n_vpd_floored, &
                                       n_unconverged=n_unconverged, counts=counts, &
                                       a_net=a_net_arr, ci=ci_arr, cs=cs_arr,                            &
-                                      beta_stom=bstom_arr, beta_nonstom=bnstom_arr)
+                                      beta_stom=bstom_arr, beta_nonstom=bnstom_arr,                     &
+                                      structure=day%leaf, exact_skips=day%exact_skips)
          do i = 1_ik, n
             cdiag(CO_ANET,         i) = a_net_arr(i)
             cdiag(CO_AGROSS,       i) = a_gross_arr(i)
@@ -510,7 +573,7 @@ contains
             cdiag(CO_LEAF_TEMP,    i) = dynamic%leaf_temp(i)
             cdiag(CO_WOOD_TEMP,    i) = dynamic%wood_temp(i)
             cdiag(CO_LEAF_VPD,     i) = vpd_arr(i)
-            cdiag(CO_PSI_LEAF,     i) = psi_leaf_arr(i)
+            cdiag(CO_PSI_LEAF,     i) = psi_leaf(i)
             cdiag(CO_ABS_PAR,      i) = forcing%abs_par(i)
             cdiag(CO_ABS_SW,       i) = forcing%abs_sw(i)
             cdiag(CO_ABS_LW,       i) = forcing%abs_lw(i)
@@ -523,10 +586,11 @@ contains
          end do
       else
          call leaf_gas_exchange_batch(n, par_arr, dynamic%leaf_temp(1:n), vpd_arr, dynamic%cas%can_co2, press, e_air, &
-                                      psi_leaf_arr, gb_arr, leaf_photo, static%pft(1:n),                  &
+                                      psi_leaf(1:n), gb_arr, leaf_photo, static%pft(1:n),                  &
                                       static%vcmax25(1:n), static%rd25(1:n), a_gross_arr, gs_arr, rd_arr, &
                                       psi=dmax_psi_arr(1:n), n_at_g0=n_at_g0, n_vpd_floored=n_vpd_floored,  &
-                                      n_unconverged=n_unconverged, counts=counts)
+                                      n_unconverged=n_unconverged, counts=counts, structure=day%leaf,       &
+                                      exact_skips=day%exact_skips)
       end if
       do i = 1_ik, n
          gsw_ms  = gs_arr(i) / rho_mol
@@ -598,28 +662,28 @@ contains
    !   patch_heterotrophic_respiration -- Rh [umol/m2/s] from the CENTURY matrix on the patch's frozen
    ! pools (docs/science/soil_carbon.md §7, eq. (2)), so the day's fast Rh equals the daily step's
    ! pool debit by construction; xi goes to exports%xi_step for the caller to accumulate. Zero with
-   ! soil carbon off.
+   ! soil carbon off. The matrix of the day's pools is the day's (build_day_structure).
    !---~---
-   subroutine patch_heterotrophic_respiration(cfg, soil, soil_carbon, t_ground, soil_temp_root,          &
+   subroutine patch_heterotrophic_respiration(cfg, soil, soil_carbon, day, t_ground, soil_temp_root,     &
                                               theta_mean, rh, exports, surf_rel)
       type(ed_config_t),    intent(in)    :: cfg
       type(soil_profile_t), intent(in)    :: soil          ! the surface layer's retention limits
       type(soil_carbon_state_t),  intent(in)    :: soil_carbon
+      type(fast_day_t),     intent(in)    :: day             ! decomp_a, decomp_k
       real(wp),             intent(in)    :: t_ground, soil_temp_root, theta_mean
       real(wp),             intent(out)   :: rh              ! [umol/m2/s]
       type(step_exports_t), intent(inout) :: exports
       real(wp), optional,   intent(in)    :: surf_rel        ! [-] the porous layers' wetness (pools 1 and 3)
-      real(wp) :: xi(N_SOIL_POOL), a_mat(N_SOIL_POOL, N_SOIL_POOL), k_diag(N_SOIL_POOL), er(N_SOIL_POOL)
+      real(wp) :: xi(N_SOIL_POOL)
       real(wp) :: rh_kgc                                     ! [kgC/m2/day] the matrix's own currency
       if (cfg%soil_carbon%soil_carbon_on) then
          call decomposition_env_scalar(t_ground, soil_temp_root, theta_mean, soil%theta_res(1),                    &
                                   soil%theta_sat(1), soil_carbon, cfg%soil_carbon, xi, surf_rel)
-         call decomposition_transfer_matrix(soil_carbon, cfg%soil_carbon, a_mat, k_diag, er)
          !---~---
          !   The matrix returns kgC/m2/day, the pools' currency, which exports%rh_matrix_step keeps for
          ! the seam check; the canopy air gets umol/m2/s (docs/science/soil_carbon.md §7).
          !---~---
-         rh_kgc = heterotrophic_respiration(a_mat, k_diag, xi, soil_carbon)
+         rh_kgc = heterotrophic_respiration(day%decomp_a, day%decomp_k, xi, soil_carbon)
          exports%xi_step        = xi
          exports%rh_matrix_step = rh_kgc                           ! [kgC/m2/day] -- the seam's currency
          rh = rh_kgc * kgcday_2_umols                              ! [umol/m2/s]  -- what the CAS gets
@@ -638,20 +702,20 @@ contains
    ! temperature and snow ice at the air's or the triple point's, the colder (precip_enthalpy),
    ! passes down the cohorts, tallest first, each catching its share and letting go what drips or
    ! the wind unloads at its own phase and energy. A crown the snow buries has its exposed share's
-   ! leaf and wood area (crown_exposed_fraction). With the store off, all of it reaches the ground.
+   ! leaf and wood area (crown_exposed_fraction). The crowns are the day's (day%crowns). With the
+   ! store off, all of it reaches the ground.
    !---~---
-   subroutine intercept_precip(dt_fast, cfg, static, forcing, dynamic, veg_surface, through)
+   subroutine intercept_precip(dt_fast, cfg, n, day, forcing, dynamic, veg_surface, through)
       real(wp),                     intent(in)    :: dt_fast
       type(ed_config_t),            intent(in)    :: cfg
-      type(fast_static_state_t),    intent(in)    :: static
+      integer(ik),                  intent(in)    :: n          ! the cohorts
+      type(fast_day_t),             intent(in)    :: day
       type(fast_forcing_t),         intent(in)    :: forcing
       type(fast_dynamic_state_t),   intent(in)    :: dynamic
       type(canopy_water_out_t),     intent(inout) :: veg_surface
       type(precip_stream_t),        intent(out)   :: through   ! the rain and snow that reach the ground
       type(precip_stream_t)    :: top
       type(canopy_water_law_t) :: law
-      integer(ik) :: n
-      n = static%n
       call alloc_canopy_water_out(veg_surface, n)   ! every cohort's catch and cover at zero
       top = precip_stream_t(rain=forcing%rainfall, snow=forcing%snowfall,                                       &
                             rain_h=precip_enthalpy(1.0_wp, 0.0_wp, forcing%air_temp),                           &
@@ -663,14 +727,8 @@ contains
                                   unload_length=cfg%canopy_snow_unload_length)
          call canopy_interception(n, top, dynamic%leaf_surf_water, dynamic%wood_surf_water,                     &
                                   dynamic%leaf_surf_fliq, dynamic%wood_surf_fliq, dynamic%leaf_temp,            &
-                                  dynamic%wood_temp, static%lai, static%wai,                                    &
-                                  cfg%pft%leaf_intercept_k(static%pft(1:n)),                                    &
-                                  cfg%pft%wood_intercept_k(static%pft(1:n)),                                    &
-                                  cfg%pft%leaf_surf_water_max(static%pft(1:n)),                                 &
-                                  cfg%pft%wood_surf_water_max(static%pft(1:n)),                                 &
-                                  cfg%pft%leaf_surf_snow_max(static%pft(1:n)),                                  &
-                                  cfg%pft%wood_surf_snow_max(static%pft(1:n)), law, forcing%wind, dt_fast,      &
-                                  veg_surface, through)
+                                  dynamic%wood_temp, day%crowns, law, forcing%wind, dt_fast, veg_surface,       &
+                                  through, day%exact_skips)
       end if
    end subroutine intercept_precip
 
@@ -679,13 +737,14 @@ contains
    ! radiation, heat capacities and the start-of-step temperatures
    ! (docs/science/vegetation_energy_dynamics.md), and its surface-water evaporation conductances.
    !---~---
-   subroutine tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, aero, rho, cp_cas, tissue, veg_surface, plant,   &
-                                  n_negative)
+   subroutine tissue_coefficients(dt_fast, cfg, static, forcing, dynamic, psi_leaf, aero, rho, cp_cas, tissue,          &
+                                  veg_surface, plant, n_negative)
       real(wp),                     intent(in)    :: dt_fast
       type(ed_config_t),            intent(in)    :: cfg
       type(fast_static_state_t),    intent(in)    :: static
       type(fast_forcing_t),         intent(in)    :: forcing
       type(fast_dynamic_state_t),   intent(in)    :: dynamic
+      real(wp),                     intent(in)    :: psi_leaf(:)   ! [MPa] each cohort's leaf potential at state^n
       type(aero_out_t),             intent(in)    :: aero
       real(wp),                     intent(in)    :: rho, cp_cas   ! [kg/m3], [J/kg/K] the canopy air's
       type(plant_energy_env_t),     intent(inout) :: tissue
@@ -737,11 +796,7 @@ contains
          ! ed_soil_water). A leaf drier than the air stops losing water at the potential where the two
          ! meet. It is read once per step, as the stomatal control reads the potential.
          !---~---
-         tissue%leaf_humidity(i) = kelvin_humidity(leaf_node_psi(dynamic%leaf_water_mass(i), static%bleaf(i),    &
-                                                                  dynamic%wood_water_mass(i), static%bwood_water(i), &
-                                                                  static%height(i),                               &
-                                                                  cfg%pft%hydraulics%pft(static%pft(i))),         &
-                                                    dynamic%leaf_temp(i))
+         tissue%leaf_humidity(i) = kelvin_humidity(psi_leaf(i), dynamic%leaf_temp(i))
          tissue%t_wood0(i) = dynamic%wood_temp(i)
          !---~---
          !   Each tissue's surface water at the step's start, at its temperature and phase
@@ -1000,7 +1055,7 @@ contains
    ! flows, its faces and end-of-step water, and the free water's; the per-layer face closure;
    ! root uptake by layer and by cohort with the enthalpy it carries; sapflow and transpiration;
    ! the hydraulic diagnostics; the plant water's advective enthalpy; and the porous layers as the
-   ! ground surface's stack reads them (porous_nodes).
+   ! ground surface's stack reads them (porous_nodes), and that stack (build_surface_stack).
    !---~---
    subroutine record_water_flows(dt_fast, cfg, site, static, dynamic, water, out, frozen)
       real(wp),                   intent(in)    :: dt_fast
@@ -1015,6 +1070,8 @@ contains
       real(wp)    :: t_up_wl, u_liq_up, u_liq_leaf, u_liq_wood, sapflow_gnd, uptake_gnd, transp_gnd
       real(wp)    :: top                 ! [kg/m2] net into the top soil layer across its top face
       real(wp)    :: qloss(static%n)     ! [W/m2 ground] each cohort's uptake's liquid enthalpy, out of the soil
+      real(wp)    :: layer_uptake(site%soil_profile%n_active)   ! [kg/m2] each layer's uptake by every cohort
+      real(wp)    :: cohort_uptake(static%n)                    ! [kg/m2] each cohort's uptake from every layer
       integer(ik) :: i, k, n, nsl, soff
       n    = static%n
       nsl  = site%soil_profile%n_active
@@ -1032,6 +1089,13 @@ contains
          frozen%hydrology%runoff_enth    = fl%spill / dt_fast * internal_energy_liquid(frozen%stage%free_temp)
          frozen%hydrology%t_bot          = dynamic%soil%temp(nsl)
          frozen%hydrology%free_water1    = st%water_soil(POND)
+         !--- The roots' uptake over the step summed once by layer and by cohort, for every use below.
+         do k = 1_ik, nsl
+            layer_uptake(k) = sum(fl%uptake(k, 1:n))
+         end do
+         do i = 1_ik, n
+            cohort_uptake(i) = sum(fl%uptake(1:nsl, i))
+         end do
          frozen%hydrology%w_flux_frozen(1:nsl)   = 0.0_wp
          frozen%hydrology%w_flux_frozen(1:nsl-1) = fl%face(soff+1:soff+nsl-1) / (rho_h2o * dt_fast)
          do k = 1_ik, nsl
@@ -1054,7 +1118,7 @@ contains
             if (k == nsl)   f_out = fl%drain
             if (k == 1_ik)  f_in  = top - fl%evap
             face_resid = face_resid + abs((frozen%hydrology%theta1(k) - dynamic%soil%theta(k))           &
-                                          * site%soil_profile%dz(k) * rho_h2o - (f_in - f_out - sum(fl%uptake(k, 1:n))))
+                                          * site%soil_profile%dz(k) * rho_h2o - (f_in - f_out - layer_uptake(k)))
          end do
          associate (ledger => out%report%ledgers%soil_face_mass)
             ledger%resid   = face_resid
@@ -1073,8 +1137,8 @@ contains
          frozen%roots%uptake = sum(fl%uptake(1:nsl, 1:n)) / dt_fast
          do k = 1_ik, nsl
             u_liq_soil_k(k) = internal_energy_liquid(dynamic%soil%temp(k))
-            frozen%roots%root_share(k) = sum(fl%uptake(k, 1:n))
-            frozen%roots%root_heat(k)  = sum(fl%uptake(k, 1:n)) * u_liq_soil_k(k) / dt_fast
+            frozen%roots%root_share(k) = layer_uptake(k)
+            frozen%roots%root_heat(k)  = layer_uptake(k) * u_liq_soil_k(k) / dt_fast
          end do
          share_tot = sum(frozen%roots%root_share(1:nsl))
          if (share_tot > tiny_num) then
@@ -1085,7 +1149,7 @@ contains
          do i = 1_ik, n
             qloss(i) = sum(fl%uptake(1:nsl, i) * u_liq_soil_k(1:nsl)) / dt_fast
             frozen%plant%sapflow_frozen(i) = fl%sapflow(i) / (max(static%nplant(i), tiny_num) * dt_fast)
-            frozen%plant%uptake_frozen(i)  = sum(fl%uptake(1:nsl, i)) / (max(static%nplant(i), tiny_num) * dt_fast)
+            frozen%plant%uptake_frozen(i)  = cohort_uptake(i) / (max(static%nplant(i), tiny_num) * dt_fast)
             frozen%tissue%transp_net(i)    = fl%transp(i) / dt_fast
          end do
          frozen%tissue%transp_held = .true.
@@ -1119,7 +1183,7 @@ contains
             u_liq_leaf = internal_energy_liquid(dynamic%leaf_temp(i))
             u_liq_wood = internal_energy_liquid(dynamic%wood_temp(i))
             sapflow_gnd = fl%sapflow(i) / dt_fast                                  ! [kg/m2 ground/s]
-            uptake_gnd  = sum(fl%uptake(1:nsl, i)) / dt_fast
+            uptake_gnd  = cohort_uptake(i) / dt_fast
             transp_gnd  = fl%transp(i) / dt_fast
             frozen%tissue%qwflux_wl(i)  = sapflow_gnd * u_liq_up - (sapflow_gnd - transp_gnd) * u_liq_leaf
             frozen%tissue%q_wood_net(i) = qloss(i) - uptake_gnd * u_liq_wood                                    &
@@ -1129,6 +1193,8 @@ contains
          end do
       end associate
       call porous_nodes(cfg%ground_surface, dt_fast, water, frozen)
+      !--- The ground surface is now whole for the step: its stack, which every evaluation of the march reads.
+      call build_surface_stack(frozen%ground, frozen%stack)
    end subroutine record_water_flows
 
    !---~---

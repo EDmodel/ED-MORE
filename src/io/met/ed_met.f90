@@ -42,6 +42,21 @@ module ed_met
    public :: met_open, met_check_span, met_open_co2, met_co2, met_cursor_init, met_advance, met_instant, met_close, met_prefetch
    public :: met_read_ahead
    public :: met_at_site, met_to_cas_top, cas_top_wind_factor, tq_height_pressure, forcing_reference, reference_floor_binds
+   public :: forcing_heights_t, forcing_heights
+
+   !---~---
+   !   What the forcing's heights make of a patch whose canopy-air top, displacement and roughness
+   ! the day fixes (forcing_heights): the factor that takes the forcing's wind to the canopy-air
+   ! top (cas_top_wind_factor), where the surface layer takes the forcing and the ratio of its wind
+   ! there to the top's (forcing_reference), and whether the surface layer's floor holds the sensor.
+   !---~---
+   type :: forcing_heights_t
+      real(wp) :: factor_top     = 1.0_wp    ! [-] the wind at the canopy-air top over the forcing's
+      real(wp) :: wind_ref_ratio = 1.0_wp    ! [-] the wind at zref_wind over the wind at the top
+      real(wp) :: zref_wind      = 0.0_wp    ! [m] above the ground
+      real(wp) :: zref_scalar    = 0.0_wp    ! [m] above the ground
+      logical  :: ref_floored    = .false.   ! reference_floor_binds
+   end type forcing_heights_t
    public :: cosz_reconstruct_factor, disaggregate_sw
 
    integer(ik), parameter :: N_COSZ_SUB   = 10_ik      ! sub-samples per forcing interval for <cosz>_win
@@ -641,6 +656,18 @@ contains
          p = dry_adiabat_pressure(p_surface, dry_adiabat_temperature(t_air, -f%tq_height), f%tq_height, shv)
    end function tq_height_pressure
 
+   !--- A patch's forcing_heights_t, from the same arguments as cas_top_wind_factor's.
+   pure function forcing_heights(f, z_top, displace, rough, site_displace) result(h)
+      type(forcing_params_t), intent(in) :: f
+      real(wp),               intent(in) :: z_top, displace, rough, site_displace   ! [m]
+      type(forcing_heights_t)            :: h
+      real(wp) :: wind_factor
+      h%factor_top = cas_top_wind_factor(f, z_top, displace, rough, site_displace)
+      call forcing_reference(f, z_top, displace, rough, site_displace, wind_factor, h%zref_wind, h%zref_scalar)
+      h%wind_ref_ratio = wind_factor / h%factor_top
+      h%ref_floored    = reference_floor_binds(f, rough, site_displace)
+   end function forcing_heights
+
    !---~---
    !   A forcing record at a patch's canopy-air top: wind (and its vector) by the patch's factor,
    ! temperature along the dry adiabat from the forcing's temperature height (its declared_offset
@@ -648,19 +675,25 @@ contains
    ! air under that temperature from where the forcing's is (the ground, or a reanalysis's zero
    ! plane); air density re-derived, so the record is one parcel of air at the top. Humidity is
    ! conserved and the radiation and precipitation are unchanged; the rain/snow split is made from
-   ! this record's temperature where the column's forcing is filled (fill_forcing).
+   ! this record's temperature where the column's forcing is filled (fill_forcing). A caller that
+   ! keeps the patch's factor (forcing_heights) passes it.
    !---~---
-   pure function met_to_cas_top(met, f, z_top, displace, rough, site_displace) result(top)
+   pure function met_to_cas_top(met, f, z_top, displace, rough, site_displace, factor_top) result(top)
       type(met_forcing_t),    intent(in) :: met
       type(forcing_params_t), intent(in) :: f
       real(wp),               intent(in) :: z_top          ! [m] canopy-air top, above the ground
       real(wp),               intent(in) :: displace       ! [m] zero-plane displacement
       real(wp),               intent(in) :: rough          ! [m] roughness length (> 0)
       real(wp),               intent(in) :: site_displace  ! [m] the site's mean displacement (declared_offset)
+      real(wp), optional,     intent(in) :: factor_top     ! [-] cas_top_wind_factor of the same arguments
       type(met_forcing_t) :: top
       real(wp) :: factor, z_t, z_s
       top    = met
-      factor = cas_top_wind_factor(f, z_top, displace, rough, site_displace)
+      if (present(factor_top)) then
+         factor = factor_top
+      else
+         factor = cas_top_wind_factor(f, z_top, displace, rough, site_displace)
+      end if
       top%wind = factor * met%wind
       if (met%has_wind_vector) then
          top%wind_u = factor * met%wind_u
