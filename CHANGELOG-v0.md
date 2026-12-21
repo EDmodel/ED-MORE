@@ -609,20 +609,20 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   06 and 28 % at Toolik, and the fast step's by 2 %, 4 % and 13 %. With a texture per soil layer (BCI,
   seven layers), fast nodes' own balances were left unsolved 6.9 million times in a year and the water
   network took 91 % of the fast step. With each face started from its last head it takes 46 %, the
-  unsolved balances fall to 28,000, and the year runs 4.3 times faster. In the march, a dry tissue's
-  step response is read off its line in the canopy-air temperature: with no surface water and its
-  transpiration held, a tissue's balance is linear in that temperature, so its lines are taken once a
-  step, and every evaluation of either integrator reads a cohort whose wood and leaf are on them and
-  whose leaf is below its dew edge there, which is the balance itself to round-off; any other cohort is
-  relaxed as before. Each implicit stage's canopy-air Newton is held to a tenth of the march's error
-  tolerance instead of 50 J/kg and 1e-6 kg/kg: at the defaults about 60 J/kg, and 4e-6 kg/kg in warm,
-  moist air and 6e-7 in cold, dry air; a tighter `rtol` or `atol_scale` now tightens it too. A partly
-  frozen layer's temperature is sought from its temperature at the step's start, in one or two
+  unsolved balances fall to 28,000, and the year runs 4.3 times faster.
+  In the march, a dry tissue's step response is read off its line in the canopy-air temperature: with no
+  surface water and its transpiration held, a tissue's balance is linear in that temperature, so its lines
+  are taken once a step, and every evaluation of either integrator reads a cohort whose wood and leaf are
+  on them and whose leaf is below its dew edge there, which is the balance itself to round-off; any other
+  cohort is relaxed as before. Each implicit stage's canopy-air Newton is held to a tenth of the march's
+  error tolerance instead of 50 J/kg and 1e-6 kg/kg: at the defaults about 60 J/kg, and 4e-6 kg/kg in
+  warm, moist air and 6e-7 in cold, dry air; a tighter `rtol` or `atol_scale` now tightens it too. A
+  partly frozen layer's temperature is sought from its temperature at the step's start, in one or two
   iterations where it took several. Over the three, at BCI the annual means move by less than 2.2e-5
-  relative (LE, ET and H; GPP 1.5e-6), in region 06 by less than 4e-6, and at Toolik outside the
-  snowmelt days by less than 3e-5, except H and NEE, whose means are near zero (H by 5e-4 W/m2, NEE by
-  2.3e-4 relative). The fast step's thread time falls by a further 7 % at BCI, 5 % in region 06 and
-  23 % at Toolik.
+  relative (LE, ET and H; GPP 1.5e-6), in region 06 by less than 4e-6, and at Toolik outside the snowmelt
+  days by less than 3e-5, except H and NEE, whose means are near zero (H by 5e-4 W/m2, NEE by 2.3e-4
+  relative). The fast step's thread time falls by a further 7 % at BCI, 5 % in region 06 and 23 % at
+  Toolik.
 
 ### Added
 
