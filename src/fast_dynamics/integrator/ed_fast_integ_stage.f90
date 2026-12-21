@@ -212,16 +212,20 @@ contains
          call canopy_air_bflux(frozen, surf_tend, n, g_atm_heat, g_atm_vapour, g_atm_co2, enth1, mixr1, y_out%cas_co2, bf)
          !---~---
          !   The bottom face the soil solve committed (zero on the adiabatic base, the conduction
-         ! to deep_temp under the Dirichlet anchor) crosses both the soil's and the column's book.
+         ! to deep_temp under the Dirichlet anchor), + into the column, crosses both the soil's and
+         ! the column's book, and is reported as it is.
          !---~---
-         bf%soil_enth_in = surf_tend%g_top - eflux%bottom_heat
+         bf%heat_bottom  = -eflux%bottom_heat
+         bf%soil_enth_in = surf_tend%g_top + bf%heat_bottom
          bf%soil_enth_out= sum(water_heat(1:nsl)) + e_drain
          !---~---
          !   ground_rad is the tiles' radiation, cover-weighted (rnet_soil when bare). The water the
          ! network moves and the uptake carry enthalpy between tracked stores and cancel; rain and
-         ! runoff are added once at the outer level (docs/science/numerical_scheme.md §5b).
+         ! runoff are added once at the outer level (docs/science/numerical_scheme.md §5b). So the
+         ! column takes in the net radiation and the bottom face's heat, and nothing else, which
+         ! close_ledgers checks.
          !---~---
-         bf%whole_enth_in = bf%rad_net - eflux%bottom_heat
+         bf%whole_enth_in = bf%rad_net + bf%heat_bottom
          bf%drain_enth_out = e_drain
          bf%whole_enth_out = bf%whole_enth_out + e_drain
          bf%stage_unconverged = 0_ik

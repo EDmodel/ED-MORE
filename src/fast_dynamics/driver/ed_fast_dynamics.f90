@@ -27,7 +27,7 @@ module ed_fast_dynamics
    use ed_fast_integ_types,         only : fast_static_state_t, fast_dynamic_state_t, fast_forcing_t, &
                                            fast_output_t, fast_workspace_t, step_report_t, &
                                            ensure_static_capacity, ensure_dynamic_capacity, &
-                                           ensure_forcing_capacity, ensure_output_capacity, N_WORK
+                                           ensure_forcing_capacity, ensure_output_capacity, N_WORK, split_fails
    use ed_fast_integ_march,         only : surface_source_slopes_t
    use ed_fast_integ_stepper,          only : fast_step
    use ed_fast_integ_frozen,           only : build_day_structure
@@ -78,12 +78,12 @@ module ed_fast_dynamics
    !---~---
    !   What one patch's window leaves for its polygon, which folds it in patch order after the
    ! tasks: its whole-column energy and water ledgers and its face closure, the budget checks
-   ! that breached (the outflow split's among them, and apart), its work over the window's steps,
+   ! that breached (the split checks' among them, and apart), its work over the window's steps,
    ! and the numerics report's records: its post-hoc adjustments, solver counts and section times.
    !---~---
    type :: patch_result_t
       type(budget_t)        :: energy, water, face
-      integer(ik)           :: n_fail = 0_ik, n_fail_outflow = 0_ik
+      integer(ik)           :: n_fail = 0_ik, n_fail_split = 0_ik
       integer(ik)           :: work(N_WORK) = 0_ik
       type(adjustments_t)   :: adjustments
       type(solver_counts_t) :: counts
@@ -214,7 +214,7 @@ contains
    !---~---
    subroutine fast_dynamics(poly, cfg, threads, met_src, met_cur, step_start, worst_energy, worst_water,  &
                             n_budget_fail, out_bufs, run_energy_budget, run_water_budget,      &
-                            run_face_budget, patch_threads, run_work, run_outflow_fail, run_times,     &
+                            run_face_budget, patch_threads, run_work, run_split_fail, run_times,       &
                             run_counts, run_adjustments)
       type(polygon_t),      intent(inout) :: poly
       type(ed_config_t),  intent(in)      :: cfg
@@ -236,8 +236,11 @@ contains
       integer(ik),         optional, intent(in) :: patch_threads
       !--- Run-level work counts (WORK_*), every patch's steps summed, unweighted.
       integer(ik),         optional, intent(inout) :: run_work(:)
-      !--- Run-level count of the whole-column outflow splits that breached tolerance.
-      integer(ik),         optional, intent(inout) :: run_outflow_fail
+      !---~---
+      !   Run-level count of the checks of a diagnostic summed from its parts against its remainder
+      ! (the enthalpy outflow and inflow, the precipitation, NEE) that breached tolerance.
+      !---~---
+      integer(ik),         optional, intent(inout) :: run_split_fail
       !---~---
       !   The numerics report's records (docs/science/numerical_scheme.md §5c, §6b): the polygon's
       ! times (its patches' summed over the threads that ran them), the solver counts, and the
@@ -462,9 +465,9 @@ contains
          if (present(run_water_budget))  call budget_merge(run_water_budget,  site_water_budget,  1.0_wp)
          if (present(run_face_budget))   call budget_merge(run_face_budget,   site_face_budget,   1.0_wp)
       end if
-      if (present(run_outflow_fail)) then
+      if (present(run_split_fail)) then
          do ip = 1_ik, npatch
-            run_outflow_fail = run_outflow_fail + res(ip)%n_fail_outflow
+            run_split_fail = run_split_fail + res(ip)%n_fail_split
          end do
       end if
       !--- The numerics report: the adjustments, the counts and the patches' times, in patch order.
@@ -632,8 +635,8 @@ contains
          res%water          = ledgers%whole_water
          res%face           = ledgers%soil_face_mass
          res%n_fail         = ledgers%whole_energy%n_fail + ledgers%whole_water%n_fail                 &
-                              + ledgers%outflow_split%n_fail
-         res%n_fail_outflow = ledgers%outflow_split%n_fail
+                              + split_fails(ledgers)
+         res%n_fail_split   = split_fails(ledgers)
       end associate
       res%adjustments = sd%out%report%adjustments
       call add_time_since(sd%work%times, TM_SCATTER, sub_lap)
