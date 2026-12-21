@@ -251,9 +251,9 @@ module ed_diag_vars
    !--- 5. Carbon and water fluxes
    integer(ik), parameter, public :: PA_GPP                  = 29_ik  ! [umol CO2/m2/s] patch GPP rate
    integer(ik), parameter, public :: PA_NPP                  = 30_ik  ! [umol CO2/m2/s] GPP net of maintenance respiration
-   integer(ik), parameter, public :: PA_RECO                 = 31_ik  ! [umol CO2/m2/s] ecosystem respiration, NEE + GPP
+   integer(ik), parameter, public :: PA_RECO                 = 31_ik  ! [umol CO2/m2/s] ecosystem respiration, Raut + Rhet
    integer(ik), parameter, public :: PA_NEE                  = 32_ik  ! [umol CO2/m2/s] net ecosystem exchange
-   integer(ik), parameter, public :: PA_RAUT                 = 33_ik  ! [umol CO2/m2/s] autotrophic respiration, Reco - Rhet
+   integer(ik), parameter, public :: PA_RAUT                 = 33_ik  ! [umol CO2/m2/s] autotrophic resp., maintenance + growth
    !--- Respiration: the cohorts' maintenance, summed per m2 of the patch, and the soil's (Rh).
    integer(ik), parameter, public :: PA_LEAF_RESP            = 34_ik  ! [umol CO2/m2/s] leaf dark respiration
    integer(ik), parameter, public :: PA_STEM_RESP            = 35_ik  ! [umol CO2/m2/s] stem maintenance respiration
