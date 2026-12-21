@@ -656,7 +656,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   840.37, 662.19 and 224.60 mm/yr before) and the mean fluxes by less than 0.01 W/m2. The largest hourly
   change in LE is 0.1 W/m2 at BCI and 2.7 at Harvard; at Toolik 0.2 % of hours move by more than 1 W/m2,
   all in the snowmelt of May and June (by up to 13 W/m2, over an evening in June 2024). The example
-  outputs were not rerun for this change.
+  outputs were not rerun for this change. (#143)
 
 ### Added
 
@@ -1175,7 +1175,7 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   starts to dry, so its drying cuts its inflow faster than its outflow, and with only the specific storage
   to hold it, the matrix nears singular. The 2e-5 kg/m2 a 9 ms sub-step moved read as an error of
   1.3 kg/m2, ten times the tolerance, at every sub-step length. Each store's error is now the smaller of
-  its filtered and its unfiltered estimate (docs/science/soil_plant_water.md §3, "Hard cases").
+  its filtered and its unfiltered estimate (docs/science/soil_plant_water.md §3, "Hard cases"). (#143)
 
 ### Fixed
 
