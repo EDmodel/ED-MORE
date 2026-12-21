@@ -12,6 +12,9 @@
 module ed_fast_integ_stage
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    use ed_kinds,                 only : wp, ik
+   use ed_numerics_diagnostics,  only : solver_counts_t, tally, SC_CAS_SOLVE, SC_CAS_NEWTON, SC_CAS_EVAL,         &
+                                        SC_CAS_UNCONVERGED, SC_SOIL_HEAT_SOLVE, SC_SOIL_HEAT_NEWTON,             &
+                                        SC_SOIL_HEAT_EVAL, SC_SOIL_HEAT_UNCONVERGED, SC_PHASE_INVERSION
    use ed_constants,             only : tiny_num, cp_vap, tsupercool_vap
    use ed_soil_heat,             only : soil_heat_env_t, soil_heat_out_t, soil_energy_step_implicit, &
                                         set_soil_heat_env
@@ -76,7 +79,7 @@ contains
    ! stage's fluxes account for all of its change.
    !---~---
    subroutine backward_euler_stage(y, frozen, site, ec, n, nsl, dt, slopes, y_out, surf_tend, bf,             &
-                                   eval_enthalpy, eval_mixr)
+                                   eval_enthalpy, eval_mixr, counts)
       type(march_state_t),  intent(in)  :: y
       type(frozen_t), intent(in)  :: frozen
       type(site_surface_t),  intent(in)  :: site
@@ -93,6 +96,7 @@ contains
       type(surface_tend_t),  intent(inout) :: surf_tend
       type(stage_bflux_t), optional, intent(out) :: bf  ! per-stage boundary-flux rates for the ESDIRK2 ledger
       real(wp),            optional, intent(in)  :: eval_enthalpy, eval_mixr   ! [J/kg], [kg/kg] of dry air (default y's)
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the stage's solves (ed_numerics_diagnostics)
 
       type(cas_boundary_t)       :: cas_stage   ! the CAS boundary with this stage's conductances
       type(soil_state_t) :: se
@@ -104,6 +108,7 @@ contains
       real(wp)    :: enth_e, mixr_e   ! [J/kg], [kg/kg] of dry air: the canopy air the stage is evaluated from
       integer(ik) :: newton_steps
       integer(ik) :: singular_steps
+      integer(ik) :: n_feval, n_eval, n_inversion   ! the work counts' surface and soil column evaluations
       logical     :: converged, soil_heat_open
 
       call state_init(y, n, nsl, y_out)
@@ -125,7 +130,7 @@ contains
       ! the Newton and the ledger all read these values. cas_stage carries them with mo_live cleared,
       ! so surface_derivs does not re-solve on each Newton residual evaluation.
       !---~---
-      call cas_conductances(frozen%cas, enth_e, mixr_e, g_atm_heat, g_atm_vapour, g_atm_co2)
+      call cas_conductances(frozen%cas, enth_e, mixr_e, g_atm_heat, g_atm_vapour, g_atm_co2, counts)
       cas_stage%box%atm_conductance_enthalpy = g_atm_heat
       cas_stage%box%atm_conductance_vapor = g_atm_vapour
       cas_stage%box%atm_conductance_co2 = g_atm_co2
@@ -138,7 +143,12 @@ contains
       !---~---
       call newton_surface_solve(y, cas_stage, frozen, t_ground, n, dt, dry_air_mass, g_atm_heat, g_atm_vapour, &
                                 slopes, surf_tend, enth_newton, mixr_newton, newton_steps, converged,          &
-                                first_enthalpy=enth_e, first_mixr=mixr_e, singular_steps=singular_steps)
+                                first_enthalpy=enth_e, first_mixr=mixr_e, singular_steps=singular_steps,       &
+                                n_feval=n_feval, counts=counts)
+      call tally(counts, SC_CAS_SOLVE)
+      call tally(counts, SC_CAS_NEWTON, newton_steps)
+      call tally(counts, SC_CAS_EVAL, n_feval)
+      if (.not. converged) call tally(counts, SC_CAS_UNCONVERGED)
       !---~---
       !   One box commit for all three twins, in flux form, so the budgets close for any surf_tend:
       ! CO2 rides the same box as enthalpy and vapour.
@@ -160,8 +170,13 @@ contains
       call set_soil_heat_env(nsl, surf_tend%g_top, y%theta, frozen%roots%root_heat,                              &
                              frozen%hydrology%w_flux_frozen, frozen%hydrology%drainage, frozen%hydrology%t_bot,    &
                              eforc, water_heat, e_drain)
-      call soil_energy_step_implicit(se, eforc, site%soil_profile, site%soil, dt, eflux)
+      call soil_energy_step_implicit(se, eforc, site%soil_profile, site%soil, dt, eflux, n_eval, n_inversion)
       soil_heat_open = .not. eflux%converged
+      call tally(counts, SC_SOIL_HEAT_SOLVE)
+      call tally(counts, SC_SOIL_HEAT_NEWTON, eflux%iterations)
+      call tally(counts, SC_SOIL_HEAT_EVAL, n_eval)
+      call tally(counts, SC_PHASE_INVERSION, n_inversion)
+      if (soil_heat_open) call tally(counts, SC_SOIL_HEAT_UNCONVERGED)
       !---~---
       !   [fast].debug_error stops the run when the soil heat's own budget misses by more than
       ! soil_energy_budget_atol [K] of the column's heat capacity.
@@ -230,7 +245,7 @@ contains
    !---~---
    subroutine newton_surface_solve(y, cas, frozen, t_ground, n, dt, dry_air_mass, g_atm_heat, g_atm_vapour, &
                                    slopes, surf_tend, cas_enthalpy, cas_mixr, steps, ok, first_enthalpy, first_mixr,   &
-                                   singular_steps)
+                                   singular_steps, n_feval, counts)
       type(march_state_t),   intent(in)    :: y
       type(cas_boundary_t),   intent(in)    :: cas      ! the stage's CAS boundary (its own conductances)
       type(frozen_t),  intent(in)    :: frozen   ! tissue / veg_surface / ground / snow for surface_derivs
@@ -244,6 +259,8 @@ contains
       logical,                intent(out)   :: ok         ! the balance is solved
       real(wp),     optional, intent(in)    :: first_enthalpy, first_mixr   ! [J/kg], [kg/kg] of dry air: the first iterate
       integer(ik),  optional, intent(out)   :: singular_steps   ! the steps that took the damped-diagonal fallback
+      integer(ik),  optional, intent(out)   :: n_feval          ! the surface evaluations, the slopes' probes included
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the evaluations' own work (ed_numerics_diagnostics)
 
       type(surface_state_t) :: y_stage
       real(wp)    :: H0, r0, Hk, rk, R_H, R_W, J11, J12, J21, J22, detJ, delH, delr
@@ -267,7 +284,7 @@ contains
       y_stage%cas_enthalpy = Hk
       y_stage%cas_mixr = rk
       call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                            &
-         t_ground, n, surf_tend)
+         t_ground, n, surf_tend, counts)
       nfeval = 1_ik
       R_H = dry_air_mass*(Hk - H0)/dt - surf_tend%src_enth - g_atm_heat*(cas%box%atm_enthalpy - Hk)
       R_W = dry_air_mass*(rk - r0)/dt - surf_tend%src_vap  - g_atm_vapour*(cas%box%atm_mixing_ratio  - rk)
@@ -282,7 +299,7 @@ contains
          if (.not. slopes%valid) then
             !--- Fresh slopes at most SURFACE_NEWTON_MAX times, and once more after a step on held ones.
             if (fresh > SURFACE_NEWTON_MAX .or. (fresh == SURFACE_NEWTON_MAX .and. .not. reused)) exit
-            call surface_source_slopes(Hk, rk, y%cas_co2, cas, frozen, t_ground, surf_tend, n, slopes)
+            call surface_source_slopes(Hk, rk, y%cas_co2, cas, frozen, t_ground, surf_tend, n, slopes, counts)
             nfeval = nfeval + 2_ik
             fresh = fresh + 1_ik
             reused = .false.
@@ -316,7 +333,7 @@ contains
             y_stage%cas_enthalpy = Ht
             y_stage%cas_mixr = rt
             call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                      &
-               t_ground, n, surf_tend)
+               t_ground, n, surf_tend, counts)
             nfeval = nfeval + 1_ik
             RHt = dry_air_mass*(Ht - H0)/dt - surf_tend%src_enth - g_atm_heat*(cas%box%atm_enthalpy - Ht)
             RWt = dry_air_mass*(rt - r0)/dt - surf_tend%src_vap  - g_atm_vapour*(cas%box%atm_mixing_ratio  - rt)
@@ -338,6 +355,7 @@ contains
       end do
       cas_enthalpy = Hk
       cas_mixr = rk
+      if (present(n_feval)) n_feval = nfeval
       !---~---
       !   surf_tend holds the last evaluation, which is at (Hk, rk): the start when the first test
       ! passes, else the accepted line-search trial. The caller commits the box from it.
@@ -413,7 +431,7 @@ contains
    ! evaluation there (surf_tend): how src_enth and src_vap respond to the canopy air's enthalpy
    ! and mixing ratio. Two evaluations of the surface; the set is marked held.
    !---~---
-   subroutine surface_source_slopes(Hk, rk, co2, cas, frozen, t_ground, surf_tend, n, slopes)
+   subroutine surface_source_slopes(Hk, rk, co2, cas, frozen, t_ground, surf_tend, n, slopes, counts)
       real(wp),               intent(in)    :: Hk, rk, co2
       type(cas_boundary_t),   intent(in)    :: cas
       type(frozen_t),         intent(in)    :: frozen
@@ -421,6 +439,7 @@ contains
       type(surface_tend_t),   intent(in)    :: surf_tend         ! the evaluation at (Hk, rk)
       integer(ik),            intent(in)    :: n
       type(surface_source_slopes_t), intent(inout) :: slopes
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the probes' work (ed_numerics_diagnostics)
       type(surface_state_t) :: y_stage
       type(surface_tend_t)  :: sfp
       real(wp) :: dH, dr
@@ -432,13 +451,13 @@ contains
       y_stage%cas_enthalpy = Hk + dH
       y_stage%cas_mixr = rk
       call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                            &
-         t_ground, n, sfp)
+         t_ground, n, sfp, counts)
       slopes%dsrc_enth_dh = (sfp%src_enth - surf_tend%src_enth)/dH
       slopes%dsrc_vap_dh  = (sfp%src_vap - surf_tend%src_vap)/dH
       y_stage%cas_enthalpy = Hk
       y_stage%cas_mixr = rk + dr
       call surface_derivs(y_stage, cas, frozen%tissue, frozen%veg_surface, frozen%ground,                            &
-         t_ground, n, sfp)
+         t_ground, n, sfp, counts)
       slopes%dsrc_enth_dr = (sfp%src_enth - surf_tend%src_enth)/dr
       slopes%dsrc_vap_dr  = (sfp%src_vap - surf_tend%src_vap)/dr
       slopes%valid = .true.
@@ -484,8 +503,9 @@ contains
    !---~---
    !   advance_surf_water_full -- the canopy's surface water over the full dt, the surface-water
    ! analogue of advance_plant_water: frozen interception in, b-weighted surface-water evaporation
-   ! out (the number the CAS was credited). Unclamped: update_dynamic_state clamps it and books the
-   ! overflow and deficit.
+   ! out (the number the CAS was credited). The evaporation is held to what the surface holds, so
+   ! the water ends non-negative up to round-off; update_dynamic_state's check sets that round-off
+   ! to zero. Water above a capacity stays and drips at the next capture.
    !---~---
    pure subroutine advance_surf_water_full(y, frozen, n, dt, leaf_surface_evap_bw, wood_surface_evap_bw, y_out)
       type(march_state_t),  intent(in)    :: y
@@ -496,8 +516,8 @@ contains
       type(march_state_t),  intent(inout) :: y_out
       integer(ik) :: i
       !---~---
-      !   Not floored: the caller's deficit bookkeeping must see negative surface water to credit the
-      ! shortfall to the whole-column outflow; a floor here would create that water.
+      !   Not floored here: check_surface_water, in update_dynamic_state, stops the run on a deficit
+      ! beyond round-off and sets the round-off to zero, recording it as a post-hoc adjustment.
       !---~---
       do i = 1_ik, n
          y_out%leaf_surf_water(i) = y%leaf_surf_water(i) + dt*(frozen%veg_surface%intercept_leaf(i) - leaf_surface_evap_bw(i))

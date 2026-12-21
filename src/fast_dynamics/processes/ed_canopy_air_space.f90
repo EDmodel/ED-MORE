@@ -18,7 +18,7 @@ module ed_canopy_air_space
    private
 
    public :: cas_env_t
-   public :: cas_box_time_deriv, cas_box_step_implicit, cas_condensation, cas_atm_export
+   public :: cas_box_time_deriv, cas_box_step_implicit, cas_condensation, cas_atm_export, check_cas_co2
 
    !---~---
    !   [s] e-folding time of the condensation sink, dr/dt = -(r - rsat)/TAU_COND: short against
@@ -97,6 +97,21 @@ contains
                               + env%atm_conductance_co2 * env%atm_co2))                  &
                      / (molar_capacity + dt * env%atm_conductance_co2)
    end subroutine cas_box_step_implicit
+
+   !---~---
+   !   check_cas_co2 -- the canopy air's CO2 at the step's end. The box step is implicit in the
+   ! exchange with the atmosphere, so only a biotic uptake larger than the air holds and the
+   ! atmosphere resupplies over the step can take it below zero. That is a broken balance, not
+   ! round-off, and the run stops with the start and end values, as check_surface_water does
+   ! for the canopy's surface water. A positive CO2 passes unchanged.
+   !---~---
+   subroutine check_cas_co2(co2_end, co2_start)
+      real(wp), intent(in) :: co2_end, co2_start   ! [umol/mol] at the step's end and start
+      character(len=120) :: msg
+      if (co2_end >= 0.0_wp) return
+      write(msg, '(a,2es12.4)') 'canopy air: CO2 ended below zero (end, start) [umol/mol]:', co2_end, co2_start
+      error stop trim(msg)
+   end subroutine check_cas_co2
 
    !---~---
    !   The smooth condensation sink (dew, fog): supersaturated canopy air relaxes to saturation

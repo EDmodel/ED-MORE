@@ -7,6 +7,7 @@
 !---~---
 module ed_fast_integ_radiation
    use ed_kinds,             only : wp, ik
+   use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_RADIATION_SKIP
    use ed_constants,         only : tiny_num, par_w_2_umol, stefan_boltzmann
    use ed_config,            only : ed_config_t
    use ed_pft_params,        only : N_RAD_BAND_DEFAULT, RAD_VIS, RAD_NIR, RAD_LW
@@ -37,7 +38,7 @@ contains
    ! Cohorts arrive tallest first and the solver takes them bottom to top, in static%order, so
    ! outputs go back through it.
    !---~---
-   subroutine canopy_ground_radiation(cfg, static, dynamic, ground, surface, crown_snow, forcing)
+   subroutine canopy_ground_radiation(cfg, static, dynamic, ground, surface, crown_snow, forcing, counts)
       type(ed_config_t),            intent(in)    :: cfg
       type(fast_static_state_t),    intent(in)    :: static     ! the cohorts (gather order, top first)
       type(fast_dynamic_state_t),   intent(in)    :: dynamic    ! the tissues' and the top soil node's temperatures
@@ -46,6 +47,7 @@ contains
       type(ground_surface_state_t), intent(in)    :: surface    ! the surface layers: which hold matter, their temperatures
       real(wp),                     intent(in)    :: crown_snow(:)  ! [-] each cohort's share its crown's snow covers
       type(fast_forcing_t),         intent(inout) :: forcing    ! the sky in; the absorbed radiation out
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the dark bands the solve skipped
       !--- The ground's surfaces top down: the water layer, the porous layers, the bare soil.
       integer(ik), parameter :: N_GROUND = N_SURFACE + 1_ik, BARE = N_GROUND
       integer(ik) :: j, i, ig, ncoh, k
@@ -58,6 +60,7 @@ contains
       real(wp)    :: beam_share(2)   ! [-] the sky's direct beam's share of each band's light (BAND_VIS, BAND_NIR)
       type(rad_env_t)           :: rf
       type(rad_out_t)           :: flux
+      integer(ik)               :: n_dark   ! the bands skipped as dark
       type(ground_optics_env_t) :: surf
       logical :: he(N_RAD_BAND_DEFAULT)
 
@@ -133,7 +136,9 @@ contains
       call canopy_radiation(cfg%pft%optics, rf, ncoh, pft_bt, hgt_bt, lai_bt, wai_bt, tleaf_bt, twood_bt, flux, &
                             snow_cover=snow_bt,                                                                 &
                             snow_reflect=[cfg%surf_snow_reflect_vis, cfg%surf_snow_reflect_nir, 0.0_wp],       &
-                            snow_transmit=[cfg%surf_snow_transmit_vis, cfg%surf_snow_transmit_nir, 0.0_wp])
+                            snow_transmit=[cfg%surf_snow_transmit_vis, cfg%surf_snow_transmit_nir, 0.0_wp],    &
+                            n_dark=n_dark)
+      call tally(counts, SC_RADIATION_SKIP, n_dark)
 
       !--- inverse-scatter: RT index j (bottom->top) maps to gather index static%order(j).
       forcing%apar = sum(flux%abs_leaf(RAD_VIS, 1:ncoh))      ! the leaves' absorbed PAR, for the diagnostics

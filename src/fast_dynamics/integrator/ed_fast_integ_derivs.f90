@@ -28,6 +28,8 @@ module ed_fast_integ_derivs
    use ed_fast_integ_march, only : surface_state_t, surface_tend_t, cas_boundary_t, march_state_t, &
                                    march_tend_t, stage_bflux_t
    use ed_site_state_vars, only : site_surface_t
+   use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_STACK_SOLVE, SC_STACK_NEWTON, SC_STACK_FALLBACK,  &
+                                       SC_STACK_SWEEP, SC_STACK_SWEEP_CAP, SC_MO_SOLVE, SC_MO_SWEEP, SC_MO_CAP
    implicit none
    private
 
@@ -42,15 +44,24 @@ contains
    ! the geometry, the reference-level state and the canopy air's dry-air density: only the
    ! stability's (T_cas, q_cas) is live. Vapour and CO2 reuse the heat transfer factor (z0q = z0h).
    !---~---
-   pure subroutine refresh_cas_conductances(cas, cas_enthalpy, cas_mixr, g_atm_heat, g_atm_vapour, g_atm_co2)
+   pure subroutine refresh_cas_conductances(cas, cas_enthalpy, cas_mixr, g_atm_heat, g_atm_vapour, g_atm_co2, counts)
       type(cas_boundary_t),   intent(in)  :: cas
       real(wp),               intent(in)  :: cas_enthalpy, cas_mixr   ! [J/kg], [kg/kg] of dry air
       real(wp),               intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the surface layer's solves and sweeps
       real(wp) :: tcas
+      integer(ik) :: n_sweep
+      logical     :: capped
       tcas = cas_enthalpy_to_temp(cas_enthalpy, cas_mixr)
       !--- The pre-pass solved at tcas too, so only the state differs from its solve.
       call canopy_air_conductances(cas%aero_cfg, cas%env, cas%geom, cas%rho_dry, tcas,                   &
-                                   mixing_ratio_to_specific_humidity(cas_mixr), g_atm_heat, g_atm_vapour, g_atm_co2)
+                                   mixing_ratio_to_specific_humidity(cas_mixr), g_atm_heat, g_atm_vapour, g_atm_co2, &
+                                   n_sweep=n_sweep, capped=capped)
+      if (present(counts)) then
+         call tally(counts, SC_MO_SOLVE)
+         call tally(counts, SC_MO_SWEEP, n_sweep)
+         if (capped) call tally(counts, SC_MO_CAP)
+      end if
    end subroutine refresh_cas_conductances
 
    !---~---
@@ -58,12 +69,13 @@ contains
    ! solve when the bundle carries live MO inputs, else the bundle's own values. One rule keeps a
    ! tendency and the boundary flux charged against it in agreement (explicit_stage_bflux, RK45).
    !---~---
-   pure subroutine cas_conductances(cas, cas_enthalpy, cas_mixr, g_atm_heat, g_atm_vapour, g_atm_co2)
+   pure subroutine cas_conductances(cas, cas_enthalpy, cas_mixr, g_atm_heat, g_atm_vapour, g_atm_co2, counts)
       type(cas_boundary_t),   intent(in)  :: cas
       real(wp),               intent(in)  :: cas_enthalpy, cas_mixr   ! [J/kg], [kg/kg] of dry air
       real(wp),               intent(out) :: g_atm_heat, g_atm_vapour, g_atm_co2
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the surface layer's solves and sweeps
       if (cas%mo_live) then
-         call refresh_cas_conductances(cas, cas_enthalpy, cas_mixr, g_atm_heat, g_atm_vapour, g_atm_co2)
+         call refresh_cas_conductances(cas, cas_enthalpy, cas_mixr, g_atm_heat, g_atm_vapour, g_atm_co2, counts)
       else
          g_atm_heat = cas%box%atm_conductance_enthalpy
          g_atm_vapour = cas%box%atm_conductance_vapor
@@ -78,7 +90,7 @@ contains
    ! (docs/science/vegetation_energy_dynamics.md eqs. (1)-(2)); the twins' tendencies are
    ! docs/science/canopy_air_space_biophysics.md eq. (1).
    !---~---
-   pure subroutine surface_derivs(y, cas, tissue, veg_surface, ground, t_ground, n, f)
+   pure subroutine surface_derivs(y, cas, tissue, veg_surface, ground, t_ground, n, f, counts)
       type(surface_state_t),        intent(in)  :: y
       type(cas_boundary_t),         intent(in)  :: cas      ! CAS <-> atmosphere boundary (a stage may pass its own conductances)
       type(plant_energy_env_t),     intent(in)  :: tissue   ! per-cohort leaf/wood energy coefficients
@@ -91,16 +103,17 @@ contains
       ! Newton solve that evaluates this many times on one record allocates them once.
       !---~---
       type(surface_tend_t),   intent(inout) :: f
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the solves' work (ed_numerics_diagnostics)
 
       real(wp)    :: tcas, qcas, qsat_c
       real(wp)    :: coh_h, coh_qw, coh_transp, coh_rnet, coh_surface_evap   ! the canopy's, into the canopy air
       type(surface_env_t) :: senv      ! the ground surface's surroundings at this evaluation
       real(wp)    :: gah_l, gaw_l, gac_l      ! the conductances this evaluation uses
       type(cas_env_t) :: cas_env
-      integer(ik) :: k
+      integer(ik) :: k, n_sweep
 
       call canopy_tissue_part(y, cas, tissue, veg_surface, n, f, tcas, qcas, qsat_c, coh_h, coh_qw, coh_transp,       &
-                              coh_surface_evap, coh_rnet)
+                              coh_surface_evap, coh_rnet, counts)
 
       !---~---
       !   The ground surface at this evaluation's canopy air and soil top, as the tissues' is at
@@ -114,7 +127,14 @@ contains
       senv%press      = cas%press
       senv%t_soil_top = t_ground
       call ground_surface_exchange(senv, f%h_ground, f%le_ground, f%g_top, f%ground_rad, f%stores, f%stack_newton,  &
-                                   f%stack_fallback, f%stack_sweep_cap)
+                                   f%stack_fallback, f%stack_sweep_cap, n_sweep)
+      if (present(counts)) then
+         call tally(counts, SC_STACK_SOLVE)
+         call tally(counts, SC_STACK_NEWTON, f%stack_newton)
+         call tally(counts, SC_STACK_FALLBACK, f%stack_fallback)
+         call tally(counts, SC_STACK_SWEEP, n_sweep)
+         call tally(counts, SC_STACK_SWEEP_CAP, f%stack_sweep_cap)
+      end if
 
       f%src_enth   = coh_h + coh_qw + f%h_ground + f%le_ground
       f%src_vap    = coh_transp + coh_surface_evap + ground%soil_evap
@@ -147,7 +167,7 @@ contains
       ! here. ESDIRK2 arrives with mo_live cleared on its stage copy, having solved once for the
       ! stage, so its Newton's residual evaluations reuse that value.
       !---~---
-      call cas_conductances(cas, y%cas_enthalpy, y%cas_mixr, gah_l, gaw_l, gac_l)
+      call cas_conductances(cas, y%cas_enthalpy, y%cas_mixr, gah_l, gaw_l, gac_l, counts)
       cas_env%atm_conductance_enthalpy = gah_l
       cas_env%atm_conductance_vapor    = gaw_l
       cas_env%atm_conductance_co2      = gac_l
@@ -155,22 +175,22 @@ contains
                                  f%d_cas_enthalpy, f%d_cas_mixr, f%d_cas_co2)
    end subroutine surface_derivs
 
-   !--- Allocate a surface-tendency record's per-cohort arrays for n cohorts, unless they are.
    !---~---
    !   The canopy's demand at one canopy-air state: each cohort's wood and leaf energy balance, its
    ! transpiration and its surface water's evaporation, without the ground, whose exchange the
    ! tissues' does not depend on (surface_derivs is this and the ground and the canopy air).
    !---~---
-   pure subroutine canopy_demand(y, cas, tissue, veg_surface, n, f)
+   pure subroutine canopy_demand(y, cas, tissue, veg_surface, n, f, counts)
       type(surface_state_t),    intent(in)    :: y
       type(cas_boundary_t),     intent(in)    :: cas
       type(plant_energy_env_t), intent(in)    :: tissue
       type(canopy_water_out_t), intent(in)    :: veg_surface
       integer(ik),              intent(in)    :: n
       type(surface_tend_t),     intent(inout) :: f
+      type(solver_counts_t), optional, intent(inout) :: counts  ! the tissue sweep's work (ed_numerics_diagnostics)
       real(wp) :: tcas, qcas, qsat_c, coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet
       call canopy_tissue_part(y, cas, tissue, veg_surface, n, f, tcas, qcas, qsat_c, coh_h, coh_qw, coh_transp,       &
-                              coh_surface_evap, coh_rnet)
+                              coh_surface_evap, coh_rnet, counts)
    end subroutine canopy_demand
 
    !---~---
@@ -181,7 +201,7 @@ contains
    ! tissues saw, and the canopy's sums.
    !---~---
    pure subroutine canopy_tissue_part(y, cas, tissue, veg_surface, n, f, tcas, qcas, qsat_c, coh_h, coh_qw,       &
-                                      coh_transp, coh_surface_evap, coh_rnet)
+                                      coh_transp, coh_surface_evap, coh_rnet, counts)
       type(surface_state_t),    intent(in)    :: y
       type(cas_boundary_t),     intent(in)    :: cas
       type(plant_energy_env_t), intent(in)    :: tissue
@@ -190,6 +210,7 @@ contains
       type(surface_tend_t),     intent(inout) :: f
       real(wp),                 intent(out)   :: tcas, qcas, qsat_c                    ! [K], [kg/kg], [kg/kg]
       real(wp),                 intent(out)   :: coh_h, coh_qw, coh_transp, coh_surface_evap, coh_rnet
+      type(solver_counts_t), optional, intent(inout) :: counts
       real(wp) :: dqdt, qsat_i, dqdt_i
       call ensure_surface_tend(f, n)
       tcas   = cas_enthalpy_to_temp(y%cas_enthalpy, y%cas_mixr)
@@ -206,9 +227,13 @@ contains
       call canopy_tissue_energy(tissue, veg_surface, tcas, qcas, qsat_c, dqdt, qsat_i, dqdt_i, cas%rho, n,            &
                                 f%leaf_temp, f%wood_temp, f%leaf_latent, f%wood_latent, f%transp_c,                  &
                                 f%leaf_surface_evap, f%wood_surface_evap, coh_h, coh_qw, coh_transp, coh_surface_evap, &
-                                coh_rnet)
+                                coh_rnet, film_cut=f%film_cut, counts=counts)
    end subroutine canopy_tissue_part
 
+   !---~---
+   !   Allocate a surface-tendency record's per-cohort arrays for n cohorts, unless they are already
+   ! allocated at that size: a Newton solve that evaluates many times on one record allocates once.
+   !---~---
    pure subroutine ensure_surface_tend(f, n)
       type(surface_tend_t), intent(inout) :: f
       integer(ik),          intent(in)    :: n
@@ -271,6 +296,7 @@ contains
       bf%stack_sweep_cap = surf_tend%stack_sweep_cap
       bf%veg_surface_evap = sum(surf_tend%leaf_surface_evap(1:n)) + sum(surf_tend%wood_surface_evap(1:n))
       bf%leaf_dew      = -sum(min(surf_tend%leaf_surface_evap(1:n), 0.0_wp))
+      bf%film_cut      = surf_tend%film_cut
       bf%h_canopy      = surf_tend%h_canopy
       bf%h_ground      = surf_tend%h_ground
       !---~---
@@ -292,7 +318,7 @@ contains
    ! rates and the leaves transpire what the network gave them, so every stage sees the same water
    ! (docs/science/soil_plant_water.md §4, docs/science/numerical_scheme.md §5b).
    !---~---
-   pure subroutine march_derivs(y, frozen, site, n, nsl, f, sf_out)
+   pure subroutine march_derivs(y, frozen, site, n, nsl, f, sf_out, counts)
       type(march_state_t),  intent(in)  :: y
       type(frozen_t), intent(in)  :: frozen
       type(site_surface_t),  intent(in)  :: site
@@ -304,6 +330,7 @@ contains
       ! backward_euler_stage's surf_tend serves ESDIRK2's).
       !---~---
       type(surface_tend_t),  intent(out), optional :: sf_out
+      type(solver_counts_t), intent(inout), optional :: counts   ! the solves' work (ed_numerics_diagnostics)
 
       type(surface_state_t)      :: y_stage
       type(surface_tend_t)       :: surf_tend
@@ -324,7 +351,7 @@ contains
       y_stage%cas_mixr = y%cas_mixr
       y_stage%cas_co2 = y%cas_co2
       call surface_derivs(y_stage, frozen%cas, frozen%tissue, frozen%veg_surface, frozen%ground,                 &
-                          t_ground, n, surf_tend)
+                          t_ground, n, surf_tend, counts)
       f%d_cas_enthalpy = surf_tend%d_cas_enthalpy
       f%d_cas_mixr = surf_tend%d_cas_mixr
       f%d_cas_co2 = surf_tend%d_cas_co2

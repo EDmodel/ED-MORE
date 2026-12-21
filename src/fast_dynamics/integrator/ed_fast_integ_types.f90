@@ -17,6 +17,8 @@ module ed_fast_integ_types
                                      ground_surface_state_t, ground_store_t, set_cas_air
    use ed_biogeochem_params,   only : N_SOIL_POOL
    use ed_budget_check, only : budget_t
+   use ed_numerics_diagnostics, only : adjustments_t, solver_counts_t
+   use ed_timer, only : timer_t
    use ed_canopy_aerodynamics, only : aero_args_t, aero_out_t, ensure_aero_out_capacity
    use ed_plant_energy,   only : plant_energy_env_t
    use ed_canopy_water,   only : canopy_water_out_t
@@ -44,6 +46,7 @@ module ed_fast_integ_types
              WORK_AERO_GROUND_STAB_CAP, WORK_AERO_COHORT_WIND_FLOOR, WORK_AERO_GBH_FLOOR, WORK_LEAF_AT_G0, &
              WORK_LEAF_VPD_FLOOR, WORK_LEAF_UNCONVERGED, WORK_WATER_NEG_READ, WORK_TISSUE_OVERFULL, WORK_AERO_REF_HEIGHT_FLOOR
    public :: ensure_static_capacity, ensure_dynamic_capacity, ensure_forcing_capacity, ensure_output_capacity
+   public :: ensure_report_records
    public :: frozen_t
    public :: alloc_static_state, alloc_dynamic_state   ! used only by the tests
 
@@ -389,7 +392,7 @@ module ed_fast_integ_types
       !   The whole-column water budget's other terms over the step (docs/science/diagnostics.md
       ! §4, The budgets): the surface water's net capture of the rain and snow, the pond's
       ! infiltration into the ground, the water layer's melt and sublimation, the tissue water the
-      ! slow step shed, the surface water above capacity that the update removed, and the change
+      ! slow step shed, the surface water above capacity that dripped at its capture, and the change
       ! of every store; and four stores at the step's end.
       !---~---
       real(wp)       :: intercept_export    = 0.0_wp   ! [kg/m2] over this dt_fast
@@ -415,10 +418,9 @@ module ed_fast_integ_types
       !---~---
       !   The whole-column energy budget's other terms over the step: the heat through the soil
       ! column's bottom (+ up, into it), the enthalpy the rain and snow carried in and the
-      ! enthalpy the outflows carried out (runoff, drainage, the surface water's overflow and the
-      ! exported vapour's beyond LE), and the change of the soil's, the canopy's (its air and
-      ! tissues) and the ground's surface layers' stores; and the sensible heat from the canopy
-      ! and the ground to the canopy air.
+      ! enthalpy the outflows carried out (runoff, drainage and the exported vapour's beyond LE),
+      ! and the change of the soil's, the canopy's (its air and tissues) and the ground's surface
+      ! layers' stores; and the sensible heat from the canopy and the ground to the canopy air.
       !---~---
       real(wp)       :: heat_bottom_export  = 0.0_wp   ! [J/m2] over this dt_fast
       real(wp)       :: precip_enth_export  = 0.0_wp   ! [J/m2] over this dt_fast
@@ -453,6 +455,11 @@ module ed_fast_integ_types
       ! ESDIRK2.
       !---~---
       real(wp)             :: theta_ood_max = 0.0_wp   ! [m3/m3] max excursion outside [theta_res, theta_sat]
+      !---~---
+      !   The post-hoc adjustments the steps made (ed_numerics_diagnostics), summed over the
+      ! patch's window: the report is cleared when the window starts.
+      !---~---
+      type(adjustments_t)  :: adjustments
    end type step_report_t
 
    !---~---
@@ -512,6 +519,15 @@ module ed_fast_integ_types
       type(frozen_t)        :: frozen                        ! the frozen record (prepare_frozen resets it)
       type(march_state_t)  :: y_march, y_new, y_err, y_lo   ! the ESDIRK2 march's state and trial step
       type(esdirk2_stages_t)    :: stages                        ! the ESDIRK2 step's stages
+      !---~---
+      !   This thread's solver counts and patch-level times over the window, which the driver
+      ! sums after the patch loop: records of their own, apart from the physics. times%on is the
+      ! numerics report's switch. Off, the clock is not read, counts stays unallocated, which makes
+      ! it an absent argument to every solve so that nothing is counted, and no adjustment is
+      ! recorded (ensure_report_records).
+      !---~---
+      type(solver_counts_t), allocatable :: counts
+      type(timer_t)         :: times
    end type fast_workspace_t
 
 contains
@@ -653,6 +669,18 @@ contains
    !   Grow-only capacity of the per-cohort outputs, the aerodynamics' and, with `capture`, the
    ! diagnostic rows; every writer loops to n.
    !---~---
+   !---~---
+   !   The numerics report's records for a step: the solver counts allocated, and the step's and the
+   ! water network's adjustments switched, as times%on says.
+   !---~---
+   subroutine ensure_report_records(work, out)
+      type(fast_workspace_t), intent(inout) :: work
+      type(fast_output_t),    intent(inout) :: out
+      if (work%times%on .and. .not. allocated(work%counts)) allocate(work%counts)
+      out%report%adjustments%on = work%times%on
+      work%water%adjustments%on = work%times%on
+   end subroutine ensure_report_records
+
    subroutine ensure_output_capacity(out, n, capture)
       type(fast_output_t), intent(inout) :: out
       integer(ik),         intent(in)    :: n

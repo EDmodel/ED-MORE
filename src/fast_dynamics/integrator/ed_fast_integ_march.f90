@@ -145,6 +145,7 @@ module ed_fast_integ_march
       real(wp) :: cond           = 0.0_wp     ! [kg/m2/s]  smooth condensation sink (dew) draining CAS supersat
       real(wp) :: cond_enth      = 0.0_wp     ! [W/m2]     liquid enthalpy the sink debited from the CAS
       real(wp) :: ground_rad     = 0.0_wp     ! [W/m2]     the ground's net radiation, snow's and bare soil's
+      real(wp) :: film_cut       = 0.0_wp     ! [kg/m2/s]  the surface water's evaporation its supply cut (reporting)
       type(store_exchange_t) :: stores        ! [W/m2], [kg/m2/s] each surface store's exchange (0 without it)
       integer(ik) :: stack_newton   = 0_ik    ! the ground surface stack's Newton iterations (surface_stack_balance)
       integer(ik) :: stack_fallback = 0_ik    ! 1 if it fell back to Gauss-Seidel sweeps
@@ -253,6 +254,7 @@ module ed_fast_integ_march
       integer(ik) :: soil_heat_unconverged = 0_ik ! 1 if the stage's soil-heat Newton did not converge
       real(wp) :: veg_surface_evap = 0.0_wp                      ! [kg/m2/s] leaf and wood surface water evaporated (dew < 0)
       real(wp) :: leaf_dew = 0.0_wp                              ! [kg/m2/s] dew formed on the leaves (> 0)
+      real(wp) :: film_cut = 0.0_wp                              ! [kg/m2/s] surface-water evaporation its supply cut
       real(wp) :: h_canopy     = 0.0_wp                          ! [W/m2]    the leaves' and wood's sensible heat to the CAS
       real(wp) :: h_ground     = 0.0_wp                          ! [W/m2]    the ground's (layers, soil) sensible heat to the CAS
       !---~---
@@ -300,6 +302,7 @@ module ed_fast_integ_march
       integer(ik) :: soil_heat_unconverged = 0_ik
       real(wp) :: veg_surface_evap    = 0.0_wp    ! [kg/m2] leaf and wood surface water evaporated (dew < 0)
       real(wp) :: leaf_dew            = 0.0_wp    ! [kg/m2] dew formed on the leaves
+      real(wp) :: film_cut            = 0.0_wp    ! [kg/m2] surface-water evaporation its supply cut (an adjustment)
       real(wp) :: h_canopy     = 0.0_wp    ! [J/m2]  the leaves' and wood's sensible heat to the CAS
       real(wp) :: h_ground     = 0.0_wp    ! [J/m2]  the ground's (its layers, soil) sensible heat to the CAS
       real(wp) :: atm_heat_out = 0.0_wp    ! [J/m2]  net CAS -> atmosphere sensible-heat export (reported H)
@@ -524,6 +527,7 @@ contains
       acc%soil_heat_unconverged = s2%soil_heat_unconverged + s3%soil_heat_unconverged
       acc%veg_surface_evap = b2*s2%veg_surface_evap + b3*s3%veg_surface_evap
       acc%leaf_dew         = b2*s2%leaf_dew + b3*s3%leaf_dew
+      acc%film_cut         = b2*s2%film_cut + b3*s3%film_cut
       acc%h_canopy      = b2*s2%h_canopy      + b3*s3%h_canopy
       acc%h_ground      = b2*s2%h_ground      + b3*s3%h_ground
       acc%atm_heat_out  = b2*s2%atm_heat_out  + b3*s3%atm_heat_out
@@ -578,6 +582,7 @@ contains
       acc%soil_heat_unconverged = acc%soil_heat_unconverged + s%soil_heat_unconverged
       acc%veg_surface_evap = acc%veg_surface_evap + s%veg_surface_evap
       acc%leaf_dew         = acc%leaf_dew + s%leaf_dew
+      acc%film_cut         = acc%film_cut + s%film_cut
       acc%h_canopy      = acc%h_canopy      + s%h_canopy
       acc%h_ground      = acc%h_ground      + s%h_ground
       acc%atm_heat_out  = acc%atm_heat_out  + s%atm_heat_out

@@ -8,7 +8,7 @@
 module ed_met_default
    use iso_c_binding, only : c_int, c_size_t
    use ed_kinds, only : wp, ik
-   use ed_time, only : ed_time_t, time_units_base, seconds_between, time_advance_seconds, time_to_string
+   use ed_calendar, only : ed_time_t, time_units_base, seconds_between, time_advance_seconds, time_to_string
    use ed_radiation_lib,    only : SWPART_PASSTHROUGH
    use ed_forcing_params,   only : GRIDMATCH_NEAREST, LW_SYNTHESIZE, METAVG_BEGIN
    use ed_met_types, only : met_record_t, met_source_t, HUMIDITY_QAIR, HUMIDITY_RHAIR,      &

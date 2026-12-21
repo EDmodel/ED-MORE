@@ -9,6 +9,9 @@
 !---~---
 module ed_plant_energy
    use ed_kinds,              only : wp, ik
+   use ed_numerics_diagnostics, only : solver_counts_t, tally, SC_TISSUE_SWEEP, SC_TISSUE_COHORT, SC_TISSUE_LINE, &
+                                       SC_TISSUE_WET, SC_TISSUE_PLATEAU, SC_TISSUE_DEW, SC_TISSUE_UNHELD,           &
+                                       SC_FILM_PASS, SC_DEW_PASS
    use ed_constants,          only : tiny_num, latent_heat_vap_3ple, cp_liq, t_3ple
    use ed_therm_lib,          only : enthalpy_vapor, tissue_surface_state, internal_energy_ice
    use ed_canopy_water,       only : canopy_water_out_t
@@ -170,7 +173,8 @@ contains
    elemental pure subroutine tissue_energy_balance(abs_sw, abs_lw, q_extra, h_coeff, dry, wet, f_wet,          &
                                                    t_cas, t_parent, store_hcap_per_dt, t_store0, melt_room,  &
                                                    freeze_room, dt_temp, t_store, transp, surface_evap, dh,  &
-                                                   latent, dew)
+                                                   latent, dew, film_cut, n_dew_retake, n_film_retake, plateau,  &
+                                                   dew_edge)
       real(wp), intent(in)  :: abs_sw     ! [W/m2]   absorbed shortwave
       real(wp), intent(in)  :: abs_lw     ! [W/m2]   net longwave, the two-stream's at the start-of-step temperatures
       !---~---
@@ -200,11 +204,20 @@ contains
       real(wp), intent(out) :: latent     ! [W/m2]   the heat its store gains beyond its temperature: what melted its surface water
                                           !          (froze it if < 0), and what a held latent flux left in it
       type(dew_pathway_t), intent(in), optional :: dew   ! the dry share's pathway where its surface is saturated
+      !---~---
+      !   What the balance did, for the numerics report (ed_numerics_diagnostics): the surface
+      ! water's evaporation its supply cut [kg/m2/s], the relaxations retaken on the dew
+      ! curve and the held pathway, whether the tissue reached its surface water's plateau, and
+      ! whether the leaf's dry share went past its dew edge.
+      !---~---
+      real(wp),    intent(out), optional :: film_cut
+      integer(ik), intent(out), optional :: n_dew_retake, n_film_retake
+      logical,     intent(out), optional :: plateau, dew_edge
       real(wp) :: les_dry, ler_dry, les_wet, ler_wet, denom
       real(wp) :: numer, dt_avg, demand, ratio, dratio
       real(wp) :: les_free, ler_free, curve, dcurve, m_stom, m_surf
       logical  :: on_plateau, dew_on, dew_taken
-      integer(ik) :: pass
+      integer(ik) :: pass, dew_retakes, film_retakes
       les_wet = f_wet * wet%slope
       ler_wet = f_wet * wet%ref
       les_dry = (1.0_wp - f_wet) * dry%slope
@@ -214,6 +227,10 @@ contains
       dew_on = .false.
       if (present(dew)) dew_on = dew%on .and. f_wet < 1.0_wp
       dew_taken = .false.
+      dew_retakes  = 0_ik
+      film_retakes = 0_ik
+      if (present(film_cut)) film_cut = 0.0_wp
+      if (present(dew_edge)) dew_edge = .false.
 
       !---~---
       !   Coupling conductance (denom, without the tissue's own inertia) and forcing (numer) of
@@ -243,6 +260,7 @@ contains
             numer   = abs_sw + abs_lw + q_extra - (ler_dry + ler_wet)
             call relax_tissue(numer, denom, store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room, freeze_room,  &
                               dt_temp, dt_avg, latent, on_plateau)
+            dew_retakes = dew_retakes + 1_ik
          end do
       end if
       !---~---
@@ -274,9 +292,16 @@ contains
             numer   = abs_sw + abs_lw + q_extra - (ler_dry + ler_wet)
             call relax_tissue(numer, denom, store_hcap_per_dt, t_store0, t_cas, t_parent, melt_room, freeze_room, &
                               dt_temp, dt_avg, latent, on_plateau)
+            film_retakes = film_retakes + 1_ik
          end do
+         if (present(plateau)) plateau = latent /= 0.0_wp
          latent = latent + (ler_wet + les_wet * dt_avg) - surface_evap * wet%h_vap
+         if (present(film_cut)) film_cut = demand - surface_evap
+      else
+         if (present(plateau)) plateau = latent /= 0.0_wp
       end if
+      if (present(n_dew_retake))  n_dew_retake  = dew_retakes
+      if (present(n_film_retake)) n_film_retake = film_retakes
       t_store   = t_cas + dt_temp
       if (on_plateau) t_store = t_3ple     ! the step ends on the plateau, exactly
       transp    = (ler_free + les_free * dt_avg) / dry%h_vap
@@ -290,6 +315,7 @@ contains
          !---~---
          call dew_curve(dew, dry, f_wet, dt_avg, curve, dcurve, m_stom, m_surf)
          if (dew_taken .or. m_surf /= 0.0_wp) then
+            if (present(dew_edge)) dew_edge = .true.
             transp = (1.0_wp - f_wet) * m_stom
             surface_evap = surface_evap + (1.0_wp - f_wet) * m_surf
             latent = latent + (ler_dry + les_dry * dt_avg) - curve
@@ -490,7 +516,7 @@ contains
    pure subroutine canopy_tissue_energy(env, veg_surface, t_cas, q_cas, qsat_cas, dqsat_dt, qsat_ice, dqsat_ice_dt,  &
                                         rho, n, leaf_temp, wood_temp, leaf_latent, wood_latent, transp,              &
                                         leaf_surface_evap, wood_surface_evap, h_canopy, qw_canopy, transp_canopy,    &
-                                        veg_surface_evap, rnet_canopy)
+                                        veg_surface_evap, rnet_canopy, film_cut, counts)
       type(plant_energy_env_t), intent(in)    :: env    ! the cohorts' energy-balance inputs
       type(canopy_water_out_t), intent(in)    :: veg_surface   ! the surface water's wetted fractions, conductances, capture
       real(wp),                 intent(in)    :: t_cas      ! [K]       canopy-air temperature
@@ -509,12 +535,22 @@ contains
       real(wp),                 intent(out)   :: transp_canopy      ! [kg/m2/s]  transpiration into it
       real(wp),                 intent(out)   :: veg_surface_evap   ! [kg/m2/s]  surface-water evaporation into it
       real(wp),                 intent(out)   :: rnet_canopy        ! [W/m2]     net radiation the canopy absorbs
+      !---~---
+      !   For the reports: the surface water's evaporation its supply cut [kg/m2/s], and the
+      ! sweep's cohort evaluations by regime (ed_numerics_diagnostics).
+      !---~---
+      real(wp),             optional, intent(out)   :: film_cut
+      type(solver_counts_t), optional, intent(inout) :: counts
       type(latent_pathway_t) :: leaf_dry, leaf_wet, wood_dry, wood_wet
       type(dew_pathway_t)    :: leaf_dew
       real(wp)    :: q_def, h_evap, q_leaf, q_wood, exposed, q_def_s, slope_s
       real(wp)    :: dtl, transp_i, dh, dtw, transp_w, dh_w
-      integer(ik) :: i
+      real(wp)    :: cut_w, cut_l             ! [kg/m2/s] the wood's and the leaf's surface water cut to its supply
+      integer(ik) :: i, dew_w, dew_l, film_w, film_l   ! the relaxations each balance retook
+      logical     :: plateau_w, plateau_l, edge_w, edge_l, wet
       q_def  = qsat_cas - q_cas
+      if (present(film_cut)) film_cut = 0.0_wp
+      call tally(counts, SC_TISSUE_SWEEP)
       h_evap = enthalpy_vapor(t_cas)
       h_canopy         = 0.0_wp
       qw_canopy        = 0.0_wp
@@ -579,13 +615,33 @@ contains
                                     env%h_coeff_w(i), wood_dry, wood_wet, veg_surface%f_wet_c(i), t_cas, t_cas, &
                                     env%wood_hcap_per_dt(i), env%t_wood0(i), env%wood_melt_room(i),             &
                                     env%wood_freeze_room(i), dtw, wood_temp(i), transp_w, wood_surface_evap(i), &
-                                    dh_w, wood_latent(i))
+                                    dh_w, wood_latent(i), film_cut=cut_w, n_dew_retake=dew_w,                    &
+                                    n_film_retake=film_w, plateau=plateau_w, dew_edge=edge_w)
          call tissue_energy_balance(env%abs_sw(i), env%abs_lw(i), exposed * q_leaf,                            &
                                     env%h_coeff_leaf(i), leaf_dry, leaf_wet, veg_surface%f_wet_c(i), t_cas,     &
                                     wood_temp(i),                                                                &
                                     env%leaf_hcap_per_dt(i), env%t_leaf0(i), env%leaf_melt_room(i),             &
                                     env%leaf_freeze_room(i), dtl, leaf_temp(i), transp_i, leaf_surface_evap(i), &
-                                    dh, leaf_latent(i), leaf_dew)
+                                    dh, leaf_latent(i), leaf_dew, film_cut=cut_l, n_dew_retake=dew_l,            &
+                                    n_film_retake=film_l, plateau=plateau_l, dew_edge=edge_l)
+         if (present(film_cut)) film_cut = film_cut + cut_w + cut_l
+         !---~---
+         !   The cohort's evaluation by regime: a wetted share, a tissue on its surface water's
+         ! plateau, the leaf past its dew edge, transpiration by the leaf's own law rather than the
+         ! network's held rate; on the line when none of these; and the relaxations retaken.
+         !---~---
+         if (present(counts)) then
+            wet = veg_surface%f_wet_c(i) > 0.0_wp
+            call tally(counts, SC_TISSUE_COHORT)
+            if (wet) call tally(counts, SC_TISSUE_WET)
+            if (plateau_w .or. plateau_l) call tally(counts, SC_TISSUE_PLATEAU)
+            if (edge_l) call tally(counts, SC_TISSUE_DEW)
+            if (.not. env%transp_held) call tally(counts, SC_TISSUE_UNHELD)
+            if (.not. (wet .or. plateau_w .or. plateau_l .or. edge_l) .and. env%transp_held)                    &
+               call tally(counts, SC_TISSUE_LINE)
+            call tally(counts, SC_DEW_PASS, dew_w + dew_l)
+            call tally(counts, SC_FILM_PASS, film_w + film_l)
+         end if
          transp(i) = transp_i
          h_canopy         = h_canopy         + dh
          qw_canopy        = qw_canopy        + (transp_i + leaf_surface_evap(i)) * h_evap   ! what the leaf paid

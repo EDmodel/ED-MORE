@@ -20,7 +20,7 @@
 program test_radiation_lib
    use ed_test_assert,     only : check, check_true, test_report
    use ed_kinds,           only : wp, ik
-   use ed_time,            only : earth_sun_distance_factor
+   use ed_solar_geometry,  only : earth_sun_distance_factor
    use ed_radiation_lib,   only : LW_CLEAR_BRUTSAERT, LW_CLEAR_IDSO, SWPART_CLEARIDX, SWPART_WEISS_NORMAN,  &
                                   SWPART_LOGISTIC, logistic_diffuse_fraction,                            &
                                   partition_shortwave, clearness_index, clear_sky_emissivity,            &

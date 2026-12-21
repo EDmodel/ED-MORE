@@ -15,9 +15,10 @@
 !---~---
 module ed_polygon
    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-   use ed_kinds,                      only : wp, ik
-   use ed_config,                     only : ed_config_t
-   use ed_time,                       only : ed_time_t, calendar_step_t, time_to_string
+   use ed_kinds,                      only : wp, ik, lk
+   use ed_config,                     only : ed_config_t, SLOW_LEDGER_CLOSURE
+   use ed_calendar,                   only : ed_time_t, calendar_step_t, time_to_string, time_lt
+   use ed_timer,                      only : clock_now, add_time_since, TM_POLY_STEP, TM_OUTPUT_TICK, TM_STATE_CHECK
    use ed_budget_check,               only : budget_report
    use ed_cohort_state_vars,          only : cohort_bad_field, cohort_field_finite, cohort_field_name
    use ed_patch_state_vars,           only : canopy_air_bad_field, canopy_air_field_name
@@ -74,6 +75,7 @@ module ed_polygon
       logical             :: sensor_warned = .false.      ! the outgrown-sensor warning has been printed (polygon_step)
       real(wp)            :: area_start = 0.0_wp          ! the patch areas' sum at the start
       integer(ik)         :: status = RUN_OK           ! the last step's status
+      integer(ik)         :: n_step = 0_ik                ! slow steps taken, for the state check's cadence
    end type polygon_run_t
 
 contains
@@ -102,6 +104,10 @@ contains
          if (verbose) write(*,'(a)') ' fast  : sub-daily biophysics ON'
       end if
       run%ledgers%slow%active = cfg%slow_on .and. cfg%slow_ledger_on
+      run%ledgers%slow%closure_only = cfg%slow_ledger_level == SLOW_LEDGER_CLOSURE
+      !--- The numerics report's clocks run only when it is asked for.
+      run%ledgers%times%on = cfg%numerics_report
+      run%ledgers%slow%times%on = cfg%numerics_report
    end subroutine polygon_prepare
 
    !---~---
@@ -121,8 +127,10 @@ contains
       type(calendar_step_t),  intent(in)    :: step
       integer(ik),            intent(out)   :: status
       integer(ik) :: n_cohort_max
+      integer(lk) :: tick0, tick   ! [clock ticks] the timers' laps (0 with the report off)
       logical     :: restructured
 
+      tick0 = clock_now(run%ledgers%times)
       !---~---
       !   The coupled step (ed_stepper): the restructuring the last step's boundary owes, the
       ! thermal acclimation, the fast loop, which stages its sub-steps in `out_bufs` when the
@@ -150,7 +158,9 @@ contains
       ! step and its state at its end -- into the slower tiers' windows that hold its start,
       ! closing each period its end has left and queueing it for the I/O phase.
       !---~---
+      tick = clock_now(run%ledgers%times)
       if (out_files%enabled) call output_tick(out_files, out_bufs, poly, step, cfg%dt_slow, cfg%dt_fast)
+      call add_time_since(run%ledgers%times, TM_OUTPUT_TICK, tick)
 
       !---~---
       !   The output has read the step: zero its diagnostics. A step that ends on a month
@@ -161,8 +171,18 @@ contains
       call reset_step_diagnostics(poly)
       call raise_restructure(poly%deferred, step%new_month, step%new_year, cfg%slow_on)
 
-      status = check_polygon_state(cfg, poly, run, step%end)
+      !---~---
+      !   The state guard, every [run].state_check_every steps (every step by default) and on
+      ! the run's last: a failure between checks is found that many steps late.
+      !---~---
+      run%n_step = run%n_step + 1_ik
+      status = RUN_OK
+      tick = clock_now(run%ledgers%times)
+      if (mod(run%n_step, cfg%state_check_every) == 0_ik .or. .not. time_lt(step%end, cfg%end_time))     &
+         status = check_polygon_state(cfg, poly, run, step%end)
+      call add_time_since(run%ledgers%times, TM_STATE_CHECK, tick)
       run%status = status
+      call add_time_since(run%ledgers%times, TM_POLY_STEP, tick0)
 
    end subroutine polygon_step
 
@@ -341,9 +361,12 @@ contains
                write(*,'(a,i0,a,i0)') ' surface stack: newton iterations = ', w(WORK_STACK_NEWTON),         &
                   '  gauss-seidel fallbacks = ', w(WORK_STACK_FALLBACK)
          end associate
-         if (run%ledgers%energy%n_fail + run%ledgers%water%n_fail > 0_ik)                          &
-            write(*,'(a,i0,a)') ' WARNING: ', run%ledgers%energy%n_fail + run%ledgers%water%n_fail,   &
-               ' whole-column budget checks breached tolerance (see [fast].debug_error to make this fatal)'
+         !--- The whole-column checks: the energy and water budgets and the outflow's split into its parts.
+         associate (n_fail => run%ledgers%energy%n_fail + run%ledgers%water%n_fail + run%ledgers%outflow_fail)
+            if (n_fail > 0_ik)                                                                       &
+               write(*,'(a,i0,a)') ' WARNING: ', n_fail,                                               &
+                  ' whole-column budget checks breached tolerance (see [fast].debug_error to make this fatal)'
+         end associate
       end if
       !---~---
       !   Fusion targets the tolerance ceilings overrode. Silent when every restructuring

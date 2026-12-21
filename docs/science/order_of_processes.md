@@ -112,7 +112,8 @@ partial windows are written.
 7. **Zero the step diagnostic blocks**, which the output has now read. If the step ends on a month
    boundary, mark the restructuring as owed (a month's, a year's at a year boundary), and only with
    `[run].slow_on`: with the stand frozen nothing is ever owed, so a state file records `none`.
-8. **Guards**, every step:
+8. **Guards**, every step by default; with `[run].state_check_every` = n, every n-th step and at the
+   run's last, so that a bad value is found up to n steps late:
    - the run's energy, water and soil-face ledgers are finite (with the fast loop on), and so are the
      slow ledger's sums;
    - each cohort's state is finite and in bounds: density, carbon, SLA, tissue water and surface water

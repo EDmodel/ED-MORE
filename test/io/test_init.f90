@@ -42,7 +42,7 @@ program test_init
    use ed_soil_hydr_lib,        only : soil_liquid_capacity
    use ed_init,                 only : init_fast_state, init_polygon
    use ed_met_types,            only : met_forcing_t
-   use ed_time,                 only : ed_time_t
+   use ed_calendar,             only : ed_time_t
    use ed_allometry_lib,        only : GROWTH_GRASS, GROWTH_MOSS
    use ed_test_support,         only : banner, build_test_config, check, check_close
    use ed_snow_physics,         only : fresh_snow_density

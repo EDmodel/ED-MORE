@@ -410,7 +410,7 @@ contains
    ! band, is the share of each cohort's leaves and wood the crowns' snow covers.
    !---~---
    subroutine canopy_radiation(optics, forcing, ncoh, pft, height, lai, wai, leaf_temp, wood_temp, flux,      &
-                               snow_cover, snow_reflect, snow_transmit)
+                               snow_cover, snow_reflect, snow_transmit, n_dark)
       type(rad_pft_optics_t), intent(in)  :: optics     ! the per-PFT optics table
       type(rad_env_t),    intent(in)  :: forcing        ! per-band incident radiation and ground boundary
       integer(ik),            intent(in)  :: ncoh       ! number of cohorts
@@ -421,6 +421,7 @@ contains
       type(rad_out_t),       intent(out) :: flux        ! absorbed, incident and ground fluxes, and the albedo
       real(wp), optional,     intent(in)  :: snow_cover(ncoh)   ! [-] the crowns' snow's cover of each cohort
       real(wp), optional,     intent(in)  :: snow_reflect(:), snow_transmit(:)   ! (band) [-] the snow's optics
+      integer(ik), optional,  intent(out) :: n_dark     ! the bands skipped as dark (the work counts)
 
       real(wp), dimension(max(ncoh,1)) :: elai, ewai, etai, omega, beta, beta0, kdir, leaf_frac
       real(wp), dimension(max(ncoh,1)) :: omega_beam, beam_leaf_frac
@@ -498,9 +499,13 @@ contains
       ! night) absorbs, reflects and passes nothing: its fluxes keep the zeros alloc_rad_out
       ! set, which are what the solve would return.
       !---~---
+      if (present(n_dark)) n_dark = 0_ik
       do b = 1_ik, forcing%n_band
          if (.not. optics%has_emission(b) .and. forcing%incid_beam(b) == 0.0_wp .and.                    &
-             forcing%incid_diff(b) == 0.0_wp .and. forcing%grnd_emiss(b) == 0.0_wp) cycle
+             forcing%incid_diff(b) == 0.0_wp .and. forcing%grnd_emiss(b) == 0.0_wp) then
+            if (present(n_dark)) n_dark = n_dark + 1_ik
+            cycle
+         end if
          call blend_cohort_optics(optics, b, ncoh, pft, elai(1:ncoh), ewai(1:ncoh),                 &
                                   kleaf_coh(1:ncoh), kwood_coh(1:ncoh), omega(1:ncoh), beta(1:ncoh), &
                                   omega_beam(1:ncoh), beta0(1:ncoh), kdir(1:ncoh), leaf_frac(1:ncoh), &

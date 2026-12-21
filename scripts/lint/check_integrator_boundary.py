@@ -8,7 +8,7 @@ layer, the calendar, or the driver that walks the patches: those are src/fast_dy
 As with the kernels' rule (check_kernels_patch_only.py), the shared module directory cannot hold
 this, so this check does. Code in the integrator never names polygon_t, cohort_block, patch_block
 or site_block; never uses ed_polygon_state_vars, ed_cohort_state_vars, a forcing or output module
-(ed_met*, ed_output*), ed_time or a driver module; and takes from ed_site_state_vars only
+(ed_met*, ed_output*), ed_calendar or a driver module; and takes from ed_site_state_vars only
 site_surface_t, and from ed_patch_state_vars only the per-patch store types.
 """
 import re
@@ -19,7 +19,7 @@ from lintlib import FORTRAN, Problem, fortran_statements
 
 INTEGRATOR_DIR = "src/fast_dynamics/integrator"
 FORBIDDEN_TYPES = ("polygon_t", "cohort_block", "patch_block", "site_block")
-FORBIDDEN_MODULES = ("ed_polygon_state_vars", "ed_cohort_state_vars", "ed_time", "ed_fast_dynamics",
+FORBIDDEN_MODULES = ("ed_polygon_state_vars", "ed_cohort_state_vars", "ed_calendar", "ed_fast_dynamics",
                      "ed_fast_state", "ed_fast_forcing", "ed_fast_diag", "ed_polygon", "ed_region",
                      "ed_stepper")
 FORBIDDEN_PREFIXES = ("ed_met", "ed_output")

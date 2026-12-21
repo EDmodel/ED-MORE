@@ -38,7 +38,7 @@ program test_output_roundtrip
    use ed_kinds,              only : wp, ik
    use ed_config,             only : ed_config_t
    use ed_soil_derive,        only : build_profile_hydraulics
-   use ed_time,               only : ed_time_t, time_advance_days
+   use ed_calendar,           only : ed_time_t, time_advance_days
    use ed_polygon_state_vars, only : polygon_t, alloc_polygon, free_polygon, rebuild_patch_map
    use ed_output_params,      only : FC_DAY, FC_MONTH, FC_YEAR, FC_ALL, SYNC_FLUSH
    use ed_output_types,       only : output_files_t, output_buffers_t

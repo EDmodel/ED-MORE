@@ -149,7 +149,7 @@ target_link_libraries(test_leaf_gas_exchange PRIVATE ed_testsupport)
 #----- The integrator (integrator/), one test per concern, named after it: its building blocks,   #
 #      its two schemes and the march that drives them, and one fast step end to end. Each links    #
 #      the fast loop and the shared fast fixture (support/).                                       #
-foreach(t fast_integ_kernels fast_integ_schemes fast_integ_step)
+foreach(t fast_integ_kernels fast_integ_schemes fast_integ_step fast_integ_invariance)
    ed_add_test(${t} SOURCES fast/test_${t}.f90 LINK ed_testfastfixture LABELS unit)
 endforeach()
 #----- The soil-plant water network on synthetic stands and soils, and the soil column alone. -----#

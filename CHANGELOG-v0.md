@@ -217,6 +217,8 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   `cas_can_enthalpy_pa` and the two `cas_air_*_capacity_pa` were. An earlier state file still loads and is
   converted exactly as it is read; a state file this version writes is not read by an earlier one. The
   outputs `mean_cas_shv_*` and `mean_cas_vpd_*` keep their names and units. (#134)
+- `[run]` has three new keys, each defaulting to today's behaviour, so a config without them runs as before:
+  `numerics_report` (false), `slow_ledger_level` (`"phases"`, or `"closure"`) and `state_check_every` (1). (#135)
 
 ### Answer changes
 
@@ -803,6 +805,18 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - The science pages state the evidence for the night-time settings `zeta_max_stable`, `ustmin` and `ugbmin`
   (`docs/science/canopy_aerodynamics.md`), and that carrying specific humidity unchanged to the reference
   height neglects the surface layer's humidity gradient (`docs/science/forcing.md`). (#129)
+- Measurement and checks for the performance work, all off or at today's behaviour by default, so results are bit
+  for bit (docs/configuration.md, "Checks and reports"). `[run].numerics_report = true` prints at the end of the
+  run timers for the run, the polygon's day and the patch's step, every fast solve's iterations, retakes,
+  rejections and skips (the tissue sweep's cohorts by regime, the store behind each water-network backtrack, the
+  ground stack, soil heat and canopy-air iterations among them), and the post-hoc adjustments: each place the fast
+  step adjusts its own results, with a count and an amount, one row each in `docs/science/numerical_scheme.md` §5c.
+  `[run].slow_ledger_level = "closure"` closes the slow ledger once per window between fast loops, and
+  `[run].state_check_every` checks each polygon's state every so many slow steps. New lints keep the adjustments
+  and their table in step and list each allocation inside the fast step with its reason; new tests check that a
+  reused or resized workspace steps as a fresh one, that the numerics report changes nothing, that the leaf batch
+  is the scalar solve, and the ledger's closure level. The end-of-run warning now counts the enthalpy outflow-split
+  breaches, and a canopy-air CO2 below zero at a step's commit stops the run. (#135)
 
 ### Changed
 
@@ -949,6 +963,10 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   evaporating temperature is its top node's (it has no skin temperature of its own), the canopy air's three
   conductances take one profile factor, and the water network's page names its seven output counters, its
   modules and its gravity ramp as the code has them. No result changes. (#134)
+- The calendar module `ed_time` is `ed_calendar` (`src/share/ed_calendar.f90`), and the sun's position, its
+  declination, the Earth-Sun distance factor, the zenith angle and its mean over a window, its incidence on a
+  slope and the day length, is a module of its own, `ed_solar_geometry`, which follows the calendar in its file.
+  No result changes. (#135)
 
 ### Fixed
 

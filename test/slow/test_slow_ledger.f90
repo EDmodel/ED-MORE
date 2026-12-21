@@ -42,7 +42,8 @@ program test_slow_ledger
                                        slow_fast_carbon_handover, slow_tissue_energy, SLOW_PHASE_GROW, &
                                        SLOW_PHASE_ALLOCATE, SLOW_PHASE_RECRUIT, SLOW_PHASE_TISSUE_WATER, &
                                        SLOW_PHASE_GROWTH_WATER, slow_ledger_failures, litter_carbon_total, &
-                                       slow_ledger_total_failures, slow_ledger_finite
+                                       slow_ledger_total_failures, slow_ledger_finite, SLOW_PHASE_SOILC,   &
+                                       SLOW_PHASE_CLOSURE
    use ed_plant_hydr_lib,       only : water_curve_t, tissue_water_to_psi
    use ed_constants,            only : grav_head, n_soil_layer_max, umol_2_kgc, rho_h2o
    use ed_test_support, only : banner, build_test_config, check, check_close
@@ -216,6 +217,13 @@ program test_slow_ledger
    call check_recruit_carbon_paid(GROWTH_GRASS, 'grass')
    call check_recruit_carbon_paid(GROWTH_MOSS, 'moss')
 
+   !---~---
+   !   11. THE CLOSURE LEVEL ([run].slow_ledger_level = "closure") books a window's operators as
+   ! one: the marks inside it leave it open, the soil-carbon mark closes it, and its residual is
+   ! what the phases level books for the same operators, phase by phase, summed.
+   !---~---
+   call check_closure_level()
+
    print '(a)', 'test_slow_ledger: ALL PASSED'
 
 contains
@@ -227,6 +235,37 @@ contains
    ! A pool that paid only a tree recruit's aboveground biomass would leave the rest of the founded
    ! carbon in that residual.
    !---~---
+   subroutine check_closure_level()
+      type(slow_ledger_t) :: phases, closure
+      phases%active  = .true.
+      closure%active = .true.
+      closure%closure_only = .true.
+      call slow_ledger_open(phases, poly, cfg)
+      call slow_ledger_open(closure, poly, cfg)
+      call slow_ledger_declare(phases,  carbon_in = 1.0_wp, energy_in = 3.0_wp)
+      call slow_ledger_declare(closure, carbon_in = 1.0_wp, energy_in = 3.0_wp)
+      call slow_ledger_mark(phases,  poly, cfg, SLOW_PHASE_GROW)
+      call slow_ledger_mark(closure, poly, cfg, SLOW_PHASE_GROW)
+      call check(closure%pending .and. closure%n_mark(SLOW_PHASE_GROW) == 0_ik,                              &
+                 'closure level: a mark inside the window leaves it open and books nothing')
+      call slow_ledger_declare(phases,  water_out = 2.0_wp)
+      call slow_ledger_declare(closure, water_out = 2.0_wp)
+      call slow_ledger_mark(phases,  poly, cfg, SLOW_PHASE_ALLOCATE)
+      call slow_ledger_mark(closure, poly, cfg, SLOW_PHASE_ALLOCATE)
+      call slow_ledger_mark(phases,  poly, cfg, SLOW_PHASE_SOILC)
+      call slow_ledger_mark(closure, poly, cfg, SLOW_PHASE_SOILC)
+      call check(.not. closure%pending .and. closure%n_mark(SLOW_PHASE_CLOSURE) == 1_ik                     &
+                 .and. closure%n_mark(SLOW_PHASE_SOILC) == 0_ik,                                              &
+                 'closure level: the soil-carbon mark closes the window, booked as one')
+      call check_close(closure%resid_sum(SLOW_PHASE_CLOSURE)%carbon,                                         &
+                       sum(phases%resid_sum(:)%carbon), 1.0e-12_wp, 'closure level: the window''s carbon residual')
+      call check_close(closure%resid_sum(SLOW_PHASE_CLOSURE)%water,                                          &
+                       sum(phases%resid_sum(:)%water), 1.0e-12_wp, 'closure level: the window''s water residual')
+      call check_close(closure%resid_sum(SLOW_PHASE_CLOSURE)%energy,                                         &
+                       sum(phases%resid_sum(:)%energy), 1.0e-12_wp, 'closure level: the window''s energy residual')
+      call check(phases%n_mark(SLOW_PHASE_CLOSURE) == 0_ik, 'phases level: the closure phase is never marked')
+   end subroutine check_closure_level
+
    subroutine check_recruit_carbon_paid(growth_form, tag)
       integer(ik),      intent(in) :: growth_form
       character(len=*), intent(in) :: tag

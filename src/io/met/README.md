@@ -21,7 +21,7 @@ corrections, calendar recycling and CO₂. The `[forcing]` and `[site]` keys are
 | `ed_met_co2` | The prescribed CO₂: reads an ED-MORE CO₂ file and looks a value up at a model instant. |
 | `ed_met_grid` | Where the cells are: a site's cell, a region's box of cells, the cells a mask keeps, and `same_grid`. Reads only the static file, never weather. |
 
-The physical laws are in the shared modules `ed_time` (the sun), `ed_radiation_lib` (shortwave
+The physical laws are in the shared modules `ed_solar_geometry` (the sun), `ed_radiation_lib` (shortwave
 partition, longwave, slope) and `ed_therm_lib` (humidity, rain and snow, lapse). The `[forcing]` and
 `[site]` parameter type and its selector codes are in `src/config/params/ed_forcing_params.f90`, so
 `ed_config` carries them with no edge back to this library.

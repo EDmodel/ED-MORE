@@ -33,6 +33,9 @@
 !      law's value at D_s; with it off D_s = D.
 !  15. THE BATCH COUNTS THE LEAVES THAT MEET A FLOOR OR LEAVE THE Ci SOLVE UNCONVERGED
 !      (leaf_gas_exchange_batch): of a lit leaf and a dark one, one sits at g0, and both converge.
+!  16. THE BATCH IS THE SCALAR KERNEL: leaf by leaf, leaf_gas_exchange_batch gives bit for bit
+!      what solve_leaf_gas_exchange gives that leaf alone, over light, deficit, potential and
+!      capacity; its work counts are the leaves', their Ci residuals and the dark leaves' skips.
 ! The temperature responses are test_therm_lib's.
 !---~---
 program test_leaf_gas_exchange
@@ -46,7 +49,9 @@ program test_leaf_gas_exchange
    use ed_leaf_gas_exchange,    only : assimilation_demand_c3, rubisco_kinetics, stomata_gs_medlyn,          &
                                        solve_leaf_gas_exchange, leaf_env_t, leaf_out_t, LIM_NONE,         &
                                        LIM_RUBISCO, LIM_RUBP, LIM_C4_PEP, cohort_leaf_par,       &
-                                       leaf_surface_deficit, stomata_gs_leuning, leaf_gas_exchange_batch
+                                       leaf_surface_deficit, stomata_gs_leuning, leaf_gas_exchange_batch,   &
+                                       leaf_params_at_capacity
+   use ed_numerics_diagnostics, only : solver_counts_t, SC_LEAF_SOLVE, SC_LEAF_CI_RESIDUAL, SC_LEAF_CLOSED_SKIP
    use ed_therm_lib,            only : arrhenius_scale, dry_air_pressure, vpd_to_vapor_pressure
    use ed_test_support,         only : banner, build_test_config, check, check_close
    implicit none
@@ -691,6 +696,13 @@ program test_leaf_gas_exchange
    env = std_env()
    call batch_counts()
 
+   !---~---
+   !   16. THE BATCH IS THE SCALAR KERNEL: six leaves, lit and dark, dry and stressed, at two
+   ! capacities, through the batch and one at a time.
+   !---~---
+   env = std_env()
+   call batch_is_scalar()
+
    write(*,'(a)') '   PASS'
 
 contains
@@ -713,6 +725,56 @@ contains
       call check(n_g0 == 1_ik, 'the batch counts the dark leaf, and only it, at the cuticular conductance')
       call check(n_unconv == 0_ik, 'the batch counts no leaf whose Ci solve missed its tolerance')
    end subroutine batch_counts
+
+   !--- Each leaf of a batch against the scalar solve of that leaf alone, bit for bit, and the batch's work counts.
+   subroutine batch_is_scalar()
+      integer(ik), parameter :: NL = 6_ik
+      real(wp)    :: par(NL), tleaf(NL), vpd(NL), psil(NL), psid(NL), gb(NL), vc(NL), rd25(NL)
+      real(wp)    :: ag(NL), gs(NL), rd(NL), ci(NL), e_air
+      integer(ik) :: pft(NL), n_res, total_res, n_dark, k
+      type(leaf_env_t)     :: one
+      type(leaf_out_t)     :: alone
+      type(solver_counts_t) :: counts
+      logical     :: same
+      par   = [1500.0_wp, 800.0_wp, 0.0_wp, 200.0_wp, 1500.0_wp, 0.0_wp]
+      tleaf = env%leaf_temp + [0.0_wp, 3.0_wp, -2.0_wp, 1.0_wp, 6.0_wp, 0.0_wp]
+      vpd   = [1000.0_wp, 2500.0_wp, 500.0_wp, 800.0_wp, 3500.0_wp, 1200.0_wp]
+      psil  = [0.0_wp, -0.8_wp, -0.2_wp, -1.5_wp, -2.0_wp, 0.0_wp]
+      psid  = [0.0_wp, -0.3_wp, -0.1_wp, -0.9_wp, -1.2_wp, 0.0_wp]
+      gb    = 0.0_wp
+      pft   = 1_ik
+      vc    = cfg%pft%leaf_photo%pft(1)%vcmax25 * [1.0_wp, 0.6_wp, 1.0_wp, 1.3_wp, 0.8_wp, 0.5_wp]
+      rd25  = cfg%pft%leaf_photo%pft(1)%rd25 * [1.0_wp, 0.6_wp, 1.0_wp, 1.3_wp, 0.8_wp, 0.5_wp]
+      e_air = env%vapor_pressure
+      call leaf_gas_exchange_batch(NL, par, tleaf, vpd, env%ca, env%pressure, e_air, psil, gb, cfg%pft%leaf_photo, &
+                                   pft, vc, rd25, ag, gs, rd, psi=psid, ci=ci, counts=counts)
+      same = .true.
+      total_res = 0_ik
+      n_dark = 0_ik
+      do k = 1_ik, NL
+         one = env
+         one%par = par(k)
+         one%leaf_temp = tleaf(k)
+         one%vpd = vpd(k)
+         one%vapor_pressure = e_air
+         one%psi_leaf = psil(k)
+         one%psi = psid(k)
+         one%gb = gb(k)
+         call solve_leaf_gas_exchange(one, leaf_params_at_capacity(cfg%pft%leaf_photo, pft(k), vc(k), rd25(k)),     &
+                                      cfg%pft%leaf_photo%stomatal_model, cfg%pft%leaf_photo%temp_response_form,  &
+                                      cfg%pft%leaf_photo%colimitation, cfg%pft%leaf_photo%use_boundary_layer,     &
+                                      alone, n_res)
+         same = same .and. ag(k) == alone%A_gross .and. gs(k) == alone%gs .and. rd(k) == alone%rd                 &
+                     .and. ci(k) == alone%ci
+         total_res = total_res + n_res
+         if (n_res == 0_ik) n_dark = n_dark + 1_ik
+      end do
+      call check(same, 'the batch gives each leaf bit for bit what the scalar solve gives it alone')
+      call check(counts%n(SC_LEAF_SOLVE) == NL, 'the batch counts each leaf it solves')
+      call check(counts%n(SC_LEAF_CI_RESIDUAL) == total_res, 'the batch counts the Ci residuals its leaves took')
+      call check(n_dark >= 2_ik .and. counts%n(SC_LEAF_CLOSED_SKIP) == n_dark,                                  &
+                 'the batch counts the dark leaves, which skip the Ci solve')
+   end subroutine batch_is_scalar
 
    !--- A representative midday tropical leaf environment.
    function std_env() result(e)

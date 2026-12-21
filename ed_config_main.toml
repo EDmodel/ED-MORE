@@ -20,6 +20,13 @@ end_time   = "2250-01-01"      # end, exclusive: a 250-year spin-up
                                #   demography, soil carbon): the stand stays as it is, the fast loop runs
 # slow_ledger_on = true        # the slow-step conservation ledger: a table at the end of the run of what
                                #   each slow operator could not account for (changes no result)
+# slow_ledger_level = "phases" # how finely that ledger closes: "phases", a residual for each slow operator
+                               #   | "closure", one for each window between fast loops, fewer passes over
+                               #   the stores (docs/science/conservation.md §5)
+# state_check_every = 1        # [slow steps] how often each polygon's state is checked for values that
+                               #   cannot be (1: every step); a failure is found that many steps late
+# numerics_report = false      # print where the time and the numerical work went at the end of the run:
+                               #   timers, solver counts and post-hoc adjustments (changes no result)
 
 [fast]
 # The sub-daily loop, nint(dt_slow/dt_fast) sub-steps a slow step. Off in this reference, a demographic
