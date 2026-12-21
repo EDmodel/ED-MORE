@@ -24,7 +24,7 @@ module ed_fast_integ_water
    use ed_fast_integ_water_types, only : water_drive_t, water_tend_t, water_state_t, water_flows_t, &
                                         water_work_t, POND, WOOD, LEAF, COHORT_STORES, water_porous_t, FACE_HEAD_UNSET
    use ed_numerics,     only : sufficient_decrease, fraction_to_boundary, root_bracket_t, regula_falsi_point,       &
-                               illinois_narrow, is_finite
+                               illinois_narrow, is_finite, newton_bracket_t, newton_in_bracket
    use ed_soil_hydr_lib,   only : pond_water_to_head, soil_layer_curve_t, curve_kinks, on_curve_corner
    use ed_soil_water,      only : ground_evaporation_setup
    use ed_linear_algebra, only : arrowhead_system_t, arrowhead_allocate, arrowhead_factor, arrowhead_solve, thomas_solve, &
@@ -106,6 +106,12 @@ module ed_fast_integ_water
    real(wp),    parameter :: NODE_ROUNDOFF    = 8.0_wp
    real(wp),    parameter :: NODE_STEP_GROWTH = 4.0_wp
    integer(ik), parameter :: BLOCK_NEWTON_MAX = 50_ik
+   !---~---
+   !   The pond's own balance by Newton (solve_node): the most Newton steps it takes on a filling
+   ! pond, whose balance is smooth and convex in its head, before the bracket search takes over.
+   ! An empty pond's balance is a line in its head, solved in one step. A numerical choice.
+   !---~---
+   integer(ik), parameter :: POND_NEWTON_MAX  = 20_ik
    !--- [-] The largest scaled imbalance the merit squares: far beyond any step the line search keeps.
    real(wp),    parameter :: MERIT_X_MAX      = 1.0e100_wp
    !---~---
@@ -941,6 +947,13 @@ contains
    ! closed to round-off of the unknown with the residual within Newton's tolerance, the best the
    ! arithmetic gives; solved says whether it was, the unknown left at the best point found
    ! either way.
+   !   The pond's own balance is first solved by Newton (pond_newton). Below zero head an empty
+   ! pond holds no water and its face follows its line (kirchhoff_face), so its balance is a line
+   ! in its head: from a point there, Newton's step lands on its root where that lies below zero
+   ! as well, and the pond is solved without another evaluation. A filling pond's balance is
+   ! smooth, rising and convex, so Newton kept in a bracket (ed_numerics' newton_bracket_t)
+   ! converges from either side; the search above takes over if it has not in POND_NEWTON_MAX
+   ! steps or the balance stops rising.
    !   For a block topped by an empty pond (solve_block) the search runs on the node under the pond,
    ! c, with the stores around it solved inside every evaluation, c held: the pond (w0_pond,
    ! tol_pond), and the block's nodes below c down to c_last (w0_all, tol_all) as their own block.
@@ -985,6 +998,13 @@ contains
       dr_best = 0.0_wp
       call balance_at(x, r, dr)
       if (solved) return
+      if (c == POND) then
+         call pond_newton()
+         if (solved) return
+         x  = x_best
+         r  = r_best
+         dr = dr_best
+      end if
       !--- Step out towards the root until the residual changes sign.
       br%a = x
       br%fa = r
@@ -1072,6 +1092,28 @@ contains
       if (with_pond) ts(POND) = p_best
       if (with_rest) ts = ts_best
    contains
+      !--- The pond's balance by Newton from x, where it stands at r with slope dr: solved, or the search's to do.
+      subroutine pond_newton()
+         type(newton_bracket_t) :: s
+         integer(ik) :: k
+         s = newton_bracket_t()
+         do k = 1_ik, POND_NEWTON_MAX
+            if (.not. (dr > 0.0_wp)) return
+            if (x <= 0.0_wp .and. x - r / dr <= 0.0_wp) then
+               x = x - r / dr                           ! the line's root: the balance there is zero to round-off
+               ts(c)   = x
+               x_best  = x
+               r_best  = 0.0_wp
+               dr_best = dr
+               solved  = .true.
+               return
+            end if
+            call newton_in_bracket(s, x, r, dr)
+            call balance_at(x, r, dr)
+            if (solved) return
+         end do
+      end subroutine pond_newton
+
       !---~---
       !   The balance at xx, its slope, and the best point so far; solved once it is within tol and
       ! the inner solves within theirs. With the stores around c solved inside: the nodes below
