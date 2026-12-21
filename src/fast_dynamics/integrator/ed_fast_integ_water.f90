@@ -46,7 +46,8 @@ module ed_fast_integ_water
    private
 
    public :: water_step
-   public :: water_jacobian_error, substep_in_bounds, inert_groups, solve_node, solve_cohort   ! used only by the tests
+   public :: water_jacobian_error, substep_in_bounds, inert_groups, solve_node, solve_cohort, &   ! used only by the tests
+             water_substep_error
 
    !---~---
    !   The water network's Newton. The balance counts as solved when every store's imbalance
@@ -1614,6 +1615,12 @@ contains
    ! one that shuts as it settles (a refilling tissue's one-way uptake at the foot of its ramp)
    ! is stiff only at the start. The last factorisation keeps the coupling rows of the solution
    ! the last evaluation wrote: close to the matrix at the end, which is all a filter needs.
+   !   The filter damps; it never raises a store's error above the unfiltered one. It divides by
+   ! the Newton matrix, which damps where the flows drain a store as it fills. Where a store's
+   ! flows feed it as it fills, the matrix nears singular and the filter would amplify instead: a
+   ! soil layer on a van Genuchten curve of n < 2 crossing saturation, whose conductivity falls
+   ! steeply as it starts to dry, so that its drying cuts its inflow faster than its outflow, with
+   ! only the specific storage to hold it. Each store's error is therefore the smaller of the two.
    !---~---
    pure subroutine water_substep_error(sys0, sys1, h, ev0, ev1, scale_soil, scale_coh, rtol, atol, skip, err,     &
                                        worst_at)
@@ -1625,22 +1632,28 @@ contains
       real(wp),                 intent(out) :: err       ! [-] the error over its tolerance
       integer(ik),              intent(out) :: worst_at  ! the store of the largest error, as water_residual's
       real(wp) :: v_soil(size(ev1%water_soil)), v_coh(COHORT_STORES, size(ev1%water_coh, 2))
+      real(wp) :: r_soil(size(ev1%water_soil)), r_coh(COHORT_STORES, size(ev1%water_coh, 2))   ! unfiltered
       real(wp) :: e_soil(size(ev1%water_soil)), e_coh(COHORT_STORES, size(ev1%water_coh, 2))
       integer(ik) :: loc(2)
       real(wp) :: y_soil(size(ev1%water_soil)), y_coh(COHORT_STORES, size(ev1%water_coh, 2))
       v_soil = merge(0.0_wp, h * (ev1%inflow_soil - ev0%inflow_soil), skip)
       v_coh  = h * (ev1%inflow_coh - ev0%inflow_coh)
+      r_soil = abs(v_soil)
+      r_coh  = abs(v_coh)
       call arrowhead_solve(sys0, v_soil / h, v_coh / h, y_soil, y_coh)
       v_soil = merge(0.0_wp, ev0%dwater_soil * y_soil, skip)
       v_coh  = ev0%dwater_coh * y_coh
       call arrowhead_solve(sys1, v_soil / h, v_coh / h, y_soil, y_coh)
-      v_soil = merge(0.0_wp, ev1%dwater_soil * y_soil, skip)
-      v_coh  = ev1%dwater_coh * y_coh
-      e_soil = 0.5_wp * abs(v_soil) / (atol * scale_soil + rtol * abs(ev1%water_soil))
+      v_soil = merge(0.0_wp, abs(ev1%dwater_soil * y_soil), skip)
+      v_coh  = abs(ev1%dwater_coh * y_coh)
+      !--- The smaller of the filtered and unfiltered error; a filtered error that is not a number stays one.
+      v_soil = merge(r_soil, v_soil, r_soil < v_soil)
+      v_coh  = merge(r_coh, v_coh, r_coh < v_coh)
+      e_soil = 0.5_wp * v_soil / (atol * scale_soil + rtol * abs(ev1%water_soil))
       err = maxval(e_soil)
       worst_at = maxloc(e_soil, dim=1, kind=ik)
       if (size(v_coh, 2) > 0) then
-         e_coh = 0.5_wp * abs(v_coh) / (atol * scale_coh + rtol * abs(ev1%water_coh))
+         e_coh = 0.5_wp * v_coh / (atol * scale_coh + rtol * abs(ev1%water_coh))
          if (maxval(e_coh) > err) then
             loc = maxloc(e_coh, kind=ik)
             worst_at = size(e_soil, kind=ik) + COHORT_STORES * (loc(2) - 1_ik) + loc(1)

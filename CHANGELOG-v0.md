@@ -649,6 +649,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   14 % in Palo Verde's inventory, 31 % in region 06 and 59 % at Toolik. Wall time falls by 3 % on
   BCI's ten wet days on one thread, 8 % in region 06 over January and February and 6 % to September,
   and 27 % at Toolik; over BCI's year on 40 threads it is unchanged. (#140)
+- The water network's error filter no longer raises a sub-step's error (Fixed, below). Over five years of
+  example 04, BCI's forced water sub-steps fall from 1 to 0 (default parameters) and from 3 to 0
+  (calibrated); the core nodes held out for the rest of a step fall from 71 to 50 and from 75 to 44.
+  Harvard's rejected sub-steps fall by 3 % and Toolik's by 8 %. ET moves by at most 0.02 mm/yr (990.01,
+  840.37, 662.19 and 224.60 mm/yr before) and the mean fluxes by less than 0.01 W/m2. The largest hourly
+  change in LE is 0.1 W/m2 at BCI and 2.7 at Harvard; at Toolik 0.2 % of hours move by more than 1 W/m2,
+  all in the snowmelt of May and June (by up to 13 W/m2, over an evening in June 2024). The example
+  outputs were not rerun for this change.
 
 ### Added
 
@@ -1160,6 +1168,14 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
 - A patch with no diagnostic samples is fill on the patch axis and left out of the polygon's value, as a cohort
   with none is, where it read 0 and was averaged in, and a fused patch blends the weight of its diagnostics with
   their sums. The order of a step never leaves such a patch at an output tick, so no output changes. (#134)
+- The water network's error filter raised a sub-step's error where it should only lower it, and forced
+  sub-steps through at the shortest length. The filter divides the error by the Newton matrix, which damps
+  where a store's flows drain it as it fills. A soil layer on a van Genuchten curve of n < 2 crossing
+  saturation in a storm (BCI's clay, n = 1.23) is the opposite case: its conductivity falls steeply as it
+  starts to dry, so its drying cuts its inflow faster than its outflow, and with only the specific storage
+  to hold it, the matrix nears singular. The 2e-5 kg/m2 a 9 ms sub-step moved read as an error of
+  1.3 kg/m2, ten times the tolerance, at every sub-step length. Each store's error is now the smaller of
+  its filtered and its unfiltered estimate (docs/science/soil_plant_water.md §3, "Hard cases").
 
 ### Fixed
 

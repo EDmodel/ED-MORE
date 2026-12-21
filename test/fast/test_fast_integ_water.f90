@@ -113,13 +113,16 @@
 !                        saturated litter over it: nothing unsolved or forced, no runoff.
 !  44. FROZEN POND RUN : rain on a frozen litter over a frozen top layer, one block under an empty
 !                        pond: no sweeps, the frozen ground takes less than half the rain.
+!  45. ERROR FILTER    : a layer crossing saturation, whose drying cuts its inflow, brings the Newton
+!                        matrix near singular: the sub-step's error is no larger than unfiltered; a
+!                        stiff exchange that has settled is still filtered down.
 !---~---
 program test_fast_integ_water
    use ed_test_assert, only : check_true, check_close, check_int, test_report
    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan, ieee_is_finite
    use ed_kinds, only : wp, ik
    use ed_constants, only : grav_head, rho_h2o, pi, n_soil_layer_max, grav, r_wv, p_std, mmh2o
-   use ed_linear_algebra, only : arrowhead_allocate
+   use ed_linear_algebra, only : arrowhead_allocate, arrowhead_factor, arrowhead_system_t
    use ed_fast_integ_types, only : WORK_WATER_NSUB, WORK_WATER_REJECT, WORK_WATER_NFAIL, &
                                    WORK_WATER_FAST_SLOT, WORK_WATER_CUT_POND, WORK_WATER_CUT_SLOT, &
                                    WORK_WATER_FAST_POND, WORK_WATER_BLOCK_SWEEP, WORK_WATER_NODE_UNSOLVED, &
@@ -129,7 +132,7 @@ program test_fast_integ_water
    use ed_fast_state, only : derive_cohort_terms
    use ed_fast_integ_water_derivs, only : set_water_state, water_derivs, node_balance, wood_potentials
    use ed_fast_integ_water, only : water_jacobian_error, substep_in_bounds, &
-                                            solve_cohort, solve_node, inert_groups
+                                            solve_cohort, solve_node, inert_groups, water_substep_error
    use ed_fast_integ_control, only : water_scales
    use ed_plant_hydr_lib, only : tissue_water_relations
    use ed_soil_hydr_lib, only : SOIL_RETENTION_VG, SOIL_RETENTION_CAMPBELL, soil_theta_to_head, &
@@ -180,6 +183,7 @@ program test_fast_integ_water
    call test_held_out_isolates()
    call test_steep_clay_shower()
    call test_frozen_pond_run()
+   call test_error_filter()
    call test_report('test_fast_integ_water')
 
 contains
@@ -2065,4 +2069,51 @@ contains
       call check_int('frozen pond run: no sub-step forced through', nfail, 0_ik)
       call check_true('frozen pond run: every step closes to round-off', worst < 1.0e-13_wp, worst)
    end subroutine test_frozen_pond_run
+
+   !---~---
+   !   45. A soil layer crossing saturation in a 9 ms sub-step of a storm, as BCI's second layer on its
+   ! n = 1.23 clay: its storage slope rises from the specific storage's to its curve's, and as it starts
+   ! to dry its inflow falls faster than its outflow, so the flows all but cancel the storage in the
+   ! Newton matrix at the end. Filtered through it, the error would be ten thousand times the
+   ! unfiltered one; it is the unfiltered one. A stiff exchange that has settled, its flows draining
+   ! the layer a thousand times faster than its storage holds, is still filtered down.
+   !---~---
+   subroutine test_error_filter()
+      real(wp), parameter :: H_SUB  = 0.009_wp   ! [s] the sub-step
+      real(wp), parameter :: S_SAT  = 0.036_wp   ! [kg/m2 per unit of the unknown] saturated: the specific storage
+      real(wp), parameter :: S_CURVE = 10.1_wp   ! the curve's, just below saturation
+      type(arrowhead_system_t) :: sys0, sys1
+      type(water_tend_t)       :: ev0, ev1
+      real(wp)    :: scale_soil(1), scale_coh(2, 0), no_block(2, 0), raw, err
+      integer(ik) :: worst_at
+      logical     :: ok
+      print '(a)', 'test_error_filter:'
+      allocate(ev0%water_soil(1), ev0%dwater_soil(1), ev0%inflow_soil(1), ev0%water_coh(2, 0), ev0%dwater_coh(2, 0), &
+               ev0%inflow_coh(2, 0))
+      ev0%water_soil  = 60.0_wp
+      ev0%dwater_soil = S_SAT
+      ev0%inflow_soil = -1.15e-3_wp
+      ev1 = ev0
+      ev1%dwater_soil = S_CURVE
+      ev1%inflow_soil = -2.57e-3_wp
+      scale_soil = 100.0_wp
+      raw = 0.5_wp * H_SUB * abs(ev1%inflow_soil(1) - ev0%inflow_soil(1))                                             &
+            / (WATER_ATOL * scale_soil(1) + WATER_RTOL * ev1%water_soil(1))
+      call arrowhead_allocate(sys0, 1_ik, 0_ik, 2_ik)
+      call arrowhead_allocate(sys1, 1_ik, 0_ik, 2_ik)
+      call arrowhead_factor(sys0, [S_SAT / H_SUB], no_block, ok)
+      sys1%a(1, 1) = -(1.0_wp - 1.0e-4_wp) * S_CURVE / H_SUB
+      call arrowhead_factor(sys1, [S_CURVE / H_SUB], no_block, ok)
+      call water_substep_error(sys0, sys1, H_SUB, ev0, ev1, scale_soil, scale_coh, WATER_RTOL, WATER_ATOL, [.false.],     &
+                               err, worst_at)
+      call check_close('error filter: a matrix near singular raises no error above the unfiltered one', err, raw,     &
+                       1.0e-9_wp * raw)
+      call check_int('error filter: the layer is the worst store', worst_at, 1_ik)
+      sys1%a(1, 1) = 999.0_wp * S_CURVE / H_SUB
+      call arrowhead_factor(sys1, [S_CURVE / H_SUB], no_block, ok)
+      call water_substep_error(sys0, sys1, H_SUB, ev0, ev1, scale_soil, scale_coh, WATER_RTOL, WATER_ATOL, [.false.],     &
+                               err, worst_at)
+      call check_close('error filter: a stiff exchange that has settled is filtered down', err, raw / 1000.0_wp,      &
+                       1.0e-9_wp * raw)
+   end subroutine test_error_filter
 end program test_fast_integ_water
