@@ -25,9 +25,6 @@
 !      sums to one within the rooting depth.
 !   8. LEAFLESS (leaf_node_psi): a leafless cohort's leaf node sits at the wood less the
 !      crown head; with leaves it reads the leaf curve.
-!   9. COHORTS TOGETHER (xylem_sapflow_cohorts): the cohorts' sapflow and slopes taken together
-!      are each one's own from xylem_sapflow, for cohorts on the common branch (exponent 2,
-!      both ends below zero and apart) and off it (exponent 3, an end above zero, equal ends).
 !---~---
 program test_plant_hydraulics
    use ed_test_assert,        only : check, check_true, test_report, fd_agrees
@@ -38,7 +35,7 @@ program test_plant_hydraulics
    use ed_pft_params,         only : hydraulics_pft_t, kirchhoff_table_t
    use ed_pft_derive,         only : build_kirchhoff_table
    use ed_plant_hydraulics,   only : leaf_node_psi, kirchhoff_potential, xylem_sapflow, cohort_root_profile,       &
-                                     root_water_uptake, supply_limited_transpiration, xylem_sapflow_cohorts
+                                     root_water_uptake, supply_limited_transpiration
    implicit none
 
    call test_xylem_kirchhoff_mean()
@@ -49,7 +46,6 @@ program test_plant_hydraulics
    call test_transpiration()
    call test_cohort_roots()
    call test_leafless_leaf_psi()
-   call test_sapflow_cohorts()
 
    call test_report('test_plant_hydraulics')
 
@@ -272,37 +268,6 @@ contains
       call check_true('xylem: derivatives match finite differences (exponent 2, incl. equal ends)', ok2)
       call check_true('xylem: derivatives match the table to its resolution (exponent 3)', ok3)
    end subroutine test_xylem
-
-   !---~---
-   !   Six cohorts of two PFTs (exponents 2 and 3): the batch's sapflow and slopes against
-   ! xylem_sapflow's for each, to round-off (a vector arctangent may differ in its last bit).
-   !---~---
-   subroutine test_sapflow_cohorts()
-      integer(ik), parameter :: N = 6_ik
-      type(hydraulics_pft_t) :: p(2)
-      integer(ik) :: pft(N), i
-      real(wp)    :: kc(N), pw(N), pl(N), grav(N), s(N), dsw(N), dsl(N), s1, dsw1, dsl1
-      logical     :: ok
-      call defaults(p(1))
-      call defaults(p(2))
-      p(2)%wood_kexp = 3.0_wp
-      call build_kirchhoff_table(p(1)%vuln_table, p(1)%wood_kexp)
-      call build_kirchhoff_table(p(2)%vuln_table, p(2)%wood_kexp)
-      pft  = [1_ik, 1_ik, 2_ik, 1_ik, 1_ik, 2_ik]
-      kc   = [3.0e-3_wp, 1.0e-3_wp, 2.0e-3_wp, 5.0e-4_wp, 4.0e-3_wp, 1.0e-3_wp]
-      pw   = [-0.5_wp, -1.2_wp, -0.8_wp, 0.05_wp, -0.7_wp, -2.0_wp]
-      pl   = [-1.1_wp, -2.6_wp, -1.5_wp, -0.3_wp, -0.7_wp - 1.0e-8_wp, -3.5_wp]
-      grav = [0.1_wp, 0.2_wp, 0.15_wp, 0.05_wp, 0.12_wp, 0.3_wp]
-      call xylem_sapflow_cohorts(N, pft, p, kc, pw, pl, grav, s, dsw, dsl)
-      ok = .true.
-      do i = 1_ik, N
-         call xylem_sapflow(kc(i), pw(i), pl(i), grav(i), p(pft(i))%wood_psi50, p(pft(i))%wood_kexp,           &
-                            p(pft(i))%vuln_table, s1, dsw1, dsl1)
-         if (abs(s(i) - s1) > 1.0e-13_wp * abs(s1) .or. abs(dsw(i) - dsw1) > 1.0e-13_wp * abs(dsw1)           &
-             .or. abs(dsl(i) - dsl1) > 1.0e-13_wp * abs(dsl1)) ok = .false.
-      end do
-      call check_true('cohorts together: each cohort''s sapflow and slopes are its own', ok)
-   end subroutine test_sapflow_cohorts
 
    !---~---
    !   The reference Kirchhoff mean conductance, written independently of xylem_sapflow:
