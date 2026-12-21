@@ -356,6 +356,7 @@ def final(threads, par=None):
                                          for r in s[p]["light"]] for p in (1, 2, 3)}}
     with open(RESULT, "w") as fh:
         json.dump(result, fh, indent=1)
+        fh.write("\n")
     print(json.dumps(result, indent=1))
 
 

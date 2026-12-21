@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The regional run's split of the cells into regions: equal weights give the equal-cost split, and unequal weights
-(the threads of nodes of different sizes) split the cost in proportion."""
+"""The regional run's split of the cells into regions: equal weights give the equal-cost split, unequal weights
+(nodes of different speeds) split the cost in proportion, and the regions' order is the one whose slowest region is
+fastest."""
 import sys
 from pathlib import Path
 
@@ -89,3 +90,33 @@ def test_shares_set_the_cost_apart_from_the_threads():
     by_threads = run_regions.split(lat, lon, cost, np.arange(lat.size), [40, 64])
     assert abs(cost[by_share[0]].sum() / cost.sum() - 0.5) < 0.03
     assert cost[by_threads[1]].sum() > cost[by_share[1]].sum()
+
+
+def test_orders_count_each_placement_of_unequal_regions_once():
+    assert list(run_regions.orders([40, 40, 40])) == [[0, 1, 2]]                   # equal regions: one order
+    got = list(run_regions.orders([1.0, 1.0, 2.7, 1.0, 2.7]))
+    assert len(got) == 10                                                       # 5! / (3! 2!) placements
+    assert len({tuple([1.0, 1.0, 2.7, 1.0, 2.7][i] for i in o) for o in got}) == 10
+    assert all(sorted(o) == list(range(5)) for o in got)
+
+
+def test_the_balanced_split_is_never_slower_than_the_given_order():
+    rng = np.random.default_rng(5)
+    lat, lon = np.meshgrid(np.arange(30.0), np.arange(30.0))
+    lat, lon = lat.ravel(), lon.ravel()
+    cost = rng.uniform(1.0, 20.0, lat.size)
+    weights = [1.0, 1.0, 1.0, 2.7, 2.7]
+    slowest = lambda groups, w: max(cost[g].sum() / wi for g, wi in zip(groups, w))
+    order, groups = run_regions.split_balanced(lat, lon, cost, weights)
+    assert sorted(np.concatenate(groups).tolist()) == list(range(lat.size))
+    assert slowest(groups, [weights[i] for i in order]) <= slowest(run_regions.split(lat, lon, cost, np.arange(lat.size), weights), weights)
+    eq_order, eq_groups = run_regions.split_balanced(lat, lon, cost, [40] * 4)  # equal weights: the plain split
+    assert eq_order == [0, 1, 2, 3]
+    assert [g.tolist() for g in eq_groups] == [g.tolist() for g in run_regions.split(lat, lon, cost, np.arange(lat.size), [40] * 4)]
+
+
+def test_a_wet_cell_costs_more_and_the_cost_saturates():
+    c = run_regions.rain_cost([700.0, run_regions.RAIN_COST_HALF, 3000.0, 6000.0])
+    assert c[0] < c[1] < c[2] < c[3] < 1.0
+    assert abs(c[1] - 0.5) < 1e-12
+    assert 5.0 < c[2] / c[0] < 20.0 and c[3] / c[2] < 1.3

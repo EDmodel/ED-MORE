@@ -34,20 +34,20 @@ is u\*-filtered), and a plain mean over its measured hours would be mostly a mea
 
 | Site, run | GPP [µmol m⁻² s⁻¹] tower / model | LE [W m⁻²] | H [W m⁻²] | net radiation [W m⁻²] |
 |---|---|---|---|---|
-| BCI, default | 7.64 / 10.37 | 76.7 / 77.1 | 35.1 / 77.5 | 136.0 / 138.2 |
-| BCI, calibrated | 7.64 / 9.07 | 76.7 / 63.8 | 35.1 / 88.8 | 136.0 / 137.7 |
-| Harvard, default | 4.56 / 4.90 | 41.1 / 52.9 | 25.2 / 44.6 | 87.3 / 87.2 |
-| Harvard, calibrated | 4.56 / 5.16 | 41.1 / 45.9 | 25.2 / 49.5 | 87.3 / 86.3 |
-| Tonzi, default | 2.85 / 3.58 | 31.9 / 38.6 | 57.8 / 54.7 | 103.3 / 88.1 |
-| Tonzi, calibrated | 2.85 / 2.39 | 31.9 / 26.7 | 57.8 / 63.4 | 103.3 / 87.1 |
-| Toolik, default | 0.66 / 1.19 | – | – | 17.2 / 22.6 |
-| Toolik, calibrated | 0.66 / 0.75 | – | – | 17.2 / 22.5 |
+| BCI, default | 7.64 / 10.37 | 76.7 / 76.6 | 35.1 / 69.1 | 136.0 / 138.2 |
+| BCI, calibrated | 7.64 / 9.07 | 76.7 / 63.5 | 35.1 / 81.7 | 136.0 / 137.7 |
+| Harvard, default | 4.56 / 4.93 | 41.1 / 52.4 | 25.2 / 39.3 | 87.3 / 87.4 |
+| Harvard, calibrated | 4.56 / 5.19 | 41.1 / 45.6 | 25.2 / 44.9 | 87.3 / 86.5 |
+| Tonzi, default | 2.85 / 3.65 | 31.9 / 37.8 | 57.8 / 52.0 | 103.3 / 89.3 |
+| Tonzi, calibrated | 2.85 / 2.40 | 31.9 / 26.5 | 57.8 / 61.1 | 103.3 / 87.8 |
+| Toolik, default | 0.66 / 1.18 | – | – | 17.2 / 22.6 |
+| Toolik, calibrated | 0.66 / 0.74 | – | – | 17.2 / 22.5 |
 
 BCI's and Harvard's towers close their energy balance to about 0.75 of the net radiation, and at both the
 calibration's attribution test gives the gap to H: most of the model's higher H is the tower's missing H.
 Tonzi's closes to 0.87 of the available energy; there the model's net radiation is short in summer. Toolik's
 tower measures too few LE and H hours in some months for a year's mean; against its closure-corrected summer
-the calibrated LE is 5 W m⁻² high and H 12, its stand absorbing too much sunlight, and in winter the
+the calibrated LE is 4 W m⁻² high and H 8, its stand absorbing too much sunlight, and in winter the
 snow takes too much heat from the air and sublimes too much. Each site's README has the figure and what it shows.
 
 ## The tools

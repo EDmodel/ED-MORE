@@ -53,7 +53,7 @@ The numbers here come from the first ED-MORE release, built with ifx and the pro
 ![Slot & Winter 2017 reproduced with the ED-MORE leaf model](slot2017.png)
 
 **(a) A–Cᵢ curve.** Net assimilation is limited by RuBP carboxylation (A_c, red) below
-Cᵢ ≈ 185 µmol mol⁻¹ and by RuBP regeneration (A_j, blue) above it (star). The compensation point is
+Cᵢ ≈ 189 µmol mol⁻¹ and by RuBP regeneration (A_j, blue) above it (star). The compensation point is
 Γ = 48 µmol mol⁻¹, and A reaches 44 µmol m⁻² s⁻¹ at Cᵢ = 1400. The transition Cᵢ depends on the
 measurement temperature, which the paper's inset does not give.
 
@@ -62,13 +62,13 @@ function, so they match the paper exactly. gₛ, A_net and R_light are outputs o
 
 | Species | Vcmax25 | Jmax25 | Vcmax T_opt | Jmax T_opt | gₛ T_opt | A_net T_opt | A_net max |
 |---|---|---|---|---|---|---|---|
-| *F. insipida* | 77.9 | 127.9 | 36.0 | 34.5 | 29.5 | 33.5 | 21.3 |
-| *L. speciosa* | 79.5 | 88.1 | 39.7 | 37.5 | 34.5 | 36.5 | 20.8 |
+| *F. insipida* | 77.9 | 127.9 | 36.0 | 34.5 | 29.5 | 33.5 | 21.1 |
+| *L. speciosa* | 79.5 | 88.1 | 39.7 | 37.5 | 34.5 | 36.5 | 20.7 |
 | *C. longifolium* | 18.1 | 65.5 | 32.9 | 33.5 | 32.0 | 32.5 | 18.0 |
-| *G. madruno* | 26.8 | 32.8 | 37.1 | 35.3 | 29.0 | 32.5 | 7.6 |
+| *G. madruno* | 26.8 | 32.8 | 37.1 | 35.3 | 29.0 | 32.0 | 7.5 |
 
 Rates in µmol m⁻² s⁻¹, temperatures in °C (gₛ and A_net optima on the 0.5 °C sweep). As in the
-paper, gₛ and A_net peak below the biochemical capacities. A_net peaks at 32.5–33.5 °C in three
+paper, gₛ and A_net peak below the biochemical capacities. A_net peaks at 32.0–33.5 °C in three
 species, near the 30–32 °C optimum the paper cites for Panamanian lowland tropical trees, and at
 36.5 °C in *L. speciosa*, whose capacities peak highest.
 

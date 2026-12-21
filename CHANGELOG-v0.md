@@ -563,6 +563,25 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   at the temperate forest site (Harvard) the largest relative change is 1e-5 (GPP 7e-6, H 7e-6, LE 5e-7), and the
   tundra, savanna and tropical forest sites and all four test scenarios, the default and RK45, with a zero plane
   and without, are bit-identical. (#129)
+- Every example is rerun on the newest v0.5 code, with the physics of #134 and the performance plan; their
+  READMEs quote the new results. Example 01's A_net maximum is 21.1 (was 21.3) for *F. insipida* and 7.5 (was
+  7.6) for *G. madruno*; example 03's stands move by under 1 %. Example 04's H is lower at every tower, the
+  canopy air now counted per kg of dry air (#134), while LE and net radiation move by 1 W/m² or less: the
+  default and calibrated H are 69.1 and 81.7 W/m² at BCI (were 77.5 and 88.8), 39.3 and 44.9 at Harvard (were
+  44.6 and 49.5) and 52.0 and 61.1 at Tonzi (were 54.7 and 63.4), and the default's summer H at Toolik is 40.7
+  (was 45.1); BCI's default H is now 5 % below its closure-corrected target, and Harvard's calibrated summer H
+  7 W/m² below its. Example 05's census check gives GPP 30.6 (was 31.2) and wood NPP 4.2 (was 4.4) MgC/ha/yr;
+  at Barro Colorado the early PFT peaks at 10 MgC/ha in 1615, the mid PFT holds 93-96 % of the biomass from
+  1650 (the early PFT held 68 % in 1650) and 2010's biomass is 118 MgC/ha against the census's 117; at Palo
+  Verde 150 years give 72 MgC/ha and 462 trees of 10 cm and more (was 71 and 421), the evergreen PFT passing
+  the soft-wooded deciduous one at 147 years. Example 02's part 1 is unchanged; part 2's Harvard fit, rerun
+  with fresh coupled runs, lands within 4 % of each key's range of example 04's values for nine of its twelve
+  keys and 12-26 % from them for the broadleaves' shed rate and the conifers' shed day length and needle loss
+  through the season; example 04 keeps its values. Example 07's calibrated cost is 0.16 in 2019 and 0.20 in
+  2021 (was 0.19), the sun's declination now Spencer's. Example 06 runs as nine regions in one leg (Changed);
+  its median peak LAI is 7.1 (was 6.9) against MODIS's 5.4, its leaf cover follows MODIS's at r = 0.69 (was
+  0.68), and a cell evaporates a median 68 % of its rain (was 74 %). Example 03's and example 05's
+  `vital_rates.json` and `calibration.json` end with a newline. (#132)
 - The leaves' supply limit, which keeps a drying leaf from losing its last water, acts on a loss only: it also
   scaled a demand below zero, the stomatal vapour uptake of a dry leaf or moss, so the drier the leaf the less it
   could take up. An uptake now passes whole (docs/science/soil_plant_water.md eq. (3)). At the tundra site
@@ -1010,6 +1029,21 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   oxygen fraction 20.9 %, the dew and interception laws, the ground's roughness with its litter, the rain/snow
   ramp against ED2's, the forcing heights, the work counters written by default, the state file's format and
   the stale names and section links. No result changes. (#131)
+- `examples/example06_regional_run/run_regions.py` balances the regions by `cell_cost.csv`, which replaces
+  `cell_hours.csv`: each cell's hours on a 40-core node for the 150 years, its cohort counts at an earlier v0.5
+  run's saved dates (1896-2021) priced by a law fitted to 30 one-year runs of that run's ten regions (busy
+  thread-seconds a simulated year: 0.164 a cohort, 0.101 more a cohort times the rain's wetness
+  P^3.7/(P^3.7 + 1500^3.7), and 12.3 a cell; rms 5.4 %, at most 12.5 %). By it that run's regions' shares of
+  the time come out within 12 % (rms 5 %), against 22 % (9 %) by the v0.4 hours. A region's threads share all
+  its polygons' patches, so its time is its summed cost over its node's speed (its threads, or `--share`); the
+  one-thread-per-cell time model and the last halving's cut by it are gone. Where the speeds differ,
+  `split_balanced` tries every order of the regions that puts a different speed somewhere (up to 5,000) and
+  keeps the split whose slowest region is fastest, and each region's time against the balance is printed.
+  `--cost rain`, the fallback without a cost file, is refitted to `cell_cost.csv` (half the wettest cell's
+  cost at 1,850 mm, power 2.5; within 20 %, rms 12 %). Example 06 now runs as nine regions in one leg, seven
+  on 40-core nodes and two on 128-thread nodes given 2.7 times the share, in 7.3-8.7 h each and 3,235
+  core-hours (the earlier v0.5 run: ten regions in two legs, 18-37 h each, about 10,900 core-hours). The
+  model is untouched. (#132)
 - `leaf_absorptance` is documented as what it is: the radiation divides the leaves' absorbed visible light by it
   and the leaf kernel multiplies it back, so it cancels in the canopy's photosynthesis and is not a calibration
   key. It changes only the incident-equivalent PAR the diagnostics report (`mean_abs_par_co`,

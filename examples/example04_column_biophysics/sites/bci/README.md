@@ -26,7 +26,7 @@ python run_site.py --calibrate --workers 40           # ... and redo the calibra
 It needs numpy, pandas, netCDF4, matplotlib and a built `edmore` (`--edmore` or `EDMORE_MAIN`,
 default `../../../../build-dev/edmore`). The first full run builds the census file from the census
 tables, which it reads from `--census-dir` or the environment variable `BCI_CENSUS_DIR` (see The
-data); later runs reuse `data/bci_census2010_ed.csv`. Every step together takes about 10 minutes
+data); later runs reuse `data/bci_census2010_ed.csv`. Every step together takes about 11 minutes
 on 8 threads with the production build (`--edmore ../../../../build-production/edmore`, see
 [`docs/building.md`](../../../../docs/building.md)). The calibration's 1106 runs took 51 minutes on 120 cores of three nodes, with the queue
 workers of [`scripts/calibrate_fast`](../../../../scripts/calibrate_fast/README.md).
@@ -96,18 +96,18 @@ calendar month's hours of the day averaged over the years: [`evaluation.py`](../
 | | tower | target | default | calibrated |
 |---|---|---|---|---|
 | GPP [µmol m⁻² s⁻¹] | 7.64 | 8.56 | 10.37 | 9.07 |
-| LE [W m⁻²] | 76.7 | 76.7 | 77.1 | 63.8 |
-| H [W m⁻²] | 35.1 | 72.6 | 77.5 | 88.8 |
-| NEE [µmol m⁻² s⁻¹] | −4.42 | | −4.64 | −4.08 |
+| LE [W m⁻²] | 76.7 | 76.7 | 76.6 | 63.5 |
+| H [W m⁻²] | 35.1 | 72.6 | 69.1 | 81.7 |
+| NEE [µmol m⁻² s⁻¹] | −4.42 | | −4.65 | −4.09 |
 | net radiation [W m⁻²] | 136.0 | | 138.2 | 137.7 |
 
 - **Carbon:** the calibration brings GPP from 21 % above its target to 6 % above. Through the year the
   model's GPP is highest in the dry season (March) and the tower's in the wet season (June–August).
 - **Energy:** the model's canopy still reflects more than the tower sees (daytime albedo 0.165–0.167
   against 0.131), but its net radiation, the leaves', the wood's and the ground's as their balances
-  book it, is within 4 W m⁻² of the tower's. The default's H is 7 % above the target; the calibrated
-  run's is 22 % above it.
-- **Water:** the calibration lowers LE to 63.8 W m⁻², below the tower's 76.7, although it improves LE
+  book it, is within 4 W m⁻² of the tower's. The default's H is 5 % below the target; the calibrated
+  run's is 12 % above it.
+- **Water:** the calibration lowers LE to 63.5 W m⁻², below the tower's 76.7, although it improves LE
   on the validation windows.
 - Whole-site energy and water close in both runs.
 
@@ -118,20 +118,20 @@ calendar month's hours of the day averaged over the years: [`evaluation.py`](../
 The example runs the calibrated model to 20 April 2016, then restarts it for ten days with every
 patch's and cohort's states written each half hour ([`output_window.toml`](output_window.toml)).
 These are the last days of the 2016 El Niño dry season: four bright dry days, small showers, then
-42 mm of rain on the 27th. The figure shows the patch that covers the most ground (9.5 % of the site,
-LAI 5.3) and its tallest tree.
-- **Temperatures.** Only the air at 41 m is forcing. The canopy air peaks 1.3–2.7 K above it, and the
-  top tree's leaves 2.8–6.2 K above it at midday. Under its litter the soil at 2.5 cm swings 0.3–1.2 K a day.
-- **Canopy-air CO₂** falls to about 399 µmol mol⁻¹ by day as the canopy draws it down, and builds up
-  again to 404–412 at night, and to 414 in the calm last night.
+42 mm of rain on the 27th. The figure shows the patch that covers the most ground (7.7 % of the site,
+LAI 5.4) and its tallest tree.
+- **Temperatures.** Only the air at 41 m is forcing. The canopy air peaks 0.8–1.9 K above it, and the
+  top tree's leaves 3.0–6.9 K above it at midday. Under its litter the soil at 2.5 cm swings 0.3–0.9 K a day.
+- **Canopy-air CO₂** falls to about 400 µmol mol⁻¹ by day as the canopy draws it down, and builds up
+  again to 403–406 at night, and to 411 in the calm last night.
 - **Leaf water potential** refills to −0.5 MPa each night of the dry spell (−0.3 after the
-  storm) and falls to −1.1 to −1.2 MPa at midday on the bright days: the tension that pulls the day's
+  storm) and falls to about −1.1 MPa at midday on the bright days: the tension that pulls the day's
   transpiration up through the sapwood. Panama's canopy trees measure −0.6 to −1.0 MPa before dawn
   and −1.4 to −2.0 at midday in a dry season, so the model's tree is at the wet end of the measured
   range.
-- **Soil moisture.** Before the storm the top 15 cm holds 0.30–0.32 m³ m⁻³, near the tower's sensor
+- **Soil moisture.** Before the storm the top 15 cm holds 0.31–0.32 m³ m⁻³, near the tower's sensor
   (0.26–0.31). The storm wets the top layers within hours, and the model holds more of it than the
-  sensor in the days after (0.42–0.44 against 0.36–0.37).
+  sensor in the days after (0.42–0.45 against 0.36–0.37).
 
 ## Files
 

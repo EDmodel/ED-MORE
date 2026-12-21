@@ -68,7 +68,7 @@ PAR over the PAR above the canopy, sun above ~20°: observed / calibrated / defa
 
 - **(a, b) Below the crowns** the calibrated model holds the light in both seasons; the default optics let
   through two to three times as much in July. **In 2021**, which the calibration did not see, the fit's cost
-  (mean squared log of model over observed) is 0.19, against 0.16 in 2019 and 0.36 with the default
+  (mean squared log of model over observed) is 0.20, against 0.16 in 2019 and 0.35 with the default
   optics.
 - **In the crowns (16, 24 m) the model is too dark.** ED-MORE puts each cohort's leaves and wood in a thin
   layer at the tree's top, with no crown depth, so a sensor at 16 m has all of a 17–25 m tree's foliage
