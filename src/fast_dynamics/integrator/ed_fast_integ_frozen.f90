@@ -190,6 +190,13 @@ contains
       out%report%exports%gpp_last = gpp
       out%report%exports%nee_last = frozen%cas%nee_biotic
       !---~---
+      !   Its maintenance parts, from which the respiration is summed (step_exports_t). Summed here,
+      ! beside NEE's own sum, they moved ifx's optimised code for that sum, and with it the results.
+      !---~---
+      out%report%exports%leaf_resp_last = ra_leaf
+      out%report%exports%stem_resp_last = ra_stem
+      out%report%exports%root_resp_last = ra_root
+      !---~---
       !   The canopy air's dry-air mass, and its exchange of dry air with the atmosphere at the start
       ! state (docs/science/canopy_aerodynamics.md eq. (6)): heat on heat_transfer_factor, vapour
       ! and CO2 on vapour_transfer_factor (equal, z0q = z0h).
@@ -257,6 +264,8 @@ contains
       type(surface_layer_t) :: litter   ! the litter, which a film lies on where it lies
       frozen%surface0 = surface_layer_totals(dynamic%ground_surface)
       call intercept_precip(dt_fast, cfg, static, forcing, dynamic, frozen%veg_surface, through)
+      !--- The throughfall as it reaches the ground, which close_ledgers sets against the precipitation less the catch.
+      out%report%exports%throughfall_export = (through%rain + through%snow) * dt_fast
       frozen%surface = dynamic%ground_surface
       call spill_surface_layer_water(frozen%surface, cfg%ground_surface)
       call record_adjustment(out%report%adjustments, ADJ_LITTER_SPILL,                                           &

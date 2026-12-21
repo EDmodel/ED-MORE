@@ -996,6 +996,18 @@ This file covers every 0.x release; version 1.0 starts `CHANGELOG-v1.md`. The fo
   blocks share one lifecycle. Bit for bit. BCI's year on 40 threads takes 7 % less CPU and 5 % less wall
   time; example 06's region 06 over January and February 7 % less CPU and 5 % less wall time; a 10-day
   BCI run on one thread 9 % less.
+- The heat through the soil column's bottom (`mean_heat_bottom_py`), the throughfall (`mean_throughfall_py`) and
+  the ecosystem and autotrophic respiration (`mean_reco_py`, `mean_raut_py`) are summed from the fluxes that make
+  them, not formed as a budget's remainder: the bottom face's heat as the soil heat booked it, the rain and snow
+  that pass the shortest cohort, and the respiration parts NEE is made of (`mean_raut_py`'s long name now says
+  so). Every fast step checks each against the remainder it was, as it checks the enthalpy outflow
+  (`inflow_split`, `precip_split`, `nee_split`), and the end-of-run warning counts their breaches. The state
+  and the fluxes are bit for bit; these four diagnostics move by round-off. `docs/science/numerical_scheme.md`
+  §5c lists the residual-defined diagnostics, with the melt and the crowns' sublimation, which stay remainders.
+  A region run's table lists each polygon's split breaches beside its energy, water and slow-ledger fails, and
+  warns for each polygon with a whole-column breach. The end-of-run warning on unconverged soil-water solves no
+  longer says that `[fast].debug_error` makes them fatal: it does not, and the configuration's description of
+  `debug_error` now says so. (#136)
 - The calendar module `ed_time` is `ed_calendar` (`src/share/ed_calendar.f90`), and the sun's position, its
   declination, the Earth-Sun distance factor, the zenith angle and its mean over a window, its incidence on a
   slope and the day length, is a module of its own, `ed_solar_geometry`, which follows the calendar in its file.

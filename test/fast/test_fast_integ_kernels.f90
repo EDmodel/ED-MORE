@@ -505,7 +505,8 @@ contains
    ! air at the mixing ratio of the air above (the kernel record's 11 g/kg, 2.0 % above the dry
    ! air's), under air at 290 K. Under the air the record's enthalpy was built at, 300 K, that
    ! flux and the exported vapour's enthalpy are all of the enthalpy the stage exports
-   ! (docs/science/canopy_air_space_biophysics.md eq. (1a)); and the reported H is the surfaces'
+   ! (docs/science/canopy_air_space_biophysics.md eq. (1a)), as the net radiation and the heat
+   ! through the soil's bottom are all it takes in; and the reported H is the surfaces'
    ! sensible heat less what the canopy air stored, with none of the enthalpy E c_pd T_cas of
    ! air the vapour would displace from a box of fixed moist mass.
    !---~---
@@ -541,6 +542,8 @@ contains
                  1.0e-12_wp * (abs(bf%atm_heat_out) + abs(bf%atm_vap_enth_out) + abs(bf%drain_enth_out)))
       call check('backward_euler_stage: the vapour''s enthalpy is the net vapour export''s at the canopy air''s temperature', &
                  bf%atm_vap_enth_out, bf%atm_vap_out * enthalpy_vapor(t_cas1), 1.0e-12_wp * abs(bf%atm_vap_enth_out))
+      call check('backward_euler_stage: the enthalpy inflow is the net radiation and the heat through the soil''s bottom', &
+                 bf%whole_enth_in, bf%rad_net + bf%heat_bottom, 1.0e-12_wp * (abs(bf%rad_net) + abs(bf%heat_bottom)))
       !---~---
       !   The sensible heat the canopy air stored over the stage: its enthalpy change less its added
       ! vapour's enthalpy, on its dry-air mass.

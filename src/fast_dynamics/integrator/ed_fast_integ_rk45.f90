@@ -72,9 +72,10 @@ contains
       e_drain = k%drainage_rate * internal_energy_liquid(frozen%hydrology%t_bot)
       call canopy_air_bflux(frozen, surf_tend, int(size(surf_tend%leaf_surface_evap), ik), k%g_atm_heat,          &
                             k%g_atm_vapour, k%g_atm_co2, y_stage%cas_enthalpy, y_stage%cas_mixr, y_stage%cas_co2, bf)
-      bf%soil_enth_in   = k%g_top + k%g_bottom
+      bf%heat_bottom    = k%g_bottom
+      bf%soil_enth_in   = k%g_top + bf%heat_bottom
       bf%soil_enth_out  = sum(frozen%roots%root_heat) + e_drain
-      bf%whole_enth_in  = bf%rad_net + k%g_bottom
+      bf%whole_enth_in  = bf%rad_net + bf%heat_bottom
       bf%drain_enth_out = e_drain
       bf%whole_enth_out = bf%whole_enth_out + e_drain
    end subroutine explicit_stage_bflux
@@ -285,6 +286,8 @@ contains
                             + B6*s(6)%drain_enth_out) * dt
       acc%rad_net        = (B1*s(1)%rad_net        + B3*s(3)%rad_net        + B4*s(4)%rad_net                  &
                             + B6*s(6)%rad_net) * dt
+      acc%heat_bottom    = (B1*s(1)%heat_bottom    + B3*s(3)%heat_bottom    + B4*s(4)%heat_bottom              &
+                            + B6*s(6)%heat_bottom) * dt
    end subroutine bflux_cash_karp
 
    !---~---
