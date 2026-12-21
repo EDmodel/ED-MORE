@@ -21,7 +21,8 @@ program test_met_file
    use ed_test_assert,        only : check, check_true, test_report
    use ed_kinds,              only : wp, ik
    use ed_constants,          only : t_3ple, h2o_dry_ratio, grav, cp_air, r_dry, virtual_temp_factor
-   use ed_time,               only : ed_time_t, time_advance_seconds, solar_cosz_utc, day_of_year, earth_sun_distance_factor
+   use ed_time,               only : ed_time_t, time_advance_seconds, day_of_year
+   use ed_solar_geometry,     only : solar_cosz_utc, earth_sun_distance_factor
    use ed_therm_lib,          only : sat_vapor_pressure, air_density, sat_specific_humidity, &
                                      rh_to_specific_humidity, precip_phase, specific_humidity_to_vpd
    use ed_radiation_lib,      only : SWPART_CLEARIDX, SWPART_PASSTHROUGH, clearness_index

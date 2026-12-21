@@ -60,7 +60,7 @@ contains
    ! slope are the caller's (eq. (7a)).
    ! SWPART_WEISS_NORMAN: the band-specific, pressure-dependent Weiss & Norman (1985) split
    ! (eqs. (8)-(10)). Both conserve energy exactly: the four streams sum to sw. toa_scale is
-   ! the Earth-Sun distance factor of the day (ed_time earth_sun_distance_factor): the
+   ! the Earth-Sun distance factor of the day (ed_solar_geometry earth_sun_distance_factor): the
    ! irradiance above the atmosphere is its mean times it (docs/science/forcing.md §6).
    !---~---
    pure subroutine partition_shortwave(swdown_total, cosz, toa_scale, psurf_pa, scheme, fpar_beam, fpar_diffuse, &
